@@ -54,6 +54,8 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   comment there swallows the rest of the line.
 - Ownership: natives (`NAT(f_x)`, listed in `nats[]` with min/max arity) **own their arguments** and return an owned
   value. Writers take a container owned and return it; they update in place when `rc==1`.
+- `lunula_rt.h` mirrors `Proto` as `Pr` (and other structs) for compiled code, and is compiled into `lunula`: change
+  both together, then rebuild `lunula`, `lunula-asan` and `lunula-aot.o`. A mismatch shows only in the native fuzzer.
 - `gl[gslot(...)]` is a bug: `gslot` can grow `gl`. Assign the slot to a variable first.
 - A new instruction goes in the `OPS(X)` list and needs the VM handler, the owned-register verifier, the C emitter and
   the thaw loader's checks. Bits in `b`/`c` that are not registers (invert bit, constant flags) must be allowed there.

@@ -343,7 +343,7 @@ static void pr(Buf*b,V v,bool q){char t[64];DEEP();v=flat(v);
 
 // ───── Errors are values: {:error kind :message text}
 static V kw(const char*s){return (V)((u64)intern(s,strlen(s))<<3|3);}
-static V errmap(const char*f,const char*msg){static const char*t[][2]={{"no arity takes","arity"},{"names do not change","syntax"},{"assign its caller","syntax"},{"assign the caller","syntax"},{"prelude's own","syntax"},{"bytes","invalid"},{"cannot resume","invalid"},{"you pinned","invalid"},{"integer overflow","overflow"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not in this world","ref"},{"not a ref","type"},{"not a world","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
+static V errmap(const char*f,const char*msg){static const char*t[][2]={{"no arity takes","arity"},{"names do not change","syntax"},{"assign its caller","syntax"},{"caller's name","syntax"},{"assign the caller","syntax"},{"prelude's own","syntax"},{"bytes","invalid"},{"cannot resume","invalid"},{"you pinned","invalid"},{"integer overflow","overflow"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not in this world","ref"},{"not a ref","type"},{"not a world","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
  const char*k="invalid";for(u32 i=0;i<sizeof t/sizeof*t;i++)if(strstr(f,t[i][0])){k=t[i][1];break;}
  Map*m=mknew(0,4);m=mput(m,kw("error"),kw(k));m=mput(m,kw("message"),mkstr(msg,strlen(msg)));return PTR(m);}
 static V err_last=NIL;static void errtext(void){V v=err_val;err_val=NIL;inc(v);dec(err_last);err_last=v;if(IS(v,T_MAP)){Map*m=MAP(v);V e=mget(v,vhash(kw("error")),kw("error")),t=mget(v,vhash(kw("message")),kw("message"));(void)m;(void)e;if(t!=TOMB&&IS(t,T_STR)){snprintf(err_msg,sizeof err_msg,"%s",STR(t)->s);dec(v);return;}}
@@ -494,7 +494,7 @@ static Node*fnform(Fc*f,V x,u32 i,V name,bool thru){Vec*v=VEC(x);if(i<v->o.n&&IS
  if(pat){V np=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){V q=ps->d[j];if(ISSYM(q)||isinout(q)){inc(q);np=vpush(np,q);continue;}char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);np=vpush(np,s);bs_=destruct(q,s,bs_);}
   V y=list(3,s_fn,np,bodylet(x,i+1,bs_));Node*r=fnform(f,y,1,name,thru);immortal(y);return r;}
  Fc*g=anew(sizeof*g);g->up=f;g->self=name;g->thru=thru;g->multi=ps->o.n&&ps->d[0]==SYM("%argc");int np=0,rest=0;int*ids=anew(256*sizeof(int));
- for(u32 j=0;j<ps->o.n;j++){V s=ps->d[j];if(isinout(s))err("&%s: a parameter cannot assign the caller's variable. Return the new value instead",ISSYM(VEC(s)->d[1])?nm(VEC(s)->d[1]):"x");if(!ISSYM(s))err("parameter must be a symbol");if(s==s_amp){if(j+2!=ps->o.n)err("& must be followed by one name");rest=1;continue;}ids[np++]=newid(g,s);g->par[np-1]=g->sc->cell;if(np>200)err("too many parameters");}
+ for(u32 j=0;j<ps->o.n;j++){V s=ps->d[j];if(isinout(s))err("&%s: a parameter cannot change the caller's name. Return the new value instead",ISSYM(VEC(s)->d[1])?nm(VEC(s)->d[1]):"x");if(!ISSYM(s))err("parameter must be a symbol");if(s==s_amp){if(j+2!=ps->o.n)err("& must be followed by one name");rest=1;continue;}ids[np++]=newid(g,s);g->par[np-1]=g->sc->cell;if(np>200)err("too many parameters");}
  Node*b=body(g,x,i+1,true);Node*r=node(N_FN,g->ncap);for(int j=0;j<g->ncap;j++)r->a[j]=g->caps[j];r->fc=g;r->body=b;r->npar=np;r->rest=rest;r->v=name;r->ids=ids;return r;}
 static Proto*code(Node*n){if(!n->p)n->p=compile_fn(n->fc,n->body,n->npar,n->rest,n->v,n->ids);return n->p;} // not before every assignment in the form has been seen
 static Node*fold(Fc*f,int op,Vec*v){Node*l=an(f,v->d[1],false);for(u32 i=2;i<v->o.n;i++){Node*p=node(N_PRIM,2);p->op=op;p->a[0]=l;p->a[1]=an(f,v->d[i],false);l=p;}return l;}
@@ -685,7 +685,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==s_recur){if(!f->loop)err("recur outside loop");if(!tail)err("recur must be in tail position of its loop");if((int)n-1!=f->loop->n-1)err("recur: expected %d args, got %d",f->loop->n-1,n-1);Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
   if(h==s_set){if(!booting)err("%%set! is the prelude's own");if(n!=3)err("set! takes a place and a value");return anset(f,v->d[1],v->d[2]);}
   if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, carry a changing value through loop and recur, or keep shared state in a ref (swap!, reset!)");
-  if(h==s_inout)err("& marks a variable passed to a function");
+  if(h==s_inout)err("&x is not Lunula: names do not change, so a function returns the new value instead");
   if(h==s_handle){V y=hraise(x);if(y){Node*r=an(f,y,tail);dec(y);return r;}return lift(f,x,false);}
   if(h==s_try)return lift(f,x,false);
   if(h==s_alone){if(n!=2)err("alone takes one form");Node*r=node(N_ALONE,1);Node*ol=f->loop;f->loop=0;r->a[0]=an(f,v->d[1],false);f->loop=ol;return r;}
@@ -701,7 +701,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
     if((int)n-1==prims[i].ar){Node*p=node(N_PRIM,n-1);p->op=op;for(u32 j=1;j<n;j++)p->a[j-1]=an(f,v->d[j],false);return p;}break;}
    if(IS(gl[g].v,T_NATIVE)){Native*nt=(Native*)OBJ(gl[g].v);if((int)n-1<nt->lo||(nt->hi>=0&&(int)n-1>nt->hi))err("%s: wrong number of arguments (%d)",nt->name,n-1);Node*r=node(N_NAT,n-1);r->v=gl[g].v;for(u32 j=1;j<n;j++)r->a[j-1]=an(f,v->d[j],false);return r;}}
  }
- for(u32 i=0;i<n;i++)if(isinout(v->d[i]))err("&%s: a function cannot assign its caller's variables. Return the new value and bind it: (let [v (f v)] ...)",ISSYM(VEC(v->d[i])->d[1])?nm(VEC(v->d[i])->d[1]):"x");
+ for(u32 i=0;i<n;i++)if(isinout(v->d[i]))err("&%s: a function cannot change its caller's names. Return the new value and bind it: (let [v (f v)] ...)",ISSYM(VEC(v->d[i])->d[1])?nm(VEC(v->d[i])->d[1]):"x");
  Node*c=node(N_CALL,n);c->argc=n;
  for(u32 i=0;i<n;i++)c->a[i]=an(f,v->d[i],false);
  return c;}
@@ -1410,8 +1410,8 @@ NAT(f_macroof){ND;V x=a[0];V r=NIL;if(IS(x,T_VEC)||IS(x,T_OVEC)){x=flat(x);if(OB
 static V docs; // symbol -> docstring, from (defn name "doc" ...)
 NAT(f_setdoc){ND;if(!ISSYM(a[0])||!IS(a[1],T_STR))err("%%set-doc: takes a name and a string");if(!docs)docs=immortal(PTR(mknew(0,4)));OBJ(docs)->rc-=IMMORTAL;docs=mset(docs,a[0],a[1]);OBJ(docs)->rc+=IMMORTAL;return NIL;}
 static const char*specials[][2]={{"quote","special form: (quote x) is x itself, unevaluated; 'x for short"},{"if","special form: (if test then else) evaluates then when test is not nil or false, else otherwise"},
- {"let","special form: (let [name value ...] body...) binds names in order; its body shares the enclosing variables"},{"fn","special form: (fn name? [params & rest] body...) makes a function; it copies what it names and never changes outer variables"},
- {"loop","special form: (loop [name init ...] body...) with recur jumping back to the top; the body shares the enclosing variables"},{"recur","special form: (recur values...) in tail position jumps to the enclosing loop or fn"},
+ {"let","special form: (let [name value ...] body...) binds names in order; a later name may hide an earlier one"},{"fn","special form: (fn name? [params & rest] body...) makes a function that keeps the values of the outer names it uses; several arities: (fn ([x] ...) ([x y] ...))"},
+ {"loop","special form: (loop [name init ...] body...) with recur jumping back to the top with new values for the names"},{"recur","special form: (recur values...) in tail position jumps to the enclosing loop or fn"},
  {"def","special form: (def name value) at top level defines a global"},{"defmacro","special form: (defmacro name [params] body...) defines a macro: a function from forms to a form"},
  {"defop","special form: (defop name [params]) declares an operation that handle answers"},{"set!","not in Lunula: names do not change. Use let, loop/recur, or a ref (swap!, reset!)"},
  {"&","in a parameter vector, & takes the rest of the arguments as a vector"},{"handle","special form: (handle body (op [params] k answer)... (raise [p] answer) (finally ...)) runs body answering its ops"},{0,0}};
