@@ -194,6 +194,43 @@
   (str (apply str (map (fn [l] (str "<span class=\"p\">" (%nb-esc l) "</span>\n")) (filter (fn [l] true) (lines out))))
        (if ok (if (nil? v) "" (%nb-value v)) (str "<span class=\"e\">" (%nb-esc (%nb-error-text v)) "</span>"))))
 
+;; ───── Syntax highlighting, done when the page is built: spans with short classes the page's CSS colours
+
+(def %nb-hl-forms #{"def" "defn" "defmacro" "defop" "defc" "fn" "let" "if" "do" "loop" "recur" "quote" "set!" "handle" "try" "catch" "finally" "when" "cond" "and" "or" "for" "doseq" "match" "import" "test" "->" "->>" "while" "lazy" "raise"})
+(def %nb-hl-defs #{"def" "defn" "defmacro" "defop" "defc"})
+(def %nb-hl-stop #{" " "\n" "\t" "\r" "," "(" ")" "[" "]" "{" "}" "\"" ";"})
+(defn %nb-span [c s] (str "<span class=\"" c "\">" (%nb-esc s) "</span>"))
+(defn %nb-hl [code]
+  (let [n (count code)]
+    (loop [i 0 o [] after-def false]
+      (if (>= i n) (apply str o)
+        (let [c (subs code i (+ i 1))]
+          (cond
+            (= c ";") (let [j (or (str/index-of code "\n" i) n)] (recur j (conj o (%nb-span "hc" (subs code i j))) after-def))
+            (= c "\"") (let [j (loop [j (+ i 1)] (cond (>= j n) n (= (subs code j (+ j 1)) "\\") (recur (+ j 2)) (= (subs code j (+ j 1)) "\"") (+ j 1) :else (recur (+ j 1))))
+                             j (min j n)]
+                         (recur j (conj o (%nb-span "hs" (subs code i j))) false))
+            (contains? #{"(" ")" "[" "]" "{" "}"} c) (recur (+ i 1) (conj o (%nb-span "hb" c)) after-def)
+            (contains? %nb-hl-stop c) (recur (+ i 1) (conj o c) after-def)
+            (contains? #{"'" "`" "~" "@" "&"} c) (recur (+ i 1) (conj o (%nb-span "hq" c)) after-def)
+            :else (let [j (loop [j i] (if (and (< j n) (not (contains? %nb-hl-stop (subs code j (+ j 1))))) (recur (+ j 1)) j))
+                        t (subs code i j)
+                        d (subs t 0 1)
+                        num (or (contains? #{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} d)
+                                (and (> (count t) 1) (contains? #{"-" "+"} d) (contains? #{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} (subs t 1 2))))
+                        cls (cond (= d ":") "hk" num "hn" (contains? #{"true" "false" "nil"} t) "hn" (= d "#") "ht"
+                                  after-def "hd" (contains? %nb-hl-forms t) "hf" :else nil)]
+                    (recur j (conj o (if cls (%nb-span cls t) (%nb-esc t))) (contains? %nb-hl-defs t)))))))))
+
+;; ───── Snapshot tests: (test expr expected) in a cell shows a verdict under it
+
+(def %nb-verdicts (ref [0 0 0]))
+(defn %nb-test-html [t]
+  (let [f (pr-str (t :form))]
+    (cond (t :ok) (str "<pre class=\"judge pass\"><span class=\"mark\">✓</span> " (%nb-esc f) "</pre>")
+          (t :want) (str "<pre class=\"judge fail\"><span class=\"mark\">✗</span> " (%nb-esc f) "\n  got      " (%nb-esc (t :got)) "\n  expected " (%nb-esc (t :want)) "</pre>")
+          :else (str "<pre class=\"judge new\"><span class=\"mark\">○</span> " (%nb-esc f) "\n  not recorded yet: " (%nb-esc (t :got)) "</pre>"))))
+
 ;; ───── The page
 
 (def %nb-here (or (try (eval '(%here)) (catch e nil)) "tools"))
@@ -208,7 +245,7 @@
 (defn %nb-page-in-place [path text version] (let [d (%nb-dir path) old (%here (if (str/starts-with? d "/") d (str (cwd) "/" d))) r (try [true (%nb-page path text version)] (catch e [false e]))] (%here old) (if (r 0) (r 1) (raise (r 1)))))
 
 (defn %nb-page [path text version]
-  (reset! %nb-files [])
+  (reset! %nb-files []) (reset! %nb-verdicts [0 0 0])
   (let [eng (%nb-engine)
         blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
         title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (split (b 1) "\n")))) blocks)
@@ -224,11 +261,15 @@
                               (recur (rest bs) (if (= (%nb-trim md) "") out (conj out (%nb-markdown md))) k (or titled (not (nil? m)))))
                      :code (let [[_ code forms flags] b
                                  k (+ k 1)
-                                 ta (str "<pre class=\"src\" id=\"cell-" k "\" aria-label=\"Lunula code, cell " k "\"><code>" (%nb-esc code) "</code></pre>")
+                                 ta (str "<pre class=\"src\" id=\"cell-" k "\" aria-label=\"Lunula code, cell " k "\"><code>" (%nb-hl code) "</code></pre>")
                                  bar ""
                                  cls (%nb-join (into ["cell"] (sort (map name flags))) " ")
                                  cell (str "<div class=\"" cls "\">" (if (%nb-has? flags :hide-code) (str "<details><summary>Code</summary>" ta bar "</details>") (str ta bar))
-                                           "<output aria-live=\"polite\">" (%nb-show (let [[o [ok v]] (%nb-run forms)] [o [ok (if (and ok (%nb-has? flags :quiet)) nil v)]])) "</output></div>")]
+                                           "<output aria-live=\"polite\">" (%nb-show (let [_ (reset! %test-sink []) [o [ok v]] (%nb-run forms)] [o [ok (if (and ok (%nb-has? flags :quiet)) nil v)]])) "</output>"
+                                           (let [ts @%test-sink] (reset! %test-sink nil)
+                                             (swap! %nb-verdicts (fn [[p f u]] [(+ p (count (filter (fn [t] (t :ok)) ts))) (+ f (count (filter (fn [t] (and (not (t :ok)) (t :want))) ts))) (+ u (count (filter (fn [t] (nil? (t :want))) ts)))]))
+                                             (apply str (map %nb-test-html ts)))
+                                           "</div>")]
                              (recur (rest bs) (conj out cell) k titled))))))
         tpl (%nb-template)
         tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (split tpl "<!--LIVE-->") z (split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
@@ -237,7 +278,8 @@
         (%nb-fill "TITLE" (%nb-esc title))
         (%nb-fill "HEADING" (%nb-inline title))
         (%nb-fill "FILE" (%nb-esc (%nb-base path)))
-        (%nb-fill "STATUS" (if eng "The outputs shown were made when the page was built. Open the REPL to try code in this notebook's environment." "The outputs shown were made when the page was built."))
+        (%nb-fill "STATUS" (str (if eng "The outputs shown were made when the page was built. Open the REPL to try code in this notebook's environment." "The outputs shown were made when the page was built.")
+                                (let [[p f u] @%nb-verdicts] (if (= 0 (+ p f u)) "" (str " Tests: " p " passed, " f " failed" (if (> u 0) (str ", " u " not recorded yet") "") ".")))))
         (%nb-fill "BODY" (%nb-join body "\n"))
         (%nb-fill "FOOTER" (str "Made with lunula --notebook from " (%nb-esc (%nb-base path)) "."
                                 (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so it has no REPL.</span>")))

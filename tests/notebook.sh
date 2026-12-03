@@ -33,6 +33,16 @@ printf ';; # D\n(def x (+ 1 2))\n(defn f [] 1)\n' > "$d/d.lun"
 ./lunula --notebook "$d/d.lun" -o "$d/d.html" >/dev/null; f="$d/d.html"
 want '<output aria-live="polite"><span class="v">3</span></output>'
 want '<output aria-live="polite"></output>'
+# snapshot tests show verdicts; code is highlighted
+printf ';; # T\n(defn sq [x] (* x x)) ; c\n(test (sq 3) 9)\n(test (sq 3) 10)\n(test (sq -2))\n' > "$d/t.lun"
+./lunula --notebook "$d/t.lun" -o "$d/t.html" >/dev/null; f="$d/t.html"
+want '<pre class="judge pass"><span class="mark">✓</span> (sq 3)</pre>'
+want 'got      9'
+want 'not recorded yet: 4'
+want 'Tests: 1 passed, 1 failed, 1 not recorded yet.'
+want '<span class="hf">defn</span> <span class="hd">sq</span>'
+want '<span class="hc">; c</span>'
+if grep -qF 'FAIL (sq 3)' "$f"; then echo "notebook: a test printed FAIL into the page"; bad=1; fi
 # a lone ; at the end hides the value, not what was printed
 printf ';; # Q\n(do (println "hi") 5) ;\n(+ 3 4) ; note;\n' > "$d/q.lun"
 ./lunula --notebook "$d/q.lun" -o "$d/q.html" >/dev/null; f="$d/q.html"

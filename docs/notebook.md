@@ -28,8 +28,13 @@ A cell shows what it printed first, then its value or its error. A value of `nil
 - **HTML:** a string tagged `#html` is shown as HTML, for example `#html "<b>bold</b>"`. This inserts the markup as is, scripts included, so open only notebooks you trust. A notebook already runs whatever code it contains.
 - **Anything else** is shown as printed Lunula.
 
+## Snapshot tests
+
+`(test expr expected)` in a cell shows a verdict under it: ✓ when `expr` gives `expected`, ✗ with what it got and what was expected, and ○ with the value when `expected` is not written yet (`lunula --judge` fills those in). The header sums them up, for example "Tests: 3 passed, 1 failed." A failing test does not stop the notebook.
+
 ## The page
 
+- **Highlighted:** code is coloured when the page is built: comments, strings, keywords, numbers and constants, special forms, and the name a `def` or `defn` defines.
 - **Self-contained:** the page is a single file. The fonts come from Google Fonts; if they can't load, the page uses fallback fonts. The outputs baked into it were made when it was built.
 - **A REPL in the browser:** if the WebAssembly build is found at build time, the page carries it (`web/lunula.js` in a checkout, built by `make install` when emscripten is there, or `share/lunula/lunula.js` when installed). The cells themselves are read-only, with the outputs from the build. The **Open REPL** button opens a drawer along the bottom; it first runs every cell, in order, in the browser, so the names the notebook defines are in scope, and then runs what you type there (Enter runs, Shift+Enter adds a line, ↑ and ↓ recall earlier inputs, Esc closes). An input that runs longer than 8 s is stopped, and the session restarts with the notebook and the inputs that had run. Restart starts over from the notebook. The browser cannot see your files, so the page carries the files the cells read while it was built (up to 8 MB in all) and writes them into the interpreter's memory first: a re-run cell can read those, but not a file no cell read at build time.
 - **Static:** without the WebAssembly build the page is static, and its footer says so.
