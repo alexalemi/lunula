@@ -551,7 +551,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="note">Each result is [winner, positions solved]. A winner of 1 means the first player wins.</p>
 <h3 class="try">Try it</h3>
 <p>Remove the table from <code>count-paths</code> (always compute the sum) and time <code>(paths 10)</code> against the version above. Do not try 16!</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 75" id="cell-75">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 0.596 ms</span>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 75" id="cell-75">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 1.385 ms</span>
 <span class="v">184756</span></output></div>
 </section>
 
@@ -696,10 +696,10 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <div class="tbl"><table>
 <thead><tr><th>Benchmark</th><th class="n">Interpreter</th><th class="n">Compiled</th></tr></thead>
 <tbody>
-<tr><td>fib 32, naive recursion</td><td class="n">78 ms</td><td class="n">44 ms</td></tr>
-<tr><td>sieve of primes</td><td class="n">82 ms</td><td class="n">35 ms</td></tr>
+<tr><td>fib 32, naive recursion</td><td class="n">53 ms</td><td class="n">35 ms</td></tr>
+<tr><td>sieve of primes</td><td class="n">81 ms</td><td class="n">36 ms</td></tr>
 <tr><td>binary trees</td><td class="n">172 ms</td><td class="n">136 ms</td></tr>
-<tr><td>static dispatch loop</td><td class="n">243 ms</td><td class="n">102 ms</td></tr>
+<tr><td>static dispatch loop</td><td class="n">237 ms</td><td class="n">99 ms</td></tr>
 </tbody></table></div>
 <p class="note">For scale: the same fib 32 written in C with clang -O2 takes 6 ms.</p>
 </section>
