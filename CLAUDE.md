@@ -16,7 +16,7 @@ work. Don't stop to ask the user to write code.
 ```sh
 make lunula              # the interpreter (zig cc, clang 22; -falign-functions=64 matters for stable timings)
 make test                # everything: ASan build, embed test, fuzzers, native code, guides, notebook, AoC (~10 min)
-./lunula tests/core.lun  # one suite; also data, batteries, effects, ideas, peg, world, freeze, import
+./lunula tests/core.lun  # one suite; also data, batteries, effects, ideas, peg, world, freeze, import, implicit
 ./lunula -O FILE         # the same with the optimizer on; tests/run.sh runs most suites both ways
 ./lunula --test tests/std    # std library tests (std/test)
 ./tests/guides.sh        # checks every example in docs/from-*.md against the real output
@@ -85,9 +85,13 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   `%set!` (in-world).
 - Effects: `defop` and `handle`; a handler clause either answers plainly or takes `k` to resume. Errors are values
   raised with `raise` and caught with `try`/`catch`.
-- I/O goes through `io`, one function the host hands `(defn main [io] ...)`: `(io :write s)`, `(io :read-file p)`;
-  printing takes io first (`(println io x)`, `(slurp io p)`). A file's top level has no io; `-e`, `-` (stdin), the
-  REPL and `ln_eval` do. `(output-of f)` gives what `(f io)` wrote. Test suites print in `main`.
+- Names in earmuffs are **implicit arguments**: a `defn` whose body uses `*x*`, or calls a function that needs it,
+  takes it as a hidden leading parameter (sorted by name), and each call passes the caller's. Bind with
+  `(with [*x* v] ...)` (a `let`). Lexical, not dynamic. A function named as a value is wrapped with the ones in scope.
+  Redefining a function recompiles its callers when what it needs changes (`imp_def`, `imp_cascade` in lunula.c).
+- I/O goes through `*io*`, one function the host gives `(defn main [] ...)`: `(*io* :write s)`; `println`, `slurp`,
+  `getenv`, `list-dir`... ask it for you. A file's top level has no `*io*`; `-e`, `-` (stdin), the REPL and `ln_eval`
+  do. `(with-out-str body...)` gives what body printed. Test suites print in `main`.
 - Maps print in hash order, not insertion order.
 - Overflow raises; `+` on non-numbers asks the `arith` op.
 

@@ -3,5 +3,5 @@
 (def expr nil)
 (defn value [ts i] (if (= (nth ts i) "(") (let [[v j] (expr ts (+ i 1))] [v (+ j 1)]) [(parse-int (nth ts i)) (+ i 1)]))
 (defn expr [ts i] (let [[a i] (value ts i)] ((fn again [a i] (let [op (get ts i)] (if (or (= op "+") (= op "*")) (let [[b j] (value ts (+ i 1))] (again (if (= op "+") (+ a b) (* a b)) j)) [a i]))) a i)))
-(defn main [io]
-  (println io "r" (first (expr (tokens "3 + 4 * (2 + 1)") 0)) (first (expr (tokens "(2 * 6) + 5 * (1 + 3 * 2)") 0))))
+(defn main []
+  (println "r" (first (expr (tokens "3 + 4 * (2 + 1)") 0)) (first (expr (tokens "(2 * 6) + 5 * (1 + 3 * 2)") 0))))

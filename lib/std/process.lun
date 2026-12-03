@@ -1,10 +1,10 @@
 ;; std/process: running programs, in the manner of babashka.process.
 ;;
 ;;   (import "std/process" :as p)
-;;   (p/shell io "git status --short")             ; prints its output; raises if the exit code is not 0
-;;   (p/sh io "ls" "-l" dir)                       ; {:exit 0 :out "..." :err ""}, never raises
-;;   (p/sh io {:dir "/tmp" :in "hi" :env {"X" "1"}} "cat")
-;;   (p/out io "git rev-parse HEAD")               ; stdout, trimmed; raises on failure
+;;   (p/shell "git status --short")             ; prints its output; raises if the exit code is not 0
+;;   (p/sh "ls" "-l" dir)                       ; {:exit 0 :out "..." :err ""}, never raises
+;;   (p/sh {:dir "/tmp" :in "hi" :env {"X" "1"}} "cat")
+;;   (p/out "git rev-parse HEAD")               ; stdout, trimmed; raises on failure
 ;;
 ;; A command is one string, split into words the way a shell would (quotes and backslashes, but no globs, pipes
 ;; or $VARS), or a string and more arguments, which are used as they are. A leading map holds options:
@@ -13,8 +13,8 @@
 ;;   :env {"K" "v"}   added to the environment (:extra-env is the same)
 ;;   :out :string     (shell only) keep the output in the result instead of printing it
 ;;   :continue true   (shell only) do not raise on a non-zero exit
-;; For a real shell line, (p/sh io "sh" "-c" "ls | wc -l"). What runs a program takes io first, the function the
-;; host hands main, and asks it (io :sh argv opts); so a test can answer it: (answer (run (fn [io] ...)) f).
+;; For a real shell line, (p/sh "sh" "-c" "ls | wc -l"). What runs a program asks *io* (*io* :sh argv opts), so
+;; a test can answer it: (with [*io* (fn [op argv opts] ...)] ...).
 
 ;; (tokenize "a 'b c' \"d\\\"e\"") is ["a" "b c" "d\"e"]
 (def %token-peg
@@ -39,14 +39,14 @@
       (if (empty? argv) (raise {:error :invalid :message "process: no command"}) nil)
       [opts argv])))
 
-(defn %run [io opts argv]
+(defn %run [opts argv]
   (let [env (merge (opts :extra-env) (opts :env))
-        r (io :sh argv {:dir (opts :dir) :in (opts :in) :env (if (empty? env) nil env)})]
+        r (*io* :sh argv {:dir (opts :dir) :in (opts :in) :env (if (empty? env) nil env)})]
     (assoc r :cmd argv)))
 
 ;; runs a program and waits: {:exit n :out "..." :err "..." :cmd [...]}. Never raises for a failing program
 ;; (one that cannot be started exits with 127).
-(defn sh [io & args] (let [[opts argv] (%args args)] (%run io opts argv)))
+(defn sh [& args] (let [[opts argv] (%args args)] (%run opts argv)))
 
 ;; raises {:error :process ...} unless the result's exit code is 0; otherwise answers the result
 (defn check [r]
@@ -57,21 +57,21 @@
 
 ;; runs a program, prints what it printed (stdout, then stderr), and raises if it fails. With {:out :string} the
 ;; output is kept in the result instead.
-(defn shell [io & args]
+(defn shell [& args]
   (let [[opts argv] (%args args)
-        r (%run io opts argv)]
+        r (%run opts argv)]
     (if (= (opts :out) :string) nil
-      (do (io :write (r :out)) (if (= (r :err) "") nil (io :write-err (r :err)))))
+      (do (write (r :out)) (if (= (r :err) "") nil (write-err (r :err)))))
     (if (opts :continue) r (check r))))
 
 ;; the standard output of a program, trimmed; raises if it fails
-(defn out [io & args] (str/trim ((check (apply sh io args)) :out)))
+(defn out [& args] (str/trim ((check (apply sh args)) :out)))
 
 ;; the output's lines
-(defn lines [io & args] (str/split-lines ((check (apply sh io args)) :out)))
+(defn lines [& args] (str/split-lines ((check (apply sh args)) :out)))
 
 ;; does the program exit 0?
-(defn ok? [io & args] (= 0 ((apply sh io args) :exit)))
+(defn ok? [& args] (= 0 ((apply sh args) :exit)))
 
 ;; a string quoted for sh -c: (escape "it's") is "'it'\\''s'"
 (defn escape [s] (str "'" (str/replace s "'" "'\\''") "'"))

@@ -15,4 +15,4 @@
 (defn big [x] (* x 1e300)) (is (big 1e10) (apply * [1e10 1e300])) (is (let [a (do (big 1e5) (%live))] ((fn again [i] (if (< i 100) (do (= (big 1e7) (big 1e8)) (< (big 1e7) (big 1e8)) (again (+ i 1))) nil)) 0) (- (%live) a)) 0)
 (defn deep [n] (if (= n 0) 0 (+ 1 (deep (- n 1))))) (is (deep 100000) 100000) (is (try (deep 10000000) (catch {:error k} k)) :depth)
 (defop ask []) (defn gen [n] ((fn again [i a] (if (< i n) (again (+ i 1) (+ a (ask))) a)) 0 0.5)) (is (handle (gen 4) (ask [] k (+ (k 1) (k 2)))) 104.0) (is (handle (gen 3) (ask [] 2)) 6.5)
-(defn main [io] (println io "native: ok"))
+(defn main [] (println "native: ok"))

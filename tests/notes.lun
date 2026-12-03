@@ -16,8 +16,8 @@
     (update heaps i - n)))
 (is (handle (turn :ann [3 4 5])
   (pick [player heaps] [1 2])) [3 2 5])
-(defn greet [io] (println io "hello") :done)
-(is (output-of greet) "hello\n")
+(defn greet [] (println "hello") :done)
+(is (with-out-str (greet)) "hello\n")
 (defn take-stones [heaps [i n]]
   (if (<= 1 n (heaps i))
     (update heaps i - n)
@@ -38,4 +38,4 @@
 (is (unless true (raise :boom)) nil)
 (is (map #(* % %) [1 2 3]) [1 4 9])
 (is (match [1 {:a 2}] [x {:a 3}] :no [x {:a y}] (+ x y)) 3)
-(defn main [io] (println io "notes: ok"))
+(defn main [] (println "notes: ok"))

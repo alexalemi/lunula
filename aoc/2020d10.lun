@@ -3,5 +3,5 @@
 (defn solve [xs] (let [s (sort (conj xs 0 (+ 3 (apply max xs)))) f (frequencies (for [i (range (- (count s) 1))] (- (nth s (+ i 1)) (nth s i))))
   ways (reduce (fn [w x] (assoc w x (max (if (= x 0) 1 0) (sum (for [d [1 2 3]] (get w (- x d) 0)))))) {} s)]
   [(* (get f 1 0) (get f 3 0)) (get ways (peek s))]))
-(defn main [io]
-  (println io "r" (solve adapters)))
+(defn main []
+  (println "r" (solve adapters)))

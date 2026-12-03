@@ -5,4 +5,4 @@
 (defn run1 [n] ((fn again [i s] (if (< i n) (again (+ i 1) (+ s (ev expr (mod i 100)))) s)) 0 0))
 (defn run2 [n] ((fn again [i s] (if (< i n) (again (+ i 1) (+ s (res (mod i 100)))) s)) 0 0))
 (defn run0 [n] ((fn again [i s] (if (< i n) (again (+ i 1) (+ s (mod i 100))) s)) 0 0))
-(let [a (%clock) x (run1 1000000) b (%clock) y (run2 1000000) c (%clock) z (run0 1000000) d (%clock)] (println io (= x y) "interpreted" (- b a) "residual" (- c b) "loop overhead" (- d c)))
+(let [a (%clock) x (run1 1000000) b (%clock) y (run2 1000000) c (%clock) z (run0 1000000) d (%clock)] (println (= x y) "interpreted" (- b a) "residual" (- c b) "loop overhead" (- d c)))

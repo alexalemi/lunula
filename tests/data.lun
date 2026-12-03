@@ -21,4 +21,4 @@
 (is [(sort (map inc #{1 2})) (sort #{3 1 2}) (into #{} [1 1 2]) (read-string (pr-str #{1 [2] "x"})) (thaw (freeze big2))] [[2 3] [1 2 3] #{1 2} #{1 [2] "x"} big2])
 (is (try (assoc #{} 1 1) (catch {:message m} m)) "assoc: a set takes conj, not assoc")
 (is (not= (hash #{1}) (hash {1 1})) true)
-(defn main [io] (println io "data: ok"))
+(defn main [] (println "data: ok"))

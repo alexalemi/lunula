@@ -2,5 +2,5 @@
 (def instrs (for [i (range 40)] (let [a (mod (* i 137) 900) b (mod (* i 91) 900)] [(nth [:on :off :toggle] (mod i 3)) a b (+ a 99) (+ b 99)])))
 (defn row [g op r c c1] (if (> c c1) g (row (update g (+ (* r N) c) (fn [v] (if (= op :on) 1 (if (= op :off) 0 (- 1 v))))) op r (+ c 1) c1)))
 (defn apply-instr [g [op r0 c0 r1 c1]] ((fn again [g r] (if (> r r1) g (again (row g op r c0 c1) (+ r 1)))) g r0))
-(defn main [io]
-  (println io "lit" (sum (reduce apply-instr (repeat (* N N) 0) instrs))))
+(defn main []
+  (println "lit" (sum (reduce apply-instr (repeat (* N N) 0) instrs))))

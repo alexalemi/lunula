@@ -1,5 +1,5 @@
 (def fish (map parse-int (split "1,2,1,3,4,2" ",")))
 (defn step [c] (let [spawn (nth c 0)] (update (conj (slice c 1) spawn) 6 + spawn)))
 (defn sim [days] (sum ((fn again [i c] (if (= i days) c (again (+ i 1) (step c)))) 0 (reduce (fn [v f] (update v f inc)) (repeat 9 0) fish))))
-(defn main [io]
-  (println io "d80" (sim 80) "d256" (sim 256)))
+(defn main []
+  (println "d80" (sim 80) "d256" (sim 256)))

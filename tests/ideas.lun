@@ -78,4 +78,4 @@
 (is [((grad (fn [x] (if (= x 3) (* 2 x) (* x x)))) 3) ((grad (fn [x] (if (= x 3) (* 2 x) (* x x)))) 4)] [2 8]) (is ((stage (grad (fn [x] (if (= x 3) (* 2 x) (* x x)))) 1) 3) 2) (is ((grad (fn [x] (* x ((grad (fn [y] (+ x y))) 1)))) 1) 1) (is ((grad (fn [x] (* x ((grad (fn [y] (* x y))) 2)))) 5) 10) (is (kind (fn [] ((grad (fn [x] (if x 1 2))) 1))) :unhandled)
 (def g 1) (def mg (memoize (fn [x] (+ x g)))) (is (mg 1) 2) (def g 10) (is (mg 1) 11) (def lg (lazy (* g 2))) (is (force lg) 20) (def g 7) (is (force lg) 14)
 (def hold nil) (def lh (lazy hold)) (def hold [lh]) (is (count (force lh)) 1)
-(defn main [io] (println io "ideas: ok"))
+(defn main [] (println "ideas: ok"))

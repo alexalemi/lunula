@@ -43,7 +43,7 @@
 ; printing, refs and errors are not this run's question
 (let [r (ref 1)] (is ((run (fn [q] (swap! r inc) @r)) identity nil) 2))
 (is (try ((run (fn [q] (+ 1 :a))) identity nil) (catch e (e :error))) :type)
-(is (yields (fn [y] (y (str 1)) (output-of (fn [io] (println io "printed inside a run"))) (y 2))) ["1" 2])
+(is (yields (fn [y] (y (str 1)) (with-out-str (println "printed inside a run")) (y 2))) ["1" 2])
 ; a question can pause inside a function passed to sort-by (it is Lunula code)
 (is (yields (fn [y] (sort-by (fn [x] (y x)) [2 1]))) [2 1])
 ; an answer is only a value: a tagged one is passed back as it is
@@ -52,8 +52,8 @@
 (def r1 ((run (fn [outer] (run (fn [y] (y :a) (answer (run (fn [inner] (y :b))) identity) :end)))) identity nil))
 (is (r1 nil (fn [k a] ((k nil) (fn [v] [:done v]) (fn [k2 b] [:asked b])))) [:asked :b])
 ; an io that stands in for the host raises the host's errors inside the program, as the host's own io does
-(defn main [io]
-  (is [(try (slurp io "/nonexistent") (catch e (e :error)))
-       (output-of io (fn [o] (print o (try (slurp o "/nonexistent") (catch e (e :error))))))
-       (output-of (fn [o] (print o (try (o :getenv "HOME") (catch e (e :error))))))] [:io ":io" ":io"])
-  (println io "kernel: ok"))
+(defn main []
+  (is [(try (slurp "/nonexistent") (catch e (e :error)))
+       (output-of *io* (fn [*io*] (print (try (slurp "/nonexistent") (catch e (e :error))))))
+       (output-of (fn [*io*] (print (try (getenv "HOME") (catch e (e :error))))))] [:io ":io" ":io"])
+  (println "kernel: ok"))

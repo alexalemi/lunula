@@ -1,4 +1,4 @@
 (defn fill [n] ((fn again [i v] (if (< i n) (again (+ i 1) (conj v true)) v)) 0 []))
 (defn mark [v i n] ((fn again [j v] (if (< j n) (again (+ j i) (assoc v j false)) v)) (* i i) v))
 (defn sieve [n] ((fn again [i v] (if (< (* i i) n) (again (+ i 1) (if (nth v i) (mark v i n) v)) v)) 2 (fill n)))
-(println io (reduce (fn [a x] (if x (+ a 1) a)) -2 (sieve 2000000)))
+(println (reduce (fn [a x] (if x (+ a 1) a)) -2 (sieve 2000000)))

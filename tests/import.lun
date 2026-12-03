@@ -43,11 +43,11 @@
 ; a library's later definitions can be named early, and core/NAME reaches a built-in the library shadows
 (import "lib/fwd.lun" :as fw)
 (test [(fw/ev? 10) (fw/od? 7) (fw/both [1 2])] [true true [:mine 2]])
-(defn main [io]
+(defn main []
   ; files: slurp and spit
-  (let [tmp (str "/tmp/lunula-spit-" (hash (io :clock)) ".txt")]
-    (spit io tmp "one\n") (spit io tmp [2 3] :append true)
-    (test (slurp io tmp) "one\n[2 3]")
-    (test (try (slurp io "/nonexistent/x") (catch {:error k} k)) :io)
-    (io :rm tmp))
-  (if (test-summary io) nil (raise "import: failures")))
+  (let [tmp (str "/tmp/lunula-spit-" (hash (*io* :clock)) ".txt")]
+    (spit tmp "one\n") (spit tmp [2 3] :append true)
+    (test (slurp tmp) "one\n[2 3]")
+    (test (try (slurp "/nonexistent/x") (catch {:error k} k)) :io)
+    (rm tmp))
+  (if (test-summary) nil (raise "import: failures")))

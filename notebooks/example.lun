@@ -24,7 +24,7 @@ moons
 ;;
 ;; What a cell prints appears above its value. An error stays in its cell; later cells still run.
 
-(do (println io "measuring" (count moons) "moons") (reduce + 0 (map (fn [m] (m :radius-km)) moons)))
+(do (println "measuring" (count moons) "moons") (reduce + 0 (map (fn [m] (m :radius-km)) moons)))
 
 (+ 1 :two)
 

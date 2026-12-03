@@ -176,7 +176,7 @@ stack. In place of a bare `loop`, apply a named `fn` to the starting values at o
 | `(string/replace-all "a" "b" s)` | `(str/replace s "a" "b")` |
 
 <!-- check
-(output-of (fn [io] (doseq [x [1 2]] (print io x)))) ;; => "12"
+(with-out-str (doseq [x [1 2]] (print x))) ;; => "12"
 (let [acc (ref [])] (dotimes [i 3] (swap! acc conj i)) @acc) ;; => [0 1 2]
 (let [acc (ref [])] (doseq [x [1 2 3] :when (odd? x)] (swap! acc conj x)) @acc) ;; => [1 3]
 (for [x [1 2 3] :when (odd? x)] (* x x))            ;; => [1 9]
@@ -279,7 +279,7 @@ be called **more than once**, each call running the rest from the same point (to
 (try (raise "boom") (catch err (str "caught " err)))   ;; => "caught boom"
 (try [true (+ 1 2)] (catch e [false e]))               ;; => [true 3]
 (try [true (raise :x)] (catch e [false e]))            ;; => [false :x]
-(output-of (fn [io] (handle (println io "body") (finally (println io "close")))))  ;; => "body\nclose\n"
+(with-out-str (handle (println "body") (finally (println "close"))))  ;; => "body\nclose\n"
 -->
 
 What fibers cannot do and handlers can, in one example: backtracking, by resuming once
@@ -304,33 +304,35 @@ takes a pattern:
 that resumes `k` (a memo table, say) goes in a ref made inside `(alone (fn [] ...))`,
 which gives it a fresh world freed as a unit.
 
-## The OS: `io`
+## The OS: `*io*`
 
-Janet's `os/` and `file/` functions become questions to **`io`**, one function the host
-hands to `(defn main [io] ...)`; the embedding program answers them, and the `lunula`
-binary answers with the obvious system calls. Code that does I/O takes `io` as an
-argument, so a test can hand it another. At the REPL, `lunula -e` and `lunula -`, `io`
-is in scope.
+Janet's `os/` and `file/` functions become questions to **`*io*`**, one function the host
+gives `(defn main [] ...)`; the embedding program answers them, and the `lunula`
+binary answers with the obvious system calls. Like a Janet dynamic binding, `*io*` is not
+written at each call: a function that uses it takes it as an implicit argument, passed
+along by every call. Unlike `(dyn ...)` it is lexical, and `(with [*io* f] body)` gives
+body another one, so a test can answer it. At the REPL, `lunula -e` and `lunula -`,
+`*io*` is in scope.
 
 | Janet | Lunula |
 |---|---|
-| `(print x)`, `(prin x)`, `(printf ...)` | `(println io x)`, `(print io x)`, `(printf io ...)` |
-| `(slurp p)`, `(spit p s)`, `(spit p s :a)` | `(slurp io p)`, `(spit io p s)`, `(spit io p s :append true)` |
-| `(os/getenv "HOME")` | `(io :getenv "HOME")` |
-| `(os/execute ["ls"] :px)`, `(os/spawn ...)` | `(io :sh ["ls"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
-| `(os/cwd)`, `(os/dir p)`, `(os/mkdir p)`, `(os/rm p)`, `(os/rename a b)` | `(io :cwd)`, `(io :list-dir p)`, `(io :mkdir p)`, `(io :rm p)`, `(io :rename a b)` |
-| `(os/stat p)` | `(io :stat p)` → `{:type :size ...}` or `nil` |
-| `(os/time)`, `(os/sleep s)` | `(io :now)` in milliseconds, `(io :sleep s)` |
-| `(os/exit 2)` | `(io :exit 2)` |
-| `(dyn :args)` | `(io :args)` |
-| `(file/read stdin :all)`, `(getline)` | `(io :read-stdin)`, `(io :read-line)` |
+| `(print x)`, `(prin x)`, `(printf ...)` | `(println x)`, `(print x)`, `(printf ...)` |
+| `(slurp p)`, `(spit p s)`, `(spit p s :a)` | `(slurp p)`, `(spit p s)`, `(spit p s :append true)` |
+| `(os/getenv "HOME")` | `(getenv "HOME")` |
+| `(os/execute ["ls"] :px)`, `(os/spawn ...)` | `(sh ["ls"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
+| `(os/cwd)`, `(os/dir p)`, `(os/mkdir p)`, `(os/rm p)`, `(os/rename a b)` | `(cwd)`, `(list-dir p)`, `(mkdir p)`, `(rm p)`, `(rename a b)` |
+| `(os/stat p)` | `(stat p)` → `{:type :size ...}` or `nil` |
+| `(os/time)`, `(os/sleep s)` | `(now)` in milliseconds, `(sleep s)` |
+| `(os/exit 2)` | `(exit 2)` |
+| `(dyn :args)` | `(command-line-args)` |
+| `(file/read stdin :all)`, `(getline)` | `(read-stdin)`, `(read-line)` |
 
 <!-- check
-(spit io "a.txt" "x") (spit io "a.txt" "y" :append true) (slurp io "a.txt") ;; => "xy"
-(io :sh ["sh" "-c" "echo $V"] {:env {"V" "ok"}})          ;; => {:exit 0 :out "ok\n" :err ""}
-(io :mkdir "d") (spit io "d/f" "1") (io :rename "d/f" "d/g") [(io :list-dir "d") ((io :stat "d/g") :size)] ;; => [["g"] 1]
-(io :rm "d/g") (io :stat "d/g")                                ;; => nil
-(answer (run (fn [io] (slurp io "/etc/hostname"))) (fn [what p] "mocked")) ;; => "mocked"
+(spit "a.txt" "x") (spit "a.txt" "y" :append true) (slurp "a.txt") ;; => "xy"
+(sh ["sh" "-c" "echo $V"] {:env {"V" "ok"}})          ;; => {:exit 0 :out "ok\n" :err ""}
+(mkdir "d") (spit "d/f" "1") (rename "d/f" "d/g") [(list-dir "d") ((stat "d/g") :size)] ;; => [["g"] 1]
+(rm "d/g") (stat "d/g")                                ;; => nil
+(with [*io* (fn [what p] "mocked")] (slurp "/etc/hostname")) ;; => "mocked"
 -->
 
 ## Modules: `import` with a hash instead of jpm
@@ -344,7 +346,7 @@ standard library is built into the binary, with spork-like modules imported as
 `(import "std/json" :as json)`.
 
 ```lunula
-(spit io "geo.lun" "(def pi 3.14159) (defn area [r] (* pi r r))")
+(spit "geo.lun" "(def pi 3.14159) (defn area [r] (* pi r r))")
 (import "geo.lun" :as geo)
 (geo/area 1)                                   ;; => 3.14159
 (import "std/json" :as json)

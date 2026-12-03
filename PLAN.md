@@ -115,6 +115,39 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 13 (2026-12-03, branch kernel): implicit arguments
+
+The user proposed (2026-12-03) that names in asterisks be arguments "you don't have to write in each call", as a
+shorthand that keeps things simple: `(defn draw [n] ... *seed* ...)`, `(defn play [] (draw 6))`,
+`(defn main [] (with [*seed* 42] (play)))`. Approved design, as built:
+
+- **What it is.** A name `*x*` (earmuffs, more than the two stars) that a `defn` uses free, or that a function it
+  calls needs, becomes a leading parameter of that function, the needed names sorted. Each call to it is compiled
+  with those names inserted after the head, taken from the caller's scope. So it is lexical: a plain argument the
+  compiler writes, never a dynamic binding. Nothing changes at run time (rule 1: values and names stay as they are).
+- **Binding.** `(with [*x* v ...] body)` is `let`. A `fn` parameter may be an earmuff name. `def` of one is an error.
+- **Inference.** `imp_def` analyses the body in probe mode from the empty set until the set stops changing (a free
+  earmuff is recorded, not an error; mutual recursion settles in two rounds). Each macro in the body is expanded
+  once (`mx[]`), so a macro with effects (deftest, is) runs once. The compiled def records which globals it used
+  and what each needed (`gl[g].uses`).
+- **Redefinition.** When a function's set changes, every def whose recorded assumption no longer holds is compiled
+  again from its form (`imp_cascade`, at the end of the top-level eval), until nothing changes.
+- **Values.** A function with implicit names, named as a value (`(map draw xs)`), is wrapped:
+  `(fn [& a] (apply (%gref draw) *seed* a))`, so it keeps the names of the place it was named.
+- **The host.** It calls main giving `*io*` when main needs it; a main that needs another name is an error that says
+  to bind it inside. `test/main` likewise. `(%implicits 'f)` and `(%global-raw 'f)` let std/test call a deftest or a
+  fixture by name and give it the runner's `*io*`.
+- **io is `*io*`.** Step 5's `(println io x)` is undone: `(println x)`, `(slurp p)`, `(rand)`, the `time` and `dbg`
+  macros, and plain wrappers for every host question (`write`, `read-file`, `getenv`, `now`, `exit`, `stat`,
+  `list-dir`, `mkdir`, `rm`, `rename`, `cwd`, `sleep`, `sh`, `read-line`, `read-stdin`, `command-line-args`, ...).
+  `with-out-str` is back, as `(output-of (fn [*io*] body))`; `output-of` keeps both arities. std functions drop their
+  io parameter; `deftest` takes no `[io]`; the `:io` fixture marker is gone (a fixture named by a defn is given
+  `*io*`). A test answers I/O with `(with [*io* fake] ...)` where it used `(answer (run (fn [io] ...)) fake)`.
+- `(doc f)` ends with `passed for you: *io*`; its arity counts the written arguments only.
+- Embedding: a function with implicit names takes them first, so C passes `ln_io()` to a main that prints.
+- Not done: a `with-state` over earmuffs (a get/set question bound to a name, with `swap!`/`reset!`/`deref` over
+  it) waits for step 6, when refs go.
+
 ## Revision 12 (2026-12-03, branch kernel): one kernel: run, raise, and a host that answers
 
 Approved by the user (2026-12-03), to be built in this order, each step a green commit:

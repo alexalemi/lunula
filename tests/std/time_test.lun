@@ -38,6 +38,6 @@
   (t/is (raises? :time (time/plus 0 1 :fortnights)))
   (t/is (= ["12 ms" "1.5 s" "1h 2m 3s" "2m 0s"] (map time/duration [12 1500 3723000 120000]))))
 
-(t/deftest clock [io]
-  (t/is (int? (time/now io)))
-  (t/is (= 5 (answer (run (fn [io] (time/since io 10))) (fn [op] 15))) "(io :now) can be answered in a test"))
+(t/deftest clock
+  (t/is (int? (time/now)))
+  (t/is (= 5 (with [*io* (fn [op] 15)] (time/since 10))) "(now) can be answered in a test"))

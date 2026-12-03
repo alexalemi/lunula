@@ -250,7 +250,7 @@ is `"a/b"`. The standard library, built into the binary, imports the same way:
 `(import "std/json" :as json)`.
 
 ```lunula
-(spit io "geo.lun" "(def pi 3.14159) (defn area [r] (* pi r r))")
+(spit "geo.lun" "(def pi 3.14159) (defn area [r] (* pi r r))")
 (import "geo.lun" :as geo)
 (geo/area 2)                         ;; => 12.56636
 (name :a/b)                                  ;; => "a/b"
@@ -323,46 +323,50 @@ Polymorphism comes from data:
 
 There is no metadata: no `meta`, `with-meta` or `^` hints.
 
-## No Java, and no ambient I/O: `io`
+## No Java, and no ambient I/O: `*io*`
 
 There is no interop, and no function reaches the outside on its own. Printing, files,
-the environment, programs, the clock and random numbers all go through **`io`**, one
-function the host hands to `main`: `(io :write "hi")`, `(io :read-file path)`. A file
-defines things; then the host calls `(defn main [io] ...)` with its io. Code that does
-I/O takes `io` as an argument, so a function without it cannot print or touch a file.
-At the REPL, in `lunula -e` and in `lunula -` (code on stdin), `io` is in scope.
+the environment, programs, the clock and random numbers all go through **`*io*`**, one
+function the host gives `main`: `(*io* :write "hi")`, `(*io* :read-file path)`.
+`println`, `slurp` and the rest ask it for you.
+
+A name in earmuffs is an **implicit argument**: a function that uses `*io*`, or calls one
+that does, takes it as a hidden first argument, and every call passes it along. So
+`(defn log [x] (println "log:" x))` is called `(log 1)`, and `(doc log)` says
+`passed for you: *io*`. It is lexical, not dynamic like a Clojure `^:dynamic` var:
+`(with [*io* f] body)` gives `f` to the code in body and what it calls. A file defines
+things; then the host calls `(defn main [] ...)`, giving it `*io*`. At the REPL, in
+`lunula -e` and in `lunula -` (code on stdin), `*io*` is in scope.
 
 | Clojure / Java | Lunula |
 |---|---|
-| `(defn -main [& args] ...)` | `(defn main [io] ...)`, args from `(io :args)` |
-| `(println x)`, `print`, `prn`, `printf` | `(println io x)` and so on: io first |
-| `(slurp f)` / `(spit f s)` / `(spit f s :append true)` | `(slurp io f)` / `(spit io f s)` / `(spit io f s :append true)` |
-| `(System/getenv "HOME")` | `(io :getenv "HOME")`, `nil` when unset |
-| `(clojure.java.shell/sh "ls" "-l")` | `(io :sh ["ls" "-l"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
-| `(System/currentTimeMillis)` | `(io :now)` |
-| `(Thread/sleep 10)` | `(io :sleep 0.01)`, in seconds |
-| `java.io.File` methods | `(io :stat p)`, `:list-dir`, `:mkdir`, `:rm`, `:rename`, `:cwd` |
-| `(System/exit 2)` | `(io :exit 2)` |
-| `(rand)`, `(rand-int n)`, `shuffle` | `(rand io)`, `(rand-int io n)`, `(shuffle io xs)` |
-| `with-out-str` | `(output-of (fn [io] ...))`: what f wrote, as a string |
+| `(defn -main [& args] ...)` | `(defn main [] ...)`, args from `(command-line-args)` |
+| `(println x)`, `print`, `prn`, `printf` | the same |
+| `(slurp f)` / `(spit f s)` / `(spit f s :append true)` | `(slurp f)` / `(spit f s)` / `(spit f s :append true)` |
+| `(System/getenv "HOME")` | `(getenv "HOME")`, `nil` when unset |
+| `(clojure.java.shell/sh "ls" "-l")` | `(sh ["ls" "-l"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
+| `(System/currentTimeMillis)` | `(now)` |
+| `(Thread/sleep 10)` | `(sleep 0.01)`, in seconds |
+| `java.io.File` methods | `(stat p)`, `list-dir`, `mkdir`, `rm`, `rename`, `cwd` |
+| `(System/exit 2)` | `(exit 2)` |
+| `(rand)`, `(rand-int n)`, `shuffle` | `(rand)`, `(rand-int n)`, `(shuffle xs)` |
+| `with-out-str` | the same; `(output-of *io* f)` keeps what `(f io)` writes and passes the rest on |
 
 <!-- check
-(spit io "a.txt" "hi") (spit io "a.txt" "!" :append true) (slurp io "a.txt") ;; => "hi!"
-(io :getenv "LUNULA_SURELY_UNSET")             ;; => nil
-(io :sh ["sh" "-c" "echo $X; exit 3"] {:env {"X" "1"}})  ;; => {:exit 3 :out "1\n" :err ""}
-(int? (io :now))                               ;; => true
-(io :sleep 0.01)                               ;; => nil
-(io :mkdir "d") (spit io "d/f" "x") [(io :list-dir "d") ((io :stat "d/f") :size) ((io :stat "d") :type)] ;; => [["f"] 1 :dir]
+(spit "a.txt" "hi") (spit "a.txt" "!" :append true) (slurp "a.txt") ;; => "hi!"
+(getenv "LUNULA_SURELY_UNSET")             ;; => nil
+(sh ["sh" "-c" "echo $X; exit 3"] {:env {"X" "1"}})  ;; => {:exit 3 :out "1\n" :err ""}
+(int? (now))                               ;; => true
+(sleep 0.01)                               ;; => nil
+(mkdir "d") (spit "d/f" "x") [(list-dir "d") ((stat "d/f") :size) ((stat "d") :type)] ;; => [["f"] 1 :dir]
 -->
 
-Since io is an argument, a test hands code a different one; that replaces `with-redefs`.
-`(run f)` calls `(f q)` with a question function of its own, and `answer` answers each
-question (tour §9):
+Since `*io*` is an argument, a test gives code a different one; that replaces `with-redefs`:
 
 ```lunula
-(defn config [io] (str/trim (slurp io "/etc/app.conf")))
-(answer (run config) (fn [what path] "  debug=1\n"))           ;; => "debug=1"
-(output-of (fn [io] (println io "noise") :quiet))             ;; => "noise\n"
+(defn config [] (str/trim (slurp "/etc/app.conf")))
+(with [*io* (fn [what path] "  debug=1\n")] (config))           ;; => "debug=1"
+(with-out-str (println "noise") :quiet)             ;; => "noise\n"
 ```
 
 ## Errors, generators and early exit are one feature
@@ -487,7 +491,7 @@ Each row was checked against the binary.
 | `sorted-map`, `sorted-set` | `sort` on demand |
 | `seq?`, `coll?`, `sequential?`, `list?`, `true?`, `false?`, `boolean`, `identical?`, `char?` | missing; `type` gives `:vector`, `:map`, `:set`, `:list`, … |
 | `long`, `float` | `int`, `double` |
-| `println-str`, `print-str`, `with-out-str` | `(output-of (fn [io] (println io 1)))` |
+| `println-str`, `print-str` | `(with-out-str (println 1))` |
 | `str/reverse`, `str/escape` | missing; `(apply str (reverse s))` |
 | `conj` on a list | appends at the end |
 | `(name :a/b)` | `"a/b"`: no namespaces in keywords |
@@ -579,8 +583,7 @@ Each row was checked against the binary.
 [(int 1.5) (double 1)]          ;; => [1 1.0]
 (println-str 1)                 ;; raises :undefined
 (print-str 1)                   ;; raises :undefined
-(with-out-str (println 1))      ;; raises :undefined
-(output-of (fn [io] (println io 1)))  ;; => "1\n"
+(with-out-str (println 1))  ;; => "1\n"
 (str/reverse "ab")              ;; raises :undefined
 (str/escape "a" {})             ;; raises :undefined
 (apply str (reverse "ab"))      ;; => "ba"

@@ -1,2 +1,2 @@
 (defn fib [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
-(println io (fib 32))
+(println (fib 32))

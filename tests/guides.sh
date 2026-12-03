@@ -32,12 +32,12 @@ PRELUDE = r'''(defn %guide-show [x] (pr-str x))
 (defn %guide-is [id want got]
   (let [g (%guide-show got)]
     (if (or (= g (%guide-want want)) (= g want)) nil
-      (println io (str "GUIDE-FAIL " id ": got " g " want " want)))))
+      (println (str "GUIDE-FAIL " id ": got " g " want " want)))))
 (defn %guide-raises [id want r]
   (let [got (if (= (r 0) :ok) (str "no error, value " (%guide-show (r 1)))
               (let [e (r 1)] (if (and (map? e) (contains? e :error)) (%guide-show (e :error)) (%guide-show e))))]
     (if (or (= got want) (= got (%guide-want want))) nil
-      (println io (str "GUIDE-FAIL " id ": raised " got " want " want)))))
+      (println (str "GUIDE-FAIL " id ": raised " got " want " want)))))
 '''
 EPILOGUE = '\n'
 

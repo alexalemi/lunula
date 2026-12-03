@@ -27,12 +27,12 @@ src=['(defop flip []) (defop ask [q])','(defn h0 [x] (if (flip) (mod (+ x 1) 4) 
 '(defn table [f] (alone (fn [] (let [seen (ref {})] (handle {(try (f) (catch z 9)) 1} (flip [] k (if (contains? @seen k) (@seen k) (let [v (plus (k true) (k false))] (swap! seen assoc k v) v))))))))',
 '(defn pairs [f] (alone (fn [] (let [ks (ref [])] (handle {(try (f) (catch z 9)) 1} (flip [] k (do (swap! ks conj k) (plus (k true) (k false))))) (if (> (count @ks) 40) nil (doseq2 @ks))))))'
 ]
-src.insert(2,'(defn doseq2 [ks] (let [rs (map (fn [k] (handle [(k true) (k false)] (flip [] true))) ks)] ((fn again [i] (if (< i (count ks)) (do ((fn again2 [j] (if (< j i) (do (if (= (ks i) (ks j)) (if (and (= (rs i) (rs j)) (= (hash (ks i)) (hash (ks j)))) nil (println io "UNSOUND" i j)) nil) (again2 (+ j 1))) nil)) 0) (again (+ i 1))) nil)) 0)))')
+src.insert(2,'(defn doseq2 [ks] (let [rs (map (fn [k] (handle [(k true) (k false)] (flip [] true))) ks)] ((fn again [i] (if (< i (count ks)) (do ((fn again2 [j] (if (< j i) (do (if (= (ks i) (ks j)) (if (and (= (rs i) (rs j)) (= (hash (ks i)) (hash (ks j)))) nil (println "UNSOUND" i j)) nil) (again2 (+ j 1))) nil)) 0) (again (+ i 1))) nil)) 0)))')
 n=0
 for _ in range(N):
     b=e(R.randint(3,5),['a'])
     if b.count('(flip)')+b.count('(h')*2>9 or len(b)>1500:continue
-    n+=1;src.append(f'(let [f (fn [] (let [a 1] {b}))] (try (do (if (= (plain f) (table f)) nil (println io "DIFF" (plain f) (table f) (quote {b}))) (pairs f) (let [l (%live)] (do (table f) (if (= l (%live)) nil (println io "LEAK" (- (%live) l) (quote {b})))))) (catch e (println io "ERR" e))))')
+    n+=1;src.append(f'(let [f (fn [] (let [a 1] {b}))] (try (do (if (= (plain f) (table f)) nil (println "DIFF" (plain f) (table f) (quote {b}))) (pairs f) (let [l (%live)] (do (table f) (if (= l (%live)) nil (println "LEAK" (- (%live) l) (quote {b})))))) (catch e (println "ERR" e))))')
 T=f'/tmp/lunula-table-{os.getpid()}.lun'
 open(T,'w').write('\n'.join(src))
 for b in ['./lunula','./lunula-asan']:

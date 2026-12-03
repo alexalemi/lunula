@@ -14,7 +14,7 @@
 (defn chuber [x] (if (< x 1) (if (< -1 x) (+ (* 0.5 x) (* 0.5 x)) -1) 1))
 (defn csoftstep [x] (if (< x 0) 0 (if (< x 1) (let [a (* x x) b (- 3 (* 2 x))] (+ (* (+ x x) b) (* a -2))) 0)))
 (defn row [name f df copy] (let [t0 (%clock) s (stage (grad f) 1) nt (native (staged (grad f) 1)) t1 (%clock) a (best df n) b (best s n) c (best (grad f) 20000) d (if copy (best copy n) [nil nil])]
-  (println io name "hand" (first a) "staged" (first b) "staged code retyped" (first d) "staged to C" (first (best nt n)) "unstaged" (first c) "ns; staging" (* 1000 (- t1 t0)) "us;" (= (second a) (second b)))))
+  (println name "hand" (first a) "staged" (first b) "staged code retyped" (first d) "staged to C" (first (best nt n)) "unstaged" (first c) "ns; staging" (* 1000 (- t1 t0)) "us;" (= (second a) (second b)))))
 ; the hand version of leaky, unrolled
 (defmacro unroll [k y d] (if (= k 0) d `(let [y# ~y] (if (< y# 0) (unroll ~(- k 1) (* 0.1 y#) (* 0.1 ~d)) (unroll ~(- k 1) (- (* 1.5 y#) 0.5) (* 1.5 ~d))))))
 (defn hleaky [x] (unroll 4 x 1))

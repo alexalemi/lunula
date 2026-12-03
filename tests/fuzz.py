@@ -36,7 +36,7 @@ for i in range(N):
     if len(p)<6000: progs.append(show(p))
 with tempfile.TemporaryDirectory() as d:
     f=d+'/p.clj'; open(f,'w').write('\n'.join(progs)+'\n')
-    open(f+'.lun','w').write(('\n'.join(progs)+'\n').replace('(println ','(println io '))
+    open(f+'.lun','w').write(('\n'.join(progs)+'\n').replace('(println ','(println '))
     want=subprocess.run(['bb',f],capture_output=True,text=True)
     assert want.returncode==0,want.stderr[:500]
     for b in sys.argv[3:] or ['lunula','lunula-asan']:
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as d:
             sys.exit(1)
 # leak balance: live objects must not grow when each program runs again (globals hold only ints)
 src='(defn chk [f] (f) (let [a (%live)] (do (f) (f) (f) (- (%live) a))))\n'
-for i,p in enumerate(progs): src+=f"(let [n (chk (fn [] {p.replace('(println','(list')}))] (if (= n 0) nil (println io 'LEAK {i} n)))\n"
+for i,p in enumerate(progs): src+=f"(let [n (chk (fn [] {p.replace('(println','(list')}))] (if (= n 0) nil (println 'LEAK {i} n)))\n"
 src=src.replace("'LEAK",'"LEAK"')
 with tempfile.TemporaryDirectory() as d:
     f=d+'/l.lun'; open(f,'w').write(src); got=subprocess.run([root+'/lunula','-'],stdin=open(f),capture_output=True,text=True)

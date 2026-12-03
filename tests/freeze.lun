@@ -38,4 +38,4 @@
 ; nothing is left behind
 (noleak (rt [1 {:a [2 "x"]} #{3}])) (noleak ((rt (let [n [1]] (fn [x] (conj n x)))) 2)) (noleak (drain (rt paused))) (noleak (kind (fn [] (thaw "LNF1garbagegarbage"))))
 (noleak (rt (world)))
-(defn main [io] (println io "freeze: ok"))
+(defn main [] (println "freeze: ok"))

@@ -80,7 +80,7 @@
 (is (try (handle (%protect (raise :x) (finally (tell 1))) (tell [x] k (k 2))) (catch e [:e e])) [:e :x])
 (is (handle (handle (%protect (stop 1) (finally (tell 1))) (stop [v] k [:stopped v])) (tell [x] k (k 2))) [:stopped 1])
 ; io is ops
-(is (answer (run (fn [io] (slurp io "nowhere"))) (fn [what p] (str "<" p ">"))) "<nowhere>")
+(is (with [*io* (fn [what p] (str "<" p ">"))] (slurp "nowhere")) "<nowhere>")
 ; patterns
 (is (map (fn [x] (match x 1 :one "s" :str nil :nil [] :empty [a] [a] [a & r] {:r r} {:k {:j j}} j 'q :quoted :kw :key _ :other)) [1 "s" nil [] [1] [1 2 3] {:k {:j 4}} 'q :kw {:z 1}]) [:one :str :nil :empty [1] {:r [2 3]} 4 :quoted :key :other])
 (is (let [{:a [x y] :b {:c z}} {:a [1 2] :b {:c 3}}] [x y z]) [1 2 3])
@@ -134,4 +134,4 @@
 (is (handle (handle (%protect (ask) (finally (tell 0))) (tell [x] k (handle (k 0) (ask [] 1)))) (ask [] k 6)) 6)
 (def gone-k (handle (handle (%protect (ask) (finally (tell 0))) (tell [x] k k)) (ask [] k 6)))
 (is (try (gone-k 0) (catch e (e :error))) :gone)
-(defn main [io] (if (= (kind (fn [] (slurp io "/nonexistent"))) :io) nil (raise "slurp of a missing file")) (println io "effects: ok"))
+(defn main [] (if (= (kind (fn [] (slurp "/nonexistent"))) :io) nil (raise "slurp of a missing file")) (println "effects: ok"))

@@ -1,0 +1,52 @@
+; Implicit arguments: a name in earmuffs, *x*, that a function uses (or calls a function that uses) is an argument
+; it takes without its being written, and that every call passes on from where it is made.
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
+(defmacro is [expr want] `(let [g# (pr-str ~expr) w# (pr-str ~want)] (if (= g# w#) nil (test-fail "FAIL" (quote ~expr) "got" g# "want" w#))))
+
+(defn step [s] (mod (+ (* s 1103515245) 12345) 2147483648))
+(defn draw [n] (mod (step *seed*) n))
+(defn play [] [(draw 6) (draw 100)])
+(is (with [*seed* 42] (play)) [3 27])
+(is (with [*seed* 7] (map (fn [_] (play)) [1 2])) [[0 16] [0 16]])
+; named as a value, a function is given its *names* where it is named
+(is (with [*seed* 1] (map draw [10 20])) [0 10])
+(is (let [f (with [*seed* 1] draw)] (f 10)) 0)
+; mutual recursion: each needs what the other does
+(defn even-odd [n] (if (= n 0) *e* (odd-even (- n 1))))
+(defn odd-even [n] (if (= n 0) *o* (even-odd (- n 1))))
+(is (with [*e* :even *o* :odd] [(even-odd 4) (odd-even 4) (even-odd 3)]) [:even :odd :odd])
+; lexical: an inner binding wins inside it, and a closure keeps the one it was made with
+(is (with [*k* 1] [*k* (with [*k* 2] *k*) *k*]) [1 2 1])
+(defn get-k [] *k*)
+(is (let [f (with [*k* :made] (fn [] (get-k)))] (with [*k* :called] (f))) :made)
+; a fn's own parameter may be an earmuff name
+(is ((fn [*k*] (get-k)) 9) 9)
+; redefinition: callers are compiled again when what a function needs changes
+(defn leaf [] *k*)
+(defn mid [] [:mid (leaf)])
+(is (with [*k* 1] (mid)) [:mid 1])
+(defn leaf [] 5)
+(is (mid) [:mid 5])
+(defn leaf [] [*k* *j*])
+(is (with [*k* 1 *j* 2] (mid)) [:mid [1 2]])
+; doc says what is passed
+(is (%doc-of 'mid) "mid: a function of 0 arguments; passed for you: *j* *k*")
+(is (%doc-of 'draw) "draw: a function of 1 argument; passed for you: *seed*")
+; a name nobody gives is an error where the call is made
+(is (try (eval '(get-k)) (catch e (e :error))) :type)
+(is (try (eval '(def *x* 1)) (catch e (e :error))) :type)
+; *io*: what prints takes it, and with-out-str gives another
+(defn note [x] (println "log:" x) x)
+(is (%doc-of 'note) "note: a function of 1 argument; passed for you: *io*")
+(is (with-out-str (note 1) (note 2)) "log: 1\nlog: 2\n")
+(is (with [*io* (fn [op & args] [op args])] (slurp "f")) [:read-file ["f"]])
+; a macro inside a function is expanded once, though the body is looked at more than once
+(def expansions (ref 0))
+(defmacro counted [x] (swap! expansions inc) x)
+(defn uses-macro [] (counted (println "hi")))
+(is @expansions 1)
+; a function defined by eval may call itself
+(eval '(defn eval-count [n] (if (= n 0) *k* (eval-count (- n 1)))))
+(is (with [*k* :end] (eval-count 3)) :end)
+
+(defn main [] (println "implicit: ok"))
