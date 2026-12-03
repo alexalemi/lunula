@@ -145,6 +145,12 @@ shorthand that keeps things simple: `(defn draw [n] ... *seed* ...)`, `(defn pla
   `*io*`). A test answers I/O with `(with [*io* fake] ...)` where it used `(answer (run (fn [io] ...)) fake)`.
 - `(doc f)` ends with `passed for you: *io*`; its arity counts the written arguments only.
 - Embedding: a function with implicit names takes them first, so C passes `ln_io()` to a main that prints.
+- Kept straight: an arity error counts only the written arguments; a local shadowing such a global is not given
+  anything; a function redefined as a non-function (a value, a macro) drops its names and its callers are compiled
+  again; multi-arity, docstrings and destructured parameters take the names first. Macro expansions are kept by form
+  for good, so a caller compiled again is the same code. Clojure's `*out*`, `*err*`, `*in*`,
+  `*command-line-args*`... say what to use instead. `ln_call_global(name, args, n, &out)` gives a global the host's
+  `*io*` when it takes it. A `-c` program's `(command-line-args)` were never set (since step 5): fixed.
 - Not done: a `with-state` over earmuffs (a get/set question bound to a name, with `swap!`/`reset!`/`deref` over
   it) waits for step 6, when refs go.
 

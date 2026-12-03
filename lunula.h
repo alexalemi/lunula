@@ -10,8 +10,8 @@
    The program reaches you through *io*, a function that is the only way to print, touch files or ask the outside:
    (*io* :write "hi"), (*io* :read-file path). A program gets it from you: ln_eval runs as the host, with *io* in
    scope. *io* is an implicit argument: a function that uses it (println does) takes it first, before the arguments
-   written, though no call in Lunula writes it. So a file's (defn main [] (println "hi")) is called from C as
-   ln_call(ln_global("main"), &io, 1, &r), with io from ln_io(); one that prints nothing takes no argument.
+   written, though no call in Lunula writes it. ln_call_global("main", 0, 0, &r) gives a function the host's *io*
+   when it takes it (and fails when it needs another *name*); ln_call passes only what you give it.
    ln_defop adds or replaces the answer to (*io* :name args...). A script cannot pause across a function of yours that is
    still running. */
 #ifndef LUNULA_H
@@ -34,6 +34,7 @@ int ln_eval(const char*src,size_t len,ln_value*out);              /* 0 ok, 1 err
 int ln_call(ln_value f,const ln_value*args,int n,ln_value*out);
 ln_value ln_global(const char*name);                              /* nil when undefined */
 void ln_defop(const char*name,int params,ln_host fn,void*data);   /* answers (*io* :name ...): adds one, or replaces write, read-file and the rest */
+int ln_call_global(const char*name,const ln_value*args,int n,ln_value*out); /* as ln_call on the global name, giving it *io* first when it takes it */
 ln_value ln_io(void);                                             /* the host's io, borrowed: pass it to main */
 void ln_raise(ln_value v);                                        /* only inside an ln_host; does not return (longjmp) */
 const char*ln_error_text(void);

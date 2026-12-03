@@ -48,5 +48,32 @@
 ; a function defined by eval may call itself
 (eval '(defn eval-count [n] (if (= n 0) *k* (eval-count (- n 1)))))
 (is (with [*k* :end] (eval-count 3)) :end)
+;; an arity error counts only the arguments written
+(defn greet [who] [who *k*])
+(is (try (with [*k* 1] (greet)) (catch e (e :message))) "greet: expected 1 arguments, got 0")
+;; a local of the same name is not given anything
+(is (let [draw (fn [n] [:local n])] (draw 6)) [:local 6])
+(is ((fn [print] (print 1)) inc) 2)
+;; redefined as something else, a function no longer takes its names, and its callers stop passing them
+(defn f1 [] *k*)
+(defn g1 [] (f1))
+(def f1 (fn [] 5))
+(is (g1) 5)
+(defn f1 [] *k*)
+(defmacro f1 [] 7)
+(defn h1 [] (f1))
+(is (h1) 7)
+;; several arities, a docstring, destructured parameters
+(defn arities ([] *k*) ([a] [a *j*]))
+(is (with [*k* 1 *j* 2] [(arities) (arities 3)]) [1 [3 2]])
+(defn shaped "doc" [{:keys [a]} [b c]] [a b c *k*])
+(is (with [*k* 1] (shaped {:a 0} [2 3])) [0 2 3 1])
+;; a caller compiled again when what it calls changes does not expand its macros again
+(def seen (ref 0))
+(defmacro counted2 [x] (swap! seen inc) x)
+(defn caller [] (counted2 (later)))
+(defn later [] 1)
+(defn later [] (println "now prints") 2)
+(is [@seen (with-out-str (caller))] [1 "now prints\n"])
 
 (defn main [] (println "implicit: ok"))

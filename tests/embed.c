@@ -31,4 +31,7 @@ int main(void){ln_open();ln_defop("write",1,h_write,out);ln_defop("twice",2,h_tw
  ln_value ab=ev("(fn [i] (handle [[i] (*io* :twice (fn [x] (ask)) [1])] (ask [] k [i])))");for(int i=0;i<200;i++){if(i==10)live=ln_live();ln_value a=ln_int(i);OK(!ln_call(ab,&a,1,&r));ln_unref(r);}OK(ln_live()==live);
  ln_value un=ev("(fn [i] [[i] (raise [i])])");for(int i=0;i<200;i++){if(i==10)live=ln_live();ln_value a=ln_int(i);OK(ln_call(un,&a,1,&r)==1);}OK(ln_live()==live);
  ln_value v=ln_vector((ln_value[]){ln_int(1),ln_string("x",1)},2);v=ln_push(v,ln_float(.5));char*p=ln_print(v);OK(!strcmp(p,"[1 \"x\" 0.5]"));free(p);OK(ln_count(v)==3&&ln_typeof(v)==LN_VECTOR);ln_unref(v);
+ ln_unref(ev("(defn greet [who] (println \"hi\" who) who) (defn pure [x] (* 2 x)) (defn needs [] *other*)"));
+ {out[0]=0;ln_value a=ln_string("ann",3);OK(!ln_call_global("greet",&a,1,&r));OK(!strcmp(out,"hi ann\n"));ln_unref(r);
+  a=ln_int(4);OK(!ln_call_global("pure",&a,1,&r)&&ln_as_int(r)==8);OK(ln_call_global("needs",0,0,&r)==1&&strstr(ln_error_text(),"*other*"));OK(ln_call_global("nope",0,0,&r)==1);}
  if(!bad)puts("embed: ok");return bad!=0;}

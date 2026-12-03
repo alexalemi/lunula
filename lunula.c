@@ -513,13 +513,21 @@ static V imp_defskip;
 static void imp_mark(int g){for(int i=0;i<nimp_changed;i++)if(imp_changed[i]==g)return;if(nimp_changed<512)imp_changed[nimp_changed++]=g;}
 /* (def name (fn ...)): find the *names* it needs (analysing it until they settle: it may call itself), then compile it
    with them as its first parameters */
-/* While a def's *names* are worked out its body is analysed more than once: each macro is expanded once, and its
-   expansion kept here by the form it came from, so a macro with effects (deftest, is) runs once. */
-static struct{V f,e;}mx[4096];static int nmx;
-static V mx_find(V x){for(int i=0;i<nmx;i++)if(mx[i].f==x)return mx[i].e;return 0;}
-static void mx_add(V x,V e){if(nmx<4096){inc(x);mx[nmx].f=immortal(x);mx[nmx++].e=e;}}
+/* While a def's *names* are worked out its body is analysed more than once, and a caller is compiled again when what
+   it calls changes: each macro is expanded once, and its expansion kept here by the form it came from (both are
+   kept for good), so a macro with effects (deftest, is) runs once, and a def compiled again is the same code. */
+static struct{V f,e;}*mx;static u32 nmx,cmx;
+static u32 mx_h(V x){u64 h=(u64)x*0x9E3779B97F4A7C15ull;return (u32)(h>>32);}
+static V mx_find(V x){if(!cmx)return 0;for(u32 i=mx_h(x)&(cmx-1);mx[i].f;i=(i+1)&(cmx-1))if(mx[i].f==x)return mx[i].e;return 0;}
+static void mx_add(V x,V e){if(2*(nmx+1)>cmx){u32 oc=cmx;void*om=mx;cmx=cmx?cmx*2:1024;mx=calloc(cmx,sizeof*mx);if(!mx)abort();nmx=0;
+  for(u32 i=0;i<oc;i++)if(((typeof(mx))om)[i].f)mx_add(((typeof(mx))om)[i].f,((typeof(mx))om)[i].e);free(om);}
+ if(!mx_find(x)){u32 i=mx_h(x)&(cmx-1);while(mx[i].f)i=(i+1)&(cmx-1);inc(x);mx[i].f=immortal(x);mx[i].e=e;nmx++;}}
+/* Clojure's earmuffed vars: here they would be implicit arguments that nothing gives, so say what to write instead */
+static const char*earhint(V x){static const char*t[][2]={{"*command-line-args*","use (command-line-args)"},{"*out*","printing goes to *io*: (with-out-str ...) keeps it"},
+ {"*err*","use (eprintln ...) or (*io* :write-err s)"},{"*in*","use (read-line) or (read-stdin)"},{"*ns*","there are no namespaces; import gives a prefix"},{"*print-length*","pr-str prints all of a value"},
+ {"*file*","(%here) is this file's directory"},{0,0}};for(int i=0;t[i][0];i++)if(!strcmp(nm(x),t[i][0]))return t[i][1];return 0;}
 static Node*imp_def(Fc*f,V x,bool tail){Vec*v=VEC(x);V name=v->d[1],e=v->d[2];int g=gslot(name);V old=impv(g);gl[g].declared=true;if(gl[g].closed)err("%s is closed and cannot be redefined",nm(name));
- ImpSt sv=imp;imp_busy++;jmp_buf jb,*oj=err_jb;if(setjmp(jb)){err_jb=oj;imp=sv;if(!--imp_busy)nmx=0;gl[g].imp=old==NIL?0:old;longjmp(*err_jb,1);}err_jb=&jb;
+ ImpSt sv=imp;imp_busy++;jmp_buf jb,*oj=err_jb;if(setjmp(jb)){err_jb=oj;imp=sv;imp_busy--;gl[g].imp=old==NIL?0:old;longjmp(*err_jb,1);}err_jb=&jb;
  gl[g].imp=0;V N=NIL;
  for(int it=0;;it++){Fc fs=*f;imp=(ImpSt){0};imp.probe=true;an(f,e,false);*f=fs;
   V nv=PTR(mkvec(imp.n));for(int i=0;i<imp.n;i++)VEC(nv)->d[i]=imp.need[i];OBJ(nv)->n=imp.n;
@@ -529,7 +537,7 @@ static Node*imp_def(Fc*f,V x,bool tail){Vec*v=VEC(x);V name=v->d[1],e=v->d[2];in
  imp=(ImpSt){0};imp.collect=true;imp.uses=PTR(mkvec(0));V od=imp_defskip;imp_defskip=y;Node*r=an(f,y,tail);imp_defskip=od;
  gl[g].uses=immortal(imp.uses);if(!gl[g].form){inc(x);gl[g].form=immortal(x);}else if(gl[g].form!=x){inc(x);gl[g].form=immortal(x);}
  if(!veq(old,impv(g)))imp_mark(g);
- err_jb=oj;imp=sv;if(!--imp_busy)nmx=0;return r;}
+ err_jb=oj;imp=sv;imp_busy--;return r;}
 static Node*fnform(Fc*f,V x,u32 i,V name,bool thru){Vec*v=VEC(x);if(i<v->o.n&&ISSYM(v->d[i]))name=v->d[i++];
  if(i<v->o.n&&IS(v->d[i],T_VEC)&&OBJ(v->d[i])->flag==1){ /* ([params] body...) ...: one fn that picks the arity by count (%fn-arities) */
   V cs=PTR(mkvec(0));for(u32 j=i;j<v->o.n;j++){inc(v->d[j]);cs=vpush(cs,v->d[j]);}V args[2];if(name!=NIL)inc(name);args[0]=name;args[1]=cs;
@@ -708,6 +716,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(ISSYM(h)){V y=list(1,h);for(u32 i=1;i<OBJ(x)->n;i++){inc(VEC(x)->d[i]);y=vpush(y,VEC(x)->d[i]);}Node*r=an(f,y,false);immortal(y);return r;}}}
  if(ISSYM(x)){Node*l=lookup(f,x);if(l)return l;
   if(UN(isear(x))){if(imp.probe){imp_need(x);return konst(NIL);}if(x==s_io&&io_vis){inc(cur_io);return konst(cur_io);}
+   {const char*h=earhint(x);if(h)err("%s is not given here: Lunula has no global %s; %s",nm(x),nm(x),h);}
    err("%s is not given here. It is an argument passed for you: bind it, as in (with [%s ...] ...)%s",nm(x),nm(x),x==s_io?", or take it from the host, which gives *io* to main":"");}
   int g=gfind(x);
   if(g>=0&&impn(g)&&!gl[g].macro){ /* named as a value: a function that has been given its *names* here */
@@ -738,7 +747,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==s_fn)return fnform(f,x,1,NIL,false);
   if(h==s_def&&n==3&&isear(v->d[1]))err("%s names an argument passed for you, not a global: bind it with (with [%s ...] ...)",nm(v->d[1]),nm(v->d[1]));
   if(h==s_def&&x!=imp_defskip&&!no_imp&&!imp.probe&&n==3&&ISSYM(v->d[1])&&!f->up&&!f->sc&&isfnf(v->d[2]))return imp_def(f,x,tail);
-  if(h==s_def){for(Fc*u=f;u;u=u->up)if(u->inrest)err("def does not belong in a handle whose clause resumes k");if(!top(f))err("def belongs at top level; let makes local names");if(n!=3||!ISSYM(v->d[1]))err("def takes a name and a value");int g=gslot(v->d[1]);gl[g].declared=true;if(gl[g].closed)err("%s is closed and cannot be redefined",nm(v->d[1]));if(gl[g].inlined)err("%s has been copied into earlier code: define it before its first use",nm(v->d[1]));gl[g].std=booting;gl[g].src=NIL;Node*r=node(N_DEF,1);r->id=g;
+  if(h==s_def){for(Fc*u=f;u;u=u->up)if(u->inrest)err("def does not belong in a handle whose clause resumes k");if(!top(f))err("def belongs at top level; let makes local names");if(n!=3||!ISSYM(v->d[1]))err("def takes a name and a value");int g=gslot(v->d[1]);gl[g].declared=true;if(gl[g].closed)err("%s is closed and cannot be redefined",nm(v->d[1]));if(x!=imp_defskip&&impn(g)){gl[g].imp=0;imp_mark(g);} /* no longer a fn that takes *names*: its callers are compiled again */if(gl[g].inlined)err("%s has been copied into earlier code: define it before its first use",nm(v->d[1]));gl[g].std=booting;gl[g].src=NIL;Node*r=node(N_DEF,1);r->id=g;
    if(optimise&&!f->up&&!f->sc&&copyable(v->d[2],v->d[1])){inc(v->d[2]);gl[g].src=immortal(v->d[2]);gl[g].user=true;}else gl[g].user=false;
    if(booting)for(int i=0;inl[i];i++)if(!strcmp(inl[i],nm(v->d[1]))&&isfn(v->d[2])){inc(v->d[2]);gl[g].src=immortal(v->d[2]);}
    V e=v->d[2];if(IS(e,T_VEC)&&OBJ(e)->flag==1&&OBJ(e)->n&&VEC(e)->d[0]==s_fn&&!f->up&&!f->sc){Node*q=fnform(f,e,1,NIL,false);q->v=v->d[1];r->a[0]=q;}else r->a[0]=an(f,e,false);return r;}
@@ -1028,7 +1037,8 @@ static V getv(V m,V k,V d){ // borrowed; result owned
 static V nthv(V v,V i){if(!ISINT(i))err("nth: index must be an integer");if(IS(v,T_STR)){if(IVAL(i)<0||IVAL(i)>=OBJ(v)->n)err("nth: index out of range");return mkstr(STR(v)->s+IVAL(i),1);}
  if(!ISV(v))err("nth: not a vector");if(IVAL(i)<0||IVAL(i)>=OBJ(v)->n)err("nth: index %lld out of range (count %u)",(long long)IVAL(i),OBJ(v)->n);V r=vat(v,(u32)IVAL(i));inc(r);return r;}
 static i64 countv(V v){if(v==NIL)return 0;if(ISV(v)||ISM(v)||IS(v,T_STR))return OBJ(v)->n;err("count: not a collection");return 0;}
-static void arity(Proto*p,int n){err("%s: expected %d%s arguments, got %d",p->name==NIL?"fn":nm(p->name),p->npar,p->rest?"+":"",n);}
+static void arity(Proto*p,int n){int k=0;if(p->name!=NIL){int g=gfind(p->name);if(g>=0&&IS(gl[g].v,T_FN)&&FN(gl[g].v)->p==p)k=(int)impn(g);} /* the *names* passed for you are not counted */
+ err("%s: expected %d%s arguments, got %d",p->name==NIL?"fn":nm(p->name),p->npar-k,p->rest?"+":"",n-k);}
 static inline V ncall(Native*t,V*a,int n){if(!(t->fl&1))for(int i=0;i<n;i++)if(UN(ISPTR(a[i])&&OBJ(a[i])->type>=T_OVEC))a[i]=flatown(a[i]);return t->f(a,n);}
 #define SPECIAL ((Proto*)1)
 static int op_arith,op_branch,sp_n;static V s_question,s_inplace,s_ipdone; /* tags no reader can write: an answer that answers the rest in place; a run that ended so */ static V sy_add,sy_sub,sy_mul,sy_lt,sy_le,sy_eq;
@@ -2269,7 +2279,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
  {"define","def, or defn for a function"},{"display","print"},{"newline","(println)"},{"let*","let: its bindings are already made in order"},{"letrec","defn at top level, or loop"},{"null?","empty? or nil?"},{"eq?","="},{"equal?","="},{"eqv?","="},{"length","count"},{"len","count"},
  {"string-append","str"},{"append","concat, or into"},{"list-ref","nth"},{"vector-ref","nth"},{"hash-table","a map: {}"},{"dict","a map: {}"},{"require","(import \"lib.lun\" :as m), or (import \"std/NAME\" :as m)"},{"ns","import: there are no namespaces"},{"assert","(when-not ok (raise {:error :assert :message \"...\"}))"},
  {"slurp-lines","(str/split-lines (slurp path))"},{"re-find","peg-find: there are PEGs instead of regular expressions"},{"re-seq","peg-find-all: there are PEGs instead of regular expressions"},{"re-matches","peg-match: there are PEGs instead of regular expressions"},{"atom?","not a collection: (not (or (vector? x) (map? x) (set? x)))"},
- {"var","def"},{"set","the set function takes a collection: (set coll)"},{"string/join","str/join"},{"string/split","str/split"},{"string/format","format"},{"os/shell","(sh [\"prog\" \"arg\"] nil)"},{"os/getenv","getenv"},{"file/read","slurp"},{"*command-line-args*","(command-line-args)"},{"-main","(defn main [] ...): the host calls it, giving it *io*"},{"array","a vector: []"},{"table","a map: {}"},{"yield","an op: (defop emit [x]) and a handler, see the tour's generators"}};
+ {"var","def"},{"set","the set function takes a collection: (set coll)"},{"string/join","str/join"},{"string/split","str/split"},{"string/format","format"},{"os/shell","(sh [\"prog\" \"arg\"] nil)"},{"os/getenv","getenv"},{"file/read","slurp"},{"-main","(defn main [] ...): the host calls it, giving it *io*"},{"array","a vector: []"},{"table","a map: {}"},{"yield","an op: (defop emit [x]) and a handler, see the tour's generators"}};
   if(!strcmp(word,"io"))return;
   {Ques*h=hostfind(SYM(word));if(h){bs(b,"\n  hint: ask the host: (*io* :");bs(b,word);bs(b,h->np?" ...)":")");bs(b,": *io* is the host's, given to main and passed on for you");return;}}
   for(u32 i=0;i<sizeof alias/sizeof*alias;i++)if(!strcmp(alias[i][0],word)){bs(b,"\n  hint: there is no ");bs(b,word);bs(b,"; use ");bs(b,alias[i][1]);return;}
@@ -2338,6 +2348,10 @@ const char*ln_error_text(void){return err_msg;}V ln_error(void){inc(err_last);re
 void ln_raise(V v){if(pend_set){pend_set=false;dec(v);throwx(pend,pend_floor,true);}throwx(v,v==err_last?last_floor:NOFLOOR,false);}
 void ln_defop(const char*s,int n,ln_host h,void*ud){Ques*q=hostadd(s,n);q->uhost=h;q->ud=ud;}
 ln_value ln_io(void){return host_io;}
+int ln_call_global(const char*s,const V*args,int n,V*out){int g=gfind(SYM(s));const char*why=0;char t[256];V b[64];int m=0;
+ if(g<0||gl[g].v==HOLE)why="is not defined";else for(u32 i=0;i<impn(g)&&!why;i++){V k=VEC(gl[g].imp)->d[i];if(k!=s_io){snprintf(t,sizeof t,"needs %s, and the host gives only *io*",nm(k));why=t;}else b[m++]=host_io;}
+ if(!why&&n+m>64)why="has too many arguments";if(why){snprintf(err_msg,sizeof err_msg,"%s %s",s,why);for(int i=0;i<n;i++)dec(args[i]);return 1;}
+ for(int i=0;i<n;i++)b[m++]=args[i];return ln_call(gl[g].v,b,m,out);}
 V ln_ref(V v){inc(v);return v;}void ln_unref(V v){dec(v);}
 V ln_int(int64_t x){return x>INTMAX61||x<INTMIN61?NIL:INT(x);}V ln_float(double d){return flo(d);}V ln_bool(bool b){return BOOL(b);}V ln_string(const char*s,size_t n){return mkstr(s,n);}V ln_keyword(const char*s){return kw(s);}
 ln_type ln_typeof(V v){if(v==NIL)return LN_NIL;if(v==TRUE||v==FALSE)return LN_BOOL;if(ISINT(v))return LN_INT;if(ISFLO(v))return LN_FLOAT;if(ISKW(v))return LN_KEYWORD;if(ISSYM(v))return LN_SYMBOL;if(IS(v,T_STR))return LN_STRING;if(ISV(v))return LN_VECTOR;if(ISM(v))return LN_MAP;return LN_FUNCTION;}
@@ -2485,12 +2499,13 @@ static const char usage[]=
 /* A program is its definitions; the host then calls (main), when there is a main. */
 /* called, not compiled: code main loads (import, eval) does not see io */
 static int call_host(const char*name,V*args,int n){int g=gfind(SYM(name));if(g<0||gl[g].v==HOLE)return 0;V o=NIL;
- V b[64];int m=0;for(u32 i=0;i<impn(g);i++){V k=VEC(gl[g].imp)->d[i];if(k!=s_io){fprintf(stderr,"error: %s needs %s, and the host gives only *io*: bind it inside %s, with (with [%s ...] ...)\n",name,nm(k),name,nm(k));return 1;}b[m++]=host_io;}
+ V b[64];int m=0;for(u32 i=0;i<impn(g);i++){V k=VEC(gl[g].imp)->d[i];if(k!=s_io){const char*h=earhint(k);if(h)fprintf(stderr,"error: %s needs %s, which Lunula does not have: %s\n",name,nm(k),h);else fprintf(stderr,"error: %s needs %s, and the host gives only *io*: bind it inside %s, with (with [%s ...] ...), or check its spelling; (doc f) shows what a function f needs\n",name,nm(k),name,nm(k));return 1;}b[m++]=host_io;}
  for(int i=0;i<n&&m<64;i++)b[m++]=args[i];int e=ln_call(gl[g].v,b,m,&o);if(e==1){fprintf(stderr,"%s\n",errshow());return 1;}if(!e)dec(o);return e?1:0;}
 static int run_main(void){return call_host("main",0,0);}
 int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT
- (void)c;(void)v;natmode=true;optimise=ln_aot.optimised;natload(&ln_aot);if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fprintf(stderr,"error: %s\n",err_msg);return 1;}return run_main();
+ {V ca=PTR(mkvec(0));for(int i=1;i<c;i++)ca=vpush(ca,mkstr(v[i],strlen(v[i])));cmd_args=immortal(ca);} /* a native program's arguments are all its own */
+ natmode=true;optimise=ln_aot.optimised;natload(&ln_aot);if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fprintf(stderr,"error: %s\n",err_msg);return 1;}return run_main();
 #else
  {V av=PTR(mkvec(0));for(int i=1;i<c;i++)av=vpush(av,mkstr(v[i],strlen(v[i])));int g=gslot(SYM("%argv"));gl[g].v=immortal(av);}
  {int from=c; /* (command-line-args): what follows the script (lunula FILE ..., -O FILE ..., -e CODE ...) */

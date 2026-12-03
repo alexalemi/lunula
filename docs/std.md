@@ -11,8 +11,9 @@ Every top-level name of the library gets your prefix, so `json/parse` cannot cla
 sources are in `lib/std/`; each starts with a summary, and each function has a comment above it. The tests in
 `tests/std/` show every function at work. Run them with `lunula --test tests/std`.
 
-The libraries ask the host for I/O through host operations such as `stat`, `sh` and `read-file`. A test can answer
-those operations with a `handle`, and an embedding app decides what a program may touch.
+The libraries ask `*io*`, which the host gives `main`, for I/O: `(*io* :stat p)`, `:sh`, `:read-file`. It is an
+implicit argument, so no call writes it. A test can answer those questions itself, with
+`(with [*io* (fn [op & args] ...)] ...)`, and an embedding app decides what a program may touch.
 
 | Library | What it is |
 |---|---|
@@ -39,6 +40,8 @@ Unit tests in the style of `clojure.test`, and the test runner.
 - `(testing "context" body...)` names the context of the assertions inside it.
 - `(are [x y] (= x (inc y)) 2 1 3 2)` writes one `is` per row of arguments.
 - `(use-fixtures :each f)` and `(use-fixtures :once f)` add setup and teardown. Each `f` takes a function to run.
+  A fixture is a `(fn [run] ...)` written there, or the name of a `defn`; one named by a defn is given the runner's
+  `*io*`, so it may print or start a server. A test, too, is called with the runner's `*io*`, which keeps what it prints.
 - `(run-tests)` runs a file's tests in place when the file is run with plain `lunula file.lun`. Under the runner it does nothing.
 
 `lunula --test [-v | -q] [--filter TEXT] [PATH ...]` finds `*_test.lun`, `*-test.lun` and `test_*.lun` under each path.
