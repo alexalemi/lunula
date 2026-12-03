@@ -1,20 +1,43 @@
 (import "../lib/kernel/kernel.lun" :as kn)
 (defn is [a b] (if (= a b) nil (raise {:error :test :message (str "want " (pr-str b) " got " (pr-str a))})))
-(defop ask [x])
-(is (run (fn [] 5)) [:done 5])
-(let [[t op args k] (run (fn [] (+ (ask 1) (ask 2))))] (is [t args (= op ask)] [:ask [1] true]) (is ((k 10) 2) [2]) (is (((k 10) 3) 20) [:done 30]))
-(is (kn/handle* (fn [] (+ (ask 1) (ask 2))) {ask (fn [[x] k] (k (* 10 x)))}) 30)
-(is (kn/handle* (fn [] (+ (ask 1) (ask 2))) {ask (fn [[x] k] :stopped)}) :stopped)
-(is (kn/try* (fn [] (+ 1 (kn/throw :bad))) (fn [e] [:caught e])) [:caught :bad])
-(is (kn/with-state 1 (fn [] (kn/put-state (+ 10 (kn/get-state))) (* 2 (kn/get-state)))) [22 11])
-(is (kn/yields (fn [] (kn/yield 1) (kn/yield 2) (kn/yield 3) :end)) [1 2 3])
-(is (kn/all-results (fn [] (let [a (kn/choose [1 2 3]) b (kn/choose [1 2 3])] (if (= 4 (+ a b)) [a b] (kn/fail))))) [[1 3] [2 2] [3 1]])
-; questions nobody here answers go outward: to a built-in handle, and to the host
-(is (handle (kn/with-state 0 (fn [] (kn/put-state (ask 5)) (kn/get-state))) (ask [x] (* x x))) [25 25])
-(is (kn/yields (fn [] (kn/yield (str 1)) (println "printed through run") (kn/yield 2))) ["1" 2])
-; refs of the global world and arithmetic errors are not questions a run sees
-(let [r (ref 1)] (is (run (fn [] (swap! r inc) @r)) [:done 2]))
-(is (try (run (fn [] (+ 1 :a))) (catch e (e :error))) :type)
-; a question asked inside a host callback cannot pause: the run is invisible there, so it goes outward
-(is (handle (kn/yields (fn [] (sort-by (fn [x] (ask x)) [2 1]))) (ask [x] (- x))) [])
+; r is a function of two: what to do with the value, and what to do with a question
+(defn greet [name?] (str "hi " (name?)))
+(is ((run greet) identity (fn [k] ((k "Al") identity nil))) "hi Al")
+(is ((run (fn [q] 5)) (fn [v] [:done v]) nil) [:done 5])
+(is ((run (fn [q] (+ (q 1 2) 1))) nil (fn [k a b] [a b])) [1 2])
+(is (kn/answer (run greet) (fn [] "Bo")) "hi Bo")
+; r is a value: using it twice gives the same answers, and k can be resumed more than once
+(let [r (run (fn [q] (* 10 (q))))] (is (r nil (fn [k] [((k 1) identity nil) ((k 2) identity nil)])) [10 20]) (is (r nil (fn [k] ((k 3) identity nil))) 30))
+; a game search: who wins taking 1 or 2 from a heap, when taking the last one wins
+(defn other [p] (if (= p :a) :b :a))
+(defn moves [heap] (filter (fn [m] (<= m heap)) [1 2]))
+(defn play [n] (fn [move] ((fn turn [heap player] (if (= heap 0) (other player) (turn (- heap (move heap player)) (other player)))) n :a)))
+(defn winner [r] (r identity (fn [k heap player] (if (some (fn [m] (= player (winner (k m)))) (moves heap)) player (other player)))))
+(is (map (fn [n] (winner (run (play n)))) [1 2 3 4 5 6]) [:a :a :b :a :a :b])
+(is (kn/try* (fn [throw] (+ 1 (throw :bad))) (fn [e] [:caught e])) [:caught :bad])
+(is (kn/with-state 1 (fn [st] (st (+ 10 (st))) (* 2 (st)))) [22 11])
+(is (kn/yields (fn [yield] (yield 1) (yield 2) (yield 3) :end)) [1 2 3])
+(is (kn/all-results (fn [choose] (let [a (choose [1 2 3]) b (choose [1 2 3])] (if (= 4 (+ a b)) [a b] (choose []))))) [[1 3] [2 2] [3 1]])
+; nested: a question of the outer run passes through the inner one; a try around it inside sees what the inner run raises
+(is (kn/answer (run (fn [out] (kn/answer (run (fn [in] (+ (in 1) (out 10)))) (fn [x] (* 2 x))))) (fn [x] (+ x 5))) 17)
+(is (kn/yields (fn [y] (kn/with-state 0 (fn [st] (y (st)) (st 5) (y (st)))))) [0 5])
+(is (kn/answer (run (fn [out] (kn/try* (fn [throw] (out (throw 1))) (fn [e] [:inner e])))) inc) [:inner 1])
+; a question nobody can answer (its run has finished), asked inside another run, raises where it was asked
+(let [esc ((run (fn [q] q)) identity nil)] (is (kn/answer (run (fn [in] (try (esc 1) (catch e :caught-inside)))) inc) :caught-inside))
+; an error in the answering code is not seen by a try around the question
+(is (try (kn/answer (run (fn [in] (try (in 0) (catch e :inside)))) (fn [x] (raise :no))) (catch e :outside)) :outside)
+(is ((run (fn [q] q)) (fn [v] (try (v 1) (catch e (e :error)))) nil) :unhandled)
+; printing, refs and errors are not this run's question
+(let [r (ref 1)] (is ((run (fn [q] (swap! r inc) @r)) identity nil) 2))
+(is (try ((run (fn [q] (+ 1 :a))) identity nil) (catch e (e :error))) :type)
+(is (kn/yields (fn [y] (y (str 1)) (println "printed inside a run") (y 2))) ["1" 2])
+; a question can pause inside a function passed to sort-by (it is Lunula code)
+(is (kn/yields (fn [y] (sort-by (fn [x] (y x)) [2 1]))) [2 1])
+; giving up on k runs the finally blocks inside it, once; a question asked there goes to the same loop
+(is (with-out-str (kn/try* (fn [throw] (try (throw 1) (finally (println "cleanup")))) identity)) "cleanup\n")
+(is (kn/try* (fn [throw] (try (throw 1) (finally (throw 2)))) identity) 2)
+(is (with-out-str (kn/all-results (fn [choose] (try (choose []) (finally (print "x")))))) "x")
+(is (kn/yields (fn [y] (kn/try* (fn [throw] (try (throw 1) (finally (y :cleaned)))) identity))) [:cleaned])
+; an answer is only a value: a tagged one is passed back as it is
+(is ((run (fn [q] (q))) nil (fn [k] ((k (tagged (quote %raise-out) 1)) identity nil))) (tagged (quote %raise-out) 1))
 (println "kernel: ok")

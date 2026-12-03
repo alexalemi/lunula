@@ -117,36 +117,52 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
 
 ## Revision 11 (2026-12-03, branch kernel): three rules and a kernel over `run` (prototype)
 
-The user proposed, and asked for a prototype of:
+The user's rules (restated 2026-12-03):
 
-1. **Nothing changes.** A name can always be replaced by its value.
-2. **To do anything else, ask.** Errors, state, output and search are questions, answered by the code that ran you.
-3. **Speed is invisible.** Updates are in place when nobody else holds the value; optimizations never change a result.
+1. **Nothing changes.** A name keeps its value and a value stays as it is.
+2. **To do anything else, ask.** A program that wants to print, fail or remember something stops and asks. The code
+   that ran it answers.
+3. **Speed is invisible.** The language may take shortcuts, but you can never tell from the results.
 
-Kernel: `quote if do let fn letfn def defmacro` plus `defop` (name a question) and `run` (run code until it asks one).
-Handlers, `try`, state, generators and search become short loops over `run`; refs could be a library (`with`); streams
-a library; eager by default. The user also asked that `loop`/`recur` go, so recursion has one form.
+Kernel aimed at: `quote if let fn def defmacro` plus `run`. Handlers, `try`, state, generators and search are short
+functions over `run`; refs and streams could be libraries; eager by default. No backwards compatibility is kept (no
+migration hints or tools); error hints are written for someone coming from Clojure or Scheme.
 
-**Phase 1 (done): `run`.** `(run f)` gives `[:done v]` or `[:ask op args k]`; `(k answer)` carries on to the next question
-and gives the same shape. It is a prelude macro over a catch-all handler clause `(%any [op args] k ...)`
-(`op_any`; continuations stay deep, so no new frame machinery). Rulings:
-- A catch-all does not see `arith` or `branch` (so `(+ 1 :a)` stays a :type error), and a probe for a real handler
-  (`%wglobal?`, refs) ignores it (`exact` in findop).
-- A catch-all at or below `run_base` is invisible: a question asked inside a host callback (`sort-by`'s key, eval)
-  cannot pause, so it goes outward to a handler that answers in place, or to the host.
-- `lib/kernel/kernel.lun` writes `handle*`, `try*` (over a `throw` op), `with-state`, `yields` and `all-results` as loops
-  (tests/kernel.lun). `LN_KERNEL=1 tests/effects.py` rewrites every `handle` in the fuzzer's programs into a loop over
-  `run`. First run: seeds 1, 3, 5, 6, 7 agreed with the oracle; every mismatch was an error or a finally. Two
-  continuation answers fix them (perform, T_CONT): `(k #%raise-in e)` raises e where the question was asked (a
-  forwarded question nobody answers, so a try around it sees it); `(k #%raise-out e)` raises it there as a failed
-  answer: only finally blocks inside k run, and the first try that may catch it is outside k (an error from a plain
-  clause). An abort clause first *abandons* k, `(k #%raise-out token)` caught outside, so k's finally blocks run (and
-  questions they ask are answered by the same loop). Now seeds 1-24 (400 programs each) agree but one: seed 11 #88,
-  nested handlers where an outer plain clause fails while an inner loop is forwarding: the inner body is not on the
-  stack then, so its finally does not run. Masking by handler identity would be needed.
-- Cost, ns per step (bench/kernel.lun), built-in vs over run: op answered 14 vs 280; state get+put 139 vs 428;
-  raise+catch 39 vs 355; generator step 70 vs 243; 8 queens 2.6 ms vs 14 ms. Rule 3 therefore needs the compiler to
-  recognise these loops (answer in place without capturing; abort without capturing).
+**Phase 1 (done, then replaced): `run` over a catch-all.** `(run f)` gave `[:done v]` or `[:ask op args k]`, over a
+catch-all clause `(%any [op args] k ...)` that saw every `defop`. Removed: see phase 3. What it taught, kept:
+- A run loop must forward, abandon and fail with care to match the built-in `handle` (found by rewriting every
+  `handle` in the effects fuzzer into a loop over `run`): `(k (%fail-in e))` raises e where the question was asked (a
+  forwarded question nobody answers, so a try around it sees it); `(k (%fail-out e))` raises it there as a failed
+  answer: only finally blocks inside k run, and the first try that may catch it is outside k. Giving up on k is
+  answering it with `%fail-out` of a fresh token and catching that outside, so k's finally blocks run. With these the
+  old run matched the oracle on seeds 1-24 but one (seed 11 #88, nested handlers where an outer clause fails while an
+  inner loop is forwarding).
+
+**Phase 3 (done): a run's question is a parameter; r is a function of two.** (user, 2026-12-03)
+- `(run f)` calls `(f q)`, where `q` asks this run's question, and returns `r`. `(r done ask)` is `(done v)` if f
+  finished with v, or `(ask k args...)` if f called `(q args...)`; `(k answer)` carries on and gives the next r. There
+  are no tags to check, and no value f returns can pass for a question.
+- Each run has exactly one question, so the answering code knows which it was: for two kinds, nest two runs or say which
+  in the first argument. No `defop` and no global `ask` are needed for this.
+- A question is lexical: q belongs to its run. Asked inside an inner run it passes through untouched, and asked after
+  its run has finished it raises :unhandled ("asked outside the run that gave it").
+- How (prelude): each run takes a fresh id (`%fresh`: a counter with a random start, so a thawed paused run does not
+  collide) and `q` is `(fn [& args] (%question id args))`; the run is a `handle` of the internal op `%question` whose
+  clause answers its own id with `(fn [done ask] (apply ask k args))` and passes others outward (`%pass`). The
+  catch-all clause (`%any`, `exact`, `op_any`) is gone. Leak against rule 1: two runs of the same f are not `=`, and
+  their freezes differ, because of the id.
+- `%fail-in`/`%fail-out` make the failing answers: tags no reader can write (`#%fail in`), so a legitimate answer is never
+  mistaken for one (tested: an answer tagged `'%raise-out` comes back as itself).
+- `(apply f args)` in tail position is now a tail call (APPLY with b=1 ends the block like TCALL; compiled code leaves to
+  the interpreter there). Without it every answer through `(apply ask k args)` used stack.
+- `lib/kernel`: `answer`, `abandon`, `try*`, `with-state` (one question: `(st)` reads, `(st v)` writes), `yields`,
+  `all-results` (`(choose [])` gives up). tests/kernel.lun includes the user's game search (`winner`). `try*` and
+  `(choose [])` abandon k, so finally blocks run.
+- Not covered by a differential fuzzer any more: the effects fuzzer's run mode rewrote dynamic `handle`s, which a lexical
+  question cannot express. tests/kernel.lun is hand-written.
+- Cost, ns per step (bench/kernel.lun), built-in vs over run: op answered 10 vs 146; state 82 vs 336; raise+catch 27 vs
+  166; generator step 48 vs 343; 8 queens 9.6 ms. Rule 3 needs the compiler to answer such loops in place.
+- Also removed for having no Clojure or Scheme reader: the `&x` reader form and its errors.
 
 **Phase 2 (done): one way to repeat.** `loop` and `recur` are :syntax errors whose hint shows the idiom
 `((fn again [i acc] ... (again (+ i 1) acc2)) 0 [])`. Special forms: `quote if let fn def defmacro defop handle`.
@@ -160,13 +176,9 @@ and gives the same shape. It is a prelude macro over a catch-all handler clause 
   are analysed in other scopes. Speed: equal to the old loop (24 vs 24 ns per entry in a small inner loop, was 59 with a
   closure); bench/compare loop, sieve, map, trees within noise of main.
 - Internally the prelude keeps `%loop`/`%recur` (the compiler's loop node; `%fn-arities` uses it per arity); user code,
-  std, tools, tests, benches, aoc, fuzzers and docs were converted (a converter rewrote `(loop ...)` forms).
+  std, tools, tests, benches, aoc, fuzzers and docs were converted.
 - Fixed on the way (pre-existing on main): compiled code entered mid-function (a loop head) skipped the stack checks, so
   deep non-tail recursion inside a loop wrote past the frame stack in `tests/native`; such entries now check and raise.
-
-**Finally, as prototyped:** abandoning is explicit (answer k with a raise-out token, as above). Dropping k without
-answering runs nothing, and the refcounter never runs code. `lib/kernel` forwards with raise-in/raise-out; its handlers
-do not abandon yet.
 
 ## Revision 10 (2026-12-03, branch simple-names): names never change
 

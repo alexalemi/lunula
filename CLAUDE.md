@@ -78,7 +78,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   `((fn again [i acc] (if (< i n) (again (+ i 1) (conj acc i)) acc)) 0 [])`. A self call in tail position is a jump
   (no closure when the name is only tail-called). Inside a `defn` the name is the global (so `(def f (memoize f))` caches
   the recursion); its tail calls go through the global (a tail call, no stack, but not a jump).
-- Values never change, and names never change: no `set!`, no `&x` in-out parameters (both are :syntax errors with a hint).
+- Values never change, and names never change: no `set!` (a :syntax error with a hint).
   Rebind with `let`, carry values as arguments of a function calling itself, update with `assoc`/`update` (in place
   when unshared). Shared state is `ref`/`swap!`/`@`; global-world refs are reclaimed when dropped, but a ref reachable
   from a deep handler's continuations is a cycle: give such searches `(alone (fn [] ...))`. The prelude alone may use

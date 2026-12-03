@@ -1,54 +1,29 @@
-;; A prototype of the small kernel: handlers, try, state, generators and search written as loops over run.
-;; (run f) calls f and returns [:done v], or [:ask op args k] at the first question f asks. Calling (k answer)
-;; carries on to the next question or the end, and returns the same shape again.
+;; Handlers, try, state, generators and search written as plain functions over run.
+;; (run f) calls (f q) and returns r. (r done ask) is (done v) if f finished with v, or (ask k args...) if f asked
+;; (q args...); (k answer) carries on to the next question or the end, and gives the next r. Each run has one
+;; question, so the answering code already knows which it is: for two kinds, nest two runs, or say which in the first
+;; argument. A question asked of an outer run passes through inner runs untouched.
 
-;; Ask a question outward on behalf of a run. If nobody answers it, the error is raised where it was first asked
-;; (k resumed with #%raise-in e), so a try around the question sees it, as it would with no run in between. Any other
-;; error came from the code that answered: it goes back through k as #%raise-out e, so k's finally blocks run but its
-;; catches do not see it, and it carries on outward from the run.
-(defn %forward [op args] (try (apply op args) (catch e (tagged (if (= (get e :error) :unhandled) '%raise-in '%raise-out) e))))
+;; Answer every question with (f args...).
+(defn answer [r f] (r identity (fn [k & args] (answer (k (apply f args)) f))))
 
-;; Deep handler: clauses maps an op to (fn [args k] ...); k resumes and keeps handling. Questions no clause
-;; answers go outward unchanged.
-(defn handle* [f clauses]
-  ((fn step [r]
-     (if (= (r 0) :done) (r 1)
-       (let [c (get clauses (r 1)) k (r 3)]
-         (if c (c (r 2) (fn [v] (step (k v))))
-           (step (k (%forward (r 1) (r 2))))))))
-   (run f)))
+;; Give up on k: it carries on as if its question raised, so the finally blocks inside it run, and nothing else.
+;; Gives nil, or the next r when a finally block asks a question of its own.
+(defn abandon [k]
+  (let [t [:abandoned (%fresh)]] (try (k (%fail-out t)) (catch e (if (= e t) nil (raise e))))))
 
-;; try: raising is a question that nobody resumes.
-(defop throw [e])
-(defn try* [f on-error] (handle* f {throw (fn [[e] k] (on-error e))}))
+;; try: raising is a question nobody resumes. (try* (fn [throw] ...) (fn [e] ...))
+(defn try* [f on-error]
+  ((fn step [r] (r identity (fn [k e] (let [next (abandon k)] (if next (step next) (on-error e)))))) (run f)))
 
-;; State: the value is carried by the loop, not stored anywhere.
-(defop get-state []) (defop put-state [v])
+;; State: (st) reads it, (st v) replaces it. The value is carried by the loop, not stored anywhere. Gives [value state].
 (defn with-state [s f]
-  ((fn step [r s]
-     (if (= (r 0) :done) [(r 1) s]
-       (let [op (r 1) k (r 3)]
-         (cond (= op get-state) (step (k s) s)
-               (= op put-state) (step (k nil) ((r 2) 0))
-               :else (step (k (%forward op (r 2))) s)))))
+  ((fn step [r s] (r (fn [v] [v s]) (fn [k & new] (if (empty? new) (step (k s) s) (step (k nil) (first new))))))
    (run f) s))
 
-;; Generators: collect what f yields.
-(defop yield [x])
-(defn yields [f]
-  ((fn step [r acc]
-     (if (= (r 0) :done) acc
-       (if (= (r 1) yield) (step ((r 3) nil) (conj acc ((r 2) 0)))
-         (step ((r 3) (%forward (r 1) (r 2))) acc))))
-   (run f) []))
+;; Generators: the values f yields, in order.
+(defn yields [f] ((fn step [r acc] (r (fn [_] acc) (fn [k x] (step (k nil) (conj acc x))))) (run f) []))
 
-;; Search: choose resumes k once per option (k can be resumed more than once); fail gives up a branch.
-(defop choose [xs]) (defop fail [])
+;; Search: (choose xs) resumes once per x (k can be resumed more than once); (choose []) gives up on this branch.
 (defn all-results [f]
-  ((fn step [r]
-     (if (= (r 0) :done) [(r 1)]
-       (let [op (r 1) k (r 3)]
-         (cond (= op fail) []
-               (= op choose) (reduce (fn [acc x] (into acc (step (k x)))) [] ((r 2) 0))
-               :else (step (k (%forward op (r 2))))))))
-   (run f)))
+  ((fn step [r] (r (fn [v] [v]) (fn [k xs] (if (empty? xs) (let [next (abandon k)] (if next (step next) [])) (reduce (fn [acc x] (into acc (step (k x)))) [] xs))))) (run f)))

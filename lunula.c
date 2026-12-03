@@ -343,7 +343,7 @@ static void pr(Buf*b,V v,bool q){char t[64];DEEP();v=flat(v);
 
 // ───── Errors are values: {:error kind :message text}
 static V kw(const char*s){return (V)((u64)intern(s,strlen(s))<<3|3);}
-static V errmap(const char*f,const char*msg){static const char*t[][2]={{"no arity takes","arity"},{"names do not change","syntax"},{"one way to repeat","syntax"},{"assign its caller","syntax"},{"caller's name","syntax"},{"assign the caller","syntax"},{"prelude's own","syntax"},{"bytes","invalid"},{"cannot resume","invalid"},{"you pinned","invalid"},{"integer overflow","overflow"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not in this world","ref"},{"not a ref","type"},{"not a world","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
+static V errmap(const char*f,const char*msg){static const char*t[][2]={{"no arity takes","arity"},{"names do not change","syntax"},{"one way to repeat","syntax"},{"assign its caller","syntax"},{"cannot start with &","syntax"},{"assign the caller","syntax"},{"prelude's own","syntax"},{"bytes","invalid"},{"cannot resume","invalid"},{"you pinned","invalid"},{"integer overflow","overflow"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not in this world","ref"},{"not a ref","type"},{"not a world","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
  const char*k="invalid";for(u32 i=0;i<sizeof t/sizeof*t;i++)if(strstr(f,t[i][0])){k=t[i][1];break;}
  Map*m=mknew(0,4);m=mput(m,kw("error"),kw(k));m=mput(m,kw("message"),mkstr(msg,strlen(msg)));return PTR(m);}
 static V err_last=NIL;static void errtext(void){V v=err_val;err_val=NIL;inc(v);dec(err_last);err_last=v;if(IS(v,T_MAP)){Map*m=MAP(v);V e=mget(v,vhash(kw("error")),kw("error")),t=mget(v,vhash(kw("message")),kw("message"));(void)m;(void)e;if(t!=TOMB&&IS(t,T_STR)){snprintf(err_msg,sizeof err_msg,"%s",STR(t)->s);dec(v);return;}}
@@ -368,7 +368,6 @@ static V rd(Rd*r){DEEP();ws(r);if(r->p>=r->e)err("line %d: unexpected end of inp
  switch(c){case'(':{V v=rdseq(r,')');OBJ(v)->flag=1;return v;}case'[':return rdseq(r,']');
   case'{':{V v=rdseq(r,'}');Vec*a=VEC(v);if(a->o.n&1)err("line %d: map needs an even number of forms",r->line);
    V l=list(1,SYM("hash-map"));for(u32 i=0;i<a->o.n;i++){inc(a->d[i]);l=vpush(l,a->d[i]);}dec(v);OBJ(l)->flag=2;return l;}   // flag 2: map literal form
-  case'&':if(r->p<r->e&&(*r->p=='('||!delim(*r->p)))return list(2,SYM("inout"),rd(r));break;
   case'#':if(r->p<r->e&&*r->p=='('){if(rd_pct)err("line %d: #() cannot contain another #()",r->line);r->p++;rd_pct=1;rd_rest=false;int np=rd_pct;V b=rdseq(r,')');OBJ(b)->flag=1;np=rd_pct-1;bool rs=rd_rest;rd_pct=0;
     V ps=PTR(mkvec(0));for(int i=1;i<=np;i++){char t[8];snprintf(t,8,"%%%d",i);ps=vpush(ps,SYM(t));}if(rs)ps=vpush(vpush(ps,SYM("&")),SYM("%&"));return list(3,SYM("fn"),ps,b);}
    if(r->p<r->e&&*r->p=='{'){r->p++;V v=rdseq(r,'}');V l=list(1,SYM("hash-set"));for(u32 i=0;i<OBJ(v)->n;i++){inc(VEC(v)->d[i]);l=vpush(l,VEC(v)->d[i]);}dec(v);OBJ(l)->flag=4;return l;}   // flag 4: set literal form
@@ -453,7 +452,7 @@ static Node*strip(Node*n){Node*r=n;if(n->k==N_LET)n->a[1]=strip(n->a[1]);else if
 static Node*body(Fc*f,V x,u32 from,bool tail){u32 n=OBJ(x)->n;if(from>=n)return konst(NIL);if(n-from==1)return an(f,VEC(x)->d[from],tail);
  Node*d=node(N_DO,n-from);for(u32 i=from;i<n;i++){Node*q=an(f,VEC(x)->d[i],tail&&i+1==n);d->a[i-from]=i+1<n?strip(q):q;}return d;}
 static struct{const char*s;int op,ar;}prims[]={{"+",P_ADD,2},{"-",P_SUB,2},{"*",P_MUL,2},{"<",P_LT,2},{"<=",P_LE,2},{">",P_GT,2},{">=",P_GE,2},{"=",P_EQ,2},{"nth",P_NTH,2},{"get",P_GET,2},{"count",P_COUNT,1},{0,0,0}};
-static V s_fn,s_let,s_if,s_do,s_def,s_quote,s_loop,s_recur,s_amp,s_qq,s_uq,s_uqs,s_defmacro,s_update,s_hm,s_set,s_inout,s_alone,s_mark,s_handle,s_try,s_catch,s_finally,s_defop,s_apply;
+static V s_fn,s_let,s_if,s_do,s_def,s_quote,s_loop,s_recur,s_amp,s_qq,s_uq,s_uqs,s_defmacro,s_update,s_hm,s_set,s_alone,s_mark,s_handle,s_try,s_catch,s_finally,s_defop,s_apply;
 static V*keep;static u32 nkeep,ckeep;static V immortal(V v){if(ISPTR(v)&&OBJ(v)->rc<IMMORTAL){OBJ(v)->rc+=IMMORTAL;if(nkeep==ckeep){ckeep=ckeep?ckeep*2:256;keep=realloc(keep,ckeep*8);}keep[nkeep++]=v;}return v;}
 static i64 gsn;
 static V qqf(V x){ // `x as a form: what quasiquote expands to
@@ -487,17 +486,16 @@ static V destruct(V pat,V src,V out){ // src: owned form
 static bool patterned(Vec*b,u32 step){for(u32 i=0;i<b->o.n;i+=step)if(!ISSYM(b->d[i]))return true;return false;}
 // (head params body...) with patterns in params -> plain names plus a let around the body. Returns an owned body form list.
 static V bodylet(V x,u32 from,V binds){V l=list(2,s_let,binds);for(u32 i=from;i<OBJ(x)->n;i++){inc(VEC(x)->d[i]);l=vpush(l,VEC(x)->d[i]);}return l;}
-static bool isinout(V x){return IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->n==2&&VEC(x)->d[0]==s_inout;}
 static Node*fnform(Fc*f,V x,u32 i,V name,bool thru){Vec*v=VEC(x);if(i<v->o.n&&ISSYM(v->d[i]))name=v->d[i++];
  if(i<v->o.n&&IS(v->d[i],T_VEC)&&OBJ(v->d[i])->flag==1){ /* ([params] body...) ...: one fn that picks the arity by count (%fn-arities) */
   V cs=PTR(mkvec(0));for(u32 j=i;j<v->o.n;j++){inc(v->d[j]);cs=vpush(cs,v->d[j]);}V args[2];if(name!=NIL)inc(name);args[0]=name;args[1]=cs;
   int g=gfind(SYM("%fn-arities"));V fv=gl[g].v;in_macro++;V e=call(fv,args,2);in_macro--;immortal(e);if(!IS(e,T_VEC)||OBJ(e)->flag!=1)err("fn: bad arities");return fnform(f,e,1,name,thru);}
  if(i>=v->o.n||!IS(v->d[i],T_VEC))err("fn needs a parameter vector");Vec*ps=VEC(v->d[i]);
- bool pat=false;for(u32 j=0;j<ps->o.n;j++)if(!ISSYM(ps->d[j])&&!isinout(ps->d[j]))pat=true;
- if(pat){V np=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){V q=ps->d[j];if(ISSYM(q)||isinout(q)){inc(q);np=vpush(np,q);continue;}char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);np=vpush(np,s);bs_=destruct(q,s,bs_);}
+ bool pat=false;for(u32 j=0;j<ps->o.n;j++)if(!ISSYM(ps->d[j]))pat=true;
+ if(pat){V np=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){V q=ps->d[j];if(ISSYM(q)){inc(q);np=vpush(np,q);continue;}char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);np=vpush(np,s);bs_=destruct(q,s,bs_);}
   V y=list(3,s_fn,np,bodylet(x,i+1,bs_));Node*r=fnform(f,y,1,name,thru);immortal(y);return r;}
  Fc*g=anew(sizeof*g);g->up=f;g->self=name;g->thru=thru;g->multi=ps->o.n&&ps->d[0]==SYM("%argc");int np=0,rest=0;int*ids=anew(256*sizeof(int));
- for(u32 j=0;j<ps->o.n;j++){V s=ps->d[j];if(isinout(s))err("&%s: a parameter cannot change the caller's name. Return the new value instead",ISSYM(VEC(s)->d[1])?nm(VEC(s)->d[1]):"x");if(!ISSYM(s))err("parameter must be a symbol");if(s==s_amp){if(j+2!=ps->o.n)err("& must be followed by one name");rest=1;continue;}ids[np++]=newid(g,s);g->par[np-1]=g->sc->cell;if(np>200)err("too many parameters");}
+ for(u32 j=0;j<ps->o.n;j++){V s=ps->d[j];if(!ISSYM(s))err("parameter must be a symbol");if(s!=s_amp&&nm(s)[0]=='&')err("%s: a parameter cannot start with &. Optional arguments are [x & [y]], the rest are [x & more]",nm(s));if(s==s_amp){if(j+2!=ps->o.n)err("& must be followed by one name");rest=1;continue;}ids[np++]=newid(g,s);g->par[np-1]=g->sc->cell;if(np>200)err("too many parameters");}
  /* a named fn that calls itself: its body is a loop over its parameters, and a self call in tail position jumps */
  bool sl=false;if(name!=NIL&&!rest&&!g->multi&&np>0)for(u32 j=i+1;j<OBJ(x)->n;j++)if(mentions(VEC(x)->d[j],name))sl=true;
  Node*b;if(sl){V lb=PTR(mkvec(0));for(int j=0;j<np;j++){V q=ps->d[j];lb=vpush(vpush(lb,q),q);}V y=list(2,s_loop,lb);for(u32 j=i+1;j<OBJ(x)->n;j++){inc(VEC(x)->d[j]);y=vpush(y,VEC(x)->d[j]);}g->wantself=true;b=an(g,y,true);g->wantself=false;immortal(y);}
@@ -521,17 +519,16 @@ static Node*target(Fc*f,V s){
  for(Fc*g=f;g!=l->cell->home;g=g->up){if(!g)err("cannot assign %s",nm(s));if(g->thru)l->cell->cap=true;}
  return l;}
 static bool mentions(V x,V s){x=flat(x);if(x==s)return true;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],s))return true;return false;}
-enum{C_PLAIN,C_REST,C_ABORT,C_ANY};
+enum{C_PLAIN,C_REST,C_ABORT};
 static Node*anhandle(Fc*f,V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<3)err("handle takes an expression and clauses");int nc=n-2;if(nc>100)err("handle has too many clauses");Node*r=node(N_HANDLE,nc+1);int*tb=malloc((nc+1)*sizeof(int));tb[0]=nc;r->p=(Proto*)tb;
  int kinds[100];bool rest=false;
  for(int i=0;i<nc;i++){V c=v->d[i+2];if(!IS(c,T_VEC)||OBJ(c)->flag!=1||OBJ(c)->n<3||!ISSYM(VEC(c)->d[0])||!IS(VEC(c)->d[1],T_VEC))err("a handle clause is (op [params] answer) or (op [params] k body)");Vec*q=VEC(c);
-  if(q->d[0]==SYM("%any")){if(q->o.n<4||!ISSYM(q->d[2])||OBJ(q->d[1])->n!=2)err("an %%any clause is (%%any [op args] k body)");kinds[i]=C_ANY;rest=true;continue;}
   kinds[i]=C_PLAIN;if(q->o.n>3&&ISSYM(q->d[2])){kinds[i]=C_ABORT;for(u32 j=3;j<q->o.n;j++)if(mentions(q->d[j],q->d[2]))kinds[i]=C_REST,rest=true;}}
  f->inrest=rest;r->a[nc]=an(f,v->d[1],false);f->inrest=false;
  for(int i=0;i<nc;i++){V c=v->d[i+2];Vec*q=VEC(c);int g=gfind(q->d[0]);if(g<0||!IS(gl[g].v,T_OP))err("%s is not an op",nm(q->d[0]));
   u32 np=OBJ(q->d[1])->n;if((int)np!=((Ques*)OBJ(gl[g].v))->np)err("%s takes %d arguments, its clause names %u",nm(q->d[0]),((Ques*)OBJ(gl[g].v))->np,np);
   int kind=kinds[i];u32 from=kind==C_PLAIN?2:3;
-  V ps=q->d[1];inc(ps);if(kind==C_REST||kind==C_ANY)ps=vpush(ps,q->d[2]);V fm=list(2,s_fn,ps);for(u32 j=from;j<q->o.n;j++){inc(q->d[j]);fm=vpush(fm,q->d[j]);}
+  V ps=q->d[1];inc(ps);if(kind==C_REST)ps=vpush(ps,q->d[2]);V fm=list(2,s_fn,ps);for(u32 j=from;j<q->o.n;j++){inc(q->d[j]);fm=vpush(fm,q->d[j]);}
   r->a[i]=fnform(f,fm,1,NIL,true);immortal(fm);tb[i+1]=g|kind<<24;}
  return r;}
 static Node*antry(Fc*f,V x){Vec*v=VEC(x);u32 n=v->o.n,e=1;V h=NIL;char t[32];
@@ -568,7 +565,7 @@ static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat"
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
 static Sc*bindform(Sc*up,V sym,V form,Sc*at){for(Sc*c;ISSYM(form)&&(c=formof(at,form));){form=c->form;at=c->at;}Sc*c=anew(sizeof*c);*c=(Sc){sym,-1,up,0,form,at};return c;}
-static bool isfn(V x){for(int i=0;i<ndont;i++)if(dont[i]==x)return false;if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp||isinout(p->d[i]))return false;return true;}
+static bool isfn(V x){for(int i=0;i<ndont;i++)if(dont[i]==x)return false;if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp)return false;return true;}
 static int gcall(Fc*f,Sc*at,V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||!OBJ(x)->n||!ISSYM(VEC(x)->d[0])||VEC(x)->d[0]==s_fn||local(f,at,VEC(x)->d[0]))return -1;return gfind(VEC(x)->d[0]);}
 static int gsym(const char*s){return gfind(SYM(s));}
 static bool intact(const char*n){int g=gsym(n);return g>=0&&gl[g].src!=NIL&&!gl[g].user;}
@@ -616,14 +613,14 @@ static Node*inreduce(Fc*f,V x,Sc*at){Vec*v=VEC(x);if(v->o.n!=4||!intact("reduce"
 static int uses(V x,V s){x=flat(x);if(x==s)return 1;int n=0;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=uses(VEC(x)->d[i],s);return n;}
 static int fsize(V x){x=flat(x);int n=1;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=fsize(VEC(x)->d[i]);return n;}
 static bool copyable(V x,V name){if(!isfn(x)||OBJ(VEC(x)->d[1])->n>8||fsize(x)>80)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(!ISSYM(p->d[i]))return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],name))return false;return true;}
-static Node*inlineuser(Fc*f,V x,int g){Vec*v=VEC(x),*q=VEC(gl[g].src),*ps=VEC(q->d[1]);u32 n=ps->o.n;if(v->o.n-1!=n||f->depth>6||f->nid>100)return 0;for(u32 i=1;i<v->o.n;i++)if(isinout(v->d[i]))return 0;
+static Node*inlineuser(Fc*f,V x,int g){Vec*v=VEC(x),*q=VEC(gl[g].src),*ps=VEC(q->d[1]);u32 n=ps->o.n;if(v->o.n-1!=n||f->depth>6||f->nid>100)return 0;
  bool any=false;Sc*save=f->sc;Node*in[8]={0};int ids[8];Cell*cl[8];bool lit[8];
  for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);int u=0;for(u32 j=2;j<q->o.n;j++)u+=uses(q->d[j],ps->d[i]);lit[i]=isfn(b->form)&&u>0&&u<=2;any|=lit[i];}
  if(!any)return 0;Node*ol=f->loop;f->loop=0;for(u32 i=0;i<n;i++)if(!lit[i])in[i]=an(f,v->d[i+1],false);
  Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0};
  for(u32 i=0;i<n;i++){if(lit[i])sc=bindform(sc,ps->d[i],v->d[i+1],save);else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;cl[i]=f->sc->cell;sc=f->sc;f->sc=save;}}
  gl[g].inlined=true;f->sc=sc;f->depth++;Node*b=body(f,gl[g].src,2,false);f->depth--;f->sc=save;f->loop=ol;return chain(f,in,ids,cl,n,b);}
-static Node*inlinecall(Fc*f,V x,int g){if(gl[g].user)return inlineuser(f,x,g);Vec*v=VEC(x);V src=gl[g].src;if(src==NIL||f->depth>12||f->nid>100||!intact("reduce"))return 0;for(u32 i=1;i<v->o.n;i++)if(isinout(v->d[i]))return 0;
+static Node*inlinecall(Fc*f,V x,int g){if(gl[g].user)return inlineuser(f,x,g);Vec*v=VEC(x);V src=gl[g].src;if(src==NIL||f->depth>12||f->nid>100||!intact("reduce"))return 0;
  if(!strcmp(nm(gl[g].sym),"reduce"))return inreduce(f,x,f->sc);
  Vec*q=VEC(src),*ps=VEC(q->d[1]);u32 n=ps->o.n;if(v->o.n-1!=n)return 0;bool fnarg=false;Node*in[8]={0};int ids[8];Cell*cl[8];Sc*save=f->sc;
  for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);if(isfn(b->form)||(ISSYM(b->form)&&!local(f,b->at,b->form)&&gfind(b->form)>=0&&!gl[gfind(b->form)].macro))fnarg=true;}
@@ -700,8 +697,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==s_recur){if(!f->loop)err("recur outside loop");if(!tail)err("recur must be in tail position of its loop");if((int)n-1!=f->loop->n-1)err("recur: expected %d args, got %d",f->loop->n-1,n-1);Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
   if(h==s_set){if(!booting)err("%%set! is the prelude's own");if(n!=3)err("set! takes a place and a value");return anset(f,v->d[1],v->d[2]);}
   if(h==SYM("loop")||h==SYM("recur"))err("%s: Lunula has one way to repeat, a function that calls itself. Write ((fn again [i acc] ... (again (+ i 1) acc2)) 0 []); a call in tail position is a jump, so it uses no stack",nm(h));
-  if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, carry a changing value through loop and recur, or keep shared state in a ref (swap!, reset!)");
-  if(h==s_inout)err("&x is not Lunula: names do not change, so a function returns the new value instead");
+  if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, pass the changing value as an argument of a function that calls itself, or keep shared state in a ref (swap!, reset!)");
   if(h==s_handle){V y=hraise(x);if(y){Node*r=an(f,y,tail);dec(y);return r;}return lift(f,x,false);}
   if(h==s_try)return lift(f,x,false);
   if(h==s_alone){if(n!=2)err("alone takes one form");Node*r=node(N_ALONE,1);Node*ol=f->loop;f->loop=0;r->a[0]=an(f,v->d[1],false);f->loop=ol;return r;}
@@ -717,7 +713,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
     if((int)n-1==prims[i].ar){Node*p=node(N_PRIM,n-1);p->op=op;for(u32 j=1;j<n;j++)p->a[j-1]=an(f,v->d[j],false);return p;}break;}
    if(IS(gl[g].v,T_NATIVE)){Native*nt=(Native*)OBJ(gl[g].v);if((int)n-1<nt->lo||(nt->hi>=0&&(int)n-1>nt->hi))err("%s: wrong number of arguments (%d)",nt->name,n-1);Node*r=node(N_NAT,n-1);r->v=gl[g].v;for(u32 j=1;j<n;j++)r->a[j-1]=an(f,v->d[j],false);return r;}}
  }
- for(u32 i=0;i<n;i++)if(isinout(v->d[i]))err("&%s: a function cannot change its caller's names. Return the new value and bind it: (let [v (f v)] ...)",ISSYM(VEC(v->d[i])->d[1])?nm(VEC(v->d[i])->d[1]):"x");
+ 
  Node*c=node(N_CALL,n);c->argc=n;
  for(u32 i=0;i<n;i++)c->a[i]=an(f,v->d[i],false);
  return c;}
@@ -843,7 +839,7 @@ static void gen(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
   if(tail)emit(f,OP_RET,q,0,0,0);else emit(f,OP_MOV,dst,q,0,0);int j=tail?-1:emit(f,OP_JMP,0,0,0,0);patch(f,at);
   if(n->op){int t=push(f);gen(f,n->a[1],t,false);emit(f,OP_DROP,t,0,0,0);emit(f,OP_RERAISE,e,0,0,0);}else{if(n->dropv)emit(f,OP_DROP,e,0,0,0);gen(f,n->a[1],dst,tail);}
   if(j>=0)patch(f,j);f->top=sv;return;}
- case N_APPLY:{int b=f->top;gargs(f,n->a,n->n);emit(f,OP_APPLY,b,0,n->n-1,0);emit(f,OP_MOV,dst,b,0,0);break;}
+ case N_APPLY:{int b=f->top;gargs(f,n->a,n->n);emit(f,OP_APPLY,b,tail,n->n-1,0);if(tail){f->top=sv;return;}emit(f,OP_MOV,dst,b,0,0);break;} /* b=1: a tail call */
  case N_UPDATE:{ // m k f args... : m and k sit below the call; the child is moved out, f runs, result is put back
   int b=f->top;int m=push(f),k=push(f);int cb=push(f);int nc=push(f);int x=n->n-3;for(int i=0;i<x;i++)push(f);
   int at[256];at[0]=m;at[1]=k;at[2]=cb;for(int i=0;i<x;i++)at[3+i]=nc+1+i;
@@ -878,7 +874,7 @@ static const u8*digest(Proto*p){if(p->dig)return p->dig;Buf b={0};bput(&b,"lunul
  free(at);u8*d=malloc(32);sha256((const u8*)b.s,b.n,d);free(b.s);return p->dig=d;}
 // Will code from here on read the function's own captures?
 static u8*need0(Proto*p){if(p->need0)return p->need0;u8*n=calloc(p->ncode+1,1);for(bool ch=true;ch;){ch=false;for(int i=p->ncode-1;i>=0;i--){const Ins*q=p->code+i;u8 x=q->op==OP_CAP;
-  bool end=q->op==OP_RET||q->op==OP_TCALL||q->op==OP_TCALLG||q->op==OP_RERAISE||q->op==OP_HALT;if(q->op==OP_JMP)x|=n[i+q->k];else if(!end||(i&&p->code[i-1].op>=OP_JNLTI&&p->code[i-1].op<=OP_JNEQI)){x|=n[i+1];if(q->op==OP_JF||(q->op>=OP_JNLT&&q->op<=OP_JNEQI)||q->op==OP_PUSHT)x|=n[i+q->k];if((q->op>=OP_JNLTI&&q->op<=OP_JNEQI)||q->op==OP_PUSHT)x|=n[i+2];}
+  bool end=q->op==OP_RET||q->op==OP_TCALL||q->op==OP_TCALLG||(q->op==OP_APPLY&&q->b)||q->op==OP_RERAISE||q->op==OP_HALT;if(q->op==OP_JMP)x|=n[i+q->k];else if(!end||(i&&p->code[i-1].op>=OP_JNLTI&&p->code[i-1].op<=OP_JNEQI)){x|=n[i+1];if(q->op==OP_JF||(q->op>=OP_JNLT&&q->op<=OP_JNEQI)||q->op==OP_PUSHT)x|=n[i+q->k];if((q->op>=OP_JNLTI&&q->op<=OP_JNEQI)||q->op==OP_PUSHT)x|=n[i+2];}
   if(x!=n[i]){n[i]=x;ch=true;}}}return p->need0=n;}
 static bool spent(const Frame*x){Proto*p=(Proto*)(uintptr_t)((V*)x->p)[-1];return !need0(p)[x->ip-p->code];}
 // Which registers hold a reference before each instruction. Derived from the code when first needed; unwinding,
@@ -897,7 +893,7 @@ static Set*owned(Proto*p){if(p->own)return p->own;Set*S=calloc(p->ncode,sizeof(S
   case OP_ADDI:case OP_NTHI:if(c)TAKES(b);GIVES(a);break;case OP_COUNT:if(q->k)TAKES(b);GIVES(a);break;
   case OP_JNLT:case OP_JNLE:case OP_JNEQ:if(c&1)TAKES(a);if(c&2)TAKES(b);nx[1]=i+q->k;break;
   case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:if(b&1)TAKES(a);nx[0]=i+2;nx[1]=i+q->k;break;
-  case OP_CALL:case OP_APPLY:for(int j=0;j<=c;j++)TAKES(a+j);GIVES(a);break;
+  case OP_CALL:case OP_APPLY:for(int j=0;j<=c;j++)TAKES(a+j);if(q->op==OP_APPLY&&q->b)nx[0]=-1;else GIVES(a);break;
   case OP_CALLG:case OP_ASK:for(int j=1;j<=c;j++)TAKES(a+j);GIVES(a);break;
   case OP_TCALL:case OP_TCALLG:for(int j=q->op==OP_TCALLG;j<=c;j++)TAKES(a+j);nx[0]=-1;break;
   case OP_RET:TAKES(a);nx[0]=-1;break;case OP_RERAISE:TAKES(a);TAKES(a+1);nx[0]=-1;break;case OP_UNM:case OP_ARET:case OP_ABR:nx[0]=-1;break;case OP_HALT:nx[0]=-1;break;
@@ -906,7 +902,7 @@ static Set*owned(Proto*p){if(p->own)return p->own;Set*S=calloc(p->ncode,sizeof(S
   case OP_RCELL:TAKES(b);GIVES(a);break;case OP_RPUT:TAKES(b);break;
   case OP_PUSHT:{Set*H=(Set*)(uintptr_t)p->k[q[1].k];for(int j=0;j<4;j++)h.w[j]=s.w[j]&H->w[j];for(int j=0;j<4;j++)if(H->w[j]&~s.w[j])badown(p,i,"catch needs an empty register");add(&h,0);add(&h,a);if(b)add(&h,a+1);nx[0]=i+2;nx[1]=i+q->k;break;}
   default:break;}
-  if((q->op==OP_RET||q->op==OP_TCALL||q->op==OP_TCALLG||q->op==OP_RERAISE)){Set z=s;del(&z,0);if(z.w[0]|z.w[1]|z.w[2]|z.w[3])badown(p,i,"reference left at exit");}
+  if((q->op==OP_RET||q->op==OP_TCALL||q->op==OP_TCALLG||q->op==OP_RERAISE||(q->op==OP_APPLY&&q->b))){Set z=s;del(&z,0);if(z.w[0]|z.w[1]|z.w[2]|z.w[3])badown(p,i,"reference left at exit");}
   for(int j=0;j<2;j++)if(nx[j]>=0){Set*t=q->op==OP_PUSHT&&j?&h:&s;if(!seen[nx[j]]){seen[nx[j]]=true;S[nx[j]]=*t;wk[nw++]=nx[j];}else if(memcmp(&S[nx[j]],t,sizeof(Set)))badown(p,nx[j],"paths disagree");}}
  free(seen);free(wk);return p->own=S;}
 static void conv(Fc*f,Node*n){if(!n)return;if(n->k==N_CAP&&n->id>=0&&n->cell&&n->cell->set&&n->cell->home==f){n->k=N_LOCAL;n->id=n->cell->vid;}for(int i=0;i<n->n;i++)conv(f,n->a[i]);}
@@ -977,15 +973,16 @@ static i64 countv(V v){if(v==NIL)return 0;if(ISV(v)||ISM(v)||IS(v,T_STR))return 
 static void arity(Proto*p,int n){err("%s: expected %d%s arguments, got %d",p->name==NIL?"fn":nm(p->name),p->npar,p->rest?"+":"",n);}
 static inline V ncall(Native*t,V*a,int n){if(!(t->fl&1))for(int i=0;i<n;i++)if(UN(ISPTR(a[i])&&OBJ(a[i])->type>=T_OVEC))a[i]=flatown(a[i]);return t->f(a,n);}
 #define SPECIAL ((Proto*)1)
-static int op_arith,op_branch,op_any,sp_n;static V s_raisein,s_raiseout; /* op_any: a clause (%any [op args] k ...) answers every op but arith and branch; run is built on it */static V sy_add,sy_sub,sy_mul,sy_lt,sy_le,sy_eq;
+static int op_arith,op_branch,sp_n;static V s_raisein,s_raiseout,s_question; /* tags no reader can write: an answer to k that fails (%fail-in, %fail-out) */ static V sy_add,sy_sub,sy_mul,sy_lt,sy_le,sy_eq;
 static bool isnum(V v){return ISINT(v)||ISFLO(v);}
 static V pend;static i64 pend_floor,last_floor;static bool pend_set; // an abandoned computation unwinding through a host function
 static V*tk,*tka; // tk: place a value was moved out of for the native about to run; put back if it raises
 static u32 hids; // each handle a fresh id in its frame's aux; a continuation's copies keep it, as the handler they copy
 static V*xq;static int xn; // arguments apply has spread past the registers its code describes
 static int sp_h,sp_j;static V sp_f;
-static bool walled,exact; /* exact: a probe for a real handler of id, which a catch-all does not count as */
-static bool findop(int id){walled=false;for(u32 i=mtop;i;){Frame*t=&frs[i-1];if(UN(t->ip->op==OP_PUSHA)){walled=true;return false;}if(t->ip->op==OP_PUSHH){int*tb=(int*)(uintptr_t)((V*)t->p)[t->ip->k];for(int j=1;j<=tb[0];j++){int g=tb[j]&0xffffff;if(g==id||(g==op_any&&!exact&&id!=op_arith&&id!=op_branch&&t>run_base)){sp_h=i-1;sp_j=j-1;return true;}}}i=t->ip->op==OP_UNM?frs[t->aux].prev:t->prev;}return false;}
+static bool walled;
+static const char*qn(Ques*o){return o->sym==s_question?"a run's question":nm(o->sym);}
+static bool findop(int id){walled=false;for(u32 i=mtop;i;){Frame*t=&frs[i-1];if(UN(t->ip->op==OP_PUSHA)){walled=true;return false;}if(t->ip->op==OP_PUSHH){int*tb=(int*)(uintptr_t)((V*)t->p)[t->ip->k];for(int j=1;j<=tb[0];j++){int g=tb[j]&0xffffff;if(g==id){sp_h=i-1;sp_j=j-1;return true;}}}i=t->ip->op==OP_UNM?frs[t->aux].prev:t->prev;}return false;}
 // A plain answer pushes one frame that is both a return address and a marker hiding the handlers above its own.
 static Ins unm_code[2]={{OP_CALL,0,0,0,0},{OP_UNM,0,0,0,0}};static Proto unm_proto={unm_code,0,1,0,0,0,2,0,NIL,NIL,0,0,0,0,0,0};static V unm_k[2];
 static u32 epoch; // counts changes of globals: a cache filled before the last one is empty
@@ -1007,9 +1004,9 @@ static bool odde(V a,V b){return UN(IS(a,T_EXPR)||IS(b,T_EXPR))&&findop(op_arith
 NI static Proto*enter_slow(V*r,int n,V f){
  if(IS(f,T_NATIVE)){Native*t=(Native*)OBJ(f);if(n<t->lo||(t->hi>=0&&n>t->hi))err("%s: wrong number of arguments (%d)",t->name,n);if(UN(wants(t,r+1,n))){Vec*x=mkvec(n);memcpy(x->d,r+1,8ull*n);r[1]=SYM(t->name);r[2]=PTR(x);for(int i=3;i<=n;i++)r[i]=NIL;xn=0;sp_f=gl[op_arith].v;inc(sp_f);sp_n=2;return SPECIAL;}
   r[0]=ncall(t,r+1,n);OBJ(f)->rc--;return 0;}
- if(IS(f,T_OP)){Ques*o=(Ques*)OBJ(f);if(n!=o->np)err("%s: expected %d arguments, got %d",nm(o->sym),o->np,n);sp_f=f;if(findop((int)o->o.n))return SPECIAL;
-  if(walled)err("no handler for %s: it was asked by code run alone",nm(o->sym));if(in_macro)err("no handler for %s: compile time has no host",nm(o->sym));if(o->uhost){V x=o->uhost(o->ud,r+1,n);if(UN(pend_set)){pend_set=false;dec(x);throwx(pend,pend_floor,true);}for(int i=1;i<=n;i++)dec(r[i]);r[0]=x;OBJ(f)->rc--;return 0;}
-  if(!o->host)err("no handler for %s",nm(o->sym));r[0]=o->host(r+1,n);OBJ(f)->rc--;return 0;}
+ if(IS(f,T_OP)){Ques*o=(Ques*)OBJ(f);if(n!=o->np)err("%s: expected %d arguments, got %d",qn(o),o->np,n);sp_f=f;if(findop((int)o->o.n))return SPECIAL;
+  if(walled)err("no handler for %s: it was asked by code run alone",qn(o));if(in_macro)err("no handler for %s: compile time has no host",qn(o));if(o->uhost){V x=o->uhost(o->ud,r+1,n);if(UN(pend_set)){pend_set=false;dec(x);throwx(pend,pend_floor,true);}for(int i=1;i<=n;i++)dec(r[i]);r[0]=x;OBJ(f)->rc--;return 0;}
+  if(!o->host){if(o->sym==s_question)err("no handler for this question: it was asked outside the run that gave it (that run has finished)");err("no handler for %s",qn(o));}r[0]=o->host(r+1,n);OBJ(f)->rc--;return 0;}
  if(IS(f,T_CONT)){if(n!=1)err("the rest: expected 1 arguments, got %d",n);sp_f=f;return SPECIAL;}
  if(ISV(f)){if(n!=1)err("vector call: expected 1 arguments, got %d",n);V x=nthv(f,r[1]);dec(f);r[0]=x;return 0;}
  if(ISKW(f)){if(n<1||n>2)err("keyword call takes 1 or 2 arguments");V d=n==2?r[2]:NIL;V x=getv(r[1],f,d);dec(r[1]);dec(d);r[0]=x;return 0;}
@@ -1052,10 +1049,9 @@ NI static void perform(V*q,int n,bool tail){if(sp_n){n=sp_n;sp_n=0;}V f=sp_f;Fra
      only finally blocks inside k run, and the first try that may catch it is outside k (as an error from a plain clause) */
   return;}
  Frame*t=&frs[sp_h];V cl=MR(t)[t->ip->a+sp_j];int kind=((int*)(uintptr_t)((V*)t->p)[t->ip->k])[sp_j+1]>>24;Proto*p=FN(cl)->p;
- if(kind==C_ANY){Vec*x=mkvec(n);for(int i=1;i<=n;i++){x->d[i-1]=q[i];q[i]=NIL;}q[1]=f;q[2]=PTR(x);inc(f);n=2;}
- if(p->sig!=n+(kind==C_REST||kind==C_ANY))err("%s: handler clause expected %d arguments, got %d",nm(((Ques*)OBJ(f))->sym),p->npar,n);
+ if(p->sig!=n+(kind==C_REST))err("%s: handler clause expected %d arguments, got %d",qn((Ques*)OBJ(f)),p->npar,n);
  if(kind==C_ABORT){V x=PTR(mkvec(n+1));VEC(x)->d[0]=INT(sp_j);for(int i=1;i<=n;i++){VEC(x)->d[i]=q[i];q[i]=NIL;}OBJ(f)->rc--;q[0]=NIL;throwx(x,sp_h,true);}
- if(kind==C_REST&&t<=run_base)err("%s: cannot pause across a call from the host",nm(((Ques*)OBJ(f))->sym));
+ if(kind==C_REST&&t<=run_base)err("%s: cannot pause across a call from the host",qn((Ques*)OBJ(f)));
  OBJ(f)->rc--;
  if(tail){dec(r[0]);memmove(r+1,q+1,8ull*n);q=r;}else{*fs++=(Frame){cur.ip+1,r,(Proto*)cur.K,0,0};}
  if(kind==C_PLAIN){*fs=(Frame){unm_code+1,(V*)((uintptr_t)q|1),(Proto*)(unm_k+1),mtop,(u32)sp_h};mtop=(u32)(fs-frs)+1;fs++;
@@ -1170,6 +1166,8 @@ O(ABR){V v=r[0];if(UN(IS(v,T_EXPR))){SV;r[0]=NIL;if(!findop(op_branch)){r[0]=v;e
  bool t=!FALSY(v);dec(v);fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;{const Ins*j=ip[-1].op==OP_HALT?ip-2:ip-1;if(j->op>=OP_JNLT&&j->op<=OP_JNEQ)t^=j->c>>2;else if(j->op>=OP_JNLTI&&j->op<=OP_JNEQI)t^=j->b>>2;if(!t)ip=j+j->k;}}NEXT;END
 O(RERAISE){V v=A;i64 e=IVAL(r[ip->a+1]);A=NIL;SV;if(e&1)throwx(v,hfind((u32)(e>>1),v),true);i64 rel=e>>1;throwx(v,rel?(fs-frs)-rel:NOFLOOR,false);}NEXT;END
 O(APPLY){V*q=r+ip->a;int n=ip->c;SV;V x=q[n]=flatown(q[n]);if(x!=NIL&&!IS(x,T_VEC))err("apply: last argument must be a vector");int m=x==NIL?0:(int)OBJ(x)->n;if(UN(q+n+m+1200>stk_end))err("stack overflow");for(int i=0;i<m;i++){V y=VEC(x)->d[i];inc(y);q[n+i]=y;}if(!m)q[n]=NIL;dec(x);xq=q+n+1;xn=m-1;n+=m-1;V f=q[0];
+ if(ip->b){Proto*p;if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);xn=0;if(UN(p==SPECIAL)){perform(q,n,true);LD;NEXT;}if(!p){dec(r[0]);V v=q[0];fs--;r[0]=v;ip=fs->ip;r=fs->r;K=(V*)fs->p;NEXT;}n=p->npar+p->rest;}else p=FN(f)->p;
+  xn=0;CHECK(p,r);if(!p->ncap)OBJ(f)->rc--;dec(r[0]);r[0]=p->ncap?f:0;for(int i=1;i<=n;i++)r[i]=q[i];K=p->k;ip=p->code;NEXT;} /* a tail apply: as TCALL */
  Proto*p;if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);if(!p){xn=0;ip++;NEXT;}if(UN(p==SPECIAL)){perform(q,n,false);xn=0;LD;NEXT;}}else p=FN(f)->p;
  CHECK(p,q);xn=0;if(!p->ncap){OBJ(f)->rc--;q[0]=0;}fs->ip=ip+1;fs->r=r;fs->p=(Proto*)K;fs++;r=q;K=p->k;ip=p->code;}NEXT;END
 O(ENTER){V(*e)(V*,Frame*,V*,int)=((Proto*)(uintptr_t)K[-1])->nat;if(e){V v=e(r,fs,K,ip->k);if(v==GONE){LD;NEXT;}r[0]=v;fs--;ip=fs->ip;V*q=fs->r;K=(V*)fs->p;r=q;NEXT;}}ip++;NEXT;END
@@ -1374,6 +1372,8 @@ static V pegrun(V*a,int n_,bool find){if(!IS(a[1],T_STR))err("peg: takes a patte
  for(;st<=L;st++){i64 e=pm(&P,a[0],st);if(e>=0){Vec*v=mkvec(0);r=PTR(v);if(find)r=vpush(r,INT(st));r=vpush(r,INT(e));bool l=false;for(u32 i=0;i<P.n&&!l;i++)l=later(P.c[i]);r=vpush(r,pgrab(&P,0));r=vpush(r,BOOL(l));break;}pback(&P,0,0);if(!find)break;}
  pfree(&P);for(int i=0;i<n_;i++)dec(a[i]);return r;}
 NAT(f_peg){return pegrun(a,n_,false);}NAT(f_pegfind){return pegrun(a,n_,true);}
+NAT(f_failin){ND;return mktag(s_raisein,a[0]);}NAT(f_failout){ND;return mktag(s_raiseout,a[0]);}
+NAT(f_fresh){ND;(void)a;static u64 c;if(!c){c=((u64)time(0)*2654435761u^(u64)(uintptr_t)&c)&0xffffffffffffull;c|=1;}return INT((i64)(++c&0xfffffffffffffull));} /* a run's own name: only compared, never shown; random start so a thawed run does not collide */
 NAT(f_tagged){ND;if(!ISSYM(a[0]))err("tagged: the tag should be a symbol");return mktag(a[0],a[1]);}NAT(f_tagof){ND;V v=a[0],t=IS(v,T_TAGD)?CACHE(v)->f:NIL;dec(v);return t;}NAT(f_untag){ND;V v=a[0];if(!IS(v,T_TAGD))err("untag: not tagged");V x=CACHE(v)->v;inc(x);dec(v);return x;}
 NAT(f_digest){ND;Buf b={0};if(!vcanon(&b,a[0],0)){free(b.s);err("digest: a paused program has no lasting identity");}u8 d[32];sha256((u8*)b.s,b.n,d);free(b.s);char t[65];for(int i=0;i<32;i++)snprintf(t+2*i,3,"%02x",d[i]);dec(a[0]);return mkstr(t,64);}
 NAT(f_native);NAT(f_cload);NAT(f_islater){ND;bool b=IS(a[0],T_EXPR)&&OBJ(a[0])->n==77;dec(a[0]);return BOOL(b);}
@@ -1396,7 +1396,7 @@ static V refkey(V r,V w,const char*who){V x=NIL;if(!IS(r,T_TAGD)||CACHE(r)->f!=s
 static V wget(V w,V r){V k=refkey(r,w,"deref");V x=mget(VEC(CACHE(w)->v)->d[2],vhash(k),k);if(x==TOMB)err("deref: this ref is not in this world");inc(x);return x;}
 static V wset(V w,V r,V v){V k=refkey(r,w,"reset!");i64 st,n;V c=wopen(w,&st,&n);return mkworld(st,n,mset(c,k,v));}
 static V wnew(V w,V v,V*ref){i64 st,n;V c=wopen(w,&st,&n);Vec*q=mkvec(2);q->d[0]=INT(st);q->d[1]=INT(n);*ref=mktag(s_ref,PTR(q));return mkworld(st,n+1,mset(c,INT(n),v));}
-NAT(f_wglobal){ND;(void)a;if(op_wget<0||in_macro)return TRUE;exact=true;bool h=findop(op_wget);exact=false;if(h)return FALSE;if(walled)err("no handler for refs: code run alone has no world here");return TRUE;}
+NAT(f_wglobal){ND;(void)a;if(op_wget<0||in_macro)return TRUE;if(findop(op_wget))return FALSE;if(walled)err("no handler for refs: code run alone has no world here");return TRUE;}
 NAT(f_wget){ND;V x=wget(a[0],a[1]);dec(a[0]);dec(a[1]);return x;}
 NAT(f_wset){ND;V w=wset(a[0],a[1],a[2]);dec(a[1]);return w;}
 NAT(f_wnew){ND;V r,w=wnew(a[0],a[1],&r);Vec*v=mkvec(2);v->d[0]=w;v->d[1]=r;return PTR(v);}
@@ -1689,13 +1689,12 @@ NAT(f_mkop){ND;if(!ISSYM(a[0])||!ISINT(a[1]))err("restore-image: damaged image")
 NAT(f_setglobal){ND;impure("restore-image");if(!ISSYM(a[0]))err("restore-image: damaged image");int g=gslot(a[0]);if(gl[g].closed)err("%s cannot be redefined",nm(a[0]));V old=gl[g].v;gl[g].v=a[2];gl[g].macro=a[1]==TRUE;gl[g].src=NIL;gl[g].user=false;if(old&&old!=HOLE)dec(old);epoch++;return NIL;}
 NAT(f_freeze){ND;V s=freeze(a[0]);dec(a[0]);return s;}
 NAT(f_thaw){ND;if(!IS(a[0],T_STR))err("thaw: takes a string that freeze made");V v=thaw((const u8*)STR(a[0])->s,OBJ(a[0])->n);dec(a[0]);return v;}
-static const struct{const char*s;Nat f;int lo,hi;}nats[]={{"conj",f_conj,1,-1},{"assoc",f_assoc,3,-1},{"dissoc",f_dissoc,2,-1},{"hash-map",f_hashmap,0,-1},{"hash-set",f_hashset,0,-1},{"set?",f_isset,1,1},{"get",f_get,2,3},{"nth",f_nth,2,3},{"count",f_count,1,1},{"contains?",f_contains,2,2},{"pop",f_pop,1,1},{"slice",f_slice,2,3},{"concat",f_concat,0,-1},{"%concat-list",f_concatl,0,-1},{"list",f_list,0,-1},{"vector",f_vector,0,-1},{"keys",f_keys,1,1},{"vals",f_vals,1,1},{"entries",f_entries,1,1},{"str",f_str,0,-1},{"pr-str",f_prstr,1,1},{"%line",f_line,1,1},{"+",f_add,0,-1},{"-",f_sub,1,-1},{"*",f_mul,0,-1},{"<",f_lt,1,-1},{"<=",f_le,1,-1},{">",f_gt,1,-1},{">=",f_ge,1,-1},{"=",f_eq,1,-1},{"/",f_div,2,2},{"quot",f_quot,2,2},{"rem",f_rem,2,2},{"mod",f_mod,2,2},{"sqrt",f_sqrt,1,1},{"floor",f_floor,1,1},{"ceil",f_ceil,1,1},{"round",f_round,1,1},{"int",f_int,1,1},{"double",f_double,1,1},{"pow",f_pow,2,2},{"exp",f_exp,1,1},{"log",f_log,1,1},{"sin",f_sin,1,1},{"cos",f_cos,1,1},{"tan",f_tan,1,1},{"atan",f_atan,1,1},{"atan2",f_atan2,2,2},{"not",f_not,1,1},{"compare",f_cmp,2,2},{"hash",f_hash,1,1},{"gensym",f_gensym,0,0},{"symbol",f_symbol,1,1},{"keyword",f_keyword,1,1},{"name",f_name,1,1},{"type",f_type,1,1},{"raise",f_raise,1,1},{"%copies",f_copies,0,0},{"%live",f_live,0,0},{"%refs",f_refs,1,1},{"%clock",f_clock,0,0},{"peek",f_peek,1,1},{"%sort",f_sort,1,1},{"split",f_split,2,2},{"subs",f_subs,2,3},{"ord",f_ord,1,1},{"parse-int",f_pint,1,1},{"vector?",f_isvec,1,1},{"map?",f_ismap,1,1},{"owned",f_owned,1,1},{"%wglobal?",f_wglobal,0,0},{"%wget",f_wget,2,2},{"%wset",f_wset,3,3},{"%wnew",f_wnew,2,2},{"%gget",f_gget,1,1},{"%gset",f_gset,2,2},{"%gnew",f_gnew,1,1},{"%gsnap",f_gsnap,0,0},{"%gput",f_gput,1,1},{"%wcheck",f_wcheck,1,1},{"empty-world",f_emptyworld,0,0},{"%gswap",f_gswap,3,3},{"%native?",f_isnative,1,1},{"%here",f_here,0,1},{"%set-doc",f_setdoc,2,2},{"str/upper-case",f_upper,1,1},{"str/lower-case",f_lower,1,1},{"str/trim",f_trim,1,1},{"str/triml",f_triml,1,1},{"str/trimr",f_trimr,1,1},{"str/index-of",f_indexof,2,3},{"str/last-index-of",f_lastindexof,2,3},{"str/includes?",f_includes,2,2},{"str/starts-with?",f_startswith,2,2},{"str/ends-with?",f_endswith,2,2},{"%str-replace",f_sreplace,3,3},{"str/join",f_join,1,2},{"char",f_char,1,1},{"byte",f_byte,1,1},{"format",f_format,1,-1},{"%out-begin",f_outbegin,0,0},{"%out-end",f_outend,0,0},{"read-forms",f_readforms,1,1},{"read-string",f_readstr,1,1},{"%import",f_import,3,3},{"%judged",f_judged,3,3},{"%doc-of",f_docof,1,1},{"%macro-of",f_macroof,1,1},{"%qq",f_qq,1,1},{"%try-form",f_trym,1,1},{"freeze",f_freeze,1,1},{"thaw",f_thaw,1,1},{"%user-globals",f_uglobals,0,0},{"%user-ops",f_uops,0,0},{"%mkop",f_mkop,2,2},{"%set-global",f_setglobal,3,3},{"%wswap",f_wswap,4,4},{"min",f_min,1,-1},{"max",f_max,1,-1},{"bit-and",f_band,2,2},{"bit-or",f_bor,2,2},{"bit-xor",f_bxor,2,2},{"bit-shift-right",f_shr,2,2},{"%shares",f_shares,0,0},{"unknown",f_expr,1,1},{"%peg",f_peg,2,3},{"%peg-find",f_pegfind,2,3},{"%later?",f_islater,1,1},{"tagged",f_tagged,2,2},{"tag",f_tagof,1,1},{"digest",f_digest,1,1},{"native",f_native,1,1},{"%cload",f_cload,2,2},{"untag",f_untag,1,1},{"unknown-form",f_exprform,1,1},{"unknown?",f_isexpr,1,1},{"%lazy",f_lazy,1,1},{"%memo",f_memo,1,1},{"lazy?",f_islazy,1,1},{"%cfn",f_cfn,1,1},{"%chas",f_chas,1,2},{"%cget",f_cget,1,2},{"%crefs",f_crefs,1,1},{"%cput",f_cput,3,4},{"eval",f_eval,1,1},{0,0,0,0}};
+static const struct{const char*s;Nat f;int lo,hi;}nats[]={{"conj",f_conj,1,-1},{"assoc",f_assoc,3,-1},{"dissoc",f_dissoc,2,-1},{"hash-map",f_hashmap,0,-1},{"hash-set",f_hashset,0,-1},{"set?",f_isset,1,1},{"get",f_get,2,3},{"nth",f_nth,2,3},{"count",f_count,1,1},{"contains?",f_contains,2,2},{"pop",f_pop,1,1},{"slice",f_slice,2,3},{"concat",f_concat,0,-1},{"%concat-list",f_concatl,0,-1},{"list",f_list,0,-1},{"vector",f_vector,0,-1},{"keys",f_keys,1,1},{"vals",f_vals,1,1},{"entries",f_entries,1,1},{"str",f_str,0,-1},{"pr-str",f_prstr,1,1},{"%line",f_line,1,1},{"+",f_add,0,-1},{"-",f_sub,1,-1},{"*",f_mul,0,-1},{"<",f_lt,1,-1},{"<=",f_le,1,-1},{">",f_gt,1,-1},{">=",f_ge,1,-1},{"=",f_eq,1,-1},{"/",f_div,2,2},{"quot",f_quot,2,2},{"rem",f_rem,2,2},{"mod",f_mod,2,2},{"sqrt",f_sqrt,1,1},{"floor",f_floor,1,1},{"ceil",f_ceil,1,1},{"round",f_round,1,1},{"int",f_int,1,1},{"double",f_double,1,1},{"pow",f_pow,2,2},{"exp",f_exp,1,1},{"log",f_log,1,1},{"sin",f_sin,1,1},{"cos",f_cos,1,1},{"tan",f_tan,1,1},{"atan",f_atan,1,1},{"atan2",f_atan2,2,2},{"not",f_not,1,1},{"compare",f_cmp,2,2},{"hash",f_hash,1,1},{"gensym",f_gensym,0,0},{"symbol",f_symbol,1,1},{"keyword",f_keyword,1,1},{"name",f_name,1,1},{"type",f_type,1,1},{"raise",f_raise,1,1},{"%copies",f_copies,0,0},{"%live",f_live,0,0},{"%refs",f_refs,1,1},{"%clock",f_clock,0,0},{"peek",f_peek,1,1},{"%sort",f_sort,1,1},{"split",f_split,2,2},{"subs",f_subs,2,3},{"ord",f_ord,1,1},{"parse-int",f_pint,1,1},{"vector?",f_isvec,1,1},{"map?",f_ismap,1,1},{"owned",f_owned,1,1},{"%wglobal?",f_wglobal,0,0},{"%wget",f_wget,2,2},{"%wset",f_wset,3,3},{"%wnew",f_wnew,2,2},{"%gget",f_gget,1,1},{"%gset",f_gset,2,2},{"%gnew",f_gnew,1,1},{"%gsnap",f_gsnap,0,0},{"%gput",f_gput,1,1},{"%wcheck",f_wcheck,1,1},{"empty-world",f_emptyworld,0,0},{"%gswap",f_gswap,3,3},{"%native?",f_isnative,1,1},{"%here",f_here,0,1},{"%set-doc",f_setdoc,2,2},{"str/upper-case",f_upper,1,1},{"str/lower-case",f_lower,1,1},{"str/trim",f_trim,1,1},{"str/triml",f_triml,1,1},{"str/trimr",f_trimr,1,1},{"str/index-of",f_indexof,2,3},{"str/last-index-of",f_lastindexof,2,3},{"str/includes?",f_includes,2,2},{"str/starts-with?",f_startswith,2,2},{"str/ends-with?",f_endswith,2,2},{"%str-replace",f_sreplace,3,3},{"str/join",f_join,1,2},{"char",f_char,1,1},{"byte",f_byte,1,1},{"format",f_format,1,-1},{"%out-begin",f_outbegin,0,0},{"%out-end",f_outend,0,0},{"read-forms",f_readforms,1,1},{"read-string",f_readstr,1,1},{"%import",f_import,3,3},{"%judged",f_judged,3,3},{"%doc-of",f_docof,1,1},{"%macro-of",f_macroof,1,1},{"%qq",f_qq,1,1},{"%try-form",f_trym,1,1},{"freeze",f_freeze,1,1},{"thaw",f_thaw,1,1},{"%user-globals",f_uglobals,0,0},{"%user-ops",f_uops,0,0},{"%mkop",f_mkop,2,2},{"%set-global",f_setglobal,3,3},{"%wswap",f_wswap,4,4},{"min",f_min,1,-1},{"max",f_max,1,-1},{"bit-and",f_band,2,2},{"bit-or",f_bor,2,2},{"bit-xor",f_bxor,2,2},{"bit-shift-right",f_shr,2,2},{"%shares",f_shares,0,0},{"unknown",f_expr,1,1},{"%peg",f_peg,2,3},{"%peg-find",f_pegfind,2,3},{"%later?",f_islater,1,1},{"%fresh",f_fresh,0,0},{"%fail-in",f_failin,1,1},{"%fail-out",f_failout,1,1},{"tagged",f_tagged,2,2},{"tag",f_tagof,1,1},{"digest",f_digest,1,1},{"native",f_native,1,1},{"%cload",f_cload,2,2},{"untag",f_untag,1,1},{"unknown-form",f_exprform,1,1},{"unknown?",f_isexpr,1,1},{"%lazy",f_lazy,1,1},{"%memo",f_memo,1,1},{"lazy?",f_islazy,1,1},{"%cfn",f_cfn,1,1},{"%chas",f_chas,1,2},{"%cget",f_cget,1,2},{"%crefs",f_crefs,1,1},{"%cput",f_cput,3,4},{"eval",f_eval,1,1},{0,0,0,0}};
 
 // ───── Prelude
 static const char prelude[]=
 "(defmacro quasiquote [x] (%qq x)) (defmacro do [& body] (%concat-list (quote (let [])) body)) (defmacro try [& forms] (%try-form forms))\n"
 "(defmacro defn [name & more] (let [d (get more 0) b (if (= (type d) :string) (slice more 1) more) f (if (= (type (get b 0)) :list) `(fn ~name ~@b) `(fn ~@b))] (if (= (type d) :string) `(do (def ~name ~f) (%set-doc (quote ~name) ~d)) `(def ~name ~f))))\n"
-"(defmacro run [f] `(handle [:done (~f)] (%any [op# args#] k# [:ask op# args# k#])))\n"
 "(defmacro while [c & body] `(%loop [] (if ~c (do ~@body (%recur)) nil)))\n"
 "(defmacro when [c & body] `(if ~c (do ~@body)))\n"
 "(defn first [v] (get v 0)) (defn rest [v] (if (= 0 (count v)) v (slice v 1)))\n"
@@ -1849,6 +1848,12 @@ static const char prelude[]=
 "(defn shuffle [c] (let [v (vec c)] (%loop [i (- (count v) 1) v v] (if (< i 1) v (let [j (rand-int (+ i 1)) x (nth v i)] (%recur (- i 1) (assoc (assoc v i (nth v j)) j x)))))))\n"
 "(defn parse-long [s] (try (parse-int s) (catch e nil)))\n"
 "(defn parse-double [s] (let [x (try (read-string s) (catch e nil))] (if (number? x) (+ x 0.0) nil)))\n"
+"(defop %question [id args])\n"
+"(defn %pass [id args] (try (%question id args) (catch e (if (= (get e :error) :unhandled) (%fail-in e) (%fail-out e)))))\n"
+"(defn run \"(run f) calls (f q), where q is a function that asks a question, and returns r. (r done ask) is (done value)\nwhen f finished, or (ask k args...) when f called (q args...): (k answer) carries on and gives the next r.\" [f]\n"
+"  (let [id (%fresh) q (fn [& args] (%question id args))]\n"
+"    (handle (let [v (f q)] (fn [done ask] (done v)))\n"
+"      (%question [i args] k (if (= i id) (fn [done ask] (apply ask k args)) (k (%pass i args)))))))\n"
 ";; printing\n"
 "(defn pr [& xs] (write (str/join \" \" (map pr-str xs)))) (defn prn [& xs] (write (str (str/join \" \" (map pr-str xs)) \"\\n\")))\n"
 "(defn print [& xs] (write (str/join \" \" xs)))\n"
@@ -2133,7 +2138,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
   else bs(b,"\n  hint: nothing has that name here. def it (at top level) before code that runs uses it, or bind it with let");return;}
  static const char*h[][2]={{"no handler for","perform an op inside (handle body (op [args] k answer)); code run alone cannot see outer handlers"},
   {"not a number: nil","a nil reached arithmetic: a missing map key, (first []) or an if without an else?"},
-  {"stack overflow","the recursion is too deep: loop and recur, or a call in tail position, run in constant space"},
+  {"stack overflow","the recursion is too deep: a call in tail position uses no stack, so carry the result as an argument of a function calling itself last"},
   {"too deeply","the data or recursion is too deep: loop and recur, or a call in tail position, run in constant space"},
   {"cannot assign","names never change: return the new value and bind it with let, or keep shared state in a ref"},
   {"names this function","a function never changes; give the new value a new name"},
@@ -2165,10 +2170,10 @@ static int natflags(const char*s){static const char*aware[]={"conj","assoc","dis
  static const char*fast[]={"assoc","conj","mod","quot","rem",0};for(int i=0;fast[i];i++)if(!strcmp(s,fast[i]))f|=(i+1)<<8;
  for(int i=0;aware[i];i++)if(!strcmp(s,aware[i]))f|=1;for(int i=0;reads[i];i++)if(!strcmp(s,reads[i]))f|=2;for(int i=0;eff[i];i++)if(!strcmp(s,eff[i]))f|=4;return f;}
 static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;stk=malloc(8ull*NSTK);frs=malloc(sizeof(Frame)*NFRM);stk_end=stk+NSTK;fr_end=frs+NFRM;
- s_raisein=SYM("%raise-in");s_raiseout=SYM("%raise-out");s_fn=SYM("fn");s_world=SYM("world");s_ref=SYM("ref");gworld=mkworld(0,0,PTR(mknew(0,4)));s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("%loop");s_recur=SYM("%recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");s_inout=SYM("inout");s_mark=SYM("%mark");s_alone=SYM("%wall");s_handle=SYM("handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("defop");s_apply=SYM("apply");
+ s_raisein=SYM("%fail in");s_raiseout=SYM("%fail out");s_question=SYM("%question");s_fn=SYM("fn");s_world=SYM("world");s_ref=SYM("ref");gworld=mkworld(0,0,PTR(mknew(0,4)));s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("%loop");s_recur=SYM("%recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");s_mark=SYM("%mark");s_alone=SYM("%wall");s_handle=SYM("handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("defop");s_apply=SYM("apply");
  for(int i=0;nats[i].s;i++){Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=nats[i].f;t->name=nats[i].s;t->lo=nats[i].lo;t->hi=nats[i].hi;t->fl=natflags(nats[i].s);int g=gslot(SYM(nats[i].s));gl[g].v=immortal(PTR(t));gl[g].closed=true;}
  for(u32 i=0;i<sizeof pegname/sizeof*pegname;i++)pegop[SYM(pegname[i].s)>>3]=pegname[i].op;aret_k[0]=(V)(uintptr_t)&aret_proto;abr_k[0]=(V)(uintptr_t)&abr_proto;sy_add=SYM("+");sy_sub=SYM("-");sy_mul=SYM("*");sy_lt=SYM("<");sy_le=SYM("<=");sy_eq=SYM("=");
- for(int i=0;i<3;i++){V s=SYM(i==2?"%any":i?"branch":"arith");int g=gslot(s);*(i==2?&op_any:i?&op_branch:&op_arith)=g;Ques*q=(Ques*)mk(sizeof(Ques),T_OP,g,0);q->sym=s;q->np=i?(i==2?2:1):2;q->host=0;q->uhost=0;gl[g].v=immortal(PTR(q));gl[g].closed=true;}
+ for(int i=0;i<2;i++){V s=SYM(i?"branch":"arith");int g=gslot(s);*(i?&op_branch:&op_arith)=g;Ques*q=(Ques*)mk(sizeof(Ques),T_OP,g,0);q->sym=s;q->np=i?1:2;q->host=0;q->uhost=0;gl[g].v=immortal(PTR(q));gl[g].closed=true;}
  static const struct{const char*s;Nat f;int n;}hosts[]={{"write",h_write,1},{"now",h_now,0},{"read-file",h_slurp,1},{"write-file",h_spit,2},{"append-file",h_append,2},{"exit",h_exit,1},{"getenv",h_getenv,1},{"env",h_env,0},{"cwd",h_cwd,0},{"stat",h_stat,1},{"lstat",h_lstat,1},{"list-dir",h_listdir,1},{"mkdir",h_mkdir,1},{"rm",h_rm,1},{"rename",h_rename,2},{"read-line",h_readline,0},{"read-stdin",h_readstdin,0},{"write-err",h_writeerr,1},{"sleep",h_sleep,1},{"tty?",h_tty,1},{"%self-exe",h_selfexe,0},{"random",h_random,0},{"sh",h_sh,2}};
  for(u32 i=0;i<sizeof hosts/sizeof*hosts;i++){int g=gslot(SYM(hosts[i].s));Ques*q=(Ques*)mk(sizeof(Ques),T_OP,g,0);q->sym=SYM(hosts[i].s);q->np=hosts[i].n;q->host=hosts[i].f;q->uhost=0;gl[g].v=immortal(PTR(q));gl[g].closed=true;}
  booting=true;lazyboot=!getenv("LN_EAGER");V o;struct timespec bt0,bt1;clock_gettime(CLOCK_MONOTONIC,&bt0);int pe=eval_src(prelude,sizeof prelude-1,&o);clock_gettime(CLOCK_MONOTONIC,&bt1);if(getenv("LN_BOOTT"))fprintf(stderr,"prelude %.2f ms\n",(bt1.tv_sec-bt0.tv_sec)*1e3+(bt1.tv_nsec-bt0.tv_nsec)/1e6);booting=false;lazyboot=false;if(pe){fprintf(stderr,"prelude: %s\n",errshow());exit(1);}{int g=gfind(SYM("%ask-get"));if(g>=0&&IS(gl[g].v,T_OP))op_wget=(int)OBJ(gl[g].v)->n;}gslot(SYM("%argv"));gslot(SYM("*command-line-args*"));gslot(SYM("%http-serve"));gslot(SYM("%chdir"));nboot=ngl;bootv=malloc(8ull*(ngl+1));for(u32 i=0;i<ngl;i++)bootv[i]=gl[i].v;}
