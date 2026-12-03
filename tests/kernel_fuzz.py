@@ -1,4 +1,5 @@
-"""Random programs over run and lib/kernel (answer, with-state, yields, all-results, try, raise), each run twice:
+"""Random programs over run and the kernel (answer, with-state, yields, all-results, try, raise, and runs stepped by
+hand through all three outcomes, some frozen and thawed at each question), each run twice:
 with the in-place shortcut and without it (LN_NOINPLACE=1), and the outputs compared (rule 3: a shortcut never
 changes a result). Usage: python3 tests/kernel_fuzz.py SEED COUNT"""
 import os, random, subprocess, sys
@@ -18,7 +19,7 @@ def expr(d, env):
         if env and R.random() < 0.4:
             return ask(d, env)
         return str(R.randint(0, 9))
-    t = R.choice(['+', '+', 'ask', 'ask', 'try', 'raise', 'answer', 'state', 'yields', 'search', 'let', 'if'])
+    t = R.choice(['+', '+', 'ask', 'ask', 'try', 'raise', 'answer', 'state', 'yields', 'search', 'let', 'if', 'step'])
     if t == '+':
         return f"(+ {expr(d-1, env)} {expr(d-1, env)})"
     if t == 'ask' and env:
@@ -40,6 +41,11 @@ def expr(d, env):
     if t == 'search':
         c = fresh('c')
         return f"(count (all-results (fn [{c}] {expr(d-1, env + [('c', c)])})))"
+    if t == 'step':  # (r done ask failed) by hand: each question answered x+n, the run kept frozen or not
+        q, st, k, x, e = fresh('q'), fresh('step'), fresh('k'), fresh('x'), fresh('e')
+        nxt = f"(thaw (freeze ({k} (+ {x} {R.randint(0, 3)}))))" if R.random() < 0.5 else f"({k} (+ {x} {R.randint(0, 3)}))"
+        return (f"((fn {st} [r] (r (fn [v] v) (fn [{k} {x}] ({st} {nxt})) (fn [{e}] (+ 200 (if (number? {e}) {e} 7)))))"
+                f" (run (fn [{q}] {expr(d-1, env + [('q', q)])})))")
     if t == 'let':
         v = fresh('v')
         return f"(let [{v} {expr(d-1, env)}] {expr(d-1, env + [('v', v)])})"
