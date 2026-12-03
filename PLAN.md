@@ -135,13 +135,14 @@ fib 215 -> 229 (noise: calls were already lean), loop 440 -> 265, trees 220 -> 1
    reduce with a closure. map, mapv and mapcat take several collections.
 6. Functions are 64-byte aligned (-falign-functions=64): layout alone moved the sieve by 10% between builds.
 7. **Multi-arity `fn`/`defn`** (user asked): `fnform` hands `([params] body ...)` clauses to the prelude's
-   `%fn-arities`, which writes one `(fn name [& %fa] ...)` that picks the arity by count; each arity's body is a `loop`
-   over its parameters, so `recur` stays within it, and a rest parameter is a `slice`. Two arities of the same count, or
-   two variadic ones, are a :syntax error; no matching arity raises :arity naming the function (`defn` passes its name
-   for multi-arity forms). Being an ordinary fn, it freezes, compiles with -c and digests with no new machinery. Cost:
-   the rest vector and dispatch on every call: ~72 ns per call against ~16 ns for a single-arity fn (5M calls of
-   `(f s 1)` in a loop). Faster: let the VM pick the arity in `enter_slow` (a Proto per arity), at the cost of new
-   cases in freeze, digests and the C emitter.
+   `%fn-arities`, which writes one `(fn name [%argc %a0 .. %a(m-1) & %rest] ...)` (m: the most fixed parameters of any
+   arity; `& %rest` only when one arity is variadic) choosing by `%argc`, each arity's body a `loop` over its own
+   parameters so `recur` stays in it. The first parameter being `%argc` marks the fn (`Fc.multi`) and its Proto gets
+   sig -2, so every call takes `enter_slow`, which shifts the arguments up, puts the count in `%argc`, pads missing
+   slots with nil and gathers arguments past m into `%rest`. No vector is made for a fixed arity. sig is frozen and
+   digested already, so freeze, digests and -c needed nothing new. ~19 ns a call against ~10 ns for a one-arity fn
+   (it was ~72 when the arguments went through a rest vector). Two arities of one count, or two variadic ones, are a
+   :syntax error; no matching arity raises :arity naming the function (`defn` names multi-arity fns).
 8. LN_DIS=1 lists bytecode. perf is not allowed on this machine; gprof works with gcc -pg.
 
 Next: a GET fast path for vectors; per-call overhead in -c output (the `at` save before every call); hash-map inserts

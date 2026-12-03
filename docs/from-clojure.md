@@ -117,8 +117,7 @@ entries. There is no `sorted-map` or `sorted-set`.
 ## Functions: arities, eager `reduce`
 
 `fn` and `defn` take one parameter vector or several arities, as in Clojure; `recur` in an
-arity loops within it. A call to a multi-arity function collects its arguments into a vector and
-picks the arity by count, so it costs a little more than a call to a single-arity one. There are
+arity loops within it. A call to a multi-arity function picks the arity by count, which costs a few nanoseconds. There are
 no `:pre`/`:post` maps (a map in that position is just an expression in the body).
 `defn` takes a docstring, which `doc` shows. Optional arguments can also come from destructuring the rest:
 
