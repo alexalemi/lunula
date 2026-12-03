@@ -247,6 +247,13 @@ Approved by the user (2026-12-03), to be built in this order, each step a green 
    all-results, with-state) and earmuffed names; the guides teach those. Last, `finally` and `%protect` went, with
    OP_RERAISE and the finally path in unwind; cleanup is catch, do it, raise again.
 7. Docs rewritten last.
+   **Done as:** the tour's chapters 9-13 became implicit names and `*io*`, runs, `with-state`, memoize/lazy, and paused
+   programs (the continuation-keyed tables of the old handler chapter, over a run); the special forms are six. Found on
+   the way: web/repl.c gave cells no `*io*`, and forcing one lazy prelude definition inside another (each probed for
+   implicits) overflowed the browser's stack, so the page boots eagerly; `(try ... (finally ...))` freed the form it
+   borrowed before raising (a double free, under ASan in the tour's session). `swap!` on a state copies a flat value
+   once per update (the state and the update both hold it); moving the value out for the update, with the old value
+   put back on an error as refs' swap! did, is open.
 
 ## Revision 11 (2026-12-03, branch kernel): three rules and a kernel over `run` (prototype)
 
