@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- The page tools/notebook.lun fills in: each @@NAME@@ is replaced; the part between LIVE markers is kept only when
-     the page carries the interpreter (web/lunula.js), so its cells can be edited and re-run in the browser. -->
+     the page carries the interpreter (web/lunula.js): a REPL drawer that runs the notebook's cells, then what you type. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -46,10 +46,7 @@ header .wrap{padding-top:clamp(28px,5vw,56px);padding-bottom:clamp(24px,4vw,44px
 section{padding:clamp(32px,5vw,56px) 0 8px;border-bottom:1px solid var(--rule)}
 section:last-of-type{border-bottom:0}
 .cell{margin:18px 0 22px;border:1px solid var(--rule);border-radius:8px;background:var(--cell);overflow:hidden}
-.cell textarea{display:block;width:100%;field-sizing:content;min-block-size:2lh;max-block-size:28lh;resize:vertical;border:0;margin:0;padding:12px 14px;background:transparent;color:var(--ink);font-size:15px;line-height:1.55;tab-size:2;white-space:pre;overflow-x:auto}
-.cell textarea:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.bar{display:flex;align-items:center;gap:10px;padding:0 8px 0 14px;border-top:1px solid var(--rule);background:var(--bg)}
-.bar .hint{font-size:13px;color:var(--mute);margin-right:auto}
+.cell pre.src{margin:0;padding:12px 14px;font-size:15px;line-height:1.55;tab-size:2;white-space:pre;overflow-x:auto;max-block-size:36lh}
 button{font:600 15px Literata,Georgia,serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--blue);background:var(--blue);color:var(--bg);cursor:pointer}
 button:hover{filter:brightness(1.12)}
 button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
@@ -61,10 +58,7 @@ output .e{color:var(--red)}
 output .v::before{content:"⇒ ";color:var(--mute)}
 output .e::before{content:"raised: ";font-weight:600}
 output.busy{opacity:.55}
-.cell.native textarea{cursor:default}
-.cell.native .bar .hint{color:var(--ink)}
 .hero .cell{margin-top:24px;box-shadow:0 1px 0 var(--rule)}
-.hero .cell textarea{font-size:16px}
 .note{font-size:15px;color:var(--mute)}
 .tbl{overflow-x:auto;margin:16px 0}
 table{border-collapse:collapse;font-size:15px;min-width:100%}
@@ -74,7 +68,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .forms{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none;margin:14px 0}
 .forms li code{font-size:15px;padding:4px 9px;border:1px solid var(--rule)}
 footer{padding:28px 0 48px;color:var(--mute);font-size:15px}
-@media(max-width:600px){body{font-size:16px}.lede{font-size:17px}.cell textarea{font-size:14px}table{font-size:13px}th,td{padding:6px 8px 6px 0}}
+@media(max-width:600px){body{font-size:16px}.lede{font-size:17px}.cell pre.src{font-size:14px}table{font-size:13px}th,td{padding:6px 8px 6px 0}}
 @media(prefers-reduced-motion:no-preference){output{transition:opacity .15s}}
 .idea{margin:18px 0;padding:12px 16px;border-left:3px solid var(--blue);background:var(--wash);border-radius:0 6px 6px 0}
 .idea p{margin:6px 0}
@@ -92,8 +86,6 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 .cell .html{font-family:Literata,Georgia,serif}
 .cell .tbl{margin:4px 0}
 .v.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.cell.hide-code textarea,.cell.hide-code .bar{display:none}
-.cell.hide-code details textarea{display:block}
 .cell details{border-bottom:1px solid var(--rule)}
 .cell summary{padding:6px 14px;font-size:13px;color:var(--mute);cursor:pointer}
 .cell.hide-result output{display:none}
@@ -101,6 +93,23 @@ main pre{background:var(--cell);padding:12px 14px;border-radius:8px;overflow-x:a
 main h2{margin-top:40px}
 .nb-file{font-size:14px;color:var(--mute)}
 .nb-static{font-size:14px;color:var(--mute)}
+/* the REPL: a drawer along the bottom, so the notebook stays readable above it */
+.repl-open{position:fixed;right:max(2vw,12px);bottom:max(2vw,12px);z-index:20;box-shadow:0 2px 10px rgb(0 0 0/.18)}
+.repl{position:fixed;inset:auto 0 0 0;padding:0;z-index:30;block-size:min(46vh,520px);display:flex;flex-direction:column;background:var(--bg);border-top:2px solid var(--blue);box-shadow:0 -4px 18px rgb(0 0 0/.12)}
+.repl[hidden]{display:none}
+body.has-repl main,body.has-repl footer{padding-bottom:min(46vh,520px)}
+.repl-head{display:flex;align-items:center;gap:10px;padding:4px 8px 4px 16px;border-bottom:1px solid var(--rule)}
+.repl-head h2{font-size:17px;margin:0}
+.repl-head .note{margin:0 auto 0 0;font-size:14px}
+.repl-head button{min-height:36px;padding:0 12px;font-size:14px}
+.repl-log{flex:1;overflow-y:auto;padding:6px 16px;overscroll-behavior:contain}
+.repl-log pre{margin:10px 0 0;font-size:14.5px;white-space:pre-wrap;color:var(--mute)}
+.repl-log pre::before{content:"› ";color:var(--blue)}
+.repl-log output{border:0;padding:2px 0 6px 1.2em;min-height:0;background:transparent}
+.repl-in{display:flex;gap:8px;align-items:flex-end;padding:8px 8px 8px 16px;border-top:1px solid var(--rule);background:var(--cell)}
+.repl-in textarea{flex:1;field-sizing:content;min-block-size:1lh;max-block-size:10lh;resize:none;border:0;background:transparent;color:var(--ink);font-size:15px;line-height:1.55;padding:8px 0;tab-size:2}
+.repl-in textarea:focus-visible{outline:none}
+.repl-in:focus-within{box-shadow:inset 0 0 0 2px var(--blue)}
 </style>
 </head>
 <body>
@@ -118,24 +127,37 @@ main h2{margin-top:40px}
 <footer class="wrap">@@FOOTER@@</footer>
 @@RELOAD@@
 <!--LIVE-->
+<button class="repl-open" type="button" id="repl-open" aria-controls="repl" aria-expanded="false">Open REPL</button>
+<section class="repl" id="repl" hidden aria-labelledby="repl-title">
+ <div class="repl-head">
+  <h2 id="repl-title">REPL</h2>
+  <p class="note" id="repl-status">Loads the notebook: its cells run here first.</p>
+  <button class="quiet" type="button" id="repl-reset">Restart</button>
+  <button class="quiet" type="button" id="repl-close">Close</button>
+ </div>
+ <div class="repl-log" id="repl-log" role="log" aria-live="polite"></div>
+ <form class="repl-in" id="repl-form">
+  <textarea id="repl-input" rows="1" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Lunula code to run in the notebook's environment" placeholder="(+ 1 2)   Enter runs · Shift+Enter new line · ↑ ↓ history"></textarea>
+  <button type="submit">Run</button>
+ </form>
+</section>
 <script type="text/plain" id="engine">@@ENGINE@@</script>
 <textarea hidden id="nb-files" aria-hidden="true">@@FILES@@</textarea>
 <script>
 {
-const status = document.getElementById('status');
-const cells = [...document.querySelectorAll('.cell')];
-const engineSrc = document.getElementById('engine').textContent;
+const $ = id => document.getElementById(id);
+const panel = $('repl'), log = $('repl-log'), input = $('repl-input'), note = $('repl-status'), opener = $('repl-open');
+const cellSrc = [...document.querySelectorAll('.cell pre.src')].map(p => p.textContent);
+const engineSrc = $('engine').textContent;
 const workerSrc = engineSrc + `
 ;let ev=null;const out=[];
 const ready=Lunula({print:s=>out.push(s),printErr:s=>out.push(s)}).then(m=>{ev=m.cwrap('lunula_eval','string',['string'])});
 onmessage=async e=>{await ready;out.length=0;let r,trap=false;try{r=ev(e.data.src)}catch(x){r='!'+String(x);trap=true}postMessage({id:e.data.id,out:out.slice(),r,trap})};`;
 const url = URL.createObjectURL(new Blob([workerSrc], {type: 'text/javascript'}));
-let worker = null, seq = 0, pending = null, history = [];
-const queue = [];
-const files = document.getElementById('nb-files').value; // the files the cells read when the page was built, written into the interpreter's memory first
+const files = $('nb-files').value; // the files the cells read when the page was built, written into the interpreter's memory first
 const LIMIT = 8000;
+let worker = null, seq = 0, pending = null, history = [], queue = [], typed = [], at = 0;
 const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-
 // a printed value, read just far enough to see a table or #html (as tools/notebook.py does)
 function readPrinted(s) {
   let i = 0;
@@ -189,20 +211,28 @@ function show(o, res) {
   const lines = res.out.map(s => `<span class="p">${esc(s)}</span>\n`).join('');
   o.innerHTML = lines + (res.r.startsWith('!') ? `<span class="e">${esc(res.r.slice(1))}</span>` : renderValue(res.r));
 }
-function start() {
+function start(cells = true) {
   worker = new Worker(url);
   worker.onmessage = e => {
     const job = pending; pending = null;
     if (!job || job.id !== e.data.id) return;
     clearTimeout(job.timer);
-    if (!e.data.r.startsWith('!') && !job.replay) history.push(job.src);
+    if (!e.data.r.startsWith('!') && job.typed) history.push(job.src);
     if (job.done) job.done(e.data);
     if (e.data.trap) { worker.terminate(); const rest = queue.splice(0); start(); queue.push(...rest); }
     pump();
   };
-  worker.onerror = () => { status.textContent = 'The interpreter could not start in this browser.'; };
-  queue.unshift(...history.map(src => ({src, replay: true})));
-  if (files) queue.unshift({src: files, replay: true});
+  worker.onerror = () => { note.textContent = 'The interpreter could not start in this browser.'; };
+  // the notebook's environment: its files, then every cell in order, then what was typed here before a restart
+  let failed = 0;
+  const load = [];
+  if (files) load.push({src: files});
+  if (cells) for (const src of cellSrc) load.push({src, done: r => { if (r.r.startsWith('!')) failed++; }});
+  for (const src of history) load.push({src});
+  load.push({src: '1', done: () => { note.textContent = !cells ? 'A cell took over 60 s here, so this session started without the notebook\u2019s cells. Restart tries again.' : `Ready: the notebook's ${cellSrc.length} cell${cellSrc.length === 1 ? '' : 's'} ran here${failed ? ` (${failed} raised, as on the page)` : ''}. Names they defined are in scope.`; }});
+  note.textContent = 'Running the notebook\u2019s cells…';
+  queue.unshift(...load.map(j => ({...j, replay: true})));
+  pump();
 }
 function pump() {
   if (pending || !queue.length) return;
@@ -210,29 +240,52 @@ function pump() {
   job.id = ++seq;
   job.timer = setTimeout(() => {
     worker.terminate(); pending = null;
-    if (job.done) job.done({out: [], r: '!stopped after ' + LIMIT / 1000 + ' s; the session was restarted with the cells that ran before it'});
-    const rest = queue.splice(0);
-    start(); queue.push(...rest); pump();
+    if (job.done) job.done({out: [], r: '!stopped after ' + (job.replay ? 60 : LIMIT / 1000) + ' s; the session was restarted with the notebook and what ran before it'});
+    const rest = queue.splice(0).filter(j => !j.replay);
+    start(!job.replay); queue.push(...rest); pump();
   }, job.replay ? 60000 : LIMIT);
   worker.postMessage({id: job.id, src: job.src});
 }
-function run(cell) {
-  const o = cell.querySelector('output');
-  o.classList.add('busy');
-  queue.push({src: cell.querySelector('textarea').value, done: res => { o.classList.remove('busy'); show(o, res); }});
+function submit() {
+  const src = input.value;
+  if (!src.trim()) return;
+  if (typed[typed.length - 1] !== src) typed.push(src);
+  at = typed.length;
+  input.value = '';
+  const entry = document.createElement('div');
+  entry.innerHTML = `<pre>${esc(src)}</pre><output class="busy"></output>`;
+  log.append(entry); log.scrollTop = log.scrollHeight;
+  const o = entry.querySelector('output');
+  queue.push({src, typed: true, done: res => { o.classList.remove('busy'); show(o, res); log.scrollTop = log.scrollHeight; }});
   pump();
 }
-for (const cell of cells) {
-  const ta = cell.querySelector('textarea');
-  cell.querySelector('button.run').addEventListener('click', () => run(cell));
-  ta.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); run(cell); }
-  });
+function openRepl() {
+  panel.hidden = false; opener.hidden = true; opener.setAttribute('aria-expanded', 'true');
+  document.body.classList.add('has-repl');
+  if (!worker) start();
+  input.focus();
 }
-start();
-let first = true;
-queue.push({src: '1', done: () => { if (first) { first = false; status.textContent = 'Live: the cells ran again in this page, in order, in one session. Edit a cell and press Run (Ctrl+Enter) to run it against that session.'; } }});
-for (const cell of cells) run(cell);
+function closeRepl() {
+  panel.hidden = true; opener.hidden = false; opener.setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('has-repl');
+  opener.focus();
+}
+opener.addEventListener('click', openRepl);
+$('repl-close').addEventListener('click', closeRepl);
+$('repl-reset').addEventListener('click', () => {
+  if (worker) worker.terminate();
+  clearTimeout(pending?.timer); pending = null; queue = []; history = []; log.replaceChildren();
+  start();
+  input.focus();
+});
+$('repl-form').addEventListener('submit', e => { e.preventDefault(); submit(); input.focus(); });
+input.addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+  else if (e.key === 'ArrowUp' && input.selectionStart === 0 && at > 0) { e.preventDefault(); input.value = typed[--at]; }
+  else if (e.key === 'ArrowDown' && input.selectionEnd === input.value.length && at < typed.length) { e.preventDefault(); at++; input.value = typed[at] ?? ''; }
+});
+panel.addEventListener('keydown', e => { if (e.key === 'Escape') closeRepl(); });
 }
 </script>
 <!--/LIVE-->

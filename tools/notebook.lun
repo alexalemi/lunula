@@ -218,9 +218,8 @@
                               (recur (rest bs) (if (= (%nb-trim md) "") out (conj out (%nb-markdown md))) k (or titled (not (nil? m)))))
                      :code (let [[_ code forms flags] b
                                  k (+ k 1)
-                                 rows (count (split code "\n"))
-                                 ta (str "<textarea spellcheck=\"false\" autocapitalize=\"off\" autocomplete=\"off\" rows=\"" rows "\" aria-label=\"Lunula code, cell " k "\" id=\"cell-" k "\"" (if eng "" " readonly") ">" (%nb-esc code) "</textarea>")
-                                 bar (if eng "<div class=\"bar\"><span class=\"hint\">Ctrl+Enter runs</span><button class=\"run\" type=\"button\">Run</button></div>" "")
+                                 ta (str "<pre class=\"src\" id=\"cell-" k "\" aria-label=\"Lunula code, cell " k "\"><code>" (%nb-esc code) "</code></pre>")
+                                 bar ""
                                  cls (%nb-join (into ["cell"] (sort (map name flags))) " ")
                                  cell (str "<div class=\"" cls "\">" (if (%nb-has? flags :hide-code) (str "<details><summary>Code</summary>" ta bar "</details>") (str ta bar))
                                            "<output aria-live=\"polite\">" (%nb-show (%nb-run forms)) "</output></div>")]
@@ -232,10 +231,10 @@
         (%nb-fill "TITLE" (%nb-esc title))
         (%nb-fill "HEADING" (%nb-inline title))
         (%nb-fill "FILE" (%nb-esc (%nb-base path)))
-        (%nb-fill "STATUS" (if eng "The outputs shown were made when the page was built. Starting the interpreter…" "The outputs shown were made when the page was built."))
+        (%nb-fill "STATUS" (if eng "The outputs shown were made when the page was built. Open the REPL to try code in this notebook's environment." "The outputs shown were made when the page was built."))
         (%nb-fill "BODY" (%nb-join body "\n"))
         (%nb-fill "FOOTER" (str "Made with lunula --notebook from " (%nb-esc (%nb-base path)) "."
-                                (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so its cells cannot be re-run here.</span>")))
+                                (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so it has no REPL.</span>")))
         (%nb-fill "FILES" (if eng (%nb-esc (%nb-files-src)) ""))
         (%nb-fill "RELOAD" reload))))
 
