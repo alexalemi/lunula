@@ -149,6 +149,10 @@ Next: a GET fast path for vectors; per-call overhead in -c output (the `at` save
 are bound by cache misses (keys hash to random slots), which a different int hash cannot fix while maps keep their
 sorted-by-hash layout.
 
+**Fix (2026-12-03):** an abort whose `finally` performs an op, with that op's k resumed elsewhere, re-delivered the
+abort to whatever handler sat at the same distance below the try. Handle frames now carry an id; the finally keeps
+the target's id and RERAISE finds it (`:gone` if it returned). Found by the simple-names branch's effects generator.
+
 ## Revision 8 (2026-12-02): batteries, sets, startup
 
 The user asked for a batteries-included language (babashka, clove and Janet's spork as references) with better

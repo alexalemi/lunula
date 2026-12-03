@@ -136,4 +136,9 @@
 (is (try (eval '(handle (raise :x) (raise [e] k (k 1)))) (catch {:message m} (subs m 0 30))) "a raise clause cannot resume k")
 (is (macroexpand-1 '(try a (catch e b) (finally c))) '(handle (do a) (raise [e] b) (finally c)))
 (do (def %t1 1) (def %t2 2)) (is [%t1 %t2] [1 2]) (is `(a ~(+ 1 2) ~@[4 5]) '(a 3 4 5))
+; an abort whose finally performs an op: resuming that op's k finishes the finally, then the abort goes on to the same
+; handler (found by identity, not by distance); :gone if that handler has returned
+(is (handle (handle (try (ask) (finally (tell 0))) (tell [x] k (handle (k 0) (ask [] 1)))) (ask [] k 6)) 6)
+(def gone-k (handle (handle (try (ask) (finally (tell 0))) (tell [x] k k)) (ask [] k 6)))
+(is (try (gone-k 0) (catch e (e :error))) :gone)
 (if (= fails 0) (println "effects: ok") (raise (str fails " failures")))

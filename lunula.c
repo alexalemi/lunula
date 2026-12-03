@@ -966,6 +966,7 @@ static int op_arith,op_branch,sp_n;static V sy_add,sy_sub,sy_mul,sy_lt,sy_le,sy_
 static bool isnum(V v){return ISINT(v)||ISFLO(v);}
 static V pend;static i64 pend_floor,last_floor;static bool pend_set; // an abandoned computation unwinding through a host function
 static V*tk,*tka; // tk: place a value was moved out of for the native about to run; put back if it raises
+static u32 hids; // each handle a fresh id in its frame's aux; a continuation's copies keep it, as the handler they copy
 static V*xq;static int xn; // arguments apply has spread past the registers its code describes
 static int sp_h,sp_j;static V sp_f;
 static bool walled;static bool findop(int id){walled=false;for(u32 i=mtop;i;){Frame*t=&frs[i-1];if(UN(t->ip->op==OP_PUSHA)){walled=true;return false;}if(t->ip->op==OP_PUSHH){int*tb=(int*)(uintptr_t)((V*)t->p)[t->ip->k];for(int j=1;j<=tb[0];j++)if((tb[j]&0xffffff)==id){sp_h=i-1;sp_j=j-1;return true;}}i=t->ip->op==OP_UNM?frs[t->aux].prev:t->prev;}return false;}
@@ -1016,10 +1017,11 @@ static bool unwind(void){V v=err_val;i64 floor=err_floor;bool ab=err_abort,top=t
   if(!MARKED(t)){dropact(ip,r,K,top,0);if(t==run_base){err_val=v;err_floor=floor;return false;}ip=t->ip;r=t->r;K=(V*)t->p;top=false;fs--;continue;}
   i64 i=t-frs;const Ins*q=t->ip;mtop=t->prev;
   if(q->op==OP_PUSHT&&(q->b||(!ab&&i<floor))){Set*H=(Set*)(uintptr_t)K[q[1].k];Set hh=*H;add(&hh,0);dropact(ip,r,K,top,&hh);r[q->a]=v;
-   if(q->b){i64 rel=floor<=i?i-floor:0;r[q->a+1]=INT(rel<<1|ab);}cur=(struct Cur){q+q->k,r,t,K};return true;}
+   if(q->b){i64 rel=floor<=i?i-floor:0;r[q->a+1]=ab?INT((i64)frs[floor].aux<<1|1):INT(rel<<1);}cur=(struct Cur){q+q->k,r,t,K};return true;}
   if(q->op==OP_PUSHH&&ab&&i==floor){Vec*x=VEC(v);V cl=r[q->a+IVAL(x->d[0])];inc(cl);Proto*p=FN(cl)->p;dropact(ip,r,K,top,0);int n=x->o.n-1;r[0]=cl;if(!p->ncap){dec(cl);r[0]=0;}for(int j=1;j<=n;j++){r[j]=x->d[j];inc(x->d[j]);}dec(v);cur=(struct Cur){p->code,r,t,p->k};return true;}
   if(q->op==OP_UNM){if(!ab&&t->aux<floor)floor=t->aux;dropact(ip,r,K,top,0);ip=unm_code+1;K=unm_k+1;top=false;}
   fs--;}}
+static i64 hfind(u32 id,V v){for(u32 i=mtop;i;i=frs[i-1].prev){Frame*t=&frs[i-1];if(t->ip->op==OP_PUSHH&&t->aux==id)return i-1;}dec(v);err("a finally ran after its handler returned: the handler it was leaving for is gone");return 0;}
 static void need(V*q,Frame*fs){if(q+1200>stk_end||fs+8>fr_end)err("stack overflow");}
 // Ask an op that a handler on the stack answers, or call the rest. cur is the call; q the callee's window.
 NI static void perform(V*q,int n,bool tail){if(sp_n){n=sp_n;sp_n=0;}V f=sp_f;Frame*fs=cur.fs;V*r=cur.r;need(q+n,fs);
@@ -1140,14 +1142,14 @@ O(RPUT){SV;tk=0;V*c=findcell(B,K[ip->k]),o=*c;inc(A);*c=A;dec(o);}ip++;NEXT;END
 #define MARK(x) if(UN(fs+4>fr_end)){SV;err("stack overflow");}*fs=(Frame){ip,(V*)((uintptr_t)r|1),(Proto*)K,mtop,(x)};mtop=(u32)(fs-frs)+1;fs++
 O(PUSHA)MARK(0);ip++;NEXT;END
 O(PUSHT)MARK(0);ip+=2;NEXT;END
-O(PUSHH)MARK(0);ip++;NEXT;END
+O(PUSHH)MARK(++hids?hids:++hids);ip++;NEXT;END
 O(WITH){u32 l=(u32)(++labels&0xfffffff)+16;A=LBL(l);MARK(l);}ip++;NEXT;END
 O(POPH)fs--;mtop=fs->prev;ip++;NEXT;END
 O(UNM){mtop=fs->prev;fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;}NEXT;END
 O(ARET){V v=r[0];fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;r[ip[-1].a]=v;}NEXT;END
 O(ABR){V v=r[0];if(UN(IS(v,T_EXPR))){SV;r[0]=NIL;if(!findop(op_branch)){r[0]=v;err("no handler for branch: the test is not known yet");}askop(r,fs,true,op_branch,v,NIL,1);LD;NEXT;}
  bool t=!FALSY(v);dec(v);fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;{const Ins*j=ip[-1].op==OP_HALT?ip-2:ip-1;if(j->op>=OP_JNLT&&j->op<=OP_JNEQ)t^=j->c>>2;else if(j->op>=OP_JNLTI&&j->op<=OP_JNEQI)t^=j->b>>2;if(!t)ip=j+j->k;}}NEXT;END
-O(RERAISE){V v=A;i64 e=IVAL(r[ip->a+1]);A=NIL;SV;i64 rel=e>>1;throwx(v,rel?(fs-frs)-rel:NOFLOOR,e&1);}NEXT;END
+O(RERAISE){V v=A;i64 e=IVAL(r[ip->a+1]);A=NIL;SV;if(e&1)throwx(v,hfind((u32)(e>>1),v),true);i64 rel=e>>1;throwx(v,rel?(fs-frs)-rel:NOFLOOR,false);}NEXT;END
 O(APPLY){V*q=r+ip->a;int n=ip->c;SV;V x=q[n]=flatown(q[n]);if(x!=NIL&&!IS(x,T_VEC))err("apply: last argument must be a vector");int m=x==NIL?0:(int)OBJ(x)->n;if(UN(q+n+m+1200>stk_end))err("stack overflow");for(int i=0;i<m;i++){V y=VEC(x)->d[i];inc(y);q[n+i]=y;}if(!m)q[n]=NIL;dec(x);xq=q+n+1;xn=m-1;n+=m-1;V f=q[0];
  Proto*p;if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);if(!p){xn=0;ip++;NEXT;}if(UN(p==SPECIAL)){perform(q,n,false);xn=0;LD;NEXT;}}else p=FN(f)->p;
  CHECK(p,q);xn=0;if(!p->ncap){OBJ(f)->rc--;q[0]=0;}fs->ip=ip+1;fs->r=r;fs->p=(Proto*)K;fs++;r=q;K=p->k;ip=p->code;}NEXT;END
