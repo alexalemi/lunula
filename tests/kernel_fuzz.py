@@ -34,7 +34,7 @@ def expr(d, env):
         return f"(answer (run (fn [{q}] {expr(d-1, env + [('q', q)])})) (fn [{x}] (+ {x} {expr(d-2, env + [('v', x)])})))"
     if t == 'state':
         s = fresh('st')
-        return f"(first (with-state {R.randint(0, 5)} (fn [{s}] {expr(d-1, env + [('st', s)])})))"
+        return f"(with-state [{s} {R.randint(0, 5)}] {expr(d-1, env + [('st', s)])})"
     if t == 'yields':
         y = fresh('y')
         return f"(reduce + 0 (yields (fn [{y}] {expr(d-1, env + [('y', y)])})))"

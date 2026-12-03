@@ -1,2 +1,3 @@
 (defn go [n] ((fn again [i m] (if (< i n) (again (+ i 1) (update m (mod (* i 7919) 10007) (fn [x] (if x (+ x 1) 1)))) (count m))) 0 {}))
-(println (go 1000000))
+(defn main []
+  (println (go 1000000)))

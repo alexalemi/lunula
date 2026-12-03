@@ -1,3 +1,4 @@
 (defn mk [d] (if (= d 0) [nil nil] [(mk (- d 1)) (mk (- d 1))]))
 (defn chk [t] (let [l (nth t 0)] (if (= l nil) 1 (+ 1 (+ (chk l) (chk (nth t 1)))))))
-(println ((fn again [i s] (if (< i 40) (again (+ i 1) (+ s (chk (mk 16)))) s)) 0 0))
+(defn main []
+  (println ((fn again [i s] (if (< i 40) (again (+ i 1) (+ s (chk (mk 16)))) s)) 0 0)))

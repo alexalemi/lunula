@@ -509,7 +509,7 @@ static V imp_prepend(V e,V N,V dname){Vec*v=VEC(e);u32 i=1;V y=list(1,s_fn);
   if(!single&&IS(a,T_VEC)&&OBJ(a)->flag==1&&OBJ(a)->n&&IS(VEC(a)->d[0],T_VEC)&&OBJ(VEC(a)->d[0])->flag==0){V l=list(1,imp_params(VEC(a)->d[0],N));for(u32 j=1;j<OBJ(a)->n;j++){inc(VEC(a)->d[j]);l=vpush(l,VEC(a)->d[j]);}y=vpush(y,l);continue;}
   inc(a);y=vpush(y,a);}
  return y;}
-static V imp_defskip;
+static V imp_defskip;static V docs; // symbol -> docstring, from (defn name "doc" ...) or (defmacro name "doc" ...)
 static void imp_mark(int g){for(int i=0;i<nimp_changed;i++)if(imp_changed[i]==g)return;if(nimp_changed<512)imp_changed[nimp_changed++]=g;}
 /* (def name (fn ...)): find the *names* it needs (analysing it until they settle: it may call itself), then compile it
    with them as its first parameters */
@@ -751,7 +751,8 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
    if(optimise&&!f->up&&!f->sc&&copyable(v->d[2],v->d[1])){inc(v->d[2]);gl[g].src=immortal(v->d[2]);gl[g].user=true;}else gl[g].user=false;
    if(booting)for(int i=0;inl[i];i++)if(!strcmp(inl[i],nm(v->d[1]))&&isfn(v->d[2])){inc(v->d[2]);gl[g].src=immortal(v->d[2]);}
    V e=v->d[2];if(IS(e,T_VEC)&&OBJ(e)->flag==1&&OBJ(e)->n&&VEC(e)->d[0]==s_fn&&!f->up&&!f->sc){Node*q=fnform(f,e,1,NIL,false);q->v=v->d[1];r->a[0]=q;}else r->a[0]=an(f,e,false);return r;}
-  if(h==s_defmacro){if(n<4||!ISSYM(v->d[1]))err("defmacro takes name, params, body");V l=list(3,s_def,v->d[1],NIL);V fnf=list(1,s_fn);for(u32 i=2;i<n;i++){inc(v->d[i]);fnf=vpush(fnf,v->d[i]);}VEC(l)->d[2]=fnf;bool onm=no_imp;no_imp=true;Node*r=an(f,l,false);no_imp=onm;r->op=1;int g=gfind(v->d[1]);gl[g].user=false;gl[g].src=NIL;dec(l);return r;}
+  if(h==s_defmacro){if(n<4||!ISSYM(v->d[1]))err("defmacro takes name, params, body");u32 i0=2;if(IS(v->d[2],T_STR)&&n>4){i0=3;if(!docs)docs=immortal(PTR(mknew(0,4)));OBJ(docs)->rc-=IMMORTAL;inc(v->d[2]);docs=mset(docs,v->d[1],v->d[2]);OBJ(docs)->rc+=IMMORTAL;} /* a docstring */
+  V l=list(3,s_def,v->d[1],NIL);V fnf=list(1,s_fn);for(u32 i=i0;i<n;i++){inc(v->d[i]);fnf=vpush(fnf,v->d[i]);}VEC(l)->d[2]=fnf;bool onm=no_imp;no_imp=true;Node*r=an(f,l,false);no_imp=onm;r->op=1;int g=gfind(v->d[1]);gl[g].user=false;gl[g].src=NIL;dec(l);return r;}
   if(h==s_let||h==s_loop){if(n<2||!IS(v->d[1],T_VEC)||OBJ(v->d[1])->n&1)err("%s needs a vector of pairs",nm(h));if(h==s_let&&!OBJ(v->d[1])->n)return body(f,x,2,tail);Vec*b=VEC(v->d[1]);u32 m=b->o.n/2;Sc*save=f->sc;
    if(patterned(b,2)){V nb=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 i=0;i<m;i++){V q=b->d[2*i],e=b->d[2*i+1];inc(e);if(h==s_let){nb=destruct(q,e,nb);continue;}if(ISSYM(q)){nb=vpush(nb,q);nb=vpush(nb,e);}else{char t[32];snprintf(t,32,"l__%lld",(long long)gsn++);V s=SYM(t);nb=vpush(nb,s);nb=vpush(nb,e);bs_=destruct(q,s,bs_);}}
     V y=h==s_let?bodylet(x,2,nb):list(3,s_loop,nb,bodylet(x,2,bs_));if(h==s_let)dec(bs_);Node*r=an(f,y,tail);dec(y);return r;}
@@ -1531,7 +1532,7 @@ NAT(f_trym){ND;V xs=a[0];bool fin_ok=trym_fin;trym_fin=false;if(xs!=NIL&&!ISV(xs
 NAT(f_protectm){trym_fin=true;return f_trym(a,n_);} /* %protect: try with finally, for the prelude and the VM tests */
 NAT(f_macroof){ND;V x=a[0];V r=NIL;if(IS(x,T_VEC)||IS(x,T_OVEC)){x=flat(x);if(OBJ(x)->flag==1&&OBJ(x)->n&&ISSYM(VEC(x)->d[0])){int g=gfind(VEC(x)->d[0]);if(g>=0&&gl[g].macro&&gl[g].v!=HOLE){r=gl[g].v;inc(r);}}}dec(a[0]);return r;}
 // what a global is, in a line: for doc, and for editors asking
-static V docs; // symbol -> docstring, from (defn name "doc" ...)
+// docs: symbol -> docstring, from (defn name "doc" ...)
 NAT(f_setdoc){ND;if(!ISSYM(a[0])||!IS(a[1],T_STR))err("%%set-doc: takes a name and a string");if(!docs)docs=immortal(PTR(mknew(0,4)));OBJ(docs)->rc-=IMMORTAL;docs=mset(docs,a[0],a[1]);OBJ(docs)->rc+=IMMORTAL;return NIL;}
 static const char*specials[][2]={{"quote","special form: (quote x) is x itself, unevaluated; 'x for short"},{"if","special form: (if test then else) evaluates then when test is not nil or false, else otherwise"},
  {"let","special form: (let [name value ...] body...) binds names in order; a later name may hide an earlier one"},{"fn","special form: (fn name? [params & rest] body...) makes a function that keeps the values of the outer names it uses; several arities: (fn ([x] ...) ([x y] ...))"},
@@ -1870,9 +1871,9 @@ static const char prelude[]=
 "(defn peg-replace [p f s] (%peg-rep p f s false)) (defn peg-replace-all [p f s] (%peg-rep p f s true))\n"
 "(defop %ask-get [r]) (defop %ask-set [r v]) (defop %ask-new [v]) (defop %ask-snap []) (defop %ask-put [w]) (defop %ask-swap [r f xs])\n"
 "(defn %ok [p] (if (p 0) (p 1) (raise (p 1))))\n"
-"(defn ref [v] (if (%wglobal?) (%gnew v) (%ask-new v))) (defn deref [r] (if (%wglobal?) (%gget r) (%ok (%ask-get r))))\n"
-"(defn reset! [r v] (if (%wglobal?) (%gset r v) (%ok (%ask-set r v))))\n"
-"(defn swap! [r f & xs] (let [y (if (%native? f) (if (%wglobal?) (%gswap r f xs) (%ok (%ask-swap r f xs))) :%slow)] (if (= y :%slow) (reset! r (apply f (deref r) xs)) y)))\n"
+"(defn ref [v] (if (%wglobal?) (%gnew v) (%ask-new v))) (defn deref [r] (if (fn? r) (r) (if (%wglobal?) (%gget r) (%ok (%ask-get r)))))\n"
+"(defn reset! [r v] (if (fn? r) (do (r v) v) (if (%wglobal?) (%gset r v) (%ok (%ask-set r v)))))\n"
+"(defn swap! [r f & xs] (if (fn? r) (let [v (apply f (r) xs)] (r v) v) (let [y (if (%native? f) (if (%wglobal?) (%gswap r f xs) (%ok (%ask-swap r f xs))) :%slow)] (if (= y :%slow) (reset! r (apply f (deref r) xs)) y))))\n"
 "(defn world [] (if (%wglobal?) (%gsnap) (%ask-snap))) (defn restore! [w] (if (%wglobal?) (%gput w) (%ok (%ask-put w))))\n"
 ";; a clause answers [ok value]: an error is raised where the ref was used, not where in-world is\n"
 "(defn in-world [w f] (let [w (%wcheck w) r (handle (f)\n"
@@ -2041,8 +2042,10 @@ static const char prelude[]=
 "(defn answer \"(answer r f) answers every question of r with (f args...), and gives the value.\" [r f]\n"
 "  ((fn step [r] (r identity (fn [k & args] (let [x (k (%in-place-each (apply f args) f)) d (%done-in-place x)] (if d (nth d 0) (step x)))))) r))\n"
 "(defn %state-step [s args] (if (empty? args) [s s] [nil (nth args 0)]))\n"
-"(defn with-state \"(with-state s f) calls (f st): (st) is the state, (st v) replaces it. Gives [value state].\" [s f]\n"
+"(defn %with-state [s f]\n"
 "  ((fn step [r s] (r (fn [v] [v s]) (fn [k & args] (let [a (%state-step s args) s2 (nth a 1) x (k (%in-place (nth a 0) %state-step s2)) d (%done-in-place x)] (if d d (step x s2)))))) (run f) s))\n"
+"(defmacro with-state \"(with-state [*st* init ...] body...): body, where (*st*) or @*st* is the state, and (*st* v), (reset! *st* v) or (swap! *st* f) replaces it.\" [binds & body]\n"
+"  (if (empty? binds) `(do ~@body) `(first (%with-state ~(nth binds 1) (fn [~(nth binds 0)] (with-state ~(vec (rest (rest binds))) ~@body))))))\n"
 "(defn %yield-step [acc args] [nil (conj acc (nth args 0))])\n"
 "(defn yields \"(yields f) calls (f yield) and gives what it yielded, in order.\" [f]\n"
 "  ((fn step [r acc] (r (fn [_] acc) (fn [k x] (let [acc2 (conj acc x) y (k (%in-place nil %yield-step acc2)) d (%done-in-place y)] (if d (nth d 1) (step y acc2)))))) (run f) []))\n"

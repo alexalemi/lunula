@@ -19,12 +19,16 @@
 (is (try ((run (fn [q] (raise :bad))) identity nil) (catch e [:passed-on e])) [:passed-on :bad])
 (is ((run (fn [q] (q) (raise :later))) identity (fn [k] ((k nil) identity nil (fn [e] [:after-resume e])))) [:after-resume :later])
 (is ((run (fn [q] (try (raise 1) (catch e (+ e 1))))) identity nil) 2)
-(is (with-state 1 (fn [st] (st (+ 10 (st))) (* 2 (st)))) [22 11])
+(is (with-state [st 1] (st (+ 10 (st))) [(* 2 (st)) (st)]) [22 11])
+; a state named in earmuffs is passed for you to what uses it; swap!, reset! and @ work on it
+(defn %bump [] (swap! *n* inc))
+(is (with-state [*n* 0 *m* :x] (%bump) (%bump) (reset! *m* :y) [@*n* (*m*) (swap! *n* + 10)]) [2 :y 12])
+(is (yields (fn [y] (with-state [*n* 0] (%bump) (y @*n*) (%bump) (y @*n*)))) [1 2])
 (is (yields (fn [yield] (yield 1) (yield 2) (yield 3) :end)) [1 2 3])
 (is (all-results (fn [choose] (let [a (choose [1 2 3]) b (choose [1 2 3])] (if (= 4 (+ a b)) [a b] (choose []))))) [[1 3] [2 2] [3 1]])
 ; nested: a question of the outer run passes through the inner one; a try around it inside sees what the inner run raises
 (is (answer (run (fn [out] (answer (run (fn [in] (+ (in 1) (out 10)))) (fn [x] (* 2 x))))) (fn [x] (+ x 5))) 17)
-(is (yields (fn [y] (with-state 0 (fn [st] (y (st)) (st 5) (y (st)))))) [0 5])
+(is (yields (fn [y] (with-state [st 0] (y (st)) (st 5) (y (st))))) [0 5])
 (is (answer (run (fn [out] (try (out (raise 1)) (catch e [:inner e])))) inc) [:inner 1])
 ; a question names its run by how many runs are around it (so two runs of f in one place are equal, rule 1).
 ; Kept after its run ends, it asks whichever run is at that depth, or raises where none is
