@@ -257,7 +257,8 @@
   (let [target (if (> (count args) 1) (args 1) nil)]
     (cond
       (or (nil? target) (= target "-h") (= target "--help"))
-      (println "usage: lunula --notebook FILE.lun [-o OUT.html]\n       lunula --notebook FILE.lun|DIR --serve [PORT]")
+      (do (println "usage: lunula --notebook FILE.lun [-o OUT.html]\n       lunula --notebook FILE.lun|DIR --serve [PORT]")
+          (if (nil? target) (exit 2) nil))
       (%nb-arg args "--serve")
       (let [p (%nb-arg args "--serve")] (%nb-serve target (if (= p true) 7878 (parse-int p))))
       :else

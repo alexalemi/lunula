@@ -23,6 +23,7 @@ lunula               # a REPL
 lunula file.lun      # run a file
 lunula -e '(+ 1 2)'  # run a string
 lunula -c file.lun out   # compile to a native program
+lunula --help        # every command and environment variable
 ```
 
 ## Tools
@@ -35,6 +36,7 @@ lunula -c file.lun out   # compile to a native program
 | `(import "lib.lun" :as m :sha256 "...")` | A library under the prefix `m/`, pinned to its content. `lunula --sha256 lib.lun` prints the hash. |
 | `(freeze v)` / `(thaw b)`, `(image)` / `(restore-image b)` | Any value as bytes, including functions and paused programs. An image holds the whole program. |
 | `(slurp path)`, `(spit path x)`, `(spit path x :append true)` | Read and write a whole file. They ask the host, so an embedding app decides what a program may touch. |
+| `comp`, `partial`, `juxt`, `complement`, `constantly`, `fnil`; `(sort-by keyfn comparator coll)` | Clojure's function builders, and sorts that take a comparator (a number like `compare`, or a boolean like `>`). Maps sort as their `[k v]` entries. `(exit code)` ends a script. |
 | `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up from the REPL. |
 
 **Neovim:**

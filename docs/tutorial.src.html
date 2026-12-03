@@ -259,6 +259,13 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
  (group-by odd? (range 6))
  (sort-by - [3 1 2])
  (for [x (range 4) y (range x)] [x y])]</lun>
+<p>Pipelines read better from top to bottom. <code>-&gt;</code> threads a value through forms as their first argument, <code>-&gt;&gt;</code> as their last, which suits the sequence functions. <code>comp</code>, <code>partial</code> and <code>juxt</code> build new functions from old ones. <code>sort-by</code> takes an optional comparator, and a map sorts as its <code>[key value]</code> entries:</p>
+<lun>(def phases {:new 0 :full 14 :first-quarter 7 :waning 21})
+[(->> (range 10) (filter odd?) (map (partial * 10)) (reduce + 0))
+ (-> {:name "moon"} (assoc :age 4) (update :age inc))
+ (sort-by second > phases)
+ (map (juxt identity (comp inc inc)) [1 2])
+ (some-> phases :full (* 2))]</lun>
 <p>Equal maps print, hash and iterate in the same order, however they were built. Any value can be a key, including vectors, maps and functions:</p>
 <lun>(let [m (into {} (map (fn [w] [w (count w)]) ["new" "crescent" "gibbous"]))]
   [(keys m) (m "crescent") (dissoc m "new") ({[1 2] :pair} [1 2]) (get m "full" :none)])</lun>
