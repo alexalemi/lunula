@@ -15,14 +15,14 @@ Five small programs written once per language, with the same algorithm and size.
 
 Wall time in ms for the whole process, best of 5 (best of 3 for runs over 3 s), with the multiple of C in brackets. Every number includes startup, which is the `empty` column, except `clojure-warm`. That row times `(run)` inside one JVM after 3 warmup calls, best of 10.
 
-Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lunula was a snapshot of the build current that day.
+Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lunula was a snapshot of the build current that day. The three Lunula rows were measured again on 2026-12-03, after the lazy prelude and the first round of interpreter work (native fast paths, direct `recur` writes, `NTHI`, tests at the bottom of loops). The other rows are from 2026-12-02; Chez, re-run the same day, was within 15% of them.
 
 | ms (x C) | empty | fib | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | C (gcc -O2) | 0.5 | 16 | 89 | 91 | 24 | 21 |
-| lunula | 3.4 | 239 (15x) | 552 (6.2x) | 271 (3.0x) | 278 (12x) | 799 (37x) |
-| lunula -O | 3.2 | 246 (15x) | 568 (6.4x) | 269 (3.0x) | 272 (11x) | 744 (35x) |
-| lunula -c | 3.9 | 159 (9.8x) | 119 (1.3x) | 148 (1.6x) | 184 (7.7x) | 418 (20x) |
+| lunula | 1.7 | 229 (14x) | 265 (3.0x) | 191 (2.1x) | 218 (9.1x) | 440 (21x) |
+| lunula -O | 1.8 | 229 (14x) | 263 (3.0x) | 197 (2.2x) | 219 (9.1x) | 431 (21x) |
+| lunula -c | 1.3 | 152 (9.5x) | 115 (1.3x) | 138 (1.5x) | 181 (7.5x) | 230 (11x) |
 | Chez Scheme | 58 | 130 (8.0x) | 218 (2.5x) | 94 (1.0x) | 120 (5.0x) | 249 (12x) |
 | Racket CS | 94 | 154 (9.4x) | 253 (2.8x) | 141 (1.5x) | 466 (19x) | 336 (16x) |
 | Guile | 8.8 | 269 (16x) | 404 (4.5x) | 191 (2.1x) | 336 (14x) | 274 (13x) |
