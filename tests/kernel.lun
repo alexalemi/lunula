@@ -22,8 +22,17 @@
 (is (kn/answer (run (fn [out] (kn/answer (run (fn [in] (+ (in 1) (out 10)))) (fn [x] (* 2 x))))) (fn [x] (+ x 5))) 17)
 (is (kn/yields (fn [y] (kn/with-state 0 (fn [st] (y (st)) (st 5) (y (st)))))) [0 5])
 (is (kn/answer (run (fn [out] (kn/try* (fn [throw] (out (throw 1))) (fn [e] [:inner e])))) inc) [:inner 1])
-; a question nobody can answer (its run has finished), asked inside another run, raises where it was asked
-(let [esc ((run (fn [q] q)) identity nil)] (is (kn/answer (run (fn [in] (try (esc 1) (catch e :caught-inside)))) inc) :caught-inside))
+; a question names its run by how many runs are around it (so two runs of f in one place are equal, rule 1).
+; Kept after its run ends, it asks whichever run is at that depth, or raises where none is
+(let [esc ((run (fn [q] q)) identity nil)]
+  (is (try (esc 1) (catch e (e :error))) :unhandled)
+  (is (kn/answer (run (fn [in] (esc 1))) inc) 2)
+  (is (kn/answer (run (fn [a] (kn/answer (run (fn [b] (try (esc 1) (catch e :caught-inside)))) inc))) dec) 0))
+(defn rf [q] (+ 1 (q 2)))
+(is (= (run rf) (run rf)) true)
+(is (= ((run rf) nil (fn [k x] k)) ((run rf) nil (fn [k x] k))) true)
+(is (= (freeze ((run rf) nil (fn [k x] k))) (freeze ((run rf) nil (fn [k x] k)))) true)
+(is (kn/answer ((thaw (freeze ((run rf) nil (fn [k x] k)))) 5) identity) 6)
 ; an error in the answering code is not seen by a try around the question
 (is (try (kn/answer (run (fn [in] (try (in 0) (catch e :inside)))) (fn [x] (raise :no))) (catch e :outside)) :outside)
 (is ((run (fn [q] q)) (fn [v] (try (v 1) (catch e (e :error)))) nil) :unhandled)

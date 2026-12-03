@@ -146,11 +146,13 @@ catch-all clause `(%any [op args] k ...)` that saw every `defop`. Removed: see p
   in the first argument. No `defop` and no global `ask` are needed for this.
 - A question is lexical: q belongs to its run. Asked inside an inner run it passes through untouched, and asked after
   its run has finished it raises :unhandled ("asked outside the run that gave it").
-- How (prelude): each run takes a fresh id (`%fresh`: a counter with a random start, so a thawed paused run does not
-  collide) and `q` is `(fn [& args] (%question id args))`; the run is a `handle` of the internal op `%question` whose
-  clause answers its own id with `(fn [done ask] (apply ask k args))` and passes others outward (`%pass`). The
-  catch-all clause (`%any`, `exact`, `op_any`) is gone. Leak against rule 1: two runs of the same f are not `=`, and
-  their freezes differ, because of the id.
+- How (prelude): a run's question is named by how many runs are around it (`%run-level`), not by a fresh id: the
+  first try used a counter, and two runs of the same f were not `=` (rule 1). `q` is
+  `(fn [& args] (%question level args))`; the run is a `handle` of the internal op `%question` whose clause answers its
+  own level with `(fn [done ask] (apply ask k args))` and passes others outward (`%pass`). A q kept after its run ends
+  asks whichever run is at that depth, or raises where there is none. The catch-all clause (`%any`) is gone.
+- Freezing a continuation writes handler ids as their order of appearance, and thawing gives them fresh ids, so the
+  bytes of two equal paused runs are equal (they carried a global counter before).
 - `%fail-in`/`%fail-out` make the failing answers: tags no reader can write (`#%fail in`), so a legitimate answer is never
   mistaken for one (tested: an answer tagged `'%raise-out` comes back as itself).
 - `(apply f args)` in tail position is now a tail call (APPLY with b=1 ends the block like TCALL; compiled code leaves to
@@ -160,7 +162,8 @@ catch-all clause `(%any [op args] k ...)` that saw every `defop`. Removed: see p
   `(choose [])` abandon k, so finally blocks run.
 - Not covered by a differential fuzzer any more: the effects fuzzer's run mode rewrote dynamic `handle`s, which a lexical
   question cannot express. tests/kernel.lun is hand-written.
-- Cost, ns per step (bench/kernel.lun), built-in vs over run: op answered 10 vs 146; state 82 vs 336; raise+catch 27 vs
+- Cost, ns per step (bench/kernel.lun), built-in vs over run: op answered 10 vs 146 (most of it is capturing and
+  resuming k: a built-in handle that resumes k in the same program costs 126 against run's 145); state 82 vs 336; raise+catch 27 vs
   166; generator step 48 vs 343; 8 queens 9.6 ms. Rule 3 needs the compiler to answer such loops in place.
 - Also removed for having no Clojure or Scheme reader: the `&x` reader form and its errors.
 

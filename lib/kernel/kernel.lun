@@ -9,8 +9,8 @@
 
 ;; Give up on k: it carries on as if its question raised, so the finally blocks inside it run, and nothing else.
 ;; Gives nil, or the next r when a finally block asks a question of its own.
-(defn abandon [k]
-  (let [t [:abandoned (%fresh)]] (try (k (%fail-out t)) (catch e (if (= e t) nil (raise e))))))
+(def %abandoned (%fail-in :abandoned)) ; no program can raise this: its tag cannot be written
+(defn abandon [k] (try (k (%fail-out %abandoned)) (catch e (if (= e %abandoned) nil (raise e)))))
 
 ;; try: raising is a question nobody resumes. (try* (fn [throw] ...) (fn [e] ...))
 (defn try* [f on-error]
