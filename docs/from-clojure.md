@@ -446,7 +446,7 @@ promotion to BigInt and no `*'`. `/` always returns a float: there are no ratios
 ## Freeze, native code, tools
 
 - `(freeze v)` turns any value into bytes, closures and paused continuations included;
-  `(thaw b)` brings it back. `(image)` freezes the whole program (tour §15).
+  `(thaw b)` brings it back (tour §15).
 - `lunula -c prog.lun out` compiles a program to a native executable through C, with no
   JVM and a 3 ms start. `(native f)` compiles one function in process; `defc` declares C
   functions from their prototypes (tour §18).

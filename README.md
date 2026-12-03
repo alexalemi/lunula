@@ -4,7 +4,7 @@ A small, embeddable, fast Lisp where every value is immutable. It is one C file.
 
 - **Values never change, and neither do names.** `let` binds, a function calling itself with new arguments carries a value through time (a self call in tail position is a jump and uses no stack), and `(conj v 1)` updates `v` in place when nothing else holds it, through reference counting and uniqueness. There is no assignment.
 - **Effects and handlers.** State, errors, generators and search are all one feature: `defop` and `handle`, with continuations you can resume once, twice or never. A paused program is a value.
-- **Shared state lives in refs, and is a value too.** Every `ref` lives in one immutable world, which you can snapshot, roll back, fork in a search, or `freeze` to bytes along with the rest of the program.
+- **State is kept by the code around it.** `(with-state [*st* v] body)` keeps a value that body reads with `@*st*` and replaces with `swap!`; a name in earmuffs is passed for you to the functions that use it. There are no refs and no global state: nothing outlives its `with-state`.
 - **PEGs** instead of regular expressions, **tagged data** with optional structural contracts, and **identity by content** (`digest`).
 - **Native code and C:**
   - `native` compiles a function in process.
@@ -35,7 +35,7 @@ lunula --help        # every command and environment variable
 | `(test expr expected)` | A snapshot test. `lunula --judge file.lun` writes `file.lun.tested` with every expected value filled in or corrected; `--accept` writes it into the file. |
 | `lunula --notebook file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page with a REPL in the notebook's environment. `lunula --notebook file.lun --serve [port]` serves it live and rebuilds it on save (see [docs/notebook.md](docs/notebook.md)). |
 | `(import "lib.lun" :as m :sha256 "...")` | A library under the prefix `m/`, pinned to its content. `lunula --sha256 lib.lun` prints the hash. |
-| `(freeze v)` / `(thaw b)`, `(image)` / `(restore-image b)` | Any value as bytes, including functions and paused programs. An image holds the whole program. |
+| `(freeze v)` / `(thaw b)` | Any value as bytes, including functions and paused programs. |
 | `(slurp path)`, `(spit path x)`, `(spit path x :append true)` | Read and write a whole file. They ask the host, so an embedding app decides what a program may touch. |
 | `comp`, `partial`, `juxt`, `complement`, `constantly`, `fnil`; `(sort-by keyfn comparator coll)` | Clojure's function builders, and sorts that take a comparator (a number like `compare`, or a boolean like `>`). Maps sort as their `[k v]` entries. `(exit code)` ends a script. |
 | `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up from the REPL. `defn` takes a docstring. |

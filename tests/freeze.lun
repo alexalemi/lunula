@@ -29,13 +29,12 @@
 (is (let [p (handle (let [x 1 x (+ x (yield x))] (yield x) x) (yield [v] k [v k])) q (rt p)] [(first ((q 1) 5)) (first ((q 1) 7)) (first ((p 1) 5))]) [6 8 6])
 ; a paused program that holds a handler of its own: its labels are new on thaw
 (is (let [p (handle (handle (let [n (yield 1)] (+ n (flip))) (flip [] k (k 100))) (yield [v] k [v k])) q (rt p)] [((q 1) 5) ((p 1) 5)]) [105 105])
-; refs and worlds
-(is (let [r (ref 1) w (rt (world))] (reset! r 99) (restore! w) @r) 1)
-(is (let [[r w] (in-world (empty-world) (fn [] (ref [1 2])))] (first (in-world (rt w) (fn [] @r)))) [1 2])
+; a paused program that holds a state
+(is (let [p (handle (with-state [s 1] (swap! s + (yield 0)) @s) (yield [x] k k)) q (rt p)] [(q 10) (p 20)]) [11 21])
 ; errors
 (is (kind (fn [] (thaw "nope"))) :invalid) (is (kind (fn [] (thaw 5))) :type)
 (is (let [b (freeze [1 2 3])] (map (fn [n] (kind (fn [] (thaw (subs b 0 n))))) [0 3 4 8 (- (count b) 1)])) [:invalid :invalid :invalid :invalid :invalid])
 ; nothing is left behind
 (noleak (rt [1 {:a [2 "x"]} #{3}])) (noleak ((rt (let [n [1]] (fn [x] (conj n x)))) 2)) (noleak (drain (rt paused))) (noleak (kind (fn [] (thaw "LNF1garbagegarbage"))))
-(noleak (rt (world)))
+(noleak (rt (handle (with-state [s [1]] (swap! s conj (yield 0))) (yield [x] k k))))
 (defn main [] (println "freeze: ok"))

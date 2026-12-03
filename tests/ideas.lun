@@ -1,11 +1,10 @@
 (defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
-; Paused programs as keys, code run alone, tracing.
+; Paused programs as keys, searches that keep a table.
 (def fails 0)
 (defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn times [f n] ((fn again [i] (if (< i n) (do (f i) (again (+ i 1))) nil)) 0))
 (defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (test-fail "LEAK" d# (quote ~expr)) (raise {:error :test :message "a test failed: see FAIL above"})))))))))
 (defn kind [f] (try (f) (catch {:error k} k)))
-(defmacro alone* [e] `(alone (fn [] ~e)))
 (defop choose [turn n]) (defop flip []) (defop chance [p]) (defop fail []) (defop ask [])
 ; Nim: does the player to move win? The program just plays; the handler tries every move.
 (defn moves [heaps] (for [i (range (count heaps)) n (range (heaps i))] (assoc heaps i n)))
@@ -16,20 +15,20 @@
     (handle (game)
       (choose [turn n] k
         (do (swap! asked inc) (best turn n k))))] [r @asked])))
-(defn table [game] (alone (fn []          ; refs of their own, dropped together
+(defn table [game]
   (with-state [seen {}]                       ; added
   (with-state [asked 0] (let [r
     (handle (game)
       (choose [turn n] k
         (or (@seen k)                        ; added
-        (let [v (do (swap! asked inc) (best turn n k))] (swap! seen assoc k v) v))))] [r @asked]))))))
+        (let [v (do (swap! asked inc) (best turn n k))] (swap! seen assoc k v) v))))] [r @asked]))))
 (is (brute (fn [] (nim [1 2 2]))) [1 90]) (is (table (fn [] (nim [1 2 2]))) [1 22]) (is (first (table (fn [] (nim [1 2 3])))) -1) (is (map (fn [h] (first (table (fn [] (nim h))))) [[3 4 5] [1 4 5] [2 2] [5]]) [1 -1 -1 1])
 (is (second (table (fn [] (nim [3 4 5])))) 226)
 ; counting paths
 (defn walk [n] ((fn again [x y] (if (or (< x n) (< y n)) (let [[x y] (if (flip) [(+ x 1) y] [x (+ y 1)])] (if (or (> x n) (> y n)) (fail) (again x y))) 1)) 0 0))
-(defn paths [n] (alone (fn [] (with-state [seen {}] (handle (walk n) (fail [] k 0) (flip [] k (if (contains? @seen k) (@seen k) (let [v (+ (k true) (k false))] (swap! seen assoc k v) v)))))))) (is (map paths [1 2 3 10 16]) [2 6 20 184756 601080390])
+(defn paths [n] (with-state [seen {}] (handle (walk n) (fail [] k 0) (flip [] k (if (contains? @seen k) (@seen k) (let [v (+ (k true) (k false))] (swap! seen assoc k v) v)))))) (is (map paths [1 2 3 10 16]) [2 6 20 184756 601080390])
 ; exact inference
-(defn dist [f] (alone (fn [] (with-state [seen {}] (handle {(f) 1.0} (fail [] k {}) (chance [p] k (if (contains? @seen k) (@seen k) (let [d (reduce (fn [d [x q]] (assoc d x (+ (or (d x) 0) (* q (- 1.0 p))))) (reduce (fn [d [x q]] (assoc d x (* q p))) {} (k true)) (k false))] (swap! seen assoc k d) d))))))))
+(defn dist [f] (with-state [seen {}] (handle {(f) 1.0} (fail [] k {}) (chance [p] k (if (contains? @seen k) (@seen k) (let [d (reduce (fn [d [x q]] (assoc d x (+ (or (d x) 0) (* q (- 1.0 p))))) (reduce (fn [d [x q]] (assoc d x (* q p))) {} (k true)) (k false))] (swap! seen assoc k d) d))))))
 (defn norm [d] (let [z (sum (vals d))] (apply-map (fn [q] (/ q z)) d)))
 (defn heads [n] ((fn again [c i] (if (< i n) (again (if (chance 0.5) (+ c 1) c) (+ i 1)) c)) 0 0))
 (is ((dist (fn [] (heads 40))) 20) (/ 137846528820.0 1099511627776.0)) (is (norm (dist (fn [] (let [a (chance 0.5) b (chance 0.5)] (if (or a b) [a b] (fail)))))) (norm {[true true] 1 [true false] 1 [false true] 1}))
@@ -46,10 +45,6 @@
 
 (noleak (table (fn [] (nim [1 2])))) (noleak (paths 4)) (noleak (= (pause (fn [] (boxed 1))) (pause (fn [] (boxed 2))))) (noleak (dist (fn [] (heads 5)))) (noleak {(pause (fn [] (dead 1))) (adder [1])})
 (defn spent [n] (fn [] (do (if (> n 5) (ask) nil) (ask) 1))) (is (let [p (fn [n] (pause (spent n))) p (if fails p nil)] [(= (p 1) (p 2)) (= (hash (p 1)) (hash (p 2))) (= (p 1) (p 9))]) [true true false])
-; alone
-(is (alone* (+ 1 2)) 3) (is (kind (fn [] (alone* (ask)))) :unhandled) (is (kind (fn [] (handle (alone* (ask)) (ask [] 1)))) :unhandled) (is (handle (alone* (handle (ask) (ask [] 7))) (ask [] 1)) 7)
-(is (kind (fn [] (alone* (gensym)))) :unhandled) (is (kind (fn [] (alone* (%clock)))) :unhandled) (is (kind (fn [] (alone* (%live)))) :unhandled) (is (kind (fn [] (alone* (owned [1])))) :unhandled) (is (kind (fn [] (alone* (%refs [1])))) :unhandled) (is (kind (fn [] (alone* (eval '(def zz 1))))) :unhandled)
-(is (try (alone* (raise :x)) (catch e [e (kind (fn [] (handle (ask) (ask [] 5))))])) [:x 5]) (is (handle [(try (alone* (ask)) (catch e 0)) (ask)] (ask [] k (into [(k 1)] [(k 2)]))) [[0 1] [0 2]]) (is (handle (alone* (handle [(ask) (ask)] (ask [] k (into (k 1) (k 2))))) (ask [] 0)) [1 1 1 2 2 1 2 2])
 
 ; memoize and lazy
 (def fib (memoize (fn [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))))) (is (fib 80) 23416728348467685) (is (fib 80) 23416728348467685)

@@ -369,7 +369,7 @@ standard library is built into the binary, with spork-like modules imported as
 |---|---|
 | `jpm quickbin main.janet out` | `lunula -c main.lun out`: compiles each function to C, links a standalone executable |
 | `ffi/defbind`, C modules | `(defc "int f(int x);" ...)`: declare C functions from prototypes |
-| `marshal` / `unmarshal`, `make-image` | `freeze` / `thaw`, `image` / `restore-image` |
+| `marshal` / `unmarshal` | `freeze` / `thaw` |
 | `janet.h` + `janet.c` | `lunula.h` + `lunula.c` |
 
 `freeze` handles any value, including closures and paused continuations, so a stopped

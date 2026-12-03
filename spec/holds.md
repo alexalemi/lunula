@@ -34,8 +34,8 @@ Consequence of 11: which of several failing arguments reports its error is unspe
 
 | # | Program | Verdict |
 |---|---|---|
-| 16 | `(swap! r conj x)`, `(swap! r assoc k v)`, any `swap!` with a built-in function | in place when the world holds the cell's value alone; if the built-in raises, the cell keeps its old value |
-| 17 | `(swap! r f)` with a function of yours | read, call, reset!: `f` gets a value the cell also holds, so a write inside `f` copies |
-| 18 | `(let [w (world)] (swap! r conj 1) ...)` | copies the changed path once: the snapshot `w` holds the old world |
+| 16 | `(swap! *st* conj x)`, `(swap! *st* assoc k v)` on a `with-state` | in place: the state holds its value alone, and gives it up while the update runs |
+| 17 | `(swap! *st* f)` with a function of yours | the same: `f` gets the only reference to the value |
+| 18 | `@*st*` kept in a name, then `(swap! *st* assoc k v)` | the name keeps the old value; the update copies only what it changes |
 | 19 | A fn made with captured `v`, then `v` used again outside | the fn holds v: writes on either side copy; a fn holds what it copied for as long as it lives |
 | 20 | `(freeze v)` then `(thaw b)` | a new value; shared parts of `v` are shared in the result, so the first write to one of them copies |

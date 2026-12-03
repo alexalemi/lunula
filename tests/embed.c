@@ -17,7 +17,7 @@ int main(void){ln_open();ln_defop("write",1,h_write,out);ln_defop("twice",2,h_tw
  OK(is("(defop ask []) (handle (*io* :twice (fn [x] (+ x (ask))) 1) (ask [] 5))","11"));
  OK(is("(try (handle (*io* :twice (fn [x] (ask)) 1) (ask [] k (k 1))) (catch {:error e} e))",":pause"));
  OK(is("(try (handle (try (*io* :twice (fn [x] (ask)) 1) (catch e :inner)) (ask [] (raise :h))) (catch e [:outer e]))","[:outer :h]"));
- OK(is("(let [l (ref [])] [(try (handle (%protect (*io* :twice (fn [x] (ask)) 1) (finally (swap! l conj 1))) (ask [] k 9)) (catch e e)) @l])","[9 [1]]"));
+ OK(is("(with-state [l []] [(try (handle (%protect (*io* :twice (fn [x] (ask)) 1) (finally (swap! l conj 1))) (ask [] k 9)) (catch e e)) @l])","[9 [1]]"));
  OK(is("(try (*io* :twice (fn [x] (*io* :twice (fn [y] (if (> y 1) (raise :deep) (+ y 1))) x)) 1) (catch e e))",":deep"));
  OK(is("(try (apply *io* [:twice (fn [x] (try (apply *io* [:twice (fn [y] (raise [y]))  [x]]) (catch e e))) [[1]]]) (catch e e))","[[[[[[1]]]]]]"));
  ln_value bad_;OK(ln_eval("(+ 1 :a)",8,&bad_)==1);OK(strstr(ln_error_text(),"not a number"));OK(ln_eval("(foo",4,&bad_)==1);
