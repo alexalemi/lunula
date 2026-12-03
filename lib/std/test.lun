@@ -57,7 +57,7 @@
 
 ;; ───── Assertions
 
-(def %special '#{quote if let fn loop recur def defmacro defop set! handle})
+(def %special '#{quote if let fn loop recur def defmacro defop handle})
 (defn %where [] (let [s @%st] [(s :expanding) (s :index)]))
 (defn %next-index [] (swap! %st update :index inc) (%where))
 
@@ -228,23 +228,22 @@
   (eval (list 'def '%test-run %snap-run))
   (let [src (try (read-file path) (catch e nil))
         dir (let [i (str/last-index-of path "/")] (if i (if (= i 0) "/" (subs path 0 i)) "."))
-        load-error nil
-        load-out ""]
-    (if (nil? src) (set! load-error {:message (str "cannot read " path)}) nil)
-    (if src
-      (let [forms (try (read-forms src) (catch e (do (set! load-error {:message (%err-text e)}) [])))
-            old (%here dir)]
-        (%out-begin)
-        (loop [fs forms]
-          (if (empty? fs) nil
-            (let [f (first fs)]
-              (swap! %st assoc :form f)
-              (let [r (try (eval (f :form)) nil (catch e e))]
-                (if r (set! load-error {:message (%err-text r) :line (f :line)}) (recur (rest fs)))))))
-        (set! load-out (%out-end))
-        (%here old)
-        (swap! %st assoc :form nil))
-      nil)
+        ;; [load-error load-out]: the first form that raised, and what loading printed
+        [load-error load-out]
+        (if (nil? src) [{:message (str "cannot read " path)} ""]
+          (let [[forms bad] (try [(read-forms src) nil] (catch e [[] {:message (%err-text e)}]))
+                old (%here dir)
+                _ (%out-begin)
+                err (loop [fs forms]
+                      (if (empty? fs) bad
+                        (let [f (first fs)]
+                          (swap! %st assoc :form f)
+                          (let [r (try (eval (f :form)) nil (catch e e))]
+                            (if r {:message (%err-text r) :line (f :line)} (recur (rest fs)))))))
+                out (%out-end)]
+            (%here old)
+            (swap! %st assoc :form nil)
+            [err out]))]
     (let [results (if load-error [] (%run-all (if (= filt "") nil filt)))
           results (mapv (fn [r] (assoc (dissoc r :span) :fails (mapv (fn [f] (if (f :line) f (let [at (%assert-at src r (f :where)) src-form (at :source)]
                                                                 (assoc f :line (at :line)
@@ -420,11 +419,10 @@ each file in its own process, and exits 1 if any test fails.
           (let [paths (if (empty? (o :paths)) (if (stat "tests") ["tests"] ["."]) (o :paths))
                 files (try (vec (distinct (mapcat %find paths))) (catch e (do (eprintln (str "lunula --test: " (%err-text e))) (exit 2))))
                 exe (or (%self-exe) "lunula")
-                t0 (%clock)
-                results []]
+                t0 (%clock)]
             (if (empty? files) (do (println (str "no test files under " (str/join ", " paths) " (*_test.lun, *-test.lun, test_*.lun)")) (exit 1)) nil)
-            (doseq [f files]
-              (let [r (%run-file exe f (o :filter))]
-                (%print-file r {:color color :quiet (o :quiet) :verbose (o :verbose)})
-                (set! results (conj results r))))
-            (exit (if (%print-summary results (- (%clock) t0) color) 0 1))))))))
+            (let [results (mapv (fn [f] (let [r (%run-file exe f (o :filter))]
+                                          (%print-file r {:color color :quiet (o :quiet) :verbose (o :verbose)})
+                                          r))
+                                files)]
+              (exit (if (%print-summary results (- (%clock) t0) color) 0 1)))))))))

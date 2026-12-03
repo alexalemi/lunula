@@ -16,34 +16,33 @@
 (defn %byte [n] (byte n))
 
 (defn encode [s & [opts]]
-  (let [s (str s) url (when opts (opts :url)) abc (if url %url %std) n (count s) out []]
-    (loop [i 0]
-      (if (>= i n) nil
+  (let [s (str s) url (when opts (opts :url)) abc (if url %url %std) n (count s)]
+    (loop [i 0 out []]
+      (if (>= i n) (str/join out)
         (let [b0 (ord (nth s i))
               b1 (if (< (+ i 1) n) (ord (nth s (+ i 1))) 0)
               b2 (if (< (+ i 2) n) (ord (nth s (+ i 2))) 0)
               left (- n i)]
-          (set! out (conj out (nth abc (bit-shift-right b0 2))))
-          (set! out (conj out (nth abc (+ (* (bit-and b0 3) 16) (bit-shift-right b1 4)))))
-          (set! out (conj out (if (> left 1) (nth abc (+ (* (bit-and b1 15) 4) (bit-shift-right b2 6))) (if url "" "="))))
-          (set! out (conj out (if (> left 2) (nth abc (bit-and b2 63)) (if url "" "="))))
-          (recur (+ i 3)))))
-    (str/join out)))
+          (recur (+ i 3)
+                 (conj out
+                       (nth abc (bit-shift-right b0 2))
+                       (nth abc (+ (* (bit-and b0 3) 16) (bit-shift-right b1 4)))
+                       (if (> left 1) (nth abc (+ (* (bit-and b1 15) 4) (bit-shift-right b2 6))) (if url "" "="))
+                       (if (> left 2) (nth abc (bit-and b2 63)) (if url "" "=")))))))))
 
 (defn decode [s]
   (let [vs (keep (fn [c] (cond (contains? %values c) (%values c)
                                (or (= c "=") (= c " ") (= c "\n") (= c "\t") (= (ord c) 13)) nil
                                :else (raise {:error :base64 :message (str "base64: " (pr-str c) " is not base64")})))
                  (split s ""))
-        vs (vec vs) n (count vs) out []]
+        vs (vec vs) n (count vs)]
     (if (= (rem n 4) 1) (raise {:error :base64 :message "base64: the text is cut short"}) nil)
-    (loop [i 0]
-      (if (>= i n) nil
+    (loop [i 0 out []]
+      (if (>= i n) (str/join out)
         (let [v0 (vs i) v1 (vs (+ i 1))
               v2 (if (< (+ i 2) n) (vs (+ i 2)) nil)
-              v3 (if (< (+ i 3) n) (vs (+ i 3)) nil)]
-          (set! out (conj out (%byte (+ (* v0 4) (bit-shift-right v1 4)))))
-          (if v2 (set! out (conj out (%byte (+ (* (bit-and v1 15) 16) (bit-shift-right v2 2))))) nil)
-          (if v3 (set! out (conj out (%byte (+ (* (bit-and v2 3) 64) v3)))) nil)
-          (recur (+ i 4)))))
-    (str/join out)))
+              v3 (if (< (+ i 3) n) (vs (+ i 3)) nil)
+              out (conj out (%byte (+ (* v0 4) (bit-shift-right v1 4))))
+              out (if v2 (conj out (%byte (+ (* (bit-and v1 15) 16) (bit-shift-right v2 2)))) out)
+              out (if v3 (conj out (%byte (+ (* (bit-and v2 3) 64) v3))) out)]
+          (recur (+ i 4) out))))))

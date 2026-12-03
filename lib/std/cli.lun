@@ -50,51 +50,54 @@
         settings (or opts {})
         short (into {} (keep (fn [[k o]] (if (o :alias) [(name (o :alias)) k] nil)) (vec spec)))
         known (fn [k] (or (spec k) (if (settings :restrict) (%fail (str "unknown option " (%opt-name k)) {:option k}) {})))
-        out {} pos []]
-    (loop [as (vec args)]
-      (if (empty? as) nil
-        (let [a (first as) more (vec (rest as))
-              value-next? (fn [] (and (not (empty? more)) (not (and (str/starts-with? (first more) "-") (> (count (first more)) 1) (nil? (parse-double (first more)))))))]
-          (cond
-            (= a "--") (set! pos (into pos more))
-            (str/starts-with? a "--")
-            (let [body (subs a 2) i (str/index-of body "=")
-                  key-s (if i (subs body 0 i) body)
-                  k (keyword key-s)]
+        ;; the words, left to right: [out pos], the options so far and the positional arguments
+        [out pos]
+        (loop [as (vec args) out {} pos []]
+          (if (empty? as) [out pos]
+            (let [a (first as) more (vec (rest as))
+                  value-next? (fn [] (and (not (empty? more)) (not (and (str/starts-with? (first more) "-") (> (count (first more)) 1) (nil? (parse-double (first more)))))))]
               (cond
-                i (do (set! out (%put out k (known k) (subs body (+ i 1)))) (recur more))
-                (and (str/starts-with? key-s "no-") (or (%boolean? (or (spec (keyword (subs key-s 3))) {})) (nil? (spec k))))
-                (let [k2 (keyword (subs key-s 3))] (known k2) (set! out (assoc out k2 false)) (recur more))
-                :else
-                (let [o (known k)]
+                (= a "--") [out (into pos more)]
+                (str/starts-with? a "--")
+                (let [body (subs a 2) i (str/index-of body "=")
+                      key-s (if i (subs body 0 i) body)
+                      k (keyword key-s)]
                   (cond
-                    (%boolean? o) (do (set! out (%put out k o true)) (recur more))
-                    (and (empty? o) (not (value-next?))) (do (set! out (assoc out k true)) (recur more))
-                    (empty? more) (%fail (str (%opt-name k) " needs a value") {:option k})
-                    :else (do (set! out (%put out k o (first more))) (recur (rest more)))))))
-            (and (str/starts-with? a "-") (> (count a) 1) (nil? (parse-double a)))
-            ;; -abc: each letter a short option; one that takes a value takes the rest of the word, or the next word
-            (let [letters (subs a 1)
-                  r (loop [i 0 more more]
-                      (if (>= i (count letters)) more
-                        (let [c (nth letters i)
-                              k (or (short c) (keyword c))
-                              o (known k)]
-                          (cond
-                            (or (%boolean? o) (and (empty? o) (or (< (+ i 1) (count letters)) (empty? more) (str/starts-with? (first more) "-"))))
-                            (do (set! out (%put out k o true)) (recur (+ i 1) more))
-                            (< (+ i 1) (count letters)) (do (set! out (%put out k o (subs letters (+ i 1)))) more)
-                            (empty? more) (%fail (str "-" c " needs a value") {:option k})
-                            :else (do (set! out (%put out k o (first more))) (rest more))))))]
-              (recur (vec r)))
-            :else (do (set! pos (conj pos a)) (recur more))))))
-    ;; positional names, defaults, requirements, validation
-    (let [names (or (settings :args->opts) [])
-          n (min (count names) (count pos))]
-      (doseq [i (range n)] (set! out (%put out (names i) (or (spec (names i)) {}) (pos i))))
-      (set! pos (vec (slice pos n))))
+                    i (recur more (%put out k (known k) (subs body (+ i 1))) pos)
+                    (and (str/starts-with? key-s "no-") (or (%boolean? (or (spec (keyword (subs key-s 3))) {})) (nil? (spec k))))
+                    (let [k2 (keyword (subs key-s 3))] (known k2) (recur more (assoc out k2 false) pos))
+                    :else
+                    (let [o (known k)]
+                      (cond
+                        (%boolean? o) (recur more (%put out k o true) pos)
+                        (and (empty? o) (not (value-next?))) (recur more (assoc out k true) pos)
+                        (empty? more) (%fail (str (%opt-name k) " needs a value") {:option k})
+                        :else (recur (rest more) (%put out k o (first more)) pos)))))
+                (and (str/starts-with? a "-") (> (count a) 1) (nil? (parse-double a)))
+                ;; -abc: each letter a short option; one that takes a value takes the rest of the word, or the next word
+                (let [letters (subs a 1)
+                      [more out]
+                      (loop [i 0 more more out out]
+                        (if (>= i (count letters)) [more out]
+                          (let [c (nth letters i)
+                                k (or (short c) (keyword c))
+                                o (known k)]
+                            (cond
+                              (or (%boolean? o) (and (empty? o) (or (< (+ i 1) (count letters)) (empty? more) (str/starts-with? (first more) "-"))))
+                              (recur (+ i 1) more (%put out k o true))
+                              (< (+ i 1) (count letters)) [more (%put out k o (subs letters (+ i 1)))]
+                              (empty? more) (%fail (str "-" c " needs a value") {:option k})
+                              :else [(rest more) (%put out k o (first more))]))))]
+                  (recur (vec more) out pos))
+                :else (recur more out (conj pos a))))))
+        ;; positional names, then defaults
+        names (or (settings :args->opts) [])
+        n (min (count names) (count pos))
+        out (reduce (fn [out i] (%put out (names i) (or (spec (names i)) {}) (pos i))) out (range n))
+        pos (vec (slice pos n))
+        out (reduce (fn [out [k o]] (if (and (not (contains? out k)) (contains? o :default)) (assoc out k (o :default)) out)) out (vec spec))]
+    ;; requirements, validation
     (doseq [[k o] (vec spec)]
-      (if (and (not (contains? out k)) (contains? o :default)) (set! out (assoc out k (o :default))) nil)
       (if (and (o :require) (not (contains? out k))) (%fail (str "missing required option " (%opt-name k)) {:option k}) nil)
       (if (and (o :validate) (contains? out k) (not ((o :validate) (out k))))
         (%fail (str (%opt-name k) ": invalid value " (pr-str (out k))) {:option k :value (out k)}) nil))
