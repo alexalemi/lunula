@@ -567,7 +567,7 @@ static Node*target(Fc*f,V s){
  return l;}
 static bool mentions(V x,V s){x=flat(x);if(x==s)return true;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],s))return true;return false;}
 enum{C_PLAIN,C_REST,C_ABORT};
-static Node*anhandle(Fc*f,V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<3)err("handle takes an expression and clauses");int nc=n-2;if(nc>100)err("handle has too many clauses");Node*r=node(N_HANDLE,nc+1);int*tb=malloc((nc+1)*sizeof(int));tb[0]=nc;r->p=(Proto*)tb;
+static Node*anhandle(Fc*f,V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<3)err("%handle takes an expression and clauses");int nc=n-2;if(nc>100)err("%handle has too many clauses");Node*r=node(N_HANDLE,nc+1);int*tb=malloc((nc+1)*sizeof(int));tb[0]=nc;r->p=(Proto*)tb;
  int kinds[100];bool rest=false;
  for(int i=0;i<nc;i++){V c=v->d[i+2];if(!IS(c,T_VEC)||OBJ(c)->flag!=1||OBJ(c)->n<3||!ISSYM(VEC(c)->d[0])||!IS(VEC(c)->d[1],T_VEC))err("a handle clause is (op [params] answer) or (op [params] k body)");Vec*q=VEC(c);
   kinds[i]=C_PLAIN;if(q->o.n>3&&ISSYM(q->d[2])){kinds[i]=C_ABORT;for(u32 j=3;j<q->o.n;j++)if(mentions(q->d[j],q->d[2]))kinds[i]=C_REST,rest=true;}}
@@ -591,7 +591,7 @@ static void shift(Node*n,int by){if(!n)return;switch(n->k){case N_CAP:if(n->id>=
 // handle and try run as their own function, taking the locals they mention as arguments, so last uses still move.
 // (handle body (raise [pattern] answer...) (finally cleanup...) (op ...)...): raise clauses catch the errors of body
 // only, then finally runs however body ends; other clauses handle ops around that. try is a macro for this.
-static V hraise(V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<2)err("handle takes an expression and clauses");V s_raise=SYM("raise");bool any=false;
+static V hraise(V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<2)err("%handle takes an expression and clauses");V s_raise=SYM("raise");bool any=false;
  for(u32 i=2;i<n;i++){V c=v->d[i];if(IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&(VEC(c)->d[0]==s_raise||VEC(c)->d[0]==s_finally))any=true;}
  if(!any){if(n==2){inc(v->d[1]);return v->d[1];}return 0;}
  V t=list(1,s_try);inc(v->d[1]);t=vpush(t,v->d[1]);V fin=0,rest=list(1,s_handle);
@@ -599,7 +599,7 @@ static V hraise(V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<2)err("handle takes an expre
    if(q->o.n<3||!IS(q->d[1],T_VEC)||OBJ(q->d[1])->n!=1)err("a raise clause is (raise [pattern] answer): it catches, and cannot resume");
    if(q->o.n>3&&ISSYM(q->d[2])){bool m=false;for(u32 j=3;j<q->o.n;j++)m|=mentions(q->d[j],q->d[2]);if(m)err("a raise clause cannot resume k: an error ends what raised it. Answer with a value instead");}
    V cc=list(2,s_catch,VEC(q->d[1])->d[0]);inc(VEC(q->d[1])->d[0]);for(u32 j=2;j<q->o.n;j++){inc(q->d[j]);cc=vpush(cc,q->d[j]);}t=vpush(t,cc);}
-  else if(IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&q->d[0]==s_finally){if(fin)err("handle takes one finally clause");inc(c);fin=c;}
+  else if(IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&q->d[0]==s_finally){if(fin)err("%handle takes one finally clause");inc(c);fin=c;}
   else{inc(c);rest=vpush(rest,c);}}
  if(fin)t=vpush(t,fin);if(OBJ(rest)->n==1){dec(rest);return t;}{V r2=list(2,s_handle,t);for(u32 i=1;i<OBJ(rest)->n;i++){inc(VEC(rest)->d[i]);r2=vpush(r2,VEC(rest)->d[i]);}dec(rest);return r2;}}
 static Node*lift(Fc*f,V x,bool tail){(void)tail;Fc*g=anew(sizeof*g);g->up=f;g->depth=f->depth;g->thru=true;Node*b=VEC(x)->d[0]==s_try?antry(g,x):anhandle(g,x);shift(b,g->ncap);int nc=g->ncap,*ids=anew(256*sizeof(int));if(nc>100||g->nid+nc>250)err("try or handle uses too many locals");for(int i=0;i<nc;i++)ids[i]=i;
@@ -763,7 +763,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, pass the changing value as an argument of a function that calls itself, or keep shared state in a ref (swap!, reset!)");
   if(h==s_handle){V y=hraise(x);if(y){Node*r=an(f,y,tail);dec(y);return r;}return lift(f,x,false);}
   if(h==s_try)return lift(f,x,false);
-  if(h==s_defop){if(n!=3||!ISSYM(v->d[1])||!IS(v->d[2],T_VEC)||OBJ(v->d[2])->flag)err("defop takes a name and a parameter vector");int g=gslot(v->d[1]);if(gl[g].closed||gl[g].inlined)err("%s cannot be redefined",nm(v->d[1]));Ques*o=(Ques*)mk(sizeof(Ques),T_OP,g,0);o->sym=v->d[1];o->np=OBJ(v->d[2])->n;o->host=0;o->uhost=0;Node*r=node(N_DEF,1);r->id=g;r->a[0]=konst(immortal(PTR(o)));return r;}
+  if(h==s_defop){if(n!=3||!ISSYM(v->d[1])||!IS(v->d[2],T_VEC)||OBJ(v->d[2])->flag)err("%defop takes a name and a parameter vector");int g=gslot(v->d[1]);if(gl[g].closed||gl[g].inlined)err("%s cannot be redefined",nm(v->d[1]));Ques*o=(Ques*)mk(sizeof(Ques),T_OP,g,0);o->sym=v->d[1];o->np=OBJ(v->d[2])->n;o->host=0;o->uhost=0;Node*r=node(N_DEF,1);r->id=g;r->a[0]=konst(immortal(PTR(o)));return r;}
   if(h==s_apply){if(n<3)err("apply takes a function and arguments");Node*r=node(N_APPLY,n-1);for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);return r;}
   if(h==s_update){if(n<4)err("update takes a collection, key, function");Node*r=node(N_UPDATE,n-1);for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);return r;}
   int g=gfind(h);
@@ -1503,8 +1503,8 @@ static const char*specials[][2]={{"quote","special form: (quote x) is x itself, 
  {"let","special form: (let [name value ...] body...) binds names in order; a later name may hide an earlier one"},{"fn","special form: (fn name? [params & rest] body...) makes a function that keeps the values of the outer names it uses; several arities: (fn ([x] ...) ([x y] ...))"},
  {"loop","not in Lunula: repeat with a function that calls itself, ((fn again [i] (if (< i 3) (again (+ i 1)) i)) 0); a call in tail position is a jump"},{"recur","not in Lunula: call the function by its name; a call in tail position is a jump"},
  {"def","special form: (def name value) at top level defines a global"},{"defmacro","special form: (defmacro name [params] body...) defines a macro: a function from forms to a form"},
- {"defop","special form: (defop name [params]) declares an operation that handle answers"},{"set!","not in Lunula: names do not change. Use let, or pass the new value as an argument of a function that calls itself"},
- {"&","in a parameter vector, & takes the rest of the arguments as a vector"},{"handle","special form: (handle body (op [params] k answer)... (raise [p] answer) (finally ...)) runs body answering its ops"},{0,0}};
+ {"set!","not in Lunula: names do not change. Use let, or pass the new value as an argument of a function that calls itself"},
+ {"&","in a parameter vector, & takes the rest of the arguments as a vector"},{0,0}};
 static void describe_(Buf*b,V s);
 static void describe(Buf*b,V s){describe_(b,s);int g=ISSYM(s)?gfind(s):-1;if(g>=0&&impn(g)){bs(b,"; passed for you:");for(u32 i=0;i<impn(g);i++){bs(b," ");bs(b,nm(VEC(gl[g].imp)->d[i]));}}}
 static void describe_(Buf*b,V s){if(ISSYM(s))for(int i=0;specials[i][0];i++)if(!strcmp(nm(s),specials[i][0])){bs(b,specials[i][0]);bs(b,": ");bs(b,specials[i][1]);return;}
@@ -1536,7 +1536,7 @@ NAT(f_import){ND;if(!IS(a[0],T_STR))err("import takes a path");const char*p=STR(
  if(!imported)imported=immortal(PTR(mknew(0,4)));char key[400];snprintf(key,sizeof key,"%s:%s",hex,al);V k=mkstr(key,strlen(key));
  if(mget(imported,vhash(k),k)!=TOMB){dec(k);free(b.s);dec(a[0]);dec(a[1]);dec(a[2]);return SYM(al);}
  Rd r={b.s,b.s+b.n,1};V fs=PTR(mkvec(0));for(;;){ws(&r);if(r.p>=r.e)break;fs=vpush(fs,rd(&r));}
- V names=PTR(mknew(0,4));static const char*defs[]={"def","defn","defmacro","defop","defc","native",0};
+ V names=PTR(mknew(0,4));static const char*defs[]={"def","defn","defmacro","%defop","defc","native",0};
  for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<2||!ISSYM(VEC(x)->d[0])||!ISSYM(VEC(x)->d[1]))continue;bool isd=false;for(int j=0;defs[j];j++)if(VEC(x)->d[0]==SYM(defs[j]))isd=true;if(!isd)continue;
   char q[512];snprintf(q,sizeof q,"%s/%s",al,nm(VEC(x)->d[1]));names=mset(names,VEC(x)->d[1],SYM(q));V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_def||h==s_defop){int g_=gslot(SYM(q));gl[g_].declared=true;}} /* later definitions can be named early, as in a file */
  char sv[1024];memcpy(sv,ldir,sizeof sv);{char*sl=strrchr(full,'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-full),full);}
@@ -1903,7 +1903,7 @@ static const char prelude[]=
 "(defn shuffle [c] (let [v (vec c)] (%loop [i (- (count v) 1) v v] (if (< i 1) v (let [j (rand-int (+ i 1)) x (nth v i)] (%recur (- i 1) (assoc (assoc v i (nth v j)) j x)))))))\n"
 "(defn parse-long [s] (try (parse-int s) (catch e nil)))\n"
 "(defn parse-double [s] (let [x (try (read-string s) (catch e nil))] (if (number? x) (+ x 0.0) nil)))\n"
-"(defop %question [id args])\n"
+"(%defop %question [id args])\n"
 "(defn pr [& xs] (*io* :write (str/join \" \" (map pr-str xs)))) (defn prn [& xs] (*io* :write (str (str/join \" \" (map pr-str xs)) \"\\n\")))\n"
 "(defn print [& xs] (*io* :write (str/join \" \" xs)))\n"
 "(defn eprintln [& xs] (*io* :write-err (str (str/join \" \" xs) \"\\n\")))\n"
@@ -1972,7 +1972,7 @@ static const char prelude[]=
 "(defn %run-done [v] (let [s (%run-state)] (if s (%done-with v (nth s 0)) (fn ([done ask] (done v)) ([done ask failed] (done v))))))\n"
 "(defn run \"(run f) calls (f q), where q asks this run a question, and returns r, a function of what to do next.\n(r done ask failed) is (done value) when f finished, (ask k args...) when f called (q args...), or (failed e) when f\nstopped with an error; (k answer) carries on and gives the next r. Without failed, the error is raised where r is called.\" [f]\n"
 "  (let [L (%run-level) q (fn [& args] (%question L args))]\n"
-"    (handle (do (%mark-run L) (%run-done (f q)))\n"
+"    (%handle (do (%mark-run L) (%run-done (f q)))\n"
 "      (raise [e] (fn ([done ask] (raise e)) ([done ask failed] (failed e))))\n"
 "      (%question [i args] k (fn ([done ask] (apply ask k args)) ([done ask failed] (apply ask k args)))))))\n"
 "(defn %out-step [acc args] (if (= (nth args 0) :write) [[true nil] (str acc (nth args 1))] [[false {:error :io :message (str \"output-of: nothing answers \" (pr-str (nth args 0)) \" here; give output-of an io to pass it to: (output-of *io* f)\")}] acc]))\n"
@@ -2192,7 +2192,7 @@ static const char*ekind(void){if(IS(err_last,T_MAP)){V e=mget(err_last,vhash(kw(
 static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: ");
  if(u){const char*w=u+11;char best[3][64];int nb=0,bd=3;size_t wl=strcspn(w," \n");char word[64];snprintf(word,sizeof word,"%.*s",(int)(wl<63?wl:63),w);
   static const char*alias[][2]={{"cons","(into [x] xs), or conj to add at the end"},{"seq","the collection itself: map, filter and reduce take any collection"},{"atom","(with-state [*st* v] body): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"ref","(with-state [*st* v] body): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"volatile!","(with-state [*st* v] body): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"alone","a plain call (f): memoize and lazy keep only values that asked nothing of the code around them"},{"world","with-state, which keeps a state for the code inside it; there is no global state"},{"defun","defn"},{"lambda","fn"},{"setq","let, or with-state"},{"progn","do"},{"begin","do"},{"println!","println"},
- {"throw","raise"},{"error","(raise {:error :kind :message \"...\"})"},{"car","first"},{"cdr","rest"},{"cadr","second"},{"call/cc","handle with defop: the handler of an op gets the rest of the program as k"},{"call-with-current-continuation","handle with defop: the handler of an op gets the rest of the program as k"},
+ {"throw","raise"},{"error","(raise {:error :kind :message \"...\"})"},{"car","first"},{"cdr","rest"},{"cadr","second"},{"call/cc","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks; yields and all-results are runs"},{"handle","run, answer, yields, all-results or with-state, which answer the questions of the function they call (it is given what it may ask)"},{"defop","run, answer, yields, all-results or with-state, which answer the questions of the function they call (it is given what it may ask)"},{"perform","run, answer, yields, all-results or with-state, which answer the questions of the function they call (it is given what it may ask)"},{"resume","(k answer) in the ask function given to a run's r"},{"call-with-current-continuation","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks"},
  {"define","def, or defn for a function"},{"display","print"},{"newline","(println)"},{"let*","let: its bindings are already made in order"},{"letrec","defn at top level, or loop"},{"null?","empty? or nil?"},{"eq?","="},{"equal?","="},{"eqv?","="},{"length","count"},{"len","count"},
  {"string-append","str"},{"append","concat, or into"},{"list-ref","nth"},{"vector-ref","nth"},{"hash-table","a map: {}"},{"dict","a map: {}"},{"require","(import \"lib.lun\" :as m), or (import \"std/NAME\" :as m)"},{"ns","import: there are no namespaces"},{"assert","(when-not ok (raise {:error :assert :message \"...\"}))"},
  {"slurp-lines","(str/split-lines (slurp path))"},{"re-find","peg-find: there are PEGs instead of regular expressions"},{"re-seq","peg-find-all: there are PEGs instead of regular expressions"},{"re-matches","peg-match: there are PEGs instead of regular expressions"},{"atom?","not a collection: (not (or (vector? x) (map? x) (set? x)))"},
@@ -2204,7 +2204,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
    if(d<bd){bd=d;nb=0;}if(d==bd&&nb<3)snprintf(best[nb++],64,"%s",c);}
   if(nb){bs(b,"\n  hint: did you mean ");for(int i=0;i<nb;i++){if(i)bs(b,i==nb-1?" or ":", ");bs(b,best[i]);}bs(b,"?");}
   else bs(b,"\n  hint: nothing has that name here. def it (at top level) before code that runs uses it, or bind it with let");return;}
- static const char*h[][2]={{"no handler for","perform an op inside (handle body (op [args] k answer)); code run alone cannot see outer handlers"},
+ static const char*h[][2]={{"no handler for","a question is answered by the run that gave it: call it while that run, answer, yields, all-results or with-state is around"},
   {"not a number: nil","a nil reached arithmetic: a missing map key, (first []) or an if without an else?"},
   {"stack overflow","the recursion is too deep: a call in tail position uses no stack, so carry the result as an argument of a function calling itself last"},
   {"too deeply","the data or recursion is too deep: a call in tail position runs in constant space"},
@@ -2237,7 +2237,7 @@ static int natflags(const char*s){static const char*aware[]={"conj","assoc","dis
  static const char*fast[]={"assoc","conj","mod","quot","rem",0};for(int i=0;fast[i];i++)if(!strcmp(s,fast[i]))f|=(i+1)<<8;
  for(int i=0;aware[i];i++)if(!strcmp(s,aware[i]))f|=1;for(int i=0;reads[i];i++)if(!strcmp(s,reads[i]))f|=2;for(int i=0;eff[i];i++)if(!strcmp(s,eff[i]))f|=4;return f;}
 static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;ipu_k[0]=(V)(uintptr_t)&ipu_proto;stk=malloc(8ull*NSTK);frs=malloc(sizeof(Frame)*NFRM);stk_end=stk+NSTK;fr_end=frs+NFRM;
- s_question=SYM("%question");s_io=SYM("*io*");s_inplace=SYM("%in place");s_ipdone=SYM("%in place done");s_fn=SYM("fn");s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("%loop");s_recur=SYM("%recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");s_mark=SYM("%mark");s_handle=SYM("handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("defop");s_apply=SYM("apply");
+ s_question=SYM("%question");s_io=SYM("*io*");s_inplace=SYM("%in place");s_ipdone=SYM("%in place done");s_fn=SYM("fn");s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("%loop");s_recur=SYM("%recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");s_mark=SYM("%mark");s_handle=SYM("%handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("%defop");s_apply=SYM("apply");
  for(int i=0;nats[i].s;i++){Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=nats[i].f;t->name=nats[i].s;t->lo=nats[i].lo;t->hi=nats[i].hi;t->fl=natflags(nats[i].s);int g=gslot(SYM(nats[i].s));gl[g].v=immortal(PTR(t));gl[g].closed=true;}
  for(u32 i=0;i<sizeof pegname/sizeof*pegname;i++)pegop[SYM(pegname[i].s)>>3]=pegname[i].op;
  static const struct{const char*s;Nat f;int n;}hosts[]={{"write",h_write,1},{"now",h_now,0},{"read-file",h_slurp,1},{"write-file",h_spit,2},{"append-file",h_append,2},{"exit",h_exit,1},{"getenv",h_getenv,1},{"env",h_env,0},{"cwd",h_cwd,0},{"stat",h_stat,1},{"lstat",h_lstat,1},{"list-dir",h_listdir,1},{"mkdir",h_mkdir,1},{"rm",h_rm,1},{"rename",h_rename,2},{"read-line",h_readline,0},{"read-stdin",h_readstdin,0},{"write-err",h_writeerr,1},{"sleep",h_sleep,1},{"tty?",h_tty,1},{"self-exe",h_selfexe,0},{"random",h_random,0},{"sh",h_sh,2}};
@@ -2330,7 +2330,7 @@ static void nrepl_msg(FILE*o,V m){const char*op=mstr(m,"op");if(!op)op="";static
  else if(!strcmp(op,"completions")||!strcmp(op,"complete")){const char*p=mstr(m,"prefix");if(!p)p=mstr(m,"symbol");if(!p)p="";size_t pl=strlen(p);Buf b={0};bs(&b,"l");int k=0;
   for(u32 g=0;g<ngl&&k<200;g++){if(!gl[g].v||(gl[g].v==HOLE&&gl[g].lazy==NIL))continue;const char*n=nm(gl[g].sym);if(*n=='%'&&*p!='%')continue;if(strncmp(n,p,pl))continue;V v=gl[g].v;
    const char*ty=gl[g].lazy!=NIL?(!strcmp(nm(VEC(gl[g].lazy)->d[0]),"defmacro")?"macro":"function"):gl[g].macro?"macro":IS(v,T_FN)||IS(v,T_NATIVE)?"function":IS(v,T_OP)?"function":"var";bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,n);bstr0(&b,"type");bstr0(&b,ty);bs(&b,"e");k++;}
-  static const char*forms[]={"quote","if","let","fn","def","defmacro","defop","handle",0};for(int i=0;forms[i];i++)if(!strncmp(forms[i],p,pl)){bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,forms[i]);bstr0(&b,"type");bstr0(&b,"special-form");bs(&b,"e");}
+  static const char*forms[]={"quote","if","let","fn","def","defmacro",0};for(int i=0;forms[i];i++)if(!strncmp(forms[i],p,pl)){bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,forms[i]);bstr0(&b,"type");bstr0(&b,"special-form");bs(&b,"e");}
   bs(&b,"e");reply(o,m,0,0,"completions",b.s,"done",0);free(b.s);}
  else if(!strcmp(op,"info")||!strcmp(op,"lookup")){const char*s=mstr(m,"sym");if(!s)s=mstr(m,"symbol");if(!s){reply(o,m,0,0,0,0,"done","no-info");return;}V y=SYM(s);int g=gfind(y);
   if(g<0||!gl[g].v||gl[g].v==HOLE){reply(o,m,0,0,0,0,"done","no-info");return;}Buf d={0};bput(&d,"",0);describe(&d,y);Buf b={0};bs(&b,"d");bstr0(&b,"doc");bstr0(&b,d.s);bstr0(&b,"name");bstr0(&b,s);bstr0(&b,"ns");bstr0(&b,"user");bs(&b,"e");

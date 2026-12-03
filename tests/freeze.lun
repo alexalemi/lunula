@@ -7,7 +7,7 @@
 (defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (test-fail "LEAK" d# (quote ~expr)) (raise {:error :test :message "a test failed: see FAIL above"})))))))))
 (defn rt [x] (thaw (freeze x)))
 (defn same [x] (let [y (rt x)] (and (= x y) (= (pr-str x) (pr-str y)))))
-(defop yield [x]) (defop flip [])
+(%defop yield [x]) (%defop flip [])
 ; data
 (is (map same [1 -7 0 2.5 -0.0 1e300 ##NaN ##Inf "" "héllo\n" :k :a/b 'sym nil true false [] [1 [2 [3]]] '(1 2) {} {:a 1 "b" [2]} #{1 2 3} #point [1 2] (into [] (range 300)) (into {} (map (fn [i] [i (* i i)]) (range 200)))])
   (map (fn [x] true) (range 25)))
@@ -19,22 +19,22 @@
 (defn fact [n] (if (< n 2) 1 (* n (fact (- n 1))))) (is ((rt fact) 15) 1307674368000)
 (is ((rt (fn [xs] (map (fn [x] (* x x)) xs))) [1 2 3]) [1 4 9]) (is (let [loopy (fn go [n] (if (= n 0) :done (go (- n 1))))] ((rt loopy) 1000)) :done)
 (is ((rt (fn [& xs] (count xs))) 1 2 3) 3) (is ((rt conj) [1] 2) [1 2]) (is (let [g (rt (fn [x] (try (raise :no) (catch e [x e]))))] (g 1)) [1 :no])
-(is (let [f (rt (fn [] (handle (+ 1 (flip)) (flip [] k [(k 1) (k 10)]))))] (f)) [2 11])
+(is (let [f (rt (fn [] (%handle (+ 1 (flip)) (flip [] k [(k 1) (k 10)]))))] (f)) [2 11])
 (is (force (rt (lazy (+ 1 2)))) 3) (is (let [m (memoize (fn [x] (* x 2)))] (m 4) ((rt m) 4)) 8)
 ; a paused program, resumed later
 (defn gen [] ((fn again [i] (if (< i 5) (do (yield (* i i)) (again (+ i 1))) :done)) 0))
 (defn drain [p] (if (vector? p) (into [(p 0)] (drain ((p 1) nil))) [p]))
-(def paused (handle (gen) (yield [x] k [x k])))
+(def paused (%handle (gen) (yield [x] k [x k])))
 (is (drain (rt paused)) [0 1 4 9 16 :done]) (is (drain paused) [0 1 4 9 16 :done]) (is (= paused (rt paused)) true)
-(is (let [p (handle (let [x 1 x (+ x (yield x))] (yield x) x) (yield [v] k [v k])) q (rt p)] [(first ((q 1) 5)) (first ((q 1) 7)) (first ((p 1) 5))]) [6 8 6])
+(is (let [p (%handle (let [x 1 x (+ x (yield x))] (yield x) x) (yield [v] k [v k])) q (rt p)] [(first ((q 1) 5)) (first ((q 1) 7)) (first ((p 1) 5))]) [6 8 6])
 ; a paused program that holds a handler of its own: its labels are new on thaw
-(is (let [p (handle (handle (let [n (yield 1)] (+ n (flip))) (flip [] k (k 100))) (yield [v] k [v k])) q (rt p)] [((q 1) 5) ((p 1) 5)]) [105 105])
+(is (let [p (%handle (%handle (let [n (yield 1)] (+ n (flip))) (flip [] k (k 100))) (yield [v] k [v k])) q (rt p)] [((q 1) 5) ((p 1) 5)]) [105 105])
 ; a paused program that holds a state
-(is (let [p (handle (with-state [s 1] (swap! s + (yield 0)) @s) (yield [x] k k)) q (rt p)] [(q 10) (p 20)]) [11 21])
+(is (let [p (%handle (with-state [s 1] (swap! s + (yield 0)) @s) (yield [x] k k)) q (rt p)] [(q 10) (p 20)]) [11 21])
 ; errors
 (is (kind (fn [] (thaw "nope"))) :invalid) (is (kind (fn [] (thaw 5))) :type)
 (is (let [b (freeze [1 2 3])] (map (fn [n] (kind (fn [] (thaw (subs b 0 n))))) [0 3 4 8 (- (count b) 1)])) [:invalid :invalid :invalid :invalid :invalid])
 ; nothing is left behind
 (noleak (rt [1 {:a [2 "x"]} #{3}])) (noleak ((rt (let [n [1]] (fn [x] (conj n x)))) 2)) (noleak (drain (rt paused))) (noleak (kind (fn [] (thaw "LNF1garbagegarbage"))))
-(noleak (rt (handle (with-state [s [1]] (swap! s conj (yield 0))) (yield [x] k k))))
+(noleak (rt (%handle (with-state [s [1]] (swap! s conj (yield 0))) (yield [x] k k))))
 (defn main [] (println "freeze: ok"))

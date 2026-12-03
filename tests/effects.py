@@ -54,7 +54,7 @@ def S(e):
     if t=='io':return f"((fn [&{e[2]}] {S(e[3])}) &{e[1]})"
     if t=='call':return f"({e[3]}{e[1]} {S(e[2])})"
     if t=='op':return f"({e[1]} {S(e[2])})"
-    if t=='handle':return f"(handle {S(e[1])} "+' '.join(f"({o} [{x}] {k+' ' if k else ''}{S(b)})" for o,x,k,b in e[2])+")"
+    if t=='handle':return f"(%handle {S(e[1])} "+' '.join(f"({o} [{x}] {k+' ' if k else ''}{S(b)})" for o,x,k,b in e[2])+")"
     if t=='k':return f"({e[1]} {S(e[2])})"
     if t=='try':return f"(try {S(e[1])} (catch {e[2]}r (let [{e[2]} (errk {e[2]}r)] {S(e[3])})))"
     if t=='fin':return f"(%protect {S(e[1])} (finally {S(e[2])}))"
@@ -176,7 +176,7 @@ def show(v):
     if isinstance(v,str):return v
     if v[:2]==('%','uncaught'):return 'uncaught '+show(v[2])
     return '['+' '.join(map(show,v))+']'
-pre='''(defop ask [x]) (defop tell [x]) (defn num [x] (cond (vector? x) (count x) (= :int (type x)) x true 0)) (defn errk [e] (match e {:error k} k _ e))
+pre='''(%defop ask [x]) (%defop tell [x]) (defn num [x] (cond (vector? x) (count x) (= :int (type x)) x true 0)) (defn errk [e] (match e {:error k} k _ e))
 (defn chk [f] (do (f) (f) (let [a (%live) r (f) b (- (%live) a)] (do (println r) (- (%live) a)))))
 '''
 progs=[];want=[];stats={}

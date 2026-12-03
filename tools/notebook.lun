@@ -201,7 +201,7 @@
 
 ;; ───── Syntax highlighting, done when the page is built: spans with short classes the page's CSS colours
 
-(def %nb-hl-forms #{"def" "defn" "defmacro" "defop" "defc" "fn" "let" "if" "do" "quote" "handle" "try" "catch" "finally" "when" "cond" "and" "or" "for" "doseq" "match" "import" "test" "->" "->>" "while" "lazy" "raise"})
+(def %nb-hl-forms #{"def" "defn" "defmacro" "defc" "fn" "let" "if" "do" "quote" "try" "catch" "when" "cond" "and" "or" "for" "doseq" "match" "import" "test" "->" "->>" "while" "lazy" "raise"})
 (def %nb-hl-defs #{"def" "defn" "defmacro" "defop" "defc"})
 (def %nb-hl-stop #{" " "\n" "\t" "\r" "," "(" ")" "[" "]" "{" "}" "\"" ";"})
 (defn %nb-span [c s] (str "<span class=\"" c "\">" (%nb-esc s) "</span>"))

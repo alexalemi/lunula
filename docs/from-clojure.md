@@ -10,8 +10,9 @@ binding vector, destructuring, threading macros, `->>` pipelines over `map`, `fi
 - **Everything is eager.** There are no lazy sequences; `map` and `filter` return vectors.
 - **Names never change.** There is no `set!` on locals or globals, and no `volatile!`.
   State kept as code runs is a `with-state`, passed for you as an earmuffed name.
-- **Effect handlers** are the one mechanism for exceptions, generators, early exit and
-  dependency injection.
+- **Runs** are the one mechanism for generators, early exit and search: `(run f)` gives f
+  a way to ask, and its caller the rest of f whenever it asks. Dependency injection is an
+  earmuffed name, passed for you like `*io*`.
 
 This guide covers what is the same, what differs and why, and the specific traps.
 Pointers of the form "tour §N" refer to the tour, `docs/tutorial.html`. Every `lunula`
@@ -72,8 +73,8 @@ The consequences:
   `range` takes an end, or a start, an end and an optional step, and returns a vector.
 - `iterate` returns a lazy pair `[x #lazy]`, to be used with `ltake`, `lrest`, `lmap`
   and `lfilter` (tour §12). `take` does not understand it.
-- Infinite or on-demand streams are generators: an effect handler (below).
-- `reduce` with an early exit uses an effect instead of `reduced`.
+- Infinite or on-demand streams are generators: a run (below).
+- `reduce` with an early exit uses a run instead of `reduced`.
 
 ```lunula
 (map #(+ 2 (* 3 %)) (range 4))     ;; => [2 5 8 11]
@@ -302,8 +303,8 @@ Polymorphism comes from data:
 - **Tagged values** replace records and types: `#point {:x 1 :y 2}` is a map with a tag.
   `match` dispatches on tag and shape, like a closed multimethod.
 - **Maps of functions** replace protocol instances.
-- **Effects** replace dynamic dispatch on context: code asks, and the nearest handler
-  decides what the operation means (below).
+- **Earmuffed names** replace `binding`: `*ask*` in a function is an argument every call
+  passes for you, so the caller decides what it means (below).
 - **Contracts** (`check`) replace spec: shapes are data, maps are open, function
   contracts blame the caller or the function (tour §7).
 
@@ -370,33 +371,30 @@ Since `*io*` is an argument, a test gives code a different one; that replaces `w
 (with-out-str (println "noise") :quiet)             ;; => "noise\n"
 ```
 
-## Errors, generators and early exit are one feature
+## Generators, early exit and search are one feature
 
-`defop` declares an operation; `handle` gives it a meaning for the code inside. A clause
-without `k` answers and the program continues. A clause with `k` gets the rest of the
-computation as a function, and may resume it once, several times or never (tour §9, §10).
+`(run f)` calls `(f q)`. When f asks `(q args...)`, the run stops there and gives its
+caller the rest of f as a function `k`, which it may resume once, several times or never
+(tour §9, §10). `(r done ask)` is how the caller looks at a run `r`: `(done v)` when f
+finished, `(ask k args...)` when it asked. `answer`, `yields` and `all-results` are the
+common callers. A name in earmuffs is passed for you to the functions that use it, which
+is how a question reaches code deep inside:
 
 ```lunula
-(defop ask [question])
-(defn greet [] (str "Hello, " (ask "name?")))
-[(handle (greet) (ask [q] "Ada")) (handle (greet) (ask [q] "Bo"))]   ;; => ["Hello, Ada" "Hello, Bo"]
+(defn greet [] (str "Hello, " (*ask* :name)))
+[(with [*ask* {:name "Ada"}] (greet)) (with [*ask* {:name "Bo"}] (greet))]   ;; => ["Hello, Ada" "Hello, Bo"]
 
-;; early exit from reduce: a clause that never resumes
-(defop stop [v])
-(handle (reduce (fn [a x] (if (> a 10) (stop a) (+ a x))) 0 (range 100))
-  (stop [v] k v))                                                    ;; => 15
+;; early exit from reduce: an ask that never resumes
+((run (fn [stop] (reduce (fn [a x] (if (> a 10) (stop a) (+ a x))) 0 (range 100))))
+ identity (fn [k v] v))                                              ;; => 15
 
 ;; a generator, consumed eagerly
-(defop yield [x])
-(with-state [out []]
-  (handle (doseq [i (range 5)] (when (odd? i) (yield i)))
-    (yield [x] (swap! out conj x)))
-  @out)                                                              ;; => [1 3]
+(defn odds [n] (doseq [i (range n)] (when (odd? i) (*yield* i))))
+(yields (fn [*yield*] (odds 5)))                                     ;; => [1 3]
 
 ;; search: resume once per choice
-(defop choose [xs])
-(handle (let [a (choose [1 2 3]) b (choose [1 2 3])] (if (= 4 (+ a b)) [[a b]] []))
-  (choose [xs] k (mapcat k xs)))                                     ;; => [[1 3] [2 2] [3 1]]
+(all-results (fn [choose]
+  (let [a (choose [1 2 3]) b (choose [1 2 3])] (if (= 4 (+ a b)) [a b] (choose [])))))   ;; => [[1 3] [2 2] [3 1]]
 ```
 
 Exceptions are values. `raise` takes anything; built-in errors are maps with `:error`
@@ -475,7 +473,7 @@ Each row was checked against the binary.
 | `(range)`, `(range a b)`, `(range a b step)` | the finite ones, as vectors |
 | `(reduce f coll)` | init required: `(reduce f init coll)` |
 | `loop`, `recur` | raise `:syntax`: `((fn again [i acc] ... (again (inc i) acc2)) 0 [])`, a jump when in tail position |
-| `reduced`, `trampoline`, `letfn`, `declare`, `defonce`, `comment` | missing; early exit via an effect, tail calls are proper, globals can be named before definition |
+| `reduced`, `trampoline`, `letfn`, `declare`, `defonce`, `comment` | missing; early exit via a run, tail calls are proper, globals can be named before definition |
 | `(partition n step coll)`, `partition-all` | only `(partition n coll)`, which drops a short tail |
 | `(nth coll i not-found)` | the same |
 | `(pr-str a b)` | one argument |

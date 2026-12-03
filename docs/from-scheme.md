@@ -8,7 +8,7 @@ the surface, which is Clojure's, and three decisions underneath it:
    hash tables to mutate.
 2. **Names never change.** There is no `set!`: `let` binds a name, a procedure
    calling itself passes new values as arguments, and state kept as code runs lives in a `with-state`.
-3. **Effect handlers replace `call/cc`.** Continuations are delimited by `handle`, and
+3. **`run` replaces `call/cc`.** Continuations are delimited by `run`, and
    you can resume them once, many times or never.
 
 This guide is for a working Schemer. It says what carries over, what doesn't and why,
@@ -224,72 +224,68 @@ no `letrec`; local mutually recursive procedures are written as top-level `defn`
 ((fn fact [n] (if (< n 2) 1 (* n (fact (- n 1))))) 15)    ;; => 1307674368000
 ```
 
-## `call/cc` becomes effect handlers
+## `call/cc` becomes `run`
 
 There is no `call/cc`, no `dynamic-wind` and no undelimited continuation. Instead,
-`defop` declares an operation and `handle` installs a handler for it. Performing the
-operation pauses the program and passes the question to the nearest handler. A clause
-that names `k` gets the rest of the computation up to the `handle`, a delimited
-continuation, as a function. It may call `k` once, several times or not at all
-(tour §9, §10).
+`(run f)` calls `(f q)`, where `q` is f's way to ask a question. When f asks, the run
+stops there and gives the rest of f, up to the `run`, as a function `k`: a delimited
+continuation. `run` returns `r`, and `(r done ask)` is `(done v)` if f finished with
+`v`, or `(ask k args...)` if f asked `(q args...)`. Calling `(k answer)` carries on and
+gives the next `r`. `k` may be called once, several times or not at all.
 
-A clause without `k` just answers, and the program continues:
+`answer` answers every question with a function, and the program continues:
 
 ```lunula
-(defop ask [question])
-(handle (str "Hello, " (ask "name?") "!")
-  (ask [q] "Ada"))                                 ;; => "Hello, Ada!"
+(answer (run (fn [ask] (str "Hello, " (ask "name?") "!")))
+        (fn [q] "Ada"))                            ;; => "Hello, Ada!"
 ```
 
-Escape, the most common use of `call/cc`: a clause that never calls `k`.
+Escape, the most common use of `call/cc`: an `ask` that never calls `k`.
 
 ```lunula
-(defop found [x])
 (defn find-first [pred xs]
-  (handle (do (doseq [x xs] (when (pred x) (found x))) nil)
-    (found [x] k x)))
+  ((run (fn [found] (doseq [x xs] (when (pred x) (found x))) nil))
+   identity (fn [k x] x)))
 (find-first even? [1 3 4 5 6])                     ;; => 4
 ```
 
-Generators and coroutines: call `k` once, now or later. A handler can return `k` itself,
-which is how you get a pull-style iterator:
+Generators and coroutines: call `k` once, now or later. `yields` collects; keeping `k`
+gives a pull-style iterator. A name in earmuffs, like `*yield*`, is passed for you to the
+functions that use it:
 
 ```lunula
-(defop yield [x])
-(defn numbers [] (yield 1) (yield 2) (yield 3))
-(with-state [out []]
-  (handle (numbers) (yield [x] (swap! out conj (* 10 x))))
-  @out)                                            ;; => [10 20 30]
+(defn numbers [] (*yield* 1) (*yield* 2) (*yield* 3))
+(yields (fn [*yield*] (numbers)))                  ;; => [1 2 3]
 
-(defn start [f] (handle (do (f) nil) (yield [x] k [x k])))
-(let [[a k1] (start numbers) [b k2] (k1 nil)] [a b]) ;; => [1 2]
+(defn next-of [r] (r (fn [v] nil) (fn [k x] [x (k nil)])))
+(let [[a r1] (next-of (run (fn [*yield*] (numbers))))
+      [b r2] (next-of r1)]
+  [a b])                                           ;; => [1 2]
 ```
 
-Backtracking (`amb`): call `k` once per choice. Each call runs the rest of the body
-again from the choice point.
+Backtracking (`amb`): call `k` once per choice. `all-results` does that, and gives every
+value; `(choose [])` gives up on a branch.
 
 ```lunula
-(defop choose [xs])
-(handle (let [a (choose [1 2 3]) b (choose [3 4 5])]
-          (if (= (+ a b) 6) [[a b]] []))
-  (choose [xs] k (mapcat k xs)))                   ;; => [[1 5] [2 4] [3 3]]
+(all-results (fn [choose]
+  (let [a (choose [1 2 3]) b (choose [3 4 5])]
+    (if (= (+ a b) 6) [a b] (choose [])))))        ;; => [[1 5] [2 4] [3 3]]
 ```
 
 Things a Schemer should know:
 
-- The continuation includes its handler ("deep" handlers), so an operation performed
-  again after a resume is handled by the same clause.
-- State kept for a search (a memo table keyed by continuations, say) belongs in a
-  `with-state` around the search.
-- `(finally ...)` is the `dynamic-wind` exit thunk. It runs however the body ends; when
-  `k` is resumed twice, it runs twice.
+- A question goes to the run that gave its `q`, however deep the call; a run inside
+  does not intercept it.
+- State kept for a search (a memo table, say) belongs in a `with-state` around the
+  search.
+- There is no `dynamic-wind`: a program holds nothing that needs cleaning up. To do
+  something after a body however it ends, catch the error, do it, and raise again.
 - Paused programs are values: they compare by content, and `freeze` turns one into
   bytes you can resume later (tour §10, §15).
 
 ## Errors: `raise` and `try`
 
-`raise` takes any value. `try` catches by pattern, as `match` does, and has an optional
-`finally`. Built-in errors are maps with an `:error` kind and a `:message`, so you
+`raise` takes any value. `try` catches by pattern, as `match` does. Built-in errors are maps with an `:error` kind and a `:message`, so you
 usually catch on the kind:
 
 ```lunula
@@ -299,9 +295,8 @@ usually catch on the kind:
 ```
 
 There is no `error` procedure, no `with-exception-handler` and no condition system. A
-`raise` clause in a `handle` catches, but it cannot resume: an error ends the code that
-raised it. `try` is a macro over `handle`; `(macroexpand-1 '(try a (catch e b)))` shows
-the expansion.
+`catch` cannot resume: an error ends the code that raised it. A run also hands its
+caller an error that ends f: `(r done ask failed)` is `(failed e)` then.
 
 ## Macros: `defmacro`, not `syntax-rules`
 

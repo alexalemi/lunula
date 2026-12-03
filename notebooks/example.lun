@@ -36,16 +36,14 @@ moons
 
 ;; ## A paused program
 ;;
-;; `yield` stops the generator and hands the rest of it to the handler as `k`, a value we can keep:
+;; `run` calls a function with `q`, its way to ask. When it asks, the run stops there and gives the rest of it as `k`,
+;; a value we can keep and call later with the answer:
 
-(defop yield [x])
+(defn counter [q] ((fn again [i] (if (< i 3) (do (q (* i 10)) (again (+ i 1))) :done)) 0))
 
-(def paused (handle ((fn again [i] (if (< i 3) (do (yield (* i 10)) (again (+ i 1))) :done)) 0)
-              (yield [x] k [x k])))
+(defn drain [r] (r (fn [v] [v]) (fn [k x] (into [x] (drain (k nil))))))
 
-(defn drain [p] (if (vector? p) (into [(p 0)] (drain ((p 1) nil))) [p]))
-
-(drain paused)
+(drain (run counter))
 
 ;; ## HTML
 ;;

@@ -12,7 +12,7 @@ the benchmarks below. The differences you will feel are:
 - **Names never change.** There is no assignment: no `x = x + 1`, `nonlocal` or
   `global`. `let` binds a name, a loop is a function that calls itself with the
   changing values as arguments, and state kept as code runs lives in a `with-state`.
-- **One mechanism, effect handlers,** covers exceptions, generators and `with`.
+- **One mechanism, `run`,** covers generators, early exit and search.
 
 This guide is for someone who writes Python every day. It shows the Lunula way to do
 what you already do, and the traps on the way. "Tour §N" points at a chapter of the
@@ -369,61 +369,58 @@ Uncaught errors print the message, the kind in brackets, the source line and oft
 hint. Common kinds: `:type`, `:range`, `:arity`, `:undefined`, `:overflow`, `:divide`,
 `:io`, `:unhandled`.
 
-## Generators are effect handlers
+## Generators are runs
 
-A Python generator `yield`s values to whoever is iterating. In Lunula, `yield` is an
-**operation** you declare with `defop`, and the consumer is a **handler** that decides
-what each yielded value means (tour §9). The producer is plain code:
+A Python generator `yield`s values to whoever is iterating. In Lunula, the producer is a
+function given a way to ask, and the consumer is a **run** that decides what each asked
+value means (tour §9). A name in earmuffs, such as `*yield*`, is passed for you to the
+functions that use it, so the producer is plain code:
 
 ```lunula
-(defop yield [x])
 (defn evens-below [n]
-  ((fn again [i] (when (< i n) (yield i) (again (+ i 2)))) 0))
+  ((fn again [i] (when (< i n) (*yield* i) (again (+ i 2)))) 0))
 
-(with-state [seen []]
-  (handle (evens-below 10)
-    (yield [x] (swap! seen conj x)))
-  @seen)                                      ;; => [0 2 4 6 8]
+(yields (fn [*yield*] (evens-below 10)))      ;; => [0 2 4 6 8]
 ```
 
-A clause that names `k` gets the rest of the producer as a function, the equivalent of
-the suspended generator. Calling `(k nil)` resumes it, like `next()`; not calling it
-stops it, like `break`; returning it lets someone else resume later:
+`(run f)` calls `(f q)` and returns `r`; `(r done ask)` is `(done v)` when f finished,
+or `(ask k x)` when it asked `(q x)`. `k` is the rest of the producer, the equivalent of
+the suspended generator. Calling `(k nil)` resumes it, like `next()`, and gives the next
+`r`; not calling it stops it, like `break`; returning it lets someone else resume later:
 
 ```lunula
-(defop yield [x])
-(defn evens [] ((fn again [i] (yield i) (again (+ i 2))) 0))   ; infinite
-(with-state [taken []]
-  (handle (evens)
-    (yield [x] k (if (< (count @taken) 3)
-                   (do (swap! taken conj x) (k nil))
-                   @taken))))               ;; => [0 2 4]
+(defn evens [] ((fn again [i] (*yield* i) (again (+ i 2))) 0))   ; infinite
+(defn take-yields [n r]
+  (if (= n 0) []
+    (r (fn [v] []) (fn [k x] (into [x] (take-yields (dec n) (k nil)))))))
+(take-yields 3 (run (fn [*yield*] (evens))))  ;; => [0 2 4]
 ```
 
-The same mechanism also gives you things Python needs libraries for: early exit from any
-depth, dependency injection (the handler answers a question the code asks), and
-backtracking search, where `k` is called once per choice (tour §10).
+The same mechanism gives you things Python needs libraries for: early exit from any
+depth, and backtracking search, where `k` is called once per choice (`all-results`,
+tour §10). Dependency injection needs no mechanism at all: an earmuffed name is an
+argument the caller gives once, and every call below passes it on.
 
 ```lunula
-(defop ask-config [key])
-(defn connect [] (str "connecting to " (ask-config :host)))
-(handle (connect) (ask-config [key] ({:host "db.local"} key)))  ;; => "connecting to db.local"
+(defn connect [] (str "connecting to " (*config* :host)))
+(with [*config* {:host "db.local"}] (connect))  ;; => "connecting to db.local"
 ```
 
-## `with` is `handle` with `finally`
+## `with`: nothing to close
 
-`finally` runs however the body ends: normally, by an error, or by a handler that
-stops it. That is a context manager's `__exit__`.
+Values never change and files are read and written whole (`slurp`, `spit`), so there is
+no file handle to close and no `__exit__`. (Lunula's own `with` binds earmuffed names,
+as above.) To do something after a body however it ends, catch the error, do it, and
+raise it again:
 
 ```lunula
 (defn with-resource [name f]
-  (handle (f name)
-    (finally (println "closed" name))))
+  (let [r (try [true (f name)] (catch e [false e]))]
+    (println "closed" name)
+    (if (r 0) (r 1) (raise (r 1)))))
 (with-out-str (with-resource "db" (fn [r] (println "using" r))))   ;; => "using db\nclosed db\n"
 (with-out-str (try (with-resource "db" (fn [r] (raise :oops))) (catch e nil)))  ;; => "closed db\n"
 ```
-
-Files are read and written whole (`slurp`, `spit`), so there is no file handle to close.
 
 ## Classes become data and functions
 

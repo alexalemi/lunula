@@ -17,17 +17,17 @@ def e(d,vs):
         v=fresh();x=fresh();return f'(let [{v} {e(d-1,vs)} {x} (fn [] (do (flip) {e(d-2,vs+[v])}))] (mod (+ ({x}) {e(d-1,vs+[v])}) 4))'
     if c<.85 and vs:
         v=R.choice(vs);return f'(let [{v} (try (let [{v} {e(d-1,vs)}] (if (flip) (raise {e(d-2,vs)}) {e(d-1,vs)})) (catch x{NT[0]} (mod (+ {v} x{NT[0]}) 4)))] {e(d-1,vs)})'
-    if c<.90:return f'(handle (mod (+ (ask {e(d-2,vs)}) {e(d-2,[])}) 4) (ask [q] (mod (+ q {e(d-2,vs)}) 4)))'
+    if c<.90:return f'(%handle (mod (+ (ask {e(d-2,vs)}) {e(d-2,[])}) 4) (ask [q] (mod (+ q {e(d-2,vs)}) 4)))'
     if c<.95:
         i,a=fresh(),fresh();return f'((fn again [{i} {a}] (if (< {i} 2) (again (+ {i} 1) {e(d-2,vs+[a])}) {a})) 0 {e(d-1,vs)})'
     return f'(h{R.randint(0,1)} {e(d-1,vs)})'
-src=['(defop flip []) (defop ask [q])','(defn h0 [x] (if (flip) (mod (+ x 1) 4) x)) (defn h1 [x] (let [y (if (flip) (mod (* x 2) 4) x)] (h0 y)))',
+src=['(%defop flip []) (%defop ask [q])','(defn h0 [x] (if (flip) (mod (+ x 1) 4) x)) (defn h1 [x] (let [y (if (flip) (mod (* x 2) 4) x)] (h0 y)))',
 '(defn plus [a b] (reduce (fn [m [k v]] (assoc m k (+ v (or (get m k) 0)))) a b))',
-'(defn plain [f] (handle {(try (f) (catch z 9)) 1} (flip [] k (plus (k true) (k false)))))',
-'(defn table [f] (with-state [seen {}] (handle {(try (f) (catch z 9)) 1} (flip [] k (if (contains? @seen k) (@seen k) (let [v (plus (k true) (k false))] (swap! seen assoc k v) v))))))',
-'(defn pairs [f] (with-state [ks []] (handle {(try (f) (catch z 9)) 1} (flip [] k (do (swap! ks conj k) (plus (k true) (k false))))) (if (> (count @ks) 40) nil (doseq2 @ks))))'
+'(defn plain [f] (%handle {(try (f) (catch z 9)) 1} (flip [] k (plus (k true) (k false)))))',
+'(defn table [f] (with-state [seen {}] (%handle {(try (f) (catch z 9)) 1} (flip [] k (if (contains? @seen k) (@seen k) (let [v (plus (k true) (k false))] (swap! seen assoc k v) v))))))',
+'(defn pairs [f] (with-state [ks []] (%handle {(try (f) (catch z 9)) 1} (flip [] k (do (swap! ks conj k) (plus (k true) (k false))))) (if (> (count @ks) 40) nil (doseq2 @ks))))'
 ]
-src.insert(2,'(defn doseq2 [ks] (let [rs (map (fn [k] (handle [(k true) (k false)] (flip [] true))) ks)] ((fn again [i] (if (< i (count ks)) (do ((fn again2 [j] (if (< j i) (do (if (= (ks i) (ks j)) (if (and (= (rs i) (rs j)) (= (hash (ks i)) (hash (ks j)))) nil (println "UNSOUND" i j)) nil) (again2 (+ j 1))) nil)) 0) (again (+ i 1))) nil)) 0)))')
+src.insert(2,'(defn doseq2 [ks] (let [rs (map (fn [k] (%handle [(k true) (k false)] (flip [] true))) ks)] ((fn again [i] (if (< i (count ks)) (do ((fn again2 [j] (if (< j i) (do (if (= (ks i) (ks j)) (if (and (= (rs i) (rs j)) (= (hash (ks i)) (hash (ks j)))) nil (println "UNSOUND" i j)) nil) (again2 (+ j 1))) nil)) 0) (again (+ i 1))) nil)) 0)))')
 n=0
 for _ in range(N):
     b=e(R.randint(3,5),['a'])

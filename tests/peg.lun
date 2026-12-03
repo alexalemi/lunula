@@ -15,7 +15,7 @@
 (def calc `{:main (* :ws :sum -1) :ws (any :s) :tok (* ")" :ws) :sum (/ (* :prod (any (* (/ (<- "+") {"+" ~+}) :ws :prod))) ~fold) :prod (/ (* :atom (any (* (/ (<- (set "*/")) {"*" ~* "/" ~quot}) :ws :atom))) ~fold) :atom (+ (* (number :d+) :ws) (* "(" :ws :sum ")" :ws))})
 (is (peg-match calc "2 * (3 + 4) + 10/5") [16]) (is (peg-match calc "2 * (3 + 4") nil)
 ; actions are ordinary code: they may ask
-(defop look-up [n]) (is (handle (peg-match `(some (/ (<- :a) ~(fn [c] (look-up c)))) "abc") (look-up [n] (str n n))) ["aa" "bb" "cc"]) (is (handle (peg-match `(some (/ (<- :a) ~(fn [c] (look-up c)))) "ab") (look-up [n] k (into (k 1) (k 2)))) [1 1 1 2 2 1 2 2])
+(%defop look-up [n]) (is (%handle (peg-match `(some (/ (<- :a) ~(fn [c] (look-up c)))) "abc") (look-up [n] (str n n))) ["aa" "bb" "cc"]) (is (%handle (peg-match `(some (/ (<- :a) ~(fn [c] (look-up c)))) "ab") (look-up [n] k (into (k 1) (k 2)))) [1 1 1 2 2 1 2 2])
 (is (peg-match `(+ (* (/ (<- 1) ~(fn [c] (raise :ran))) "z") (<- 1)) "ab") ["a"])
 ; json
 (def json '{:main (* :s* :v :s* -1) :v (+ :str :num :obj :arr (/ (<- "true") true) (/ (<- "null") :null)) :str (* "\"" (<- (any (+ (* "\\" 1) (if-not "\"" 1)))) "\"") :num (number (* (opt "-") :d+ (opt (* "." :d+)))) :arr (group (* "[" :s* (opt (* :v (any (* :s* "," :s* :v)))) :s* "]")) :obj (group (* (constant :obj) "{" :s* (opt (* :kv (any (* :s* "," :s* :kv)))) :s* "}")) :kv (* :str :s* ":" :s* :v)})

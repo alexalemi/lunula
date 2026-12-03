@@ -14,21 +14,21 @@ int main(void){ln_open();ln_defop("write",1,h_write,out);ln_defop("twice",2,h_tw
  ln_unref(ev("(println \"hi\" [1 2])"));OK(!strcmp(out,"hi [1 2]\n"));
  OK(is("(*io* :twice (fn [x] (* x 10)) 4)","400"));OK(is("(try (*io* :twice (fn [x] (raise [:in x])) 4) (catch [:in x] (+ x 1)))","5"));
  OK(is("(try [1 (*io* :fail)] (catch {:host h} h))","7"));OK(is("((fn [v] (try (*io* :twice (fn [x] (raise [:in x])) v) (catch [:in x] x))) [1])","[1]"));OK(is("((fn [v] (try (*io* :fail) (catch {:host h} [v h]))) [2])","[[2] 7]"));OK(is("(apply *io* [:twice inc 1])","3"));OK(is("(with [*io* (fn [& a] :mine)] (*io* :twice inc 1))",":mine"));
- OK(is("(defop ask []) (handle (*io* :twice (fn [x] (+ x (ask))) 1) (ask [] 5))","11"));
- OK(is("(try (handle (*io* :twice (fn [x] (ask)) 1) (ask [] k (k 1))) (catch {:error e} e))",":pause"));
- OK(is("(try (handle (try (*io* :twice (fn [x] (ask)) 1) (catch e :inner)) (ask [] (raise :h))) (catch e [:outer e]))","[:outer :h]"));
- OK(is("(with-state [l []] [(try (handle (%protect (*io* :twice (fn [x] (ask)) 1) (finally (swap! l conj 1))) (ask [] k 9)) (catch e e)) @l])","[9 [1]]"));
+ OK(is("(%defop ask []) (%handle (*io* :twice (fn [x] (+ x (ask))) 1) (ask [] 5))","11"));
+ OK(is("(try (%handle (*io* :twice (fn [x] (ask)) 1) (ask [] k (k 1))) (catch {:error e} e))",":pause"));
+ OK(is("(try (%handle (try (*io* :twice (fn [x] (ask)) 1) (catch e :inner)) (ask [] (raise :h))) (catch e [:outer e]))","[:outer :h]"));
+ OK(is("(with-state [l []] [(try (%handle (%protect (*io* :twice (fn [x] (ask)) 1) (finally (swap! l conj 1))) (ask [] k 9)) (catch e e)) @l])","[9 [1]]"));
  OK(is("(try (*io* :twice (fn [x] (*io* :twice (fn [y] (if (> y 1) (raise :deep) (+ y 1))) x)) 1) (catch e e))",":deep"));
  OK(is("(try (apply *io* [:twice (fn [x] (try (apply *io* [:twice (fn [y] (raise [y]))  [x]]) (catch e e))) [[1]]]) (catch e e))","[[[[[[1]]]]]]"));
  ln_value bad_;OK(ln_eval("(+ 1 :a)",8,&bad_)==1);OK(strstr(ln_error_text(),"not a number"));OK(ln_eval("(foo",4,&bad_)==1);
- ln_unref(ev("(defop frame [x]) (defn main [] ((fn again [i] (again (+ i (frame i)))) 0)) (defn start [] (handle (main) (frame [x] k [x k])))"));
+ ln_unref(ev("(%defop frame [x]) (defn main [] ((fn again [i] (again (+ i (frame i)))) 0)) (defn start [] (%handle (main) (frame [x] k [x k])))"));
  ln_value st=ln_global("start"),r;OK(!ln_call(st,0,0,&r));size_t live=0;
  for(int i=0;i<200;i++){if(i==10)live=ln_live();ln_value k=ln_nth(r,1);OK(ln_as_int((ln_nth(r,0)))==i*2);ln_unref(r);ln_value a=ln_int(2);OK(!ln_call(k,&a,1,&r));ln_unref(k);}
  OK(ln_live()==live);ln_unref(r);
  ln_value tw=ev("(fn [i] (try (apply *io* [:twice (fn [x] (if (= x [2]) (raise [x x]) [(+ 1 (nth x 0))])) [i]]) (catch e 0)))");
  for(int i=0;i<200;i++){if(i==10)live=ln_live();ln_value a=ln_int(i%4);OK(!ln_call(tw,&a,1,&r));ln_unref(r);}OK(ln_live()==live);
  ln_value fl=ev("(fn [i] (try [[i] (*io* :fail)] (catch e e)))");for(int i=0;i<200;i++){if(i==10)live=ln_live();ln_value a=ln_int(i);OK(!ln_call(fl,&a,1,&r));ln_unref(r);}OK(ln_live()==live);
- ln_value ab=ev("(fn [i] (handle [[i] (*io* :twice (fn [x] (ask)) [1])] (ask [] k [i])))");for(int i=0;i<200;i++){if(i==10)live=ln_live();ln_value a=ln_int(i);OK(!ln_call(ab,&a,1,&r));ln_unref(r);}OK(ln_live()==live);
+ ln_value ab=ev("(fn [i] (%handle [[i] (*io* :twice (fn [x] (ask)) [1])] (ask [] k [i])))");for(int i=0;i<200;i++){if(i==10)live=ln_live();ln_value a=ln_int(i);OK(!ln_call(ab,&a,1,&r));ln_unref(r);}OK(ln_live()==live);
  ln_value un=ev("(fn [i] [[i] (raise [i])])");for(int i=0;i<200;i++){if(i==10)live=ln_live();ln_value a=ln_int(i);OK(ln_call(un,&a,1,&r)==1);}OK(ln_live()==live);
  ln_value v=ln_vector((ln_value[]){ln_int(1),ln_string("x",1)},2);v=ln_push(v,ln_float(.5));char*p=ln_print(v);OK(!strcmp(p,"[1 \"x\" 0.5]"));free(p);OK(ln_count(v)==3&&ln_typeof(v)==LN_VECTOR);ln_unref(v);
  ln_unref(ev("(defn greet [who] (println \"hi\" who) who) (defn pure [x] (* 2 x)) (defn needs [] *other*)"));

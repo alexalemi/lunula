@@ -29,17 +29,17 @@ def test(d,vs):
     if c<.75 or d<=0:return f'({R.choice(["<","<=",">",">=","=","<"])} {num(d-1,vs)} {num(d-1,vs)})'
     if c<.85:return f'(not {test(d-1,vs)})'
     return f'({R.choice(["and","or"])} {test(d-1,vs)} {test(d-1,vs)})'
-src=['(defop ask [x])','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (h0 (- x 7)))))','(defn h1 [x] ((fn again [i s] (if (< i 3) (again (+ i 1) (* s 0.5)) s)) 0 x))','(defn h2 [x] ((fn again [c x] (if (< c 4) (again (+ c 1) (+ x (+ c 1))) x)) 0 x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))']
+src=['(%defop ask [x])','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (h0 (- x 7)))))','(defn h1 [x] ((fn again [i s] (if (< i 3) (again (+ i 1) (* s 0.5)) s)) 0 x))','(defn h2 [x] ((fn again [c x] (if (< c 4) (again (+ c 1) (+ x (+ c 1))) x)) 0 x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))']
 for j in range(N):
     b=num(R.randint(3,6),['a','b'])
     if len(b)>900:b='(+ a b)'
     src.append(f'(defn p{j} [a b] {b})')
     args=[R.choice(NUM+['[1]',':k','nil','"s"']) for _ in range(4)]
     for x,y in ((args[0],args[1]),(args[2],args[3]),('3','2.5'),('2','5')):
-        src.append(f'(println {j} (try (handle (p{j} {x} {y}) (ask [q] (* q 2))) (catch e (str "raised " (pr-str e)))))')
-    src.append(f'(println {j} (try (handle (p{j} 1 2) (ask [q] k [(k 1) (k 0.5)])) (catch e (str "raised " (pr-str e)))))')
-    src.append(f'(println {j} (try (handle (p{j} 3 [1]) (ask [q] q)) (catch e (str "raised " (pr-str e)))))')
-src.append('(println (let [f (fn [] (do '+' '.join(f'(try (handle (p{j} 3 2.5) (ask [q] k (k q))) (catch e 0)) (try (p{j} 1e300 [1]) (catch e 0))' for j in range(min(N,25)))+' nil))] (do (f) (f) (let [a (%live)] (do (f) (f) (- (%live) a))))))')
+        src.append(f'(println {j} (try (%handle (p{j} {x} {y}) (ask [q] (* q 2))) (catch e (str "raised " (pr-str e)))))')
+    src.append(f'(println {j} (try (%handle (p{j} 1 2) (ask [q] k [(k 1) (k 0.5)])) (catch e (str "raised " (pr-str e)))))')
+    src.append(f'(println {j} (try (%handle (p{j} 3 [1]) (ask [q] q)) (catch e (str "raised " (pr-str e)))))')
+src.append('(println (let [f (fn [] (do '+' '.join(f'(try (%handle (p{j} 3 2.5) (ask [q] k (k q))) (catch e 0)) (try (p{j} 1e300 [1]) (catch e 0))' for j in range(min(N,25)))+' nil))] (do (f) (f) (let [a (%live)] (do (f) (f) (- (%live) a))))))')
 src=[l for l in src if not l.startswith('(println')]+['(defn main []']+[l.replace('(println ','(println ') for l in src if l.startswith('(println')]+[')']
 if os.environ.get("SRC"):open(os.environ["SRC"],"w").write("\n".join(src));sys.exit()
 with tempfile.TemporaryDirectory() as d:

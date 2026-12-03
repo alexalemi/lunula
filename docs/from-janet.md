@@ -10,9 +10,10 @@ arrays or buffers. In their place:
 - Maps, vectors and sets are immutable, and an update to one that nothing else holds
   happens **in place**, so they serve where you would reach for `@{}` and `@[]`.
 - **Names never change.** There is no `var` and no `set`: `let` binds, a function
-  calling itself passes new values as arguments, and shared, changing state lives in refs.
-- **Effect handlers** replace fibers: one mechanism for errors, generators, early exit
-  and backtracking, with continuations that can be resumed more than once.
+  calling itself passes new values as arguments, and state kept as code runs lives in a
+  `with-state`.
+- **Runs** replace fibers: one mechanism for generators, early exit and backtracking,
+  with continuations that can be resumed more than once.
 
 This guide is for someone fluent in Janet. "Tour §N" refers to a chapter of
 `docs/tutorial.html`. Every `lunula` block here runs, and `tests/guides.sh` checks the
@@ -227,7 +228,7 @@ What differs, each checked against Janet 1.41:
 - **`(error p)`** raises the value `p` captured; with no capture it raises an
   `:invalid` error whose message gives the byte position. `try` catches either.
 - **Actions are ordinary code** that runs once the match has succeeded, so a function
-  in `/` may perform effects, and a handler can even resume the match twice.
+  in `/` may ask its run a question, and `all-results` can even resume the match twice.
 - `str/replace` also accepts a PEG as the pattern; `str/split` takes only a string.
 
 ```lunula
@@ -238,55 +239,53 @@ What differs, each checked against Janet 1.41:
 (str/replace "a1b22" '(some :d) "#")                   ;; => "a#b#"
 ```
 
-## Fibers and `ev` become effect handlers
+## Fibers and `ev` become runs
 
 A Janet fiber is a paused function you resume with a value; `yield` and signals carry
-values out. In Lunula, `defop` declares an operation and `handle` gives it a meaning for
-the code inside. Performing the operation pauses the program and asks the nearest
-handler. A clause that names `k` receives the rest of the computation, up to the
-`handle`, as a function: calling `(k v)` is `(resume fiber v)`. Unlike a fiber, `k` can
-be called **more than once**, each call running the rest from the same point (tour §9,
-§10).
+values out. In Lunula, `(run f)` calls `(f q)`, and when f asks `(q args...)` the run
+stops there and gives its caller the rest of f as a function `k`: calling `(k v)` is
+`(resume fiber v)`. `(r done ask)` looks at a run `r`: `(done v)` when f finished,
+`(ask k args...)` when it asked. Unlike a fiber, `k` can be called **more than once**,
+each call running the rest from the same point (tour §9, §10). A name in earmuffs, like
+`*yield*`, is passed for you to the functions that use it.
 
 ```lunula
 ;; Janet: (def f (fiber/new (fn [] (yield 1) (yield 2) 3))) (resume f) ...
-(defop yield [x])
-(defn body [] (yield 1) (yield 2) 3)
+(defn body [] (*yield* 1) (*yield* 2) 3)
 
-(with-state [out []]
-  [(handle (body) (yield [x] (swap! out conj x)))         ; answer each yield with nil
-   @out])                                                  ;; => [3 [1 2]]
+(yields (fn [*yield*] (body)))                             ;; => [1 2]
 
-(defn start [f] (handle (do (f) nil) (yield [x] k [x k])))  ; a resumable "fiber"
-(let [[a k1] (start body) [b k2] (k1 nil)] [a b])          ;; => [1 2]
+(defn next-of [r] (r (fn [v] [v nil]) (fn [k x] [x (k nil)])))  ; a resumable "fiber"
+(let [[a r1] (next-of (run (fn [*yield*] (body))))
+      [b r2] (next-of r1)
+      [c r3] (next-of r2)]
+  [a b c])                                                 ;; => [1 2 3]
 ```
 
 | Janet | Lunula |
 |---|---|
-| `(fiber/new f)` + `(resume f v)` | `(handle (f) (op [args] k ...))` and `(k v)` |
-| `(yield x)` | an operation you declare, `(defop yield [x])` |
-| `(generate [x :in xs] ...)`, `coro` | a handler that collects, or returns `k` |
+| `(fiber/new f)` + `(resume f v)` | `(run f)`, then `(k v)` in the `ask` you give it |
+| `(yield x)` | `(q x)`, with the `q` the run gave f, or an earmuffed name such as `*yield*` |
+| `(generate [x :in xs] ...)`, `coro` | `yields`, or a caller that keeps `k` |
 | `(error x)`, `(try body ([err] ...))` | `(raise x)`, `(try body (catch err ...))` |
 | `(protect body)` | `(try [true body] (catch e [false e]))` |
-| `(defer (close f) body)`, `with` | `(handle body (finally (close)))` or `(try ... (finally ...))` |
-| fiber signal masks | which operations each `handle` lists |
+| `(defer (close f) body)`, `with` | none needed: a program holds nothing to close. Catch, clean up, raise again |
+| fiber signal masks | none: a question goes to the run that gave its `q` |
 | `ev/go`, `ev/sleep`, channels | none: one interpreter runs one program, with no event loop |
 
 <!-- check
 (try (raise "boom") (catch err (str "caught " err)))   ;; => "caught boom"
 (try [true (+ 1 2)] (catch e [false e]))               ;; => [true 3]
 (try [true (raise :x)] (catch e [false e]))            ;; => [false :x]
-(with-out-str (handle (println "body") (finally (println "close"))))  ;; => "body\nclose\n"
 -->
 
-What fibers cannot do and handlers can, in one example: backtracking, by resuming once
-per choice.
+What fibers cannot do and runs can, in one example: backtracking, by resuming once per
+choice.
 
 ```lunula
-(defop choose [xs])
-(handle (let [a (choose [1 2 3]) b (choose [1 2 3])]
-          (if (= (+ a b) 4) [[a b]] []))
-  (choose [xs] k (mapcat k xs)))                       ;; => [[1 3] [2 2] [3 1]]
+(all-results (fn [choose]
+  (let [a (choose [1 2 3]) b (choose [1 2 3])]
+    (if (= (+ a b) 4) [a b] (choose [])))))             ;; => [[1 3] [2 2] [3 1]]
 ```
 
 Errors are any value; built-in ones are maps with `:error` and `:message`, and `catch`
@@ -297,8 +296,8 @@ takes a pattern:
 (try (raise {:error :mine :n 7}) (catch {:error :mine :n n} n))   ;; => 7
 ```
 
-`finally` runs however the body ends, and once per resume. State kept during a search
-that resumes `k` (a memo table, say) goes in a `with-state` around the search.
+State kept during a search that resumes `k` (a memo table, say) goes in a `with-state`
+around the search.
 
 ## The OS: `*io*`
 
