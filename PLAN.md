@@ -232,6 +232,20 @@ Approved by the user (2026-12-03), to be built in this order, each step a green 
    stays only for the PEG's later values (`%later-form`). The VM lost ARET/ABR and the ask paths in ADD..JNEQI and in
    native calls. Found on the way: tests/kernel_fuzz.py had been running nothing since step 5 (`%show` was not
    defined, and all three runs failed alike); it now defines it and fails unless every program printed.
+   **6.2 done as:** std/test, the notebook and the prelude's `test` moved off refs first: deftest and use-fixtures
+   define globals (a registry std/test reads back with eval), assertions report to an implicit `*test-run*` state the
+   runner binds, a fixture may give tests names (`(run {'*server* s})`), and the notebook keeps its files and verdicts
+   in a `*nb*` state. The prelude's `(test a b)` raises when they differ; `test-summary` is gone. Then refs, the
+   world, `in-world`, `alone`, `image`/`restore-image` went in one commit, with OP_PUSHA. `deref`/`reset!`/`swap!` take
+   a state only (:type otherwise, with a hint; `atom`, `ref`, `volatile!`, `alone`, `world` hint at what to use).
+   **Ruling: what guards a cache.** `memoize` and `lazy` keep a value only when computing it asked nothing of the
+   code around: no host operation (every impure native marks it) and no question answered by a handler below the
+   marker depth `force` began at. `%quiet-begin`/`%quiet-end` keep that watermark per force on a small stack; a force
+   left by an escape is noticed by depth (or by the C call it was in) and its watermark merged back. A question that
+   a `with-state` inside the computation answers does not count, so a memoized search with its own table is kept.
+   Then `defop` and `handle` became `%defop`/`%handle`: user code asks through runs (run, answer, yields,
+   all-results, with-state) and earmuffed names; the guides teach those. Last, `finally` and `%protect` went, with
+   OP_RERAISE and the finally path in unwind; cleanup is catch, do it, raise again.
 7. Docs rewritten last.
 
 ## Revision 11 (2026-12-03, branch kernel): three rules and a kernel over `run` (prototype)
