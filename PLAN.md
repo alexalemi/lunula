@@ -183,7 +183,7 @@ Built: a bytecode-to-C emitter, `native`, `lunula -c`, `digest`, `defc`, a WebAs
    bounded separately. Mutation check of the emitter: of 11 mutants, 9 fail the tests (2 of them, `mod` sign and a dropped `dec`,
    only since tests/native.lun), a wrong tail-call kind only hangs until the timeout, and the `min`/`max` NaN guard turned out
    redundant (the plain ternary already agrees with the interpreter).
-6. **Open.** Sets are maps to `true`, so `#{}` is `{}` and `conj` on a set raises: decide whether sets get a type. `tests/run.sh`
+6. **Done (user asked).** Sets are their own type: a map whose flag says set, each member its own value, so they share the hash table, in-place updates and overlays. `#{}` reads, prints, freezes and digests as a set; `conj`/`disj`/`union`/`intersection`/`difference`/`subset?`; `(set? x)`, `(type x)` is `:set`, `map?` is false. `tests/run.sh`
    runs ASan with leak detection off; protos (code) are never freed, by design, so they show at exit.
 
 ## Revision 5 (2026-12-02): variables change, values don't

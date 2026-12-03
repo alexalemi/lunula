@@ -50,7 +50,7 @@
 (is (apply max [1 5 2]) 5) (is (apply (fn [a & r] [a r]) 1 [2 3]) [1 [2 3]])
 (is (let [[a [b & c]] [1 [2 3 4]] {:x x} {:x 9}] [a b c x]) [1 2 [3 4] 9])
 (is (for [x [1 2 3] y [x 10] :when (odd? x) :let [z (+ x y)]] [x z]) [[1 2] [1 11] [3 6] [3 13]])
-(is (#{1 2} 2) true) (is (sort [3 1 2]) [1 2 3]) (is (split "a,b" ",") ["a" "b"])
+(is (#{1 2} 2) 2) (is (#{1 2} 3) nil) (is (sort [3 1 2]) [1 2 3]) (is (split "a,b" ",") ["a" "b"])
 ; effects keep source order: a writer that contains one is not moved after its siblings
 (defn gs [] (gensym)) (defn eff [] [(conj [] (gensym)) (gs)]) (is (let [[[a] b] (eff)] (< (count (name a)) 99)) true)
 (is (let [r (eff) a (name (first (first r))) b (name (second r)) n (fn [s] (parse-int (subs s 3)))] (< (n a) (n b))) true)

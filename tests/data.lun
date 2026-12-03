@@ -12,4 +12,12 @@
 (def half (check [:=> [:int] :int] (fn [x] (if (even? x) (quot x 2) :odd)))) (is (half 4) 2) (is (try (half "a") (catch {:blame b} b)) :caller) (is (try (half 3) (catch {:blame b :path p} [b p])) [:function [:out]]) (is (try (half 1 2) (catch {:blame b} b)) :caller) (is (((check {:f [:=> [:int] :int]} {:f inc}) :f) 1) 2) (is (try (((check {:f [:=> [:int] :int]} {:f inc}) :f) :a) (catch {:path p} p)) [:f 0])
 (is (try (check :int "x") (catch {:message m} m)) "expected :int, got \"x\"")
 (is (let [f (fn [i] [(check {:x [:int]} {:x [1 2 i]}) (half 4) (bad [:int] [(str i)]) #point {:x [i]} (area #rect {:w i :h 2})])] (f 0) (f 0) (let [a (%live)] (loop [i 0] (if (< i 20) (do (f i) (recur (+ i 1))) nil)) (- (%live) a))) 0)
+;; sets
+(def big (set (range 1000))) (def big2 (conj big 5000))
+(is [(type #{}) (set? #{1}) (map? #{1}) (= #{} {}) (= #{1 2} (set [2 1])) (count big) (count big2) (contains? big 5000)] [:set true false false true 1000 1001 false])
+(is [(conj #{1} 2 1) (disj #{1 2 3} 2 3) (#{:a} :a) (#{:a} :b) (get #{:a} :a)] [#{1 2} #{1} :a nil :a])
+(is [(union #{1} #{2 3}) (intersection #{1 2 3} #{2 3 4}) (difference #{1 2 3} #{2}) (subset? #{1} #{1 2}) (superset? #{1} #{1 2})] [#{1 2 3} #{2 3} #{1 3} true false])
+(is [(sort (map inc #{1 2})) (sort #{3 1 2}) (into #{} [1 1 2]) (read-string (pr-str #{1 [2] "x"})) (thaw (freeze big2))] [[2 3] [1 2 3] #{1 2} #{1 [2] "x"} big2])
+(is (try (assoc #{} 1 1) (catch {:message m} m)) "assoc: a set takes conj, not assoc")
+(is (not= (hash #{1}) (hash {1 1})) true)
 (if (= fails 0) (println "data: ok") (raise (str fails " failures")))

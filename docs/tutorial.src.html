@@ -129,7 +129,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td>Symbols</td><td><code>'moon</code></td><td>Names that stand for something else. In code they name variables.</td></tr>
 <tr><td>Vectors</td><td><code>[1 2 3]</code></td><td>Ordered, indexed from 0.</td></tr>
 <tr><td>Maps</td><td><code>{:a 1 :b 2}</code></td><td>Keys to values. Any value can be a key.</td></tr>
-<tr><td>Sets</td><td><code>#{:a :b}</code></td><td>A map from each member to <code>true</code>, and it prints as one.</td></tr>
+<tr><td>Sets</td><td><code>#{:a :b}</code></td><td>Members without order. <code>conj</code> adds, <code>disj</code> removes, <code>(s x)</code> and <code>contains?</code> look up; <code>union</code>, <code>intersection</code>, <code>difference</code>.</td></tr>
 <tr><td><code>nil</code>, <code>true</code>, <code>false</code></td><td></td><td>Only <code>nil</code> and <code>false</code> count as false in a test. <code>0</code> and <code>[]</code> count as true.</td></tr>
 </tbody></table></div>
 <p>Collections can be called like functions. Calling a vector with an index or a map with a key looks the item up, and calling a keyword with a map looks itself up in the map:</p>
@@ -801,7 +801,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>@r</code></td><td><code>(deref r)</code></td></tr>
 <tr><td><code>&amp;v</code></td><td>An in-out argument or parameter</td></tr>
 <tr><td><code>#(+ % 1)</code></td><td>A short function: <code>%</code> or <code>%1</code> is the first argument, <code>%2</code> the second, <code>%&amp;</code> the rest</td></tr>
-<tr><td><code>#{:a :b}</code></td><td>A set: a map from each member to <code>true</code></td></tr>
+<tr><td><code>#{:a :b}</code></td><td>A set</td></tr>
 <tr><td><code>#name value</code></td><td>A tagged value</td></tr>
 <tr><td><code>#"raw \n text"</code></td><td>A raw string: backslashes are kept as written</td></tr>
 <tr><td><code>##NaN</code> <code>##Inf</code></td><td>Special floating-point values (write minus infinity as <code>(- ##Inf)</code>)</td></tr>
