@@ -72,7 +72,10 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   `def` takes a symbol only (no destructuring).
 - Strings are bytes: `count`, `nth`, `get`, `subs` index bytes; `(vec s)` splits into UTF-8 characters.
   String functions are `str/...`.
-- Values never change; local variables can (`set!`, `&x` in-out parameters). Shared state is `ref`/`swap!`/`@`.
+- Values never change, and names never change: no `set!`, no `&x` in-out parameters (both are :syntax errors with a hint).
+  Rebind with `let`, carry values through `loop`/`recur`, update with `assoc`/`update` (in place when unshared). Shared
+  state is `ref`/`swap!`/`@`; global-world refs are reclaimed when dropped, but a ref reachable from a deep handler's
+  continuations is a cycle: give such searches `(alone (fn [] ...))`. The prelude alone may use `%set!` (in-world).
 - Effects: `defop` and `handle`; a handler clause either answers plainly or takes `k` to resume. Errors are values
   raised with `raise` and caught with `try`/`catch`.
 - Maps print in hash order, not insertion order.

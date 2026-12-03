@@ -8,7 +8,7 @@ binding vector, destructuring, threading macros, `->>` pipelines over `map`, `fi
 - Values are immutable, and an update to a value nothing else holds happens **in place**.
   There are no transients because there is nothing for them to do.
 - **Everything is eager.** There are no lazy sequences; `map` and `filter` return vectors.
-- **A `fn` copies the variables it names**, so closures never change outer variables.
+- **Names never change.** There is no `set!` on locals or globals, and no `volatile!`.
   Shared state lives in refs, and all refs live in one immutable "world".
 - **Effect handlers** are the one mechanism for exceptions, generators, early exit and
   dependency injection.
@@ -148,8 +148,8 @@ so neither is `declare`.
 (ev? 1000001)                               ;; => false
 ```
 
-`loop`/`recur` exist for a different reason than in Clojure: a `loop` body can assign
-the variables around it, and a `fn` cannot (next section).
+`loop`/`recur` matter more than in Clojure: with no assignment, `recur` (or `reduce`)
+is how a value changes as a loop runs.
 
 ## Destructuring is smaller
 
@@ -170,44 +170,35 @@ which is the opposite of Clojure's `{name :key}`; `{n :name}` is refused.
 
 `match` (tour §7) does deeper structural matching, with literals and tags.
 
-## No atoms: variables and refs
+## No atoms: names, `loop` and refs
 
-Every local is a variable. `set!` assigns it, or a place inside it:
+A name keeps the value it was bound to; there is no `set!`. A value that changes as a
+loop runs is carried by `loop`/`recur` or `reduce`, and a nested change is `assoc-in`
+or `update-in`:
 
 ```lunula
+(let [x 1] (set! x 2))                       ;; raises :syntax
 (let [v [1 2 3]
-      before v]
-  (set! (v 0) 99)
-  [v before])                  ;; => [[99 2 3] [1 2 3]]
+      w (assoc v 0 99)]
+  [w v])                       ;; => [[99 2 3] [1 2 3]]
 ```
 
-`before` is unchanged: `set!` changes which value `v` holds, never the value. When
-nothing else holds the value, the update happens in place, so this is the idiom for
-building a vector or map in a loop, and it is as fast as a transient:
+When nothing else holds the value, the update happens in place, so `loop`/`recur` with
+`assoc` or `conj` is the idiom for building a vector or map, and it is as fast as a
+transient:
 
 ```lunula
-(let [m {} c (%copies)]
-  (dotimes [i 10000] (set! (m i) (* i i)))
+(let [c (%copies)
+      m (loop [m {} i 0] (if (< i 10000) (recur (assoc m i (* i i)) (inc i)) m))]
   [(count m) (m 99) (- (%copies) c)])        ;; => [10000 9801 0]
 ```
 
-The rule that will surprise you: **a `fn` copies the outer variables it names when it is
-made**. Assigning one changes only that call's copy. So the closure-over-a-local tricks
-do nothing, and do so silently:
-
-```lunula
-(let [n 0]
-  (doseq [x [1 2 3]] (set! n (+ n x)))      ; doseq is not a fn: this works
-  [n (do (map (fn [x] (set! n (+ n x))) [1 2 3]) n)])   ;; => [6 6]
-```
-
-In return, a function's result depends only on its arguments and captured values, which
-is what makes `memoize`, `freeze` and multi-shot continuations sound (tour §4).
-
 State that outlives a call goes in a **ref**: `(ref v)`, `@r`, `reset!`, `swap!`. The name
-`atom` gives a hint pointing here. Unlike atoms, refs are not independent cells. Every
-ref's value lives in one immutable map, the world, so the whole program state can be
-snapshotted and restored, or run against a private copy (tour §11):
+`atom` gives a hint pointing here. A ref that nothing holds is reclaimed, so a local ref
+also serves where you would use a `volatile!`, but a `swap!` costs about 130 ns against
+about 2 ns for a loop variable: keep refs out of inner loops. Unlike atoms, refs are not
+independent cells. Every ref's value lives in one immutable map, the world, so the whole
+program state can be snapshotted and restored, or run against a private copy (tour §11):
 
 ```lunula
 (def account (ref {:balance 100}))
@@ -224,8 +215,8 @@ There are no watches, validators, agents, STM transactions or `compare-and-set!`
 no threads to race: one interpreter runs one program. A world snapshot replaces most uses
 of a transaction: take it, try the changes, restore it on failure.
 
-Globals are assigned with `def` (top level only) or `set!` from top-level code. A
-function cannot `def` or `set!` a global.
+Globals are made with `def`, at top level only, and a second `def` replaces the value:
+`(def n (inc n))`. A function cannot `def` a global.
 
 ## Namespaces become prefixes
 
@@ -365,10 +356,10 @@ computation as a function, and may resume it once, several times or never (tour 
 
 ;; a generator, consumed eagerly
 (defop yield [x])
-(let [out []]
+(let [out (ref [])]
   (handle (doseq [i (range 5)] (when (odd? i) (yield i)))
-    (yield [x] (set! out (conj out x))))
-  out)                                                               ;; => [1 3]
+    (yield [x] (swap! out conj x)))
+  @out)                                                              ;; => [1 3]
 
 ;; search: resume once per choice
 (defop choose [xs])
@@ -384,7 +375,7 @@ everything, `(catch {:error :range} ...)` only range errors. The map you raise i
 ```lunula
 (try (nth [1 2] 5) (catch {:error k :message m} [k m]))   ;; => [:range "nth: index 5 out of range (count 2)"]
 (try (raise {:error :funds :need 10}) (catch {:error :funds :need n} n) (catch e :other)) ;; => 10
-(let [log []] (try (raise :x) (catch e (set! log (conj log e))) (finally (set! log (conj log :done)))) log) ;; => [:x :done]
+(let [log (ref [])] (try (raise :x) (catch e (swap! log conj e)) (finally (swap! log conj :done))) @log) ;; => [:x :done]
 ```
 
 Writing `(catch Exception e ...)` out of habit does not do what it looks like: the
@@ -396,14 +387,13 @@ symbol `Exception` is the pattern, it matches anything and binds it to the name
 The promise, from `spec/holds.md`: an update to a value that nothing else holds happens
 in place; a write to a shared value copies once (amortised O(log n) for large values,
 through an overlay). So persistent-collection code and transient-style code are the same
-code. What holds a value: live variables that will still be used, containers, captured
+code. What holds a value: live names that will still be used, containers, captured
 closures, paused continuations, and globals. A global's value is shared, so a loop that
-appends to a vector should keep it in a local and `def` the result once.
+appends to a vector should carry it in `loop`/`recur` and `def` the result once.
 
 ```lunula
-(let [v [1 2 3] w v c (%copies)]
-  (set! v (conj v 4))
-  [v w (- (%copies) c)])           ;; => [[1 2 3 4] [1 2 3] 1]
+(let [v [1 2 3] c (%copies) w (conj v 4)]
+  [w v (- (%copies) c)])           ;; => [[1 2 3 4] [1 2 3] 1]
 ```
 
 `(owned v)` asserts that `v` is unique, raising `:shared` if not.
@@ -459,6 +449,7 @@ Each row was checked against the binary.
 | `subvec` | `(slice v start end?)` |
 | `take-last`, `drop-last`, `split-at`, `split-with`, `reductions` | missing |
 | `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `ref`, `swap!`, `reset!`, `@`; `world`/`restore!` |
+| `set!`, `vswap!` | no assignment: `let`, `loop`/`recur`, or a `ref` |
 | `transient`, `persistent!`, `conj!` | not needed: unique values update in place |
 | `ns`, `require`, `namespace`, `defn-` | `import` with `:as` prefix |
 | `defrecord`, `deftype`, `defprotocol`, `defmulti`, `reify` | tagged values, `match`, maps of functions |
@@ -583,7 +574,7 @@ Each row was checked against the binary.
 (run! inc [1])                  ;; raises :undefined
 (binding [] 1)                  ;; raises :undefined
 (with-redefs [] 1)              ;; raises :undefined
-(let [n 0] (doseq [x [1 2]] (set! n (+ n x))) n) ;; => 3
+(let [n (ref 0)] (doseq [x [1 2]] (swap! n + x)) @n) ;; => 3
 (not (some odd? [2 4]))         ;; => true
 (into {} (map (fn [[k v]] [k (inc v)]) {:a 1})) ;; => {:a 2}
 -->
@@ -607,8 +598,8 @@ transients (map, sieve). For scripts and short processes, startup dominates.
 
 ## Where to go next
 
-- Tour §3–4 (variables and the function rule), §9–12 (effects, paused programs, refs,
-  `alone`/`memoize`/`lazy`), §15 (freezing), §17 (libraries), §19 (the twelve special
+- Tour §3–4 (names and functions), §9–12 (effects, paused programs, refs,
+  `alone`/`memoize`/`lazy`), §15 (freezing), §17 (libraries), §19 (the ten special
   forms).
 - `spec/holds.md` for in-place updates, and `PLAN.md` for the decisions behind them.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,

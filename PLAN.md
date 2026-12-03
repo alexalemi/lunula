@@ -115,6 +115,36 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 10 (2026-12-03, branch simple-names): names never change
+
+The user worried that Lunula had drifted toward easy, not simple, and named the overlap of locals, in-out parameters
+and refs. Four ways to change something (local `set!`, `&x`, refs, redefining globals) each had their own exceptions,
+and one was a silent trap: `(let [n 0] (map (fn [x] (set! n (+ n x))) xs) n)` gave 0 while the same code with `doseq`
+gave the sum, because a fn copies what it names and a macro's loop does not. Nothing bought speed: in-place updates come
+from reference counting, so 3M `conj`s took 51 ms with loop/recur, 42 ms with `set!` and 94 ms through a `&v` helper; a
+nested update with `update` matched the place form (52 vs 50 ms for 800k). The ruling, one rule per idea:
+
+1. **Values never change. Names never change.** `let` binds, `loop`/`recur` rebinds the loop's names. `set!` and `&x`
+   (call site and parameter) are :syntax errors whose message says what to write instead. Special forms 12 -> 10:
+   `quote if let fn loop recur def defmacro defop handle`. A fn keeps the values its names had, which is now just a
+   closure: the copy rule, the handle-body exception and the `:changes`-style caveats are gone from the docs.
+2. **Shared, changing state lives only in refs.** Refs of the global world are now reclaimed: `ref` registers its one
+   ref object per cell (a weak table), freeing that object queues the cell, and the next `ref` drops queued cells from
+   the world (never during a free; a thawed or forged duplicate, or a ref whose number was reused after `restore!`, never
+   drops a live cell). A ref reachable from a deep handler's continuations (a memo table keyed by `k`) is a cycle that
+   refcounting cannot free: such searches run in `(alone (fn [] ...))`, a world freed as a unit. `swap!` costs ~150 ns
+   through a closure against ~2 ns for a loop variable: refs are for state that is really shared.
+3. **What stays inside.** `in-world` keeps its world in a handler variable assigned from its clauses: the prelude-only
+   `%set!` (rejected outside `booting`), so the box/WITH machinery and `anset` remain for it alone. A state-passing
+   rewrite would make every ref operation a k-resuming clause, which cannot cross a host call (eval, natives' callbacks).
+4. **Rewritten:** std (base64, cli, test), the notebook parser (a state map; its pages are byte-identical), the test
+   suites (`is` now raises at the first failure rather than counting in a global), `tests/vars.lun` and `vars.py`
+   deleted (they tested assignment), the effects/table/native generators rebind instead, the guides and chapters 3, 4,
+   9, 10 and 19 of the tour.
+5. **Next:** delete the in-out call path (`CALLIO`, `Proto.io`, the `&` reader form, their verifier/emitter/freeze
+   cases); with no user assignment `let` and `loop` could become macros over `fn` (they stay forms for speed and error
+   positions); `update-in` is ~5x `update` (closures per level); `swap!` goes through two prelude calls.
+
 ## Revision 9 (2026-12-03): a faster interpreter
 
 The user asked for more speed after the comparison table. Measured with bench/compare (ms, interpreter; before -> after):

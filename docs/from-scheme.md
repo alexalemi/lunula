@@ -5,9 +5,9 @@ first-class functions, code as data, `quasiquote`, `eval`. What will look strang
 the surface, which is Clojure's, and three decisions underneath it:
 
 1. **Values never change.** There are no pairs to `set-car!`, no `vector-set!`, no
-   hash tables to mutate. Variables change; values don't.
-2. **A `fn` copies the variables it names.** A closure is code plus the values it
-   captured, so a closure can never change a variable outside itself.
+   hash tables to mutate.
+2. **Names never change.** There is no `set!`: `let` binds a name, `loop`/`recur`
+   rebinds the loop's names, and shared, changing state lives in a `ref`.
 3. **Effect handlers replace `call/cc`.** Continuations are delimited by `handle`, and
    you can resume them once, many times or never.
 
@@ -105,7 +105,7 @@ Note that `conj` adds at the **end**, of a list as of a vector; there is no chea
 | `(map f xs ys)` | the same; it stops at the shortest |
 | `(apply f 1 xs)` | `(apply f 1 xs)` |
 | `(reverse xs)` | `(reverse xs)` |
-| `(vector-set! v i x)` | `(set! (v i) x)` on a local (below) |
+| `(vector-set! v i x)` | `(assoc v i x)`, in place when nothing else holds `v` (below) |
 
 <!-- check
 (into [0] [1 2])                                ;; => [0 1 2]
@@ -121,7 +121,7 @@ Note that `conj` adds at the **end**, of a list as of a vector; there is no chea
 (let [ys [10 20]] (map-indexed (fn [i x] (+ x (ys i))) [1 2])) ;; => [11 22]
 (apply + 1 [2 3])                               ;; => 6
 (reverse '(1 2 3))                              ;; => [3 2 1]
-(let [v [1 2 3]] (set! (v 1) 9) v)              ;; => [1 9 3]
+(assoc [1 2 3] 1 9)                             ;; => [1 9 3]
 (cons 1 [2])                                    ;; raises :undefined
 -->
 
@@ -129,65 +129,36 @@ Values cannot form cycles, which is what lets reference counting replace a traci
 collector (and lets the runtime update in place, below). There is no circular list to
 build and no `eq?` question to ask.
 
-## Variables change; values don't
+## No assignment: `let`, `loop`, `ref`
 
-Every local is a variable, and `set!` changes it. A place inside a variable can be
-assigned too: `(set! (v 1) x)` means "make `v` hold a vector like this one but with `x`
-at index 1". The old value is untouched, so another name holding it sees no change:
+There is no `set!`. A name keeps the value it was bound to; for a new value, bind a
+new name with `let`, or carry it through `loop`/`recur`:
 
 ```lunula
+(let [x 1] (set! x 2))                 ;; raises :syntax
 (let [v [1 2 3]
-      before v]
-  (set! (v 0) 99)
-  [v before])          ;; => [[99 2 3] [1 2 3]]
+      w (assoc v 0 99)]
+  [w v])               ;; => [[99 2 3] [1 2 3]]
 
-(let [m {:a {:b [1 2]}}]
-  (set! (((m :a) :b) 1) 20)
-  m)                   ;; => {:a {:b [1 20]}}
+(assoc-in {:a {:b [1 2]}} [:a :b 1] 20) ;; => {:a {:b [1 20]}}
 ```
 
 This is cheap. Values are reference counted, and an update to a value that nothing
-else holds happens in place, so a loop that `set!`s a vector does no copying. When the
-value is shared, as with `before` above, the first update copies once. `spec/holds.md`
-lists exactly when an update is in place; tour §3 shows the `%copies` counter.
+else holds happens in place, so a loop that `conj`s onto its accumulator does no
+copying. When the value is shared, as `v` is above, the first update copies once.
+`spec/holds.md` lists exactly when an update is in place; tour §3 shows the `%copies`
+counter.
 
 ```lunula
-(let [v [] c (%copies)]
-  (dotimes [i 100000] (set! v (conj v i)))
+(let [c (%copies)
+      v (loop [v [] i 0] (if (< i 100000) (recur (conj v i) (inc i)) v))]
   [(count v) (- (%copies) c)])        ;; => [100000 0]
 ```
 
-Globals are different. `def` works only at top level, and only top-level code may
-`set!` a global. Inside functions, there is no internal `define`; use `let`.
-
-```lunula
-(def total 0)
-(defn bump [] (set! total 1))  ;; raises :invalid
-(defn setup [] (def x 1))      ;; raises :invalid
-```
-
-## The variable rule: a `fn` copies what it names
-
-This is the one rule that will bite a Schemer. When a `fn` is made, it copies the
-values of the outer variables it mentions. Assigning one inside the function changes
-only the copy for that call; the next call starts again from the captured value.
-
-```lunula
-(defn make-counter []
-  (let [n 0]
-    (fn [] (set! n (+ n 1)) n)))
-(let [c (make-counter)] [(c) (c) (c)])   ;; => [1 1 1]
-
-(let [n 0]
-  (map (fn [x] (set! n (+ n x))) [1 2 3])
-  n)                                     ;; => 0
-```
-
-The Scheme counter idiom, a closure over a mutable variable, is exactly what this
-rules out. In exchange, a function's result depends only on its arguments and captured
-values: functions can be compared, cached, frozen to bytes and resumed in another
-process (tour §4, §14, §15). When you want state that outlives a call, say so with a
-`ref`, whose value lives in one immutable "world" (tour §11):
+Since names never change, a closure is ordinary lexical closure: a `fn` sees the values
+its names had when it was made. The Scheme counter idiom, a closure over a mutable
+variable, becomes a closure over a `ref`, whose value lives in one immutable "world"
+(tour §11):
 
 ```lunula
 (defn make-counter []
@@ -196,21 +167,19 @@ process (tour §4, §14, §15). When you want state that outlives a call, say so
 (let [c (make-counter)] [(c) (c) (c)])   ;; => [1 2 3]
 ```
 
-To let a function update a caller's variable, mark the parameter and the argument with
-`&`. Both ends must say it, so every place a variable can change is visible at the call:
+Use refs for genuinely shared state, not inner loops: a `swap!` costs about 130 ns,
+a loop variable about 2 ns. A ref that nothing holds any more is reclaimed, so a local
+ref also works as scratch state, such as a log written from a handler. `while`,
+`doseq` and `dotimes` remain, for side effects.
+
+Globals are made with `def`, at top level only; a second `def` of the same name
+replaces it. Inside functions, there is no internal `define`; use `let`.
 
 ```lunula
-(defn push! [&stack x] (set! stack (conj stack x)) (count stack))
-(let [s [1 2]] [(push! &s 3) s])         ;; => [3 [1 2 3]]
-```
-
-`let`, `loop`, `while`, `doseq`, `dotimes` and the bodies of `handle` are not
-functions, so they share the enclosing variables:
-
-```lunula
-(let [n 0]
-  (doseq [x [1 2 3]] (set! n (+ n x)))
-  n)                                     ;; => 6
+(def total 0)
+(def total (inc total))
+total                          ;; => 1
+(defn setup [] (def x 1))      ;; raises :invalid
 ```
 
 ## Tail calls, and why `loop`/`recur` still exist
@@ -228,23 +197,21 @@ needed:
 Non-tail recursion is fine to a depth of about a hundred thousand frames; past that it
 raises `:depth` rather than crashing.
 
-So why `loop` and `recur`, which Scheme does without? Because of the variable rule. A
-named `let` in Scheme is a local procedure calling itself; in Lunula a procedure copies
-the variables it names, so a loop written that way could not assign the variables
-around it. A `loop` body shares them, like a `let` body. `recur` jumps back to the
-nearest `loop` and must be in tail position; it does not target a `fn`.
+So why `loop` and `recur`, which Scheme does without? `loop` is where a changing value
+lives: `recur` rebinds the loop's names and jumps back, with no call and no closure in
+between. It is the named `let` of Scheme, written as a form rather than a procedure.
+`recur` jumps back to the nearest `loop` and must be in tail position; it does not
+target a `fn`.
 
 ```lunula
 ;; Scheme: (let loop ((i 0) (acc '())) (if (< i 5) (loop (+ i 1) (cons (* i i) acc)) acc))
 (loop [i 0 acc []]
   (if (< i 5) (recur (+ i 1) (conj acc (* i i))) acc))   ;; => [0 1 4 9 16]
 
-(let [hits 0]
-  (loop [i 0]
-    (when (< i 10)
-      (when (odd? i) (set! hits (+ hits 1)))
-      (recur (+ i 1))))
-  hits)                                                    ;; => 5
+(loop [i 0 hits 0]
+  (if (< i 10)
+    (recur (+ i 1) (if (odd? i) (+ hits 1) hits))
+    hits))                                                 ;; => 5
 ```
 
 For a local recursive procedure, give the `fn` a name. There is no `letrec`; local
@@ -287,16 +254,16 @@ which is how you get a pull-style iterator:
 ```lunula
 (defop yield [x])
 (defn numbers [] (yield 1) (yield 2) (yield 3))
-(let [out []]
-  (handle (numbers) (yield [x] (set! out (conj out (* 10 x)))))
-  out)                                             ;; => [10 20 30]
+(let [out (ref [])]
+  (handle (numbers) (yield [x] (swap! out conj (* 10 x))))
+  @out)                                            ;; => [10 20 30]
 
 (defn start [f] (handle (do (f) nil) (yield [x] k [x k])))
 (let [[a k1] (start numbers) [b k2] (k1 nil)] [a b]) ;; => [1 2]
 ```
 
 Backtracking (`amb`): call `k` once per choice. Each call runs the rest of the body
-again from the choice point, with its own copy of the local variables there.
+again from the choice point.
 
 ```lunula
 (defop choose [xs])
@@ -309,17 +276,13 @@ Things a Schemer should know:
 
 - The continuation includes its handler ("deep" handlers), so an operation performed
   again after a resume is handled by the same clause.
-- A `handle` body whose clause resumes `k` cannot assign variables outside the
-  `handle`, since the body may run more than once. Bind them inside, or return them.
+- State kept for a search (a memo table keyed by continuations, say) belongs in a ref
+  made inside `(alone (fn [] ...))`, which gives the search a fresh world freed as a
+  unit; a ref in the global world held by the handler's own results is a cycle.
 - `(finally ...)` is the `dynamic-wind` exit thunk. It runs however the body ends; when
   `k` is resumed twice, it runs twice.
 - Paused programs are values: they compare by content, and `freeze` turns one into
   bytes you can resume later (tour §10, §15).
-
-```lunula
-(defop ask2 [])
-(let [n 0] (handle (set! n (ask2)) (ask2 [] k (k 1))) n)   ;; raises :type
-```
 
 ## Errors: `raise` and `try`
 
@@ -343,14 +306,14 @@ the expansion.
 Macros are `defmacro` functions from code to code, written with quasiquote (`` ` ``,
 `~`, `~@`). There is no `syntax-rules`, `syntax-case` or hygiene. A symbol ending in
 `#` inside a template becomes a fresh name, which avoids the usual capture of the
-caller's variables:
+caller's names:
 
 ```lunula
 (defmacro my-or [a b] `(let [t# ~a] (if t# t# ~b)))
 (let [t 5] (my-or nil t))                          ;; => 5
 
-(defmacro swap-vars! [a b] `(let [tmp# ~a] (set! ~a ~b) (set! ~b tmp#)))
-(let [x 1 y 2] (swap-vars! x y) [x y])             ;; => [2 1]
+(defmacro swap-let [[a b] & body] `(let [tmp# ~a ~a ~b ~b tmp#] ~@body))
+(let [x 1 y 2] (swap-let [x y] [x y]))             ;; => [2 1]
 ```
 
 The other direction of hygiene is not handled: a template's free symbols (`let`, `if`,
@@ -495,9 +458,8 @@ three times slower. Lunula starts fastest, which matters for scripts.
 
 ## Where to go next
 
-- Tour §3–4 (variables and the function rule), §9–10 (effects, paused programs), §11
-  (refs and the world), §19 (the twelve special forms, and why `let` and `loop` are
-  among them).
+- Tour §3–4 (names and functions), §9–10 (effects, paused programs), §11 (refs and the
+  world), §19 (the ten special forms, and why `let` and `loop` are among them).
 - `spec/holds.md`: when an update is in place.
 - `PLAN.md`: the design decisions, newest revision first.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,

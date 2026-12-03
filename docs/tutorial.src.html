@@ -106,7 +106,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
  </div>
 </header>
 <div class="toc"><nav aria-label="Sections">
- <a href="#values">Values</a><a href="#names">Names</a><a href="#variables">Variables</a><a href="#functions">Functions</a><a href="#collections">Collections</a><a href="#code">Code is data</a><a href="#data">Tagged data</a><a href="#pegs">PEGs</a><a href="#effects">Effects</a><a href="#paused">Paused programs</a><a href="#refs">Refs and the world</a><a href="#alone">Alone, memoize, lazy</a><a href="#tracing">Tracing</a><a href="#identity">Identity</a><a href="#freeze">Freezing</a><a href="#tools">Tools</a><a href="#libraries">Libraries</a><a href="#native">C and native code</a><a href="#forms">Special forms</a><a href="#syntax">Syntax</a>
+ <a href="#values">Values</a><a href="#names">Names</a><a href="#variables">Change</a><a href="#functions">Functions</a><a href="#collections">Collections</a><a href="#code">Code is data</a><a href="#data">Tagged data</a><a href="#pegs">PEGs</a><a href="#effects">Effects</a><a href="#paused">Paused programs</a><a href="#refs">Refs and the world</a><a href="#alone">Alone, memoize, lazy</a><a href="#tracing">Tracing</a><a href="#identity">Identity</a><a href="#freeze">Freezing</a><a href="#tools">Tools</a><a href="#libraries">Libraries</a><a href="#native">C and native code</a><a href="#forms">Special forms</a><a href="#syntax">Syntax</a>
 </nav></div>
 <main class="wrap">
 
@@ -126,7 +126,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td>Floats</td><td><code>1.5</code> <code>7.342e22</code> <code>##NaN</code></td><td>64-bit doubles.</td></tr>
 <tr><td>Strings</td><td><code>"Luna"</code></td><td></td></tr>
 <tr><td>Keywords</td><td><code>:name</code> <code>:full</code></td><td>Names that stand for themselves. Use them as map keys and as labels.</td></tr>
-<tr><td>Symbols</td><td><code>'moon</code></td><td>Names that stand for something else. In code they name variables.</td></tr>
+<tr><td>Symbols</td><td><code>'moon</code></td><td>Names that stand for something else. In code they name values.</td></tr>
 <tr><td>Vectors</td><td><code>[1 2 3]</code></td><td>Ordered, indexed from 0.</td></tr>
 <tr><td>Maps</td><td><code>{:a 1 :b 2}</code></td><td>Keys to values. Any value can be a key.</td></tr>
 <tr><td>Sets</td><td><code>#{:a :b}</code></td><td>Members without order. <code>conj</code> adds, <code>disj</code> removes, <code>(s x)</code> and <code>contains?</code> look up; <code>union</code>, <code>intersection</code>, <code>difference</code>.</td></tr>
@@ -168,80 +168,65 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 </section>
 
 <section id="variables" tabindex="-1">
-<h2>3. Variables change; values don't</h2>
-<p class="lead"><code>set!</code> changes which value a local name holds. It never changes the value itself.</p>
+<h2>3. Names don't change either</h2>
+<p class="lead">A name stands for one value for as long as it is in scope. A new value gets a new binding.</p>
 <div class="idea"><strong>The idea</strong>
-<p>A local name is a <em>variable</em>: it holds one value at a time, and <code>set!</code> puts a different value in it. This gives you ordinary loops and counters without giving up immutable values.</p>
-<p>The difference between a value and a variable matters most when two names share a value. Below, <code>before</code> and <code>heaps</code> start out holding the same vector. <code>(set! (heaps 1) 2)</code> means "make <code>heaps</code> hold a vector like this one but with 2 at index 1". Only <code>heaps</code> changes. The value that <code>before</code> holds is untouched.</p></div>
+<p>Values never change, and neither do names. To get a vector with one more item, you make it and give it a name. <code>let</code> may reuse a name: the new binding hides the old one from there on, and the old value is untouched.</p>
+<p>Two names can share a value. Below, <code>heaps</code> is rebound to a vector with 2 at index 1. <code>before</code> still names the old one.</p></div>
 <lun>(let [heaps [3 4 5]
-      before heaps]
-  (set! (heaps 1) 2)
+      before heaps
+      heaps (assoc heaps 1 2)]
   [before heaps])</lun>
-<p>A place inside a variable can be at any depth, through maps and vectors:</p>
+<p>Changes deep inside a value go through <code>update</code>, <code>assoc-in</code> and <code>update-in</code>, through maps and vectors alike:</p>
 <lun>(let [m {:a {:b [1 2]}}]
-  (set! (((m :a) :b) 1) 12)
-  m)</lun>
+  [(assoc-in m [:a :b 1] 12) (update-in m [:a :b] conj 3)])</lun>
+<p>Lunula has no assignment, so this is an error rather than a surprise:</p>
+<lun error>(let [x 1] (set! x 2))</lun>
 <h3>Why this is fast: reference counting and uniqueness</h3>
-<p>If every <code>set!</code> copied the vector, loops would be slow. Instead, every value keeps a count of how many places refer to it. When <code>set!</code> changes a value that only one place refers to, nobody else could tell the difference, so the change is made in place. A copy is made only when the value is shared, as with <code>before</code> above, and only once: after that copy, the variable holds its own unshared value.</p>
+<p>If every <code>assoc</code> copied the vector, loops would be slow. Instead, every value keeps a count of how many places refer to it. When <code>assoc</code>, <code>conj</code> or <code>update</code> is given a value that nothing else refers to, nobody could tell the difference, so the change is made in place. A copy is made only when the value is shared, as with <code>before</code> above, and only once.</p>
 <p>You can watch this happen. <code>%copies</code> is a debugging function that counts the copies made so far. Sharing a vector costs one copy. Changing a vector that nobody shares costs none, however many times you do it:</p>
-<lun>(let [c (%copies) v [1 2 3] w v]
-  (set! (v 0) 9)
+<lun>(let [c (%copies) v [1 2 3] w v
+      v (assoc v 0 9)]
   [:shared-copies (- (%copies) c) v w])</lun>
-<lun>(let [c (%copies) v (into [] (range 1000))]
-  (loop [i 0]
-    (when (&lt; i 1000) (set! (v i) (* i i)) (recur (+ i 1))))
+<h3>Values that change over time: <code>loop</code> and <code>recur</code></h3>
+<p>A loop is how a value changes over time. <code>loop</code> binds names like <code>let</code>, and <code>recur</code> jumps back to the start with new values for them. The jump takes no stack, so a loop can run forever in constant space. Each <code>assoc</code> below changes the vector in place, because the loop holds the only reference to it:</p>
+<lun>(let [c (%copies)
+      v (loop [i 0 v (into [] (range 1000))]
+          (if (&lt; i 1000) (recur (+ i 1) (assoc v i (* i i))) v))]
   [:copies (- (%copies) c) (v 999)])</lun>
-<p>With <code>set!</code>, the usual loops are easy to write. <code>while</code> repeats its body as long as its test is true:</p>
 <lun>(defn fib-iter [n]
-  (let [a 0 b 1]
-    (while (> n 0)
-      (let [t a] (set! a b) (set! b (+ t b)))
-      (set! n (- n 1)))
-    a))
+  (loop [n n a 0 b 1]
+    (if (> n 0) (recur (- n 1) b (+ a b)) a)))
 (fib-iter 50)</lun>
-<p>A variable has to exist before <code>set!</code> can change it. <code>set!</code> never creates a name:</p>
-<lun error>(let [x 1] (set! y 2))</lun>
+<p><code>recur</code> must be the last thing the loop does. It is a jump, not a call, so nothing can be waiting for its result:</p>
+<lun error>(loop [i 0] (if (&lt; i 3) (+ 1 (recur (+ i 1))) i))</lun>
+<p>Most loops over a collection are better written with <code>reduce</code>, <code>map</code> or <code>filter</code>, which say what the loop is for:</p>
+<lun>[(reduce + 0 (map (fn [x] (* x x)) (range 4))) (filter odd? (range 10))]</lun>
 <h3 class="try">Try it</h3>
-<p>Write a <code>while</code> loop that doubles <code>x</code> until it is over 1000.</p>
-<lun>(let [x 1]
+<p>Write a loop that doubles <code>x</code>, starting at 1, until it is over 1000.</p>
+<lun>(loop [x 1]
   x)</lun>
 </section>
 
 <section id="functions" tabindex="-1">
-<h2>4. Functions: one rule for variables</h2>
-<p class="lead">A function copies the variables it names when it is made. It never changes a variable outside itself.</p>
+<h2>4. Functions</h2>
+<p class="lead">A function is code plus the values its names had when it was made.</p>
 <p><code>fn</code> makes a function from a parameter vector and a body; <code>defn</code> makes one and names it. A function is a value like any other: you can store it, pass it and return it.</p>
 <lun>(defn adder [n] (fn [x] (+ x n)))
 (def add10 (adder 10))
 [(add10 5) (map (adder 1) [1 2 3])]</lun>
-<div class="idea"><strong>The idea: a function copies what it names</strong>
-<p>The inner function mentions <code>n</code>, which belongs to <code>adder</code>. When the inner function is made, it takes a copy of <code>n</code>'s value at that moment. It <em>captures</em> it. That is all a closure is in Lunula: code plus the values it captured.</p>
-<p>The rule has one consequence that surprises people coming from other languages. A function may <code>set!</code> a captured variable, but that changes only its own copy for the rest of that call. The next call starts again from the captured value. Outer variables never change.</p></div>
-<lun>(defn make-counter []
-  (let [n 0]
-    (fn [] (set! n (+ n 1)) n)))
-(let [c (make-counter)] [(c) (c) (c)])</lun>
-<p>The answer is <code>[1 1 1]</code>, not <code>[1 2 3]</code>. Each call copies <code>n</code> = 0, adds one and returns 1. In the same way, the outer <code>n</code> below stays 0 however many times the function runs:</p>
-<lun>(let [n 0]
-  [(map (fn [x] (set! n (+ n x)) n) [1 2 3]) n])</lun>
-<p>Why make the rule this strict? Because now <em>a function's result depends only on its captured values and its arguments</em>. Calling a function cannot quietly change something elsewhere, so you can call it twice, cache it, run it in a search or save it to disk (chapter 15), and it behaves the same way each time. When you do want state that lasts between calls, ask for it explicitly with a <a href="#refs">ref</a>, as in chapter 11.</p>
-<p>A function value itself never changes either. It makes no sense to pass one as something it may assign, and Lunula says so:</p>
-<lun error>(let [c (make-counter)] (&amp;c))</lun>
-<h3>In-out parameters: <code>&amp;</code></h3>
-<p>Sometimes a function should update one of its caller's variables, such as pushing onto a stack. The function marks the parameter with <code>&amp;</code>, and the caller marks the variable with <code>&amp;</code> too. So every place where a variable might change is visible where you read the call:</p>
-<lun>(defn push! [&amp;stack x] (set! stack (conj stack x)) (count stack))
-(let [s [1 2]]
-  [(push! &amp;s 3) s])</lun>
-<lun error>(let [s [1 2]] (push! s 3))</lun>
-<h3>Loops without variables: <code>loop</code> and <code>recur</code></h3>
-<p><code>loop</code> is like <code>let</code>, but its body can jump back to the start with new values using <code>recur</code>. The jump takes no stack, so a loop can run forever in constant space. <code>recur</code> must be the last thing the loop does. It is a jump, not a call, so nothing can be waiting for its result:</p>
-<lun>(loop [i 0 acc []]
-  (if (&lt; i 5) (recur (+ i 1) (conj acc (* i i))) acc))</lun>
-<lun error>(loop [i 0] (if (&lt; i 3) (+ 1 (recur (+ i 1))) i))</lun>
-<p>Ordinary recursion is also fine, to depths of about a hundred thousand calls. A <code>fn</code> can be given a name so that it can call itself:</p>
+<div class="idea"><strong>The idea: a function keeps what it names</strong>
+<p>The inner function mentions <code>n</code>, which belongs to <code>adder</code>. When the inner function is made, it keeps <code>n</code>'s value. It <em>captures</em> it. Since names never change, that value is <code>n</code> for good.</p>
+<p>So <em>a function's result depends only on its captured values and its arguments</em>. Calling a function cannot quietly change something elsewhere, so you can call it twice, cache it, run it in a search or save it to disk (chapter 15), and it behaves the same way each time. When you do want state that lasts between calls, ask for it explicitly with a <a href="#refs">ref</a>, as in chapter 11.</p></div>
+<p>A function can take different numbers of arguments, each with its own body:</p>
+<lun>(defn area
+  ([w] (area w w))
+  ([w h] (* w h)))
+[(area 3) (area 3 4)]</lun>
+<p>Ordinary recursion is fine, to depths of about a hundred thousand calls. A <code>fn</code> can be given a name so that it can call itself:</p>
 <lun>((fn fact [n] (if (&lt; n 2) 1 (* n (fact (- n 1))))) 15)</lun>
 <h3 class="try">Try it</h3>
-<p>Write <code>(defn sum-squares [n] …)</code> using <code>loop</code>/<code>recur</code>, so that <code>(sum-squares 3)</code> is 0 + 1 + 4 + 9 = 14. Then write it again with <code>let</code> and <code>while</code>. Both are fine: the variable belongs to the function call, so the function still depends only on its argument.</p>
+<p>Write <code>(defn sum-squares [n] …)</code> using <code>loop</code>/<code>recur</code>, so that <code>(sum-squares 3)</code> is 0 + 1 + 4 + 9 = 14. Then write it again with <code>reduce</code> and <code>range</code>.</p>
 <lun>(defn sum-squares [n]
   0)
 (sum-squares 3)</lun>
@@ -389,12 +374,12 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(defop yield [x])
 (defn count-to [n]
   (loop [i 1] (when (&lt;= i n) (yield i) (recur (+ i 1)))))
-(let [squares []]
+(let [squares (ref [])]
   (handle (count-to 5)
-    (yield [x] (set! squares (conj squares (* x x)))))
-  squares)</lun>
-<div class="idea"><strong>Handlers share variables</strong>
-<p>The <code>handle</code> body and its clauses are not functions. They are part of the code around them, so <code>set!</code> in a clause changes the enclosing variable, as with <code>squares</code> above. The one rule from chapter 4 still holds: a <code>fn</code> copies what it names, and <code>handle</code> is not a <code>fn</code>.</p></div>
+    (yield [x] (swap! squares conj (* x x))))
+  @squares)</lun>
+<div class="idea"><strong>State in a handler</strong>
+<p>The clause above keeps the squares in a ref: <code>(ref v)</code> makes a box, <code>swap!</code> changes what it holds and <code>@</code> reads it. Chapter 11 tells the whole story. The producer knows nothing about the box; the handler added it from outside.</p></div>
 <h3>Errors are an effect that never resumes</h3>
 <p>An error is a question with no way back. <code>raise</code> passes a value to the nearest handler, and the code that raised it is abandoned. A <code>handle</code> can catch errors with a <code>raise</code> clause, which takes a pattern, like <code>match</code>. It can also have one <code>finally</code> clause, which runs however the body ends:</p>
 <lun>(handle (do (println "working") (+ 1 (raise {:error :mine :why 42})))
@@ -426,45 +411,44 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead">Two continuations are equal when everything they will still use is equal. So a handler can use them as keys in a table.</p>
 <div class="idea"><strong>The idea</strong>
 <p>The <code>k</code> a handler receives is a value like any other. You can keep it and call it later, as many times as you like:</p></div>
-<lun>(def saved nil)
-(handle (+ 1 (ask :x)) (ask [q] k (do (set! saved k) :paused)))</lun>
+<lun>(def saved (handle (+ 1 (ask :x)) (ask [q] k k)))</lun>
 <lun>[(saved 1) (saved 100)]</lun>
 <p>Because values never change, a continuation is determined by where it is in the code and the values its remaining code will use. Lunula compares continuations by exactly that. Two searches that reach the same point with the same state are paused at <em>equal</em> continuations, even if they got there by different routes.</p>
 <p>That gives dynamic programming for free. The walk below takes random steps right or up across a grid and fails if it overshoots. The handler counts the paths by trying both directions at each step, and it keeps a table keyed by <code>k</code>, so it never explores the same future twice:</p>
 <lun>(defop fail [])
 (defn walk [n]
-  (let [x 0 y 0]
-    (while (or (&lt; x n) (&lt; y n))
-      (if (flip) (set! x (+ x 1)) (set! y (+ y 1)))
-      (if (or (&gt; x n) (&gt; y n)) (fail) nil))
-    1))
+  (loop [x 0 y 0]
+    (cond (and (= x n) (= y n)) 1
+          (or (&gt; x n) (&gt; y n)) (fail)
+          (flip) (recur (+ x 1) y)
+          :else (recur x (+ y 1)))))
 (defn paths [n]
-  (let [seen {}]
-    (handle (walk n)
-      (fail [] k 0)
-      (flip [] k (if (contains? seen k) (seen k)
-                   (let [v (+ (k true) (k false))]
-                     (set! (seen k) v) v))))))
+  (alone (fn []
+    (let [seen (ref {})]
+      (handle (walk n)
+        (fail [] k 0)
+        (flip [] k (or (@seen k)
+                       (let [v (+ (k true) (k false))]
+                         (swap! seen assoc k v) v))))))))
 (map paths [1 2 3 10 16])</lun>
-<p>Without the table, <code>(paths 16)</code> would run the walk once per path, six hundred million times. With it, each point of the grid is explored once. The walk itself contains no recurrence and no table: the handler added them from outside.</p>
+<p><code>alone</code> runs the search in a world of its own, so its table goes when the search ends (chapter 11). Without the table, <code>(paths 16)</code> would run the walk once per path, six hundred million times. With it, each point of the grid is explored once. The walk itself contains no recurrence and no table: the handler added them from outside.</p>
 <p>The same handler idea plays games. The player just plays. The handler tries every move and remembers positions it has already solved:</p>
 <lun>(defop choose [turn n])
 (defn moves [heaps] (for [i (range (count heaps)) n (range (heaps i))] (assoc heaps i n)))
 (defn nim [heaps]
-  (let [turn 1 ms (moves heaps)]
-    (while (&gt; (count ms) 0)
-      (set! ms (moves (ms (choose turn (count ms)))))
-      (set! turn (- turn)))
-    (- turn)))
+  (loop [turn 1 ms (moves heaps)]
+    (if (&gt; (count ms) 0)
+      (recur (- turn) (moves (ms (choose turn (count ms)))))
+      (- turn))))
 (defn solve [game]
-  (let [seen {} asked 0]
-    [(handle (game)
-       (choose [turn n] k
-         (or (seen k)
-             (set! (seen k)
-               (do (set! asked (+ asked 1))
-                   (* turn (reduce (fn [b i] (max b (* turn (k i)))) -1 (range n))))))))
-     asked]))
+  (alone (fn []
+    (let [seen (ref {}) asked (ref 0)]
+      [(handle (game)
+         (choose [turn n] k
+           (or (@seen k)
+               (let [v (* turn (reduce (fn [b i] (max b (* turn (k i)))) -1 (range n)))]
+                 (swap! asked inc) (swap! seen assoc k v) v))))
+       @asked]))))
 [(solve (fn [] (nim [1 2 2]))) (solve (fn [] (nim [3 4 5])))]</lun>
 <p class="note">Each result is [winner, positions solved]. A winner of 1 means the first player wins.</p>
 <h3 class="try">Try it</h3>
@@ -476,12 +460,12 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <h2>11. Shared state: refs and the world</h2>
 <p class="lead">When state really must outlive a call, put it in a ref. Every ref lives in one immutable value, the world, so the whole state can be saved, restored and forked.</p>
 <div class="idea"><strong>The idea</strong>
-<p>Chapter 4's rule means a function cannot keep a counter in a captured variable. Some programs do need state that lasts: a cache, a count of visits, an account balance. Lunula provides this with <em>refs</em>. <code>(ref v)</code> makes a ref holding <code>v</code>. <code>@r</code> (short for <code>(deref r)</code>) reads it. <code>(reset! r v)</code> stores a new value, and <code>(swap! r f args…)</code> stores <code>(f current args…)</code>.</p>
+<p>Names never change, so a function cannot keep a counter in a name. Some programs do need state that lasts: a cache, a count of visits, an account balance. Lunula provides this with <em>refs</em>. <code>(ref v)</code> makes a ref holding <code>v</code>. <code>@r</code> (short for <code>(deref r)</code>) reads it. <code>(reset! r v)</code> stores a new value, and <code>(swap! r f args…)</code> stores <code>(f current args…)</code>.</p>
 <p>What is unusual is where the values are kept. A ref is only a name, like a key. The values of all refs live together in one map, called <em>the world</em>, and the world is itself an immutable value. Changing a ref makes a new world. This is cheap, because the map is persistent and is updated in place when nobody else holds it. Because the world is a value, three things that are hard elsewhere become easy:</p>
 <ul><li><strong>Snapshot</strong>: <code>(world)</code> gives the current world. Keeping it costs nothing.</li>
 <li><strong>Roll back</strong>: <code>(restore! w)</code> puts a saved world back, undoing every ref change since.</li>
 <li><strong>Fork</strong>: <code>(in-world w f)</code> runs <code>f</code> against its own copy of a world and returns <code>[result new-world]</code>. A search that tries two answers gets two separate worlds.</li></ul></div>
-<p>Here is the counter from chapter 4 again. This time it counts, because the count lives in a ref, outside any one call:</p>
+<p>A counter keeps its count in a ref, outside any one call:</p>
 <lun>(defn make-counter [] (let [n (ref 0)] (fn [] (swap! n inc))))
 (def c (make-counter))
 [(c) (c) (c)]</lun>
@@ -593,9 +577,9 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
   [(count (freeze big)) (count (freeze [big big]))])</lun>
 <h3>A paused program, frozen</h3>
 <p>Here a handler freezes the rest of the program instead of answering. The frozen bytes can be thawed and resumed later, any number of times, in this session or in another process on another machine:</p>
-<lun>(def frozen nil)
-(handle (str "Hello, " (ask "name?") "!")
-  (ask [q] k (do (set! frozen (freeze k)) :paused)))</lun>
+<lun>(def frozen
+  (handle (str "Hello, " (ask "name?") "!")
+    (ask [q] k (freeze k))))</lun>
 <lun>[((thaw frozen) "Ada") ((thaw frozen) "Grace")]</lun>
 <h3>The whole program: worlds and images</h3>
 <p>A world freezes like any value, so the state of every ref can be written out and read back. <code>(image)</code> goes further: it freezes the program's own globals together with its world. <code>(restore-image bytes)</code> brings them all back:</p>
@@ -721,15 +705,10 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 </section>
 
 <section id="forms" tabindex="-1">
-<h2>19. Reference: the twelve special forms</h2>
-<p class="lead">A special form is one the compiler handles itself, because it cannot be written as a function: it controls whether and when its parts run, or it creates names. Lunula has exactly twelve. Everything else is a function or a macro written in Lunula.</p>
+<h2>19. Reference: the ten special forms</h2>
+<p class="lead">A special form is one the compiler handles itself, because it cannot be written as a function: it controls whether and when its parts run, or it creates names. Lunula has exactly ten. Everything else is a function or a macro written in Lunula.</p>
 <div class="idea"><strong>Why <code>let</code> and <code>loop</code> are still special</strong>
-<p>In many Lisps, <code>let</code> is just a function call, <code>((fn [x] body) v)</code>, and <code>loop</code> is just a named function calling itself. In Lunula they cannot be, because of chapter 4's rule: a <code>fn</code> copies the variables it names, while the body of a <code>let</code> or <code>loop</code> shares them. Compare:</p></div>
-<lun>(let [n 0]
-  [(let [x 5] (set! n x) n) n])</lun>
-<lun>(let [n 0]
-  [((fn [x] (set! n x) n) 5) n])</lun>
-<p>The <code>let</code> changed the outer <code>n</code>; the function changed only its own copy. The same is true of a <code>loop</code> and a named <code>fn</code> that calls itself. That difference is exactly the variable rule, so these forms have to be built in.</p>
+<p>Since names never change, <code>(let [x v] body)</code> means exactly <code>((fn [x] body) v)</code>, and a <code>loop</code> means a named function calling itself in tail position. They are built in so that the compiler can give them registers and a jump directly, and so that an error in one points at the <code>let</code> you wrote.</p></div>
 <dl class="ref">
 <dt>(quote x) &nbsp;·&nbsp; 'x</dt>
 <dd><p>Gives <code>x</code> itself, unevaluated: a symbol stays a symbol and a list stays a list.</p>
@@ -742,24 +721,24 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="gotcha"><code>when</code>, <code>cond</code>, <code>and</code> and <code>or</code> are macros built on <code>if</code>.</p></dd>
 
 <dt>(let [name value …] body…)</dt>
-<dd><p>Makes local variables, each visible to the pairs after it and to the body, which runs its expressions in order and gives the last. A name can be a vector or map pattern (chapter 2). The body shares the enclosing variables, and local variables can be changed with <code>set!</code>.</p>
+<dd><p>Binds local names, each visible to the pairs after it and to the body, which runs its expressions in order and gives the last. A name can be a vector or map pattern (chapter 2), and a later pair may reuse an earlier name, hiding it.</p>
 <p><code>(let [a 1 b (+ a 1)] [a b])</code> ⇒ <code>[1 2]</code>.</p>
 <p class="gotcha">A map pattern is written <code>{:key name}</code>, with the key first. <code>(let [] …)</code> makes no scope at all, which is why <code>do</code> can be a macro for it: a <code>def</code> inside a top-level <code>do</code> is still at top level.</p></dd>
 
 <dt>(fn name? [params…] body…)</dt>
-<dd><p>Makes a function. <code>&amp; rest</code> collects extra arguments into a vector. A parameter written <code>&amp;p</code> is in-out: the caller must pass a variable as <code>&amp;v</code>, and the function's assignments to <code>p</code> are copied back to it. An optional name lets the function call itself.</p>
+<dd><p>Makes a function. <code>&amp; rest</code> collects extra arguments into a vector. An optional name lets the function call itself. Several arities are written <code>(fn ([x] …) ([x y] …))</code>.</p>
 <p><code>((fn [a &amp; more] more) 1 2 3)</code> ⇒ <code>[2 3]</code>.</p>
-<p class="gotcha">A function copies the outer variables it names when it is made. Assigning one changes only the current call's copy, and an outer variable never changes. Use a ref (chapter 11) for state that lasts. <code>defn</code> is a macro for <code>(def name (fn …))</code>.</p></dd>
+<p class="gotcha">A function keeps the values of the outer names it uses. Use a ref (chapter 11) for state that lasts between calls. <code>defn</code> is a macro for <code>(def name (fn …))</code>.</p></dd>
 
 <dt>(loop [name value …] body…) &nbsp;·&nbsp; (recur v…)</dt>
-<dd><p><code>loop</code> binds variables like <code>let</code>. <code>recur</code> in tail position jumps back to the nearest <code>loop</code> with new values, using no stack. Like a <code>let</code> body, a loop body shares the enclosing variables.</p>
+<dd><p><code>loop</code> binds names like <code>let</code>. <code>recur</code> in tail position jumps back to the nearest <code>loop</code> with new values for them, using no stack.</p>
 <p><code>(loop [i 0 s 0] (if (&lt; i 4) (recur (+ i 1) (+ s i)) s))</code> ⇒ 6.</p>
 <p class="gotcha"><code>recur</code> must be the last thing its loop does, and it targets only <code>loop</code>, not a function body. A plain recursive call is fine instead.</p></dd>
 
 <dt>(def name value)</dt>
 <dd><p>Defines or redefines a global. Gives <code>nil</code>.</p>
 <p><code>(def earth-radius 6371)</code>.</p>
-<p class="gotcha">Only at top level, and not in a handler clause that resumes <code>k</code>. Inside functions, use <code>let</code>. A global can be assigned with <code>set!</code> by top-level code only.</p></dd>
+<p class="gotcha">Only at top level, and not in a handler clause that resumes <code>k</code>. Inside functions, use <code>let</code>. Redefining a global with <code>def</code> is allowed.</p></dd>
 
 <dt>(defmacro name [params…] body…)</dt>
 <dd><p>Defines a macro: a function from code to code, run when a call to it is compiled. Parameters can be patterns.</p>
@@ -771,23 +750,13 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p><code>(defop ask [question])</code>.</p>
 <p class="gotcha">The number of arguments is checked at every call. Some operations (<code>write</code>, <code>now</code>, <code>read-file</code>, <code>write-file</code>) are answered by the host program when no handler is in reach.</p></dd>
 
-<dt>(set! place value)</dt>
-<dd><p>Makes a variable hold a new value. A place can be a local name, a path into it such as <code>((m :a) 0)</code>, or a global from top-level code. Gives the new value.</p>
-<p><code>(let [v [1 2]] (set! (v 0) 9) v)</code> ⇒ <code>[9 2]</code>.</p>
-<p class="gotcha">It never changes a value others hold, and never creates a name. Updates are in place when the value is not shared.</p></dd>
-
-<dt>&amp;v &nbsp;(in-out argument)</dt>
-<dd><p>Marks a variable passed to a parameter declared <code>&amp;p</code>. After the call, the variable holds whatever the function assigned to <code>p</code>.</p>
-<p><code>(let [s [1]] (push! &amp;s 2) s)</code> ⇒ <code>[1 2]</code>.</p>
-<p class="gotcha">Both ends must say <code>&amp;</code>, or it is an error. A function itself is never passed this way: functions never change.</p></dd>
-
 <dt>(handle body clause…)</dt>
 <dd><p>Runs <code>body</code> with handlers in reach. There are three kinds of clause:</p>
 <p><code>(op [params…] k? answer…)</code> handles the operation <code>op</code>. Without <code>k</code>, the clause's value is the answer and the body carries on. With <code>k</code>, <code>k</code> is the rest of the body as a function, and the clause's value is the value of the whole <code>handle</code>.</p>
 <p><code>(raise [pattern] answer…)</code> catches an error raised by the body whose value matches <code>pattern</code>, and its value becomes the value of the <code>handle</code>. It cannot resume: an error ends what raised it.</p>
 <p><code>(finally cleanup…)</code>, at most one, runs however the body ends.</p>
 <p><code>(handle (+ 1 (ask :x)) (ask [q] k [(k 10) (k 20)]))</code> ⇒ <code>[11 21]</code>. <code>(handle (raise :oops) (raise [e] [:caught e]))</code> ⇒ <code>[:caught :oops]</code>.</p>
-<p class="gotcha">The body and the clauses share the enclosing variables, because they are not functions. A body whose clause resumes <code>k</code> cannot assign outer variables, since the body may run more than once. <code>raise</code> clauses catch errors from the body only, not from other clauses.</p></dd>
+<p class="gotcha"><code>raise</code> clauses catch errors from the body only, not from other clauses.</p></dd>
 </dl>
 <h3>The macros the compiler is built on</h3>
 <p>These look like special forms in other Lisps. In Lunula they are macros over the twelve, so <code>macroexpand-1</code> shows what they mean:</p>
@@ -812,7 +781,6 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>'x</code></td><td><code>(quote x)</code></td></tr>
 <tr><td><code>`x</code> <code>~x</code> <code>~@x</code></td><td><code>(quasiquote x)</code>, <code>(unquote x)</code>, <code>(unquote-splicing x)</code></td></tr>
 <tr><td><code>@r</code></td><td><code>(deref r)</code></td></tr>
-<tr><td><code>&amp;v</code></td><td>An in-out argument or parameter</td></tr>
 <tr><td><code>#(+ % 1)</code></td><td>A short function: <code>%</code> or <code>%1</code> is the first argument, <code>%2</code> the second, <code>%&amp;</code> the rest</td></tr>
 <tr><td><code>#{:a :b}</code></td><td>A set</td></tr>
 <tr><td><code>#name value</code></td><td>A tagged value</td></tr>

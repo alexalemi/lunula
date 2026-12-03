@@ -7,11 +7,11 @@ the benchmarks below. The differences you will feel are:
 
 - **Lisp syntax.** Every call is `(function args...)`, and everything is an expression.
 - **Values never change.** There is no `list.append` that changes a list in place for
-  everyone holding it. You make a new value and put it in your variable, and when nothing
-  else holds the old value, Lunula does the update in place, so it costs the same as
-  `append`.
-- **Functions cannot change outer variables.** A function copies the variables it
-  mentions. There is no `nonlocal` or `global` from inside a function.
+  everyone holding it. You make a new value, and when nothing else holds the old one,
+  Lunula does the update in place, so it costs the same as `append`.
+- **Names never change.** There is no assignment: no `x = x + 1`, `nonlocal` or
+  `global`. `let` binds a name, a loop carries changing values through `loop`/`recur`,
+  and shared, changing state lives in a `ref`.
 - **One mechanism, effect handlers,** covers exceptions, generators and `with`.
 
 This guide is for someone who writes Python every day. It shows the Lunula way to do
@@ -53,7 +53,7 @@ arguments.
 #{1 2}                                  ;; => #{2 1}
 -->
 
-Names can contain `-`, `?`, `!` and `/`, so `even?`, `set!` and `str/join` are single
+Names can contain `-`, `?`, `!` and `/`, so `even?`, `swap!` and `str/join` are single
 names. **Keywords** like `:name` are names that stand for themselves; they are the usual
 map keys, where Python would use short strings.
 
@@ -83,75 +83,68 @@ are true, so test emptiness with `empty?`:
 (empty? [])                                                            ;; => true
 ```
 
-## Variables, and the append idiom
+## Names, and the append idiom
 
-`def` makes a global; `let` makes local variables; `set!` assigns a variable.
+`def` makes a global; `let` makes local names. There is no assignment: a name keeps
+the value it was bound to. Instead of `x = x + 1`, bind a new name (it can be the same
+name, shadowing the old one), and instead of a loop that updates variables, use
+`reduce` or `loop`/`recur`, which rebinds the loop's names each time round:
 
 ```lunula
 (def limit 10)
-(let [total 0]
-  (doseq [x [1 2 3]] (set! total (+ total x)))
-  total)                               ;; => 6
+(let [x 1 x (+ x 1)] x)                ;; => 2
+(let [x 1] (set! x 2))                 ;; raises :syntax
+(reduce + 0 [1 2 3])                   ;; => 6
 ```
 
 Values themselves never change. `conj` returns a new vector with one more item, and
-`assoc` a new map with one more key. So "append to a list" is: make the longer vector,
-and put it back in the variable.
+`assoc` a new map with one more key. So "append to a list in a loop" is: carry the
+vector through the loop, and `recur` with the longer one.
 
 ```lunula
-(let [items []]
-  (doseq [x (range 5)]
-    (set! items (conj items (* x x))))
-  items)                               ;; => [0 1 4 9 16]
+(loop [items [] x 0]
+  (if (< x 5)
+    (recur (conj items (* x x)) (inc x))
+    items))                            ;; => [0 1 4 9 16]
+(for [x (range 5)] (* x x))            ;; => [0 1 4 9 16]
 ```
 
 This is the idiom, and it is **O(1) amortised**, like `list.append`. Values are reference
-counted: when `items` is the only thing holding the vector, `conj` adds to it in place.
-A copy happens only if something else holds the old value, and then only once. You can
-watch it with the `%copies` counter (tour §3):
+counted: when the loop's `items` is the only thing holding the vector, `conj` adds to it
+in place. A copy happens only if something else holds the old value, and then only once.
+You can watch it with the `%copies` counter (tour §3):
 
 ```lunula
-(let [v [] c (%copies)]
-  (dotimes [i 100000] (set! v (conj v i)))
+(let [c (%copies)
+      v (loop [v [] i 0] (if (< i 100000) (recur (conj v i) (inc i)) v))]
   [(count v) (- (%copies) c)])        ;; => [100000 0]
 
 (let [a [1 2 3]
-      b a]                            ; in Python, b would be the same list as a
-  (set! a (conj a 4))
+      b a                             ; in Python, b would be the same list as a
+      a (conj a 4)]
   [a b])                              ;; => [[1 2 3 4] [1 2 3]]
 ```
 
 The second example is the bug Python programmers know, `b = a; a.append(4)` changing
-`b`, made impossible. You can also assign a place inside a variable, at any depth:
+`b`, made impossible. For a change deep inside, `assoc-in` and `update-in` take a path:
 
 ```lunula
-(let [m {:a {:scores [1 2]}}]
-  (set! (((m :a) :scores) 0) 99)
-  (set! (m :b) "new")
-  m)                                  ;; => {:a {:scores [99 2]} :b "new"}
+(-> {:a {:scores [1 2]}}
+    (assoc-in [:a :scores 0] 99)
+    (assoc :b "new"))                 ;; => {:a {:scores [99 2]} :b "new"}
 ```
 
-Keep hot loops on local variables. A global's value is held by the global itself, so
-updating it in a loop goes through a slower path; build the value in a `let` and `def`
-it once. Only top-level code may assign a global.
+Keep hot loops on local names. A global's value is held by the global itself, so
+updating it goes through a slower path; build the value in a `loop` and `def` it once.
+A global is changed only by a top-level `def` of the same name.
 
-## Functions cannot change outer variables
+## State shared between calls: refs
 
-A `fn` (Python's `lambda`, but with any body) copies the variables it mentions when it
-is made. Assigning one inside changes only the copy, and the next call starts from the
-captured value again. This is the opposite of a Python closure with `nonlocal`:
-
-```lunula
-(defn make-counter []
-  (let [n 0]
-    (fn [] (set! n (+ n 1)) n)))
-(let [c (make-counter)] [(c) (c) (c)])   ;; => [1 1 1]
-```
-
-Loops (`doseq`, `dotimes`, `while`, `loop`) are not functions, so they do change the
-variables around them. For state that must survive between calls, use a **ref**, the
-explicit mutable box: `(ref v)` makes one, `@r` reads it, `(swap! r f args...)` and
-`(reset! r v)` change it (tour §11).
+A `fn` (Python's `lambda`, but with any body) sees the values its names had when it was
+made, and since names never change, that is all there is to closures. For state that
+must survive between calls, the job of `nonlocal` or an attribute on `self`, use a
+**ref**, the explicit mutable box: `(ref v)` makes one, `@r` reads it,
+`(swap! r f args...)` and `(reset! r v)` change it (tour §11).
 
 ```lunula
 (defn make-counter []
@@ -160,13 +153,10 @@ explicit mutable box: `(ref v)` makes one, `@r` reads it, `(swap! r f args...)` 
 (let [c (make-counter)] [(c) (c) (c)])   ;; => [1 2 3]
 ```
 
-To let a function update a caller's variable, mark both the parameter and the argument
-with `&`:
-
-```lunula
-(defn push! [&stack x] (set! stack (conj stack x)) nil)
-(let [s [1 2]] (push! &s 3) s)           ;; => [1 2 3]
-```
+A ref that nothing holds any more is reclaimed, so a local ref is fine as scratch state
+(a log, a counter) inside a handler or a `doseq`. A `swap!` costs about 130 ns, against
+about 2 ns for a loop variable, so keep refs out of inner loops. A function that would
+change its caller's list returns the new list instead.
 
 Default and keyword arguments come from destructuring the rest arguments; there are no
 `*args`/`**kwargs` beyond that, and a function has one parameter list.
@@ -186,9 +176,9 @@ Default and keyword arguments come from destructuring the rest arguments; there 
 | `xs[0]`, `xs[-1]` | `(xs 0)` or `(nth xs 0)`, `(last xs)` |
 | `xs[1:3]`, `xs[1:]` | `(slice xs 1 3)`, `(slice xs 1)` (no negative indexes) |
 | `xs + ys` | `(concat xs ys)` or `(into xs ys)` |
-| `xs.append(x)` | `(set! xs (conj xs x))` |
-| `xs.pop()` | `(peek xs)` then `(set! xs (pop xs))` |
-| `xs[i] = v` | `(set! (xs i) v)` |
+| `xs.append(x)` | `(conj xs x)`, carried in a `loop` |
+| `xs.pop()` | `(peek xs)` and `(pop xs)` |
+| `xs[i] = v` | `(assoc xs i v)` |
 | `x in xs` | `(some #{x} xs)` (not `contains?`, which tests an index) |
 | `sorted(xs)`, `sorted(xs, key=f, reverse=True)` | `(sort xs)`, `(sort-by f > xs)` |
 | `list(reversed(xs))` | `(reverse xs)` |
@@ -198,7 +188,7 @@ Default and keyword arguments come from destructuring the rest arguments; there 
 | `list(zip(xs, ys))` | `(map-indexed (fn [i x] [x (ys i)]) xs)` |
 | `list(range(a, b, step))` | `(range a b step)`, a vector |
 | `d[k]`, `d.get(k, default)` | `(d k)`, `(get d k default)`; a missing key gives `nil`, not `KeyError` |
-| `d[k] = v`, `del d[k]` | `(set! (d k) v)`, `(set! d (dissoc d k))` |
+| `d[k] = v`, `del d[k]` | `(assoc d k v)`, `(dissoc d k)` |
 | `k in d` | `(contains? d k)` |
 | `d.keys()`, `d.values()`, `d.items()` | `(keys d)`, `(vals d)`, `(entries d)` |
 | `{**a, **b}` | `(merge a b)` |
@@ -211,7 +201,7 @@ Default and keyword arguments come from destructuring the rest arguments; there 
 <!-- check
 (let [xs [1 2 3]] [(count xs) (xs 0) (last xs) (slice xs 1 3) (slice xs 1)]) ;; => [3 1 3 [2 3] [2 3]]
 [(concat [1] [2]) (into [1] [2])]       ;; => [[1 2] [1 2]]
-(let [xs [1 2 3] top (peek xs)] (set! xs (pop xs)) [top xs]) ;; => [3 [1 2]]
+(let [xs [1 2 3]] [(peek xs) (pop xs) (assoc xs 0 9)]) ;; => [3 [1 2] [9 2 3]]
 [(some #{2} [1 2]) (contains? [10 20] 10) (contains? [10 20] 1)] ;; => [2 false true]
 [(sort [3 1 2]) (sort-by count > ["a" "ccc" "bb"])] ;; => [[1 2 3] ["ccc" "bb" "a"]]
 (reverse [1 2 3])                       ;; => [3 2 1]
@@ -221,7 +211,7 @@ Default and keyword arguments come from destructuring the rest arguments; there 
 (let [ys [:x :y]] (map-indexed (fn [i x] [x (ys i)]) [1 2])) ;; => [[1 :x] [2 :y]]
 (range 3)                               ;; => [0 1 2]
 (let [d {:a 1}] [(d :a) (get d :z 0) (d :z)]) ;; => [1 0 nil]
-(let [d {:a 1}] (set! (d :b) 2) (set! d (dissoc d :a)) d) ;; => {:b 2}
+(dissoc (assoc {:a 1} :b 2) :a)         ;; => {:b 2}
 (contains? {:a nil} :a)                 ;; => true
 (let [d {:a 1 :b 2}] [(sort (keys d)) (sort (vals d)) (sort (entries d))]) ;; => [[:a :b] [1 2] [[:a 1] [:b 2]]]
 (merge {:a 1} {:b 2} {:a 3})            ;; => {:a 3 :b 2}
@@ -365,11 +355,11 @@ pattern on the `:error` key:
 (try (nth [1 2] 5) (catch e (e :error)))      ;; => :range
 (try (+ 1 nil) (catch e (e :error)))          ;; => :type
 
-(let [log []]
+(let [log (ref [])]
   (try (raise :boom)
-    (catch e (set! log (conj log [:caught e])))
-    (finally (set! log (conj log :cleanup))))
-  log)                                        ;; => [[:caught :boom] :cleanup]
+    (catch e (swap! log conj [:caught e]))
+    (finally (swap! log conj :cleanup)))
+  @log)                                       ;; => [[:caught :boom] :cleanup]
 ```
 
 Uncaught errors print the message, the kind in brackets, the source line and often a
@@ -387,10 +377,10 @@ what each yielded value means (tour §9). The producer is plain code:
 (defn evens-below [n]
   (loop [i 0] (when (< i n) (yield i) (recur (+ i 2)))))
 
-(let [seen []]
+(let [seen (ref [])]
   (handle (evens-below 10)
-    (yield [x] (set! seen (conj seen x))))
-  seen)                                       ;; => [0 2 4 6 8]
+    (yield [x] (swap! seen conj x)))
+  @seen)                                      ;; => [0 2 4 6 8]
 ```
 
 A clause that names `k` gets the rest of the producer as a function, the equivalent of
@@ -400,11 +390,11 @@ stops it, like `break`; returning it lets someone else resume later:
 ```lunula
 (defop yield [x])
 (defn evens [] (loop [i 0] (yield i) (recur (+ i 2))))   ; infinite
-(let [taken []]
+(let [taken (ref [])]
   (handle (evens)
-    (yield [x] k (if (< (count taken) 3)
-                   (do (set! taken (conj taken x)) (k nil))
-                   taken))))                ;; => [0 2 4]
+    (yield [x] k (if (< (count @taken) 3)
+                   (do (swap! taken conj x) (k nil))
+                   @taken))))               ;; => [0 2 4]
 ```
 
 The same mechanism also gives you things Python needs libraries for: early exit from any
@@ -442,10 +432,9 @@ take data and return new data.
 (defn account [owner] {:owner owner :balance 0})
 (defn deposit [acct n] (update acct :balance + n))
 
-(let [a (account "Ada")]
-  (set! a (deposit a 50))
-  (set! a (deposit a 25))
-  a)                                    ;; => {:owner "Ada" :balance 75}
+(-> (account "Ada")
+    (deposit 50)
+    (deposit 25))                       ;; => {:owner "Ada" :balance 75}
 ```
 
 For several kinds of thing, attach a **tag** and dispatch with `match`, which replaces a
@@ -548,8 +537,9 @@ compiles a program to a native executable through C, is a little faster than PyP
 
 What makes Lunula code fast or slow:
 
-- Updates to values held by one variable are in place. Keep accumulators in locals.
-- A value shared by two variables, or held by a global, is copied (or for big values,
+- Updates to values nothing else holds are in place. Carry accumulators through
+  `loop`/`recur` or `reduce`, not refs or globals.
+- A value shared by two names, or held by a global, is copied (or for big values,
   overlaid) on its first update. `spec/holds.md` gives the exact rules.
 - `(native f)` compiles one hot function to C in process, if a C compiler is installed
   (tour §18).
