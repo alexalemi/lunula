@@ -4,7 +4,7 @@ continuation is an immutable linked list, so resuming twice cannot go wrong by c
 import random,subprocess,sys,os,tempfile
 sys.setrecursionlimit(100000)
 seed=int(sys.argv[1]) if len(sys.argv)>1 else 1;N=int(sys.argv[2]) if len(sys.argv)>2 else 600
-R=random.Random(seed);root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));cnt=0
+R=random.Random(seed);KERNEL=bool(os.environ.get('LN_KERNEL'));root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));cnt=0
 def fresh(p):
     global cnt;cnt+=1;return f"{p}{cnt}"
 def G(d,vs,cs,ks,fs,ws,fw):
@@ -54,6 +54,7 @@ def S(e):
     if t=='io':return f"((fn [&{e[2]}] {S(e[3])}) &{e[1]})"
     if t=='call':return f"({e[3]}{e[1]} {S(e[2])})"
     if t=='op':return f"({e[1]} {S(e[2])})"
+    if t=='handle' and KERNEL:return f"(%h (fn [] {S(e[1])}) {{"+' '.join(f"{o} (fn [{x} {k or '_'}] {S(b) if k else '('+'%k-plain '+S(b)+')'})" if False else (f"{o} (fn [{x} {k}] {S(b)})" if k else f"{o} (fn [{x} %r] (%r {S(b)}))") for o,x,k,b in e[2])+"})"
     if t=='handle':return f"(handle {S(e[1])} "+' '.join(f"({o} [{x}] {k+' ' if k else ''}{S(b)})" for o,x,k,b in e[2])+")"
     if t=='k':return f"({e[1]} {S(e[2])})"
     if t=='try':return f"(try {S(e[1])} (catch {e[2]}r (let [{e[2]} (errk {e[2]}r)] {S(e[3])})))"
@@ -176,7 +177,7 @@ def show(v):
     if isinstance(v,str):return v
     if v[:2]==('%','uncaught'):return 'uncaught '+show(v[2])
     return '['+' '.join(map(show,v))+']'
-pre='''(defop ask [x]) (defop tell [x]) (defn num [x] (cond (vector? x) (count x) (= :int (type x)) x true 0)) (defn errk [e] (match e {:error k} k _ e))
+pre=('(defn %h [f cl] ((fn step [r] (if (= (r 0) :done) (r 1) (let [c (get cl (r 1))] (if c (c ((r 2) 0) (fn [v] (step ((r 3) v)))) (step ((r 3) (apply (r 1) (r 2)))))))) (run f)))\n' if KERNEL else '')+'''(defop ask [x]) (defop tell [x]) (defn num [x] (cond (vector? x) (count x) (= :int (type x)) x true 0)) (defn errk [e] (match e {:error k} k _ e))
 (defn chk [f] (do (f) (f) (let [a (%live) r (f) b (- (%live) a)] (do (println r) (- (%live) a)))))
 '''
 progs=[];want=[];stats={}
@@ -184,7 +185,7 @@ while len(progs)<N:
     d=R.randint(2,7);x,y,k,c=fresh('x'),fresh('y'),fresh('k'),fresh('c')
     cl=[('ask',x,k,G(d-1,[x],[c],[k],[],[c],[])) if R.random()<.6 else ('ask',x,None,G(d-1,[x],[c],[],[],[c],[])),('tell',y,None,G(d-2,[y],[c],[],[],[c],[]))];WS=[] if cl[0][2] and ment(cl[0][3],k) else [c]
     e=('with',c,('vec',('int',1),('int',2)),('vec',('handle',G(d,[],[c],[],[],WS,[]),cl),('get',c)));s=S(e)
-    if len(s)>3000 or 'handle' not in s:continue
+    if len(s)>3000 or ('handle' not in s and '(%h ' not in s):continue
     try:w=run(e)
     except (Slow,RecursionError):continue
     if len(show(w))>20000:continue

@@ -115,6 +115,39 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 11 (2026-12-03, branch kernel): three rules and a kernel over `run` (prototype)
+
+The user proposed, and asked for a prototype of:
+
+1. **Nothing changes.** A name can always be replaced by its value.
+2. **To do anything else, ask.** Errors, state, output and search are questions, answered by the code that ran you.
+3. **Speed is invisible.** Updates are in place when nobody else holds the value; optimizations never change a result.
+
+Kernel: `quote if do let fn letfn def defmacro` plus `defop` (name a question) and `run` (run code until it asks one).
+Handlers, `try`, state, generators and search become short loops over `run`; refs could be a library (`with`); streams
+a library; eager by default. The user also asked that `loop`/`recur` go, so recursion has one form.
+
+**Phase 1 (done): `run`.** `(run f)` gives `[:done v]` or `[:ask op args k]`; `(k answer)` carries on to the next question
+and gives the same shape. It is a prelude macro over a catch-all handler clause `(%any [op args] k ...)`
+(`op_any`; continuations stay deep, so no new frame machinery). Rulings:
+- A catch-all does not see `arith` or `branch` (so `(+ 1 :a)` stays a :type error), and a probe for a real handler
+  (`%wglobal?`, refs) ignores it (`exact` in findop).
+- A catch-all at or below `run_base` is invisible: a question asked inside a host callback (`sort-by`'s key, eval)
+  cannot pause, so it goes outward to a handler that answers in place, or to the host.
+- `lib/kernel/kernel.lun` writes `handle*`, `try*` (over a `throw` op), `with-state`, `yields` and `all-results` as loops
+  (tests/kernel.lun). `LN_KERNEL=1 tests/effects.py` rewrites every `handle` in the fuzzer's programs into a loop over
+  `run`: seeds 1, 3, 5, 6, 7 agree with the oracle on all 400 programs; every mismatch found (seeds 2, 4, 8) shrinks to
+  one question, **finally**: `(try (tell 0) (finally (raise 0)))` under a clause that does not resume. The built-in
+  handle unwinds the body and runs the finally; a loop that drops k runs nothing.
+- Cost, ns per step (bench/kernel.lun), built-in vs over run: op answered 14 vs 280; state get+put 139 vs 428;
+  raise+catch 39 vs 355; generator step 70 vs 243; 8 queens 2.6 ms vs 14 ms. Rule 3 therefore needs the compiler to
+  recognise these loops (answer in place without capturing; abort without capturing).
+
+**Open: finally.** A candidate that needs no VM magic: abandoning is explicit. A loop that will not resume k answers it
+with an abandon token; a question's call site turns that token into an `%abandon` question, which every loop between
+propagates (a finally loop runs its cleanup on the way); a plain clause that raises resumes k with a raise token so the
+raise happens where the question was asked. Dropping k without answering runs nothing, and the refcounter never runs code.
+
 ## Revision 10 (2026-12-03, branch simple-names): names never change
 
 The user worried that Lunula had drifted toward easy, not simple, and named the overlap of locals, in-out parameters

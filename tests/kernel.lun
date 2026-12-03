@@ -1,0 +1,20 @@
+(import "../lib/kernel/kernel.lun" :as kn)
+(defn is [a b] (if (= a b) nil (raise {:error :test :message (str "want " (pr-str b) " got " (pr-str a))})))
+(defop ask [x])
+(is (run (fn [] 5)) [:done 5])
+(let [[t op args k] (run (fn [] (+ (ask 1) (ask 2))))] (is [t args (= op ask)] [:ask [1] true]) (is ((k 10) 2) [2]) (is (((k 10) 3) 20) [:done 30]))
+(is (kn/handle* (fn [] (+ (ask 1) (ask 2))) {ask (fn [[x] k] (k (* 10 x)))}) 30)
+(is (kn/handle* (fn [] (+ (ask 1) (ask 2))) {ask (fn [[x] k] :stopped)}) :stopped)
+(is (kn/try* (fn [] (+ 1 (kn/throw :bad))) (fn [e] [:caught e])) [:caught :bad])
+(is (kn/with-state 1 (fn [] (kn/put-state (+ 10 (kn/get-state))) (* 2 (kn/get-state)))) [22 11])
+(is (kn/yields (fn [] (kn/yield 1) (kn/yield 2) (kn/yield 3) :end)) [1 2 3])
+(is (kn/all-results (fn [] (let [a (kn/choose [1 2 3]) b (kn/choose [1 2 3])] (if (= 4 (+ a b)) [a b] (kn/fail))))) [[1 3] [2 2] [3 1]])
+; questions nobody here answers go outward: to a built-in handle, and to the host
+(is (handle (kn/with-state 0 (fn [] (kn/put-state (ask 5)) (kn/get-state))) (ask [x] (* x x))) [25 25])
+(is (kn/yields (fn [] (kn/yield (str 1)) (println "printed through run") (kn/yield 2))) ["1" 2])
+; refs of the global world and arithmetic errors are not questions a run sees
+(let [r (ref 1)] (is (run (fn [] (swap! r inc) @r)) [:done 2]))
+(is (try (run (fn [] (+ 1 :a))) (catch e (e :error))) :type)
+; a question asked inside a host callback cannot pause: the run is invisible there, so it goes outward
+(is (handle (kn/yields (fn [] (sort-by (fn [x] (ask x)) [2 1]))) (ask [x] (- x))) [])
+(println "kernel: ok")
