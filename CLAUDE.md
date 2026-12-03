@@ -6,7 +6,7 @@ work. Don't stop to ask the user to write code.
 
 ## Read first
 
-- `PLAN.md`: the design and every decision, **newest revision first** (Revision 9 is near the top, after Revision 2;
+- `PLAN.md`: the design and every decision, **newest revision first** (Revision 10 is near the top, after Revision 2;
   look at the `## Revision` headings). When you make a design choice, add it to the newest revision or start a new one.
 - `spec/holds.md`: when an update happens in place (reference counts, uniqueness).
 - `README.md`: the tour of features and tools. `docs/from-clojure.md` and its siblings: what differs from other Lisps.
@@ -16,7 +16,7 @@ work. Don't stop to ask the user to write code.
 ```sh
 make lunula              # the interpreter (zig cc, clang 22; -falign-functions=64 matters for stable timings)
 make test                # everything: ASan build, embed test, fuzzers, native code, guides, notebook, AoC (~10 min)
-./lunula tests/core.lun  # one suite; also data, batteries, effects, vars, ideas, peg, world, freeze, import
+./lunula tests/core.lun  # one suite; also data, batteries, effects, ideas, peg, world, freeze, import
 ./lunula -O FILE         # the same with the optimizer on; tests/run.sh runs most suites both ways
 ./lunula --test tests/std    # std library tests (std/test)
 ./tests/guides.sh        # checks every example in docs/from-*.md against the real output

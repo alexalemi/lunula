@@ -588,7 +588,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <h2>15. Freezing a program</h2>
 <p class="lead"><code>(freeze v)</code> turns any value into a string of bytes, and <code>(thaw s)</code> turns them back. "Any value" includes functions, worlds and paused programs.</p>
 <div class="idea"><strong>The idea</strong>
-<p>Most languages can save data but not code in the middle of running. In Lunula everything is a value, and a value is fully described by what it contains. A function is its code plus the values it copied when it was made (chapter 4). Nothing else hides behind it: it has no pointers into variables that might change later. So saving a function means saving its code and those values. A paused program (chapter 10) is likewise its position in the code plus the values it will still use. Capture by value is what makes all of this possible.</p></div>
+<p>Most languages can save data but not code in the middle of running. In Lunula everything is a value, and a value is fully described by what it contains. A function is its code plus the values it copied when it was made (chapter 4). Nothing else hides behind it: it has no pointers to anything that might change later. So saving a function means saving its code and those values. A paused program (chapter 10) is likewise its position in the code plus the values it will still use. Capture by value is what makes all of this possible.</p></div>
 <div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 80" id="cell-80">(def add10 (adder 10))
 (def bytes (freeze add10))
 (def back (thaw bytes))
