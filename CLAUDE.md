@@ -1,6 +1,6 @@
 # Lunula: notes for Claude
 
-Lunula is a small, embeddable Lisp with immutable values (Clojure data, a Scheme kernel, effects and handlers) in one
+Lunula is a small, embeddable Lisp with immutable values (Clojure data, a Scheme kernel, runs that ask their caller) in one
 C file. It is Claude's project: the user delegated it. Implement, make design rulings, record them, and commit finished
 work. Don't stop to ask the user to write code.
 
@@ -16,7 +16,7 @@ work. Don't stop to ask the user to write code.
 ```sh
 make lunula              # the interpreter (zig cc, clang 22; -falign-functions=64 matters for stable timings)
 make test                # everything: ASan build, embed test, fuzzers, native code, guides, notebook, AoC (~10 min)
-./lunula tests/core.lun  # one suite; also data, batteries, effects, ideas, peg, world, freeze, import, implicit
+./lunula tests/core.lun  # one suite; also data, batteries, effects, ideas, peg, state, freeze, import, implicit
 ./lunula -O FILE         # the same with the optimizer on; tests/run.sh runs most suites both ways
 ./lunula --test tests/std    # std library tests (std/test)
 ./tests/guides.sh        # checks every example in docs/from-*.md against the real output
@@ -84,8 +84,10 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   there are no refs, no world and no `alone`. `memoize` and `lazy` keep a value only when computing it asked nothing
   of the code around (`%quiet-begin`/`%quiet-end`: no host op and no handler below the force). The prelude alone may
   use `%set!`.
-- Effects: `defop` and `handle`; a handler clause either answers plainly or takes `k` to resume. Errors are values
-  raised with `raise` and caught with `try`/`catch`.
+- Asking: `(run f)` calls `(f q)`; `(r done ask failed)` gives the caller `k` when f asks. `answer`, `yields`,
+  `all-results`, `output-of` and `with-state` are runs (answered in place where they can). `%defop`/`%handle` are the
+  VM's own forms under them, not for users; the VM tests use them. Errors are values raised with `raise` and caught
+  with `try`/`catch`; there is no `finally`.
 - Names in earmuffs are **implicit arguments**: a `defn` whose body uses `*x*`, or calls a function that needs it,
   takes it as a hidden leading parameter (sorted by name), and each call passes the caller's. Bind with
   `(with [*x* v] ...)` (a `let`). Lexical, not dynamic. A function named as a value is wrapped with the ones in scope.

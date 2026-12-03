@@ -375,7 +375,7 @@ Since `*io*` is an argument, a test gives code a different one; that replaces `w
 
 `(run f)` calls `(f q)`. When f asks `(q args...)`, the run stops there and gives its
 caller the rest of f as a function `k`, which it may resume once, several times or never
-(tour §9, §10). `(r done ask)` is how the caller looks at a run `r`: `(done v)` when f
+(tour §10, §13). `(r done ask)` is how the caller looks at a run `r`: `(done v)` when f
 finished, `(ask k args...)` when it asked. `answer`, `yields` and `all-results` are the
 common callers. A name in earmuffs is passed for you to the functions that use it, which
 is how a question reaches code deep inside:
@@ -501,7 +501,7 @@ Each row was checked against the binary.
 | `{:keys [a]}`, `{a :a}`, `:as`, `:or` | all but `{a :a}`, which is written `{:a a}` |
 | `(take n (iterate f x))` | `(ltake n (iterate f x))` |
 | `for` with `:while` | `:let` and `:when` only |
-| `not-any?`, `not-every?`, `when-some`, `if-some`, `key`, `val`, `update-keys`, `update-vals`, `doto`, `run!`, `binding`, `with-redefs` | missing; `doseq` for `run!`, `(not (some f xs))`, `(into {} (map ...))` over entries, handlers for `binding`/`with-redefs` |
+| `not-any?`, `not-every?`, `when-some`, `if-some`, `key`, `val`, `update-keys`, `update-vals`, `doto`, `run!`, `binding`, `with-redefs` | missing; `doseq` for `run!`, `(not (some f xs))`, `(into {} (map ...))` over entries, earmuffed names and `with` for `binding`/`with-redefs` |
 
 <!-- check
 (loop [i 0] i)                  ;; raises :syntax
@@ -632,9 +632,9 @@ transients (map, sieve). For scripts and short processes, startup dominates.
 
 ## Where to go next
 
-- Tour §3–4 (names and functions), §9–12 (effects, paused programs, refs,
-  `alone`/`memoize`/`lazy`), §15 (freezing), §17 (libraries), §19 (the eight special
-  forms).
+- Tour §3–4 (names and functions), §9–13 (implicit names, runs, state,
+  `memoize`/`lazy`, paused programs), §15 (freezing), §17 (libraries), §19 (the six
+  special forms).
 - `spec/holds.md` for in-place updates, and `PLAN.md` for the decisions behind them.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,
   test, csv, time and more), each imported as `(import "std/NAME" :as x)`.

@@ -246,7 +246,7 @@ values out. In Lunula, `(run f)` calls `(f q)`, and when f asks `(q args...)` th
 stops there and gives its caller the rest of f as a function `k`: calling `(k v)` is
 `(resume fiber v)`. `(r done ask)` looks at a run `r`: `(done v)` when f finished,
 `(ask k args...)` when it asked. Unlike a fiber, `k` can be called **more than once**,
-each call running the rest from the same point (tour §9, §10). A name in earmuffs, like
+each call running the rest from the same point (tour §10, §13). A name in earmuffs, like
 `*yield*`, is passed for you to the functions that use it.
 
 ```lunula
@@ -398,8 +398,8 @@ little slower on a tight integer loop (552 against 518). Compiled with `-c`, the
 
 ## Where to go next
 
-- Tour §3–4 (names and functions), §8 (PEGs), §9–11 (effects, paused
-  programs, refs), §15 (freezing), §17 (libraries), §18 (C and native code).
+- Tour §3–4 (names and functions), §8 (PEGs), §9–13 (implicit names, runs, state,
+  caches, paused programs), §15 (freezing), §17 (libraries), §18 (C and native code).
 - `spec/holds.md` for when updates are in place; `PLAN.md` for the design, newest
   revision first.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,

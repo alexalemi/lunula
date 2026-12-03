@@ -281,7 +281,7 @@ Things a Schemer should know:
 - There is no `dynamic-wind`: a program holds nothing that needs cleaning up. To do
   something after a body however it ends, catch the error, do it, and raise again.
 - Paused programs are values: they compare by content, and `freeze` turns one into
-  bytes you can resume later (tour §10, §15).
+  bytes you can resume later (tour §13, §15).
 
 ## Errors: `raise` and `try`
 
@@ -455,8 +455,8 @@ three times slower. Lunula starts fastest, which matters for scripts.
 
 ## Where to go next
 
-- Tour §3–4 (names and functions), §9–10 (effects, paused programs), §11 (refs and the
-  world), §19 (the eight special forms, and why `let` is among them).
+- Tour §3–4 (names and functions), §9–10 (implicit names, runs), §11 (state), §13
+  (paused programs), §19 (the six special forms, and why `let` is among them).
 - `spec/holds.md`: when an update is in place.
 - `PLAN.md`: the design decisions, newest revision first.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,

@@ -2,18 +2,19 @@
 if exists('b:current_syntax') | finish | endif
 syn iskeyword @,48-57,_,-,?,!,*,+,/,<,>,=,%,$,.,124
 
-syn keyword lunulaSpecial quote quasiquote if do let fn def defmacro defop handle try catch finally
+syn keyword lunulaSpecial quote quasiquote if do let fn def defmacro try catch with with-state
 syn keyword lunulaDefine defn defc
 syn keyword lunulaMacro and or when while cond for match lazy ->
 syn keyword lunulaBoolean true false
 syn keyword lunulaNil nil
-syn keyword lunulaFunc abs alone apply apply-map assoc assoc-in check compare concat conj contains? count dec deref digest dissoc drop
-syn keyword lunulaFunc empty? entries eval even? every? filter first force frequencies gensym get get-in grad group-by hash hash-map
+syn keyword lunulaFunc abs all-results answer apply apply-map assoc assoc-in check compare concat conj contains? count dec deref digest dissoc drop
+syn keyword lunulaFunc empty? entries eval even? every? filter first force frequencies gensym get get-in group-by hash hash-map
 syn keyword lunulaFunc identity inc into iterate keep keys keyword last lazy? lfilter lines list lmap lrest ltake map map? mapcat max
 syn keyword lunulaFunc memoize min mod name native neg? nil? not not= nth odd? ord owned parse-int peek peg-find peg-find-all peg-match
 syn keyword lunulaFunc peg-replace peg-replace-all pop pos? pr-str println quot raise range reduce rem remove repeat rest reverse second
-syn keyword lunulaFunc set slice some sort sort-by split sqrt stage staged str subs sum symbol tag tagged take trace type unknown untag
-syn keyword lunulaFunc update update-in vals vector vector? zero? ref reset! swap! world restore! in-world freeze thaw
+syn keyword lunulaFunc run set slice some sort sort-by split sqrt str subs sum symbol tag tagged take type untag yields
+syn keyword lunulaFunc update update-in vals vector vector? zero? reset! swap! output-of freeze thaw
+syn match lunulaImplicit "\*[a-zA-Z0-9-]\+\*"
 syn match lunulaFunc "\%(\s\|(\|\[\)\@<=\%(+\|-\|\*\|/\|<=\|>=\|<\|>\|=\)\ze\%(\s\|)\|]\)"
 
 syn match lunulaKeyword ":\k\+"
@@ -44,6 +45,7 @@ hi def link lunulaKeyword Constant
 hi def link lunulaTag Type
 hi def link lunulaNumber Number
 hi def link lunulaInOut Special
+hi def link lunulaImplicit Identifier
 hi def link lunulaQuote SpecialChar
 hi def link lunulaGensym Identifier
 hi def link lunulaString String

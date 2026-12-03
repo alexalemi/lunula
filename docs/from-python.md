@@ -373,7 +373,7 @@ hint. Common kinds: `:type`, `:range`, `:arity`, `:undefined`, `:overflow`, `:di
 
 A Python generator `yield`s values to whoever is iterating. In Lunula, the producer is a
 function given a way to ask, and the consumer is a **run** that decides what each asked
-value means (tour §9). A name in earmuffs, such as `*yield*`, is passed for you to the
+value means (tour §10). A name in earmuffs, such as `*yield*`, is passed for you to the
 functions that use it, so the producer is plain code:
 
 ```lunula
@@ -398,7 +398,7 @@ the suspended generator. Calling `(k nil)` resumes it, like `next()`, and gives 
 
 The same mechanism gives you things Python needs libraries for: early exit from any
 depth, and backtracking search, where `k` is called once per choice (`all-results`,
-tour §10). Dependency injection needs no mechanism at all: an earmuffed name is an
+tour §10, §13). Dependency injection needs no mechanism at all: an earmuffed name is an
 argument the caller gives once, and every call below passes it on.
 
 ```lunula
@@ -567,7 +567,7 @@ What makes Lunula code fast or slow:
 ## Where to go next
 
 The tour, `docs/tutorial.html`, has a live REPL in every example: §1–5 cover the basics
-in order, §9 effects, §11 refs, §16 tools, §17 libraries.
+in order, §9 implicit names, §10 runs, §11 state, §16 tools, §17 libraries.
 
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,
   test, csv, time and more), each imported as `(import "std/NAME" :as x)`.

@@ -29,7 +29,7 @@ typedef ln_value(*ln_host)(void*data,const ln_value*args,int n);   /* args borro
 
 bool ln_open(void);
 int ln_eval(const char*src,size_t len,ln_value*out);              /* 0 ok, 1 error; out may be NULL */
-/* 0 ok, 1 error, 2 abandoned: a handler below your function took over; clean up and return, and the VM carries on unwinding.
+/* 0 ok, 1 error, 2 abandoned: code below your function took over (a run's caller that did not resume it); clean up and return, and the VM carries on unwinding.
    At most 64 arguments. */
 int ln_call(ln_value f,const ln_value*args,int n,ln_value*out);
 ln_value ln_global(const char*name);                              /* nil when undefined */
