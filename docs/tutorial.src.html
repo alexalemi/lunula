@@ -425,7 +425,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 
 <section id="state" tabindex="-1">
 <h2>11. State: <code>with-state</code></h2>
-<p class="lead">A state is a value kept for the code inside a <code>with-state</code>. It is a question that is answered in place, so it costs about what a function call costs.</p>
+<p class="lead">A state is a value kept for the code inside a <code>with-state</code>. It is a question answered in place, without pausing anything: a <code>swap!</code> takes a few hundred nanoseconds, about ten plain calls.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Names never change, so a function cannot keep a counter in a name. Some computations need a value that changes as they go: a count, a log, a table of results. <code>(with-state [*st* init] body…)</code> keeps one for <code>body</code>. In the body, <code>@*st*</code> (short for <code>(deref *st*)</code>) reads it, <code>(reset! *st* v)</code> replaces it, and <code>(swap! *st* f args…)</code> replaces it with <code>(f current args…)</code>. Being earmuffed, <code>*st*</code> is passed for you to the functions that use it.</p>
 <p>A state lives exactly as long as its <code>with-state</code>, and nothing outside can see it. There are no global variables, atoms or refs.</p></div>
@@ -444,7 +444,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
     (let [after @*account*]
       (reset! *account* before)
       [failed after @*account*])))</lun>
-<p>While <code>swap!</code> runs, the state and the update both hold the value, so the update copies what it changes (chapter 3). For a small vector or map that is the whole value; for a large one, only the path to the change. A state that grows a vector to 10,000 items copies it while it is small, then not again:</p>
+<p>While <code>swap!</code> runs, the state and the update both hold the value, so the update copies what it changes (chapter 3). For a small vector or map (64 items or fewer) that is the whole value; a larger one is not copied flat. A state that grows a vector to 10,000 items copies it while it is small, then not again:</p>
 <lun>(with-state [*seen* []]
   (let [c (%copies)]
     (dotimes [i 10000] (swap! *seen* conj i))
@@ -667,10 +667,10 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <div class="tbl"><table>
 <thead><tr><th>Benchmark</th><th class="n">Interpreter</th><th class="n">Compiled</th></tr></thead>
 <tbody>
-<tr><td>fib 32, naive recursion</td><td class="n">57 ms</td><td class="n">38 ms</td></tr>
-<tr><td>sieve of primes</td><td class="n">143 ms</td><td class="n">74 ms</td></tr>
-<tr><td>binary trees</td><td class="n">250 ms</td><td class="n">142 ms</td></tr>
-<tr><td>static dispatch loop</td><td class="n">511 ms</td><td class="n">107 ms</td></tr>
+<tr><td>fib 32, naive recursion</td><td class="n">78 ms</td><td class="n">44 ms</td></tr>
+<tr><td>sieve of primes</td><td class="n">82 ms</td><td class="n">35 ms</td></tr>
+<tr><td>binary trees</td><td class="n">172 ms</td><td class="n">136 ms</td></tr>
+<tr><td>static dispatch loop</td><td class="n">243 ms</td><td class="n">102 ms</td></tr>
 </tbody></table></div>
 <p class="note">For scale: the same fib 32 written in C with clang -O2 takes 6 ms.</p>
 </section>

@@ -253,7 +253,11 @@ Approved by the user (2026-12-03), to be built in this order, each step a green 
    implicits) overflowed the browser's stack, so the page boots eagerly; `(try ... (finally ...))` freed the form it
    borrowed before raising (a double free, under ASan in the tour's session). `swap!` on a state copies a flat value
    once per update (the state and the update both hold it); moving the value out for the update, with the old value
-   put back on an error as refs' swap! did, is open.
+   put back on an error as refs' swap! did, is open. A `swap!` costs about 285 ns against 20 ns for a call (1M of each, measured), so the docs say so.
+   The cache guard's table of forces under way grows as needed (it had a fixed 256, past which a memoized recursion
+   lost its cache and went exponential), is trimmed where an error lands and where a question cuts frames into a
+   continuation (stale entries had piled up under a long-lived `try`), and gives each force a fresh id, so a force
+   resumed from a kept continuation finds no entry and keeps nothing, without spoiling the force around it.
 
 ## Revision 11 (2026-12-03, branch kernel): three rules and a kernel over `run` (prototype)
 

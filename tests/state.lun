@@ -36,6 +36,13 @@
 ; an escape from a force does not leave its watermark behind
 (defn escapes [] (dotimes [i 300] (try (%quiet (fn [] (raise :x))) (catch e 0))) (dotimes [i 300] ((run (fn [q] (%quiet (fn [] (q 1))))) identity (fn [k x] x))) (%quiet (fn [] 1)))
 (is (escapes) [1 true])
+(is ((fn again [i] (let [r (try (if (= i 299) (%quiet (fn [] 1)) (%quiet (fn [] (raise :x)))) (catch e 0))] (if (< i 299) (again (+ i 1)) r))) 0) [1 true])
+(is (try ((fn again [i] (let [r ((run (fn [q] (%quiet (fn [] (q 1))))) identity (fn [k x] 0))] (if (< i 299) (again (+ i 1)) (%quiet (fn [] 1))))) 0) (catch e e)) [1 true])
+; a force resumed from a kept continuation keeps nothing, and the code around it still may
+(is (let [k ((run (fn [q] (%quiet (fn [] (+ 1 (q 1)))))) identity (fn [k x] k))] [((k 5) identity identity) ((k 6) identity identity) (%quiet (fn [] 2))]) [[6 false] [7 false] [2 true]])
+; memoized recursion deeper than any fixed table stays cached
+(def deep (memoize (fn [n] (if (< n 2) 1 (mod (+ (deep (- n 1)) (deep (- n 2))) 1000007)))))
+(is (deep 3000) (deep 3000))
 ; nothing is left behind
 (noleak (with-state [r [(+ 1 1)]] (swap! r conj 1) (reset! r [2]) @r)) (noleak (try (with-state [r [1]] (swap! r nth 9)) (catch e 0)))
 (noleak (%handle (with-state [r [1]] (swap! r conj (if (flip) 1 2)) @r) (flip [] k [(k true) (k false)])))

@@ -220,8 +220,8 @@ transient:
 There are no atoms or refs: nothing changes. State that a computation keeps as it goes is
 a **state**: `(with-state [*st* init] body...)` runs body, where `@*st*` (or `(*st*)`)
 is the state and `(reset! *st* v)`, `(swap! *st* f args...)` or `(*st* v)` replace it.
-`*st*` is a question to that with-state, answered in place, so it costs about as much as
-a function call. An earmuffed name is passed for you to the functions that use it, like
+`*st*` is a question to that with-state, answered in place without pausing anything: a
+`swap!` takes a few hundred nanoseconds, about ten plain calls. An earmuffed name is passed for you to the functions that use it, like
 `*io*`:
 
 ```lunula

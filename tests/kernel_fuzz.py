@@ -46,9 +46,9 @@ def expr(d, env):
         nxt = f"(thaw (freeze ({k} (+ {x} {R.randint(0, 3)}))))" if R.random() < 0.5 else f"({k} (+ {x} {R.randint(0, 3)}))"
         return (f"((fn {st} [r] (r (fn [v] v) (fn [{k} {x}] ({st} {nxt})) (fn [{e}] (+ 200 (if (number? {e}) {e} 7)))))"
                 f" (run (fn [{q}] {expr(d-1, env + [('q', q)])})))")
-    if t == 'memo':  # called twice: a kept value must be what a second call gives (compared with %fz-memo as identity)
+    if t == 'memo':  # a kept value must be what another call gives (compared with %fz-memo as identity); later calls sit inside runs, tries and searches
         m, z = fresh('m'), fresh('z')
-        return f"(let [{m} (%fz-memo (fn [{z}] {expr(d-1, env)}))] (+ ({m} 0) ({m} 0)))"
+        return f"(let [{m} (%fz-memo (fn [{z}] (+ {z} {expr(d-1, env)})))] (+ ({m} 0) {expr(d-1, env + [('m', m)])}))"
     if t == 'lazy':
         l = fresh('l')
         return f"(let [{l} (%fz-lazy (fn [] {expr(d-1, env)}))] (+ ({l}) ({l})))"
@@ -68,6 +68,8 @@ def ask(d, env):
     if k == 'y':
         v = fresh('w')
         return f"(let [{v} {expr(d-1, env)}] ({n} {v}) {v})"
+    if k == 'm':
+        return f"({n} {R.randint(0, 2)})"
     if k == 'c':
         r = R.random()  # few branches each: the number of results multiplies
         return f"({n} [{expr(d-1, env)} {expr(d-1, env)}])" if r < 0.25 else f"({n} [{expr(d-1, env)}])" if r < 0.9 else f"({n} [])"

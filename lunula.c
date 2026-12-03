@@ -1054,7 +1054,7 @@ static u32 epoch; // counts changes of globals: a cache filled before the last o
 // force was called in, or the host). Each force keeps the watermark it found, and a force that ended by an escape
 // is found gone by the next one, which takes its watermark back.
 static void impure(const char*w){(void)w;qlow=0;}
-static struct{u32 base,saved;}qst[256];static int nqst;
+static struct Qe{u32 base,saved;u64 id;}*qst;static int nqst,qcap;static u64 qids; /* the forces under way; each a fresh id */
 static void qdrop(int k){while(nqst>k){nqst--;if(qst[nqst].saved<qlow)qlow=qst[nqst].saved;}}
 static void qtrim(void){while(nqst&&qst[nqst-1].base>mtop)qdrop(nqst-1);}
 static V*findcell(V l,V name){for(u32 i=mtop;i;i=frs[i-1].prev){Frame*t=&frs[i-1];if(t->ip->op==OP_WITH&&t->aux==(u32)(l>>3)){if(i<qlow)qlow=i;return MR(t)+t->ip->b;}}err("the frame of %s is gone",nm(name));return 0;}
@@ -1087,7 +1087,7 @@ static void dropact(const Ins*ip,V*r,V*K,bool top,Set*keepset){Set s=activeset(i
 static bool unwind(void){V v=err_val;i64 floor=err_floor;bool ab=err_abort,top=true;const Ins*ip=cur.ip;V*r=cur.r,*K=cur.K;Frame*fs=cur.fs;err_val=NIL;while(xn>0)dec(xq[--xn]);if(tk){*tk=*tka;*tka=NIL;tk=0;}
  for(;;){Frame*t=fs-1;
   if(!MARKED(t)){dropact(ip,r,K,top,0);if(t==run_base){err_val=v;err_floor=floor;return false;}ip=t->ip;r=t->r;K=(V*)t->p;top=false;fs--;continue;}
-  i64 i=t-frs;const Ins*q=t->ip;mtop=t->prev;
+  i64 i=t-frs;const Ins*q=t->ip;mtop=t->prev;qtrim();
   if(q->op==OP_PUSHT&&!ab&&i<floor){Set*H=(Set*)(uintptr_t)K[q[1].k];Set hh=*H;add(&hh,0);dropact(ip,r,K,top,&hh);r[q->a]=v;cur=(struct Cur){q+q->k,r,t,K};return true;}
   if(q->op==OP_PUSHH&&ab&&i==floor){Vec*x=VEC(v);V cl=r[q->a+IVAL(x->d[0])];inc(cl);Proto*p=FN(cl)->p;dropact(ip,r,K,top,0);int n=x->o.n-1;r[0]=cl;if(!p->ncap){dec(cl);r[0]=0;}for(int j=1;j<=n;j++){r[j]=x->d[j];inc(x->d[j]);}dec(v);cur=(struct Cur){p->code,r,t,p->k};return true;}
   if(q->op==OP_UNM){if(!ab&&t->aux<floor)floor=t->aux;dropact(ip,r,K,top,0);ip=unm_code+1;K=unm_k+1;top=false;}
@@ -1118,7 +1118,7 @@ NI static void perform(V*q,int n,bool tail){if(sp_n){n=sp_n;sp_n=0;}V f=sp_f;Fra
  u32 h=(u32)sp_h;V*b=MR(t);u32 N=(u32)(q-b),F=(u32)(fs-t);Cont*c=(Cont*)mk(sizeof(Cont)+8ull*N+sizeof(Frame)*F,T_CONT,N,F);memset(c->d,0,8ull*N);c->mt=mtop-h;Frame*g=CFR(c);
  for(u32 i=0;i<F;i++){Frame x=t[i];if(MARKED(&x)){x.prev=i?x.prev-h:0;if(x.ip->op==OP_UNM)x.aux-=h;}else{Set s=activeset(x.ip,(V*)x.p,false);for(int w=0;w<4;w++){u64 m=s.w[w];while(m){int j=w*64+__builtin_ctzll(m);m&=m-1;c->d[(x.r-b)+j]=x.r[j];}}}x.r=(V*)((char*)x.r-(char*)b);g[i]=x;}
  inc(cl);V tmp[256];memcpy(tmp,q+1,8ull*n);memcpy(b+1,tmp,8ull*n);b[n+1]=PTR(c);b[0]=p->ncap?cl:0;if(!p->ncap)dec(cl);
- mtop=t->prev;cur=(struct Cur){p->code,b,t,p->k};}
+ mtop=t->prev;qtrim();cur=(struct Cur){p->code,b,t,p->k};}
 static V f_conj(V*,int),f_assoc(V*,int);
 #if THREADED
 #define ARGS const Ins*ip,V*r,Frame*fs,V*K
@@ -1473,9 +1473,11 @@ NAT(f_copies){(void)a;ND;impure("%copies");return INT(n_copies);}NAT(f_live){(vo
 NAT(f_refs){ND;impure("%refs");i64 c=ISPTR(a[0])?(OBJ(a[0])->rc&(IMMORTAL-1)):0;dec(a[0]);return INT(c);}
 NAT(f_clock){(void)a;ND;impure("%clock");struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return flo(t.tv_sec*1e3+t.tv_nsec/1e6);}
 
-NAT(f_qbegin){ND;(void)a;qtrim();if(nqst==256){qlow=0;return INT(0);}qst[nqst].base=mtop;qst[nqst].saved=qlow;nqst++;qlow=UINT32_MAX;return INT(nqst);}
-NAT(f_qend){ND;qtrim();i64 k=ISINT(a[0])?IVAL(a[0]):0;if(k<1||k>nqst||qst[k-1].base!=mtop){qlow=0;return FALSE;}
- qdrop((int)k);nqst--;bool quiet=qlow>qst[nqst].base;if(qst[nqst].saved<qlow)qlow=qst[nqst].saved;return BOOL(quiet);}
+NAT(f_qbegin){ND;(void)a;qtrim();if(nqst==qcap){qcap=qcap?2*qcap:64;qst=realloc(qst,qcap*sizeof*qst);if(!qst)err("out of memory");}
+ qst[nqst]=(struct Qe){mtop,qlow,++qids};nqst++;qlow=UINT32_MAX;return INT((i64)(qids&0xffffffffffff));}
+/* A force whose entry is gone (its frames were cut into a continuation, now resumed elsewhere) keeps nothing, and asks nothing of the code around it here. */
+NAT(f_qend){ND;qtrim();u64 id=ISINT(a[0])?(u64)IVAL(a[0]):0;int j=nqst;while(j&&(qst[j-1].id&0xffffffffffff)!=id)j--;if(!j)return FALSE;
+ qdrop(j);nqst--;bool quiet=qlow>qst[nqst].base;if(qst[nqst].saved<qlow)qlow=qst[nqst].saved;return BOOL(quiet);}
 NAT(f_qq){ND;V m=PTR(mknew(0,4));V y=autogensym(a[0],&m);dec(m);V r=qqf(y);dec(y);dec(a[0]);return r;}
 // (try body... (catch pattern answer...)...) is (%handle (do body...) (raise [pattern] answer...)...)
 NAT(f_trym){ND;V xs=a[0];if(xs!=NIL&&!ISV(xs))err("try takes forms");if(xs!=NIL)xs=flat(xs);u32 n=countv(xs)>0?(u32)countv(xs):0;V h=list(1,s_handle),b=list(1,s_do),cl=PTR(mkvec(0));bool seen=false;
