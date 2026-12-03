@@ -98,50 +98,44 @@
                :else [:blank s])))
          (range (count ls)))))
 
-;; Blocks in order: [:prose markdown] or [:code source [forms] flags]. A loop shares the variables of the let
-;; around it, so its set!s gather the blocks.
+;; Blocks in order: [:prose markdown] or [:code source [forms] flags]. The parser's state is a map:
+;; :blocks so far, :prose lines waiting, :flags for the next cell, :run the cell being gathered [start end forms].
 ;; a cell whose last line ends in a lone ; (after a space, or alone on the line) shows what it printed but not its value
 (defn %nb-quiet? [code] (let [ls (split code "\n") l (%nb-trim (ls (- (count ls) 1))) n (count l)]
                           (and (> n 0) (= (subs l (- n 1) n) ";") (or (= n 1) (contains? #{" " "\t"} (subs l (- n 2) (- n 1)))))))
 (defn %nb-cell [text run flags] (let [code (%nb-trim (subs text (run 0) (run 1)))]
                                   [:code code (run 2) (if (%nb-quiet? code) (conj flags :quiet) flags)]))
+(defn %nb-close-run [text st]
+  (if (st :run) (assoc st :blocks (conj (st :blocks) (%nb-cell text (st :run) (st :flags))) :run nil :flags []) st))
+(defn %nb-close-prose [st]
+  (if (empty? (st :prose)) st (assoc st :blocks (conj (st :blocks) [:prose (%nb-join (st :prose) "\n")]) :prose [])))
+;; one line between forms
+(defn %nb-line [text percent st [k t]]
+  (if (= k :tail)
+    (if (st :run) (update st :run (fn [r] [(r 0) (+ (r 1) (count t)) (r 2)])) st)
+    (let [st (if percent st (%nb-close-run text st))]
+      (cond
+        (= k :prose) (update (%nb-close-run text st) :prose conj t)
+        (or (= k :percent) (= k :hide-code) (= k :hide-result))
+        (let [st (%nb-close-prose (%nb-close-run text st))]
+          (if (or (= k :percent) (%nb-has? (st :flags) k)) st (update st :flags conj k)))
+        (= k :blank) (if (empty? (st :prose)) st (update st :prose conj ""))
+        :else st))))
 (defn %nb-parse [text]
   (let [fs (read-forms text)
         n (count fs)
         gaps (map (fn [i] (%nb-gap-lines (subs text (if (= i 0) 0 ((fs (- i 1)) :end)) (if (= i n) (count text) ((fs i) :start))) (= i 0))) (range (+ n 1)))
         percent (some (fn [g] (some (fn [l] (= (l 0) :percent)) g)) gaps)
-        blocks [] prose [] flags []   ; flags: a vector (#{} still reads as {})
-        run nil]   ; the cell being gathered: [start end forms]
-    (loop [i 0]
-      (if (> i n) nil
-        (do
-          (loop [ls (gaps i)]
-            (if (empty? ls) nil
-              (let [[k t] (first ls)]
-                (if (= k :tail)
-                  (if run (set! run [(run 0) (+ (run 1) (count t)) (run 2)]) nil)
-                  (do
-                    (if (and run (not percent)) (do (set! blocks (conj blocks (%nb-cell text run flags))) (set! run nil) (set! flags [])) nil)
-                    (cond
-                      (= k :prose) (do (if run (do (set! blocks (conj blocks (%nb-cell text run flags))) (set! run nil) (set! flags [])) nil)
-                                       (set! prose (conj prose t)))
-                      (or (= k :percent) (= k :hide-code) (= k :hide-result))
-                      (do (if run (do (set! blocks (conj blocks (%nb-cell text run flags))) (set! run nil) (set! flags [])) nil)
-                          (if (empty? prose) nil (do (set! blocks (conj blocks [:prose (%nb-join prose "\n")])) (set! prose [])))
-                          (if (or (= k :percent) (%nb-has? flags k)) nil (set! flags (conj flags k))))
-                      (= k :blank) (if (empty? prose) nil (set! prose (conj prose "")))
-                      :else nil)))
-                (recur (rest ls)))))
-          (if (and run (not percent)) (do (set! blocks (conj blocks (%nb-cell text run flags))) (set! run nil) (set! flags [])) nil)
-          (if (< i n)
-            (let [f (fs i)]
-              (if (empty? prose) nil (do (set! blocks (conj blocks [:prose (%nb-join prose "\n")])) (set! prose [])))
-              (if run (set! run [(run 0) (f :end) (conj (run 2) (f :form))]) (set! run [(f :start) (f :end) [(f :form)]])))
-            nil)
-          (recur (+ i 1)))))
-    (if run (set! blocks (conj blocks (%nb-cell text run flags))) nil)
-    (if (empty? prose) nil (set! blocks (conj blocks [:prose (%nb-join prose "\n")])))
-    blocks))
+        st (reduce (fn [st i]
+                     (let [st (reduce (fn [st l] (%nb-line text percent st l)) st (gaps i))
+                           st (if percent st (%nb-close-run text st))]
+                       (if (< i n)
+                         (let [f (fs i) st (%nb-close-prose st)]
+                           (assoc st :run (if (st :run) [((st :run) 0) (f :end) (conj ((st :run) 2) (f :form))] [(f :start) (f :end) [(f :form)]])))
+                         st)))
+                   {:blocks [] :prose [] :flags [] :run nil}   ; flags: a vector (#{} still reads as {})
+                   (range (+ n 1)))]
+    ((%nb-close-prose (%nb-close-run text st)) :blocks)))
 
 ;; ───── Cells: run in this program, show what they printed and their value
 
@@ -196,7 +190,7 @@
 
 ;; ───── Syntax highlighting, done when the page is built: spans with short classes the page's CSS colours
 
-(def %nb-hl-forms #{"def" "defn" "defmacro" "defop" "defc" "fn" "let" "if" "do" "loop" "recur" "quote" "set!" "handle" "try" "catch" "finally" "when" "cond" "and" "or" "for" "doseq" "match" "import" "test" "->" "->>" "while" "lazy" "raise"})
+(def %nb-hl-forms #{"def" "defn" "defmacro" "defop" "defc" "fn" "let" "if" "do" "loop" "recur" "quote" "handle" "try" "catch" "finally" "when" "cond" "and" "or" "for" "doseq" "match" "import" "test" "->" "->>" "while" "lazy" "raise"})
 (def %nb-hl-defs #{"def" "defn" "defmacro" "defop" "defc"})
 (def %nb-hl-stop #{" " "\n" "\t" "\r" "," "(" ")" "[" "]" "{" "}" "\"" ";"})
 (defn %nb-span [c s] (str "<span class=\"" c "\">" (%nb-esc s) "</span>"))
