@@ -29,6 +29,13 @@
 (is (with-state [n 0] (let [l (lazy (swap! n inc))] [(force l) (force l)])) [1 2])
 (is (let [inner (memoize (fn [x] (* x 2))) outer (memoize (fn [x] (try (raise :no) (catch e (inner x)))))] [(outer 3) (outer 3)]) [6 6])
 (is (with-state [n 0] (let [inner (memoize (fn [x] (raise x))) outer (memoize (fn [x] (swap! n inc) (try (inner x) (catch e e))))] [(outer 1) (outer 1) @n])) [1 1 2])
+(is (all-results (fn [choose] (let [m (memoize (fn [x] (+ x (choose [10 20]))))] [(m 1) (m 1)]))) [[11 11] [11 21] [21 11] [21 21]])
+(is (let [r (run (fn [q] (let [m (memoize (fn [x] (+ x (q 0))))] [(m 1) (m 1)])))
+          step (fn step [r a] (r identity (fn [k _] (step (k a) (+ a 1)))))]
+      [(step r 10) (r identity (fn [k _] ((k 5) identity (fn [k2 _] ((k2 6) identity identity)))))]) [[11 12] [6 7]])
+; an escape from a force does not leave its watermark behind
+(defn escapes [] (dotimes [i 300] (try (%quiet (fn [] (raise :x))) (catch e 0))) (dotimes [i 300] ((run (fn [q] (%quiet (fn [] (q 1))))) identity (fn [k x] x))) (%quiet (fn [] 1)))
+(is (escapes) [1 true])
 ; nothing is left behind
 (noleak (with-state [r [(+ 1 1)]] (swap! r conj 1) (reset! r [2]) @r)) (noleak (try (with-state [r [1]] (swap! r nth 9)) (catch e 0)))
 (noleak (%handle (with-state [r [1]] (swap! r conj (if (flip) 1 2)) @r) (flip [] k [(k true) (k false)])))

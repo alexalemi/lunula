@@ -757,7 +757,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==s_recur){if(!f->loop)err("recur outside loop");if(!tail)err("recur must be in tail position of its loop");if((int)n-1!=f->loop->n-1)err("recur: expected %d args, got %d",f->loop->n-1,n-1);Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
   if(h==s_set){if(!booting)err("%%set! is the prelude's own");if(n!=3)err("set! takes a place and a value");return anset(f,v->d[1],v->d[2]);}
   if(h==SYM("loop")||h==SYM("recur"))err("%s: Lunula has one way to repeat, a function that calls itself. Write ((fn again [i acc] ... (again (+ i 1) acc2)) 0 []); a call in tail position is a jump, so it uses no stack",nm(h));
-  if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, pass the changing value as an argument of a function that calls itself, or keep shared state in a ref (swap!, reset!)");
+  if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, pass the changing value as an argument of a function that calls itself, or keep a state with (with-state [*st* v] body) and swap!");
   if(h==s_handle){V y=hraise(x);if(y){Node*r=an(f,y,tail);dec(y);return r;}return lift(f,x,false);}
   if(h==s_try)return lift(f,x,false);
   if(h==s_defop){if(n!=3||!ISSYM(v->d[1])||!IS(v->d[2],T_VEC)||OBJ(v->d[2])->flag)err("%defop takes a name and a parameter vector");int g=gslot(v->d[1]);if(gl[g].closed||gl[g].inlined)err("%s cannot be redefined",nm(v->d[1]));Ques*o=(Ques*)mk(sizeof(Ques),T_OP,g,0);o->sym=v->d[1];o->np=OBJ(v->d[2])->n;o->host=0;o->uhost=0;Node*r=node(N_DEF,1);r->id=g;r->a[0]=konst(immortal(PTR(o)));return r;}
@@ -1333,7 +1333,7 @@ NAT(f_symbol){ND;if(!IS(a[0],T_STR))err("symbol: takes a string");V r=(V)((u64)i
 NAT(f_keyword){ND;if(!IS(a[0],T_STR))err("keyword: takes a string");V r=(V)((u64)intern(STR(a[0])->s,OBJ(a[0])->n)<<3|3);dec(a[0]);return r;}
 NAT(f_name){ND;if(!ISKW(a[0])&&!ISSYM(a[0]))err("name: takes a keyword or symbol");return mkstr(nm(a[0]),names[a[0]>>3].n);}
 NAT(f_exprform){ND;V v=a[0];if(!IS(v,T_EXPR))return v;V x=((Expr*)OBJ(v))->form;inc(x);dec(v);return x;}
-// Caches: the one hidden write in the heap. Only values computed by code run alone go in, so filling one cannot be seen.
+// Caches: the one hidden write in the heap. Only values computed without asking anything outside go in, so filling one cannot be seen.
 static V newcache(V f,V v,int lazy){Cache*c=(Cache*)mk(sizeof(Cache),T_CACHE,0,0);c->o.flag=(u8)lazy;c->o.n=epoch;c->f=f;c->v=v;return PTR(c);}
 NAT(f_lazy){ND;return newcache(a[0],HOLE,1);}NAT(f_memo){ND;return newcache(a[0],PTR(mknew(0,4)),0);}NAT(f_islazy){ND;bool b=IS(a[0],T_CACHE)&&OBJ(a[0])->flag;dec(a[0]);return BOOL(b);}
 NAT(f_cfn){ND;V c=a[0],x=CACHE(c)->f;inc(x);dec(c);return x;}
@@ -1481,7 +1481,7 @@ NAT(f_qq){ND;V m=PTR(mknew(0,4));V y=autogensym(a[0],&m);dec(m);V r=qqf(y);dec(y
 NAT(f_trym){ND;V xs=a[0];if(xs!=NIL&&!ISV(xs))err("try takes forms");if(xs!=NIL)xs=flat(xs);u32 n=countv(xs)>0?(u32)countv(xs):0;V h=list(1,s_handle),b=list(1,s_do),cl=PTR(mkvec(0));bool seen=false;
  for(u32 i=0;i<n;i++){V c=VEC(xs)->d[i];bool isc=IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&(VEC(c)->d[0]==s_catch||VEC(c)->d[0]==s_finally);
   if(!isc){if(seen)err("try takes body forms, then (catch pattern answer)");inc(c);b=vpush(b,c);continue;}seen=true;
-  if(VEC(c)->d[0]==s_finally){dec(b);dec(cl);dec(h);dec(xs);err("finally: Lunula has no finally. A program holds nothing that needs cleaning up; to do something after body however it ends, catch the error, do it, and raise it again");}if(OBJ(c)->n<2)err("catch takes a pattern, then the answer");
+  if(VEC(c)->d[0]==s_finally){dec(b);dec(cl);dec(h);err("finally: Lunula has no finally. A program holds nothing that needs cleaning up; to do something after body however it ends, catch the error, do it, and raise it again");}if(OBJ(c)->n<2)err("catch takes a pattern, then the answer");
   u32 at=1;{V k=VEC(c)->d[1];if(OBJ(c)->n>=4&&((ISSYM(k)&&nm(k)[0]>='A'&&nm(k)[0]<='Z'&&ISSYM(VEC(c)->d[2]))||k==kw("default")))at=2;} // (catch Exception e ...): Clojure's class is ignored; everything is caught
   V pv=PTR(mkvec(1));inc(VEC(c)->d[at]);VEC(pv)->d[0]=VEC(c)->d[at];V r=list(2,SYM("raise"),pv);for(u32 j=at+1;j<OBJ(c)->n;j++){inc(VEC(c)->d[j]);r=vpush(r,VEC(c)->d[j]);}cl=vpush(cl,r);}
  h=vpush(h,b);for(u32 i=0;i<OBJ(cl)->n;i++){inc(VEC(cl)->d[i]);h=vpush(h,VEC(cl)->d[i]);}dec(cl);dec(xs);return h;}
@@ -1998,7 +1998,7 @@ static const char prelude[]=
 // ───── Compiled code
 // A proto's bytecode as one C function. Numbers whose kind is known live in C locals, unboxed; every other value lives in
 // its register, as in the VM. Whatever the C does not handle it leaves before doing it: registers are written back and the
-// interpreter goes on from that instruction. So effects, errors and tracing are the interpreter's alone.
+// interpreter goes on from that instruction. So effects and errors are the interpreter's alone.
 // The code is versioned by what is known: x is an int here, a float there.
 #include "lunula_rt.h"
 static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static V rt_clos(void*p,V*a,int n);static V rt_vec(V*a,int n);
@@ -2199,7 +2199,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
   {"not a number: nil","a nil reached arithmetic: a missing map key, (first []) or an if without an else?"},
   {"stack overflow","the recursion is too deep: a call in tail position uses no stack, so carry the result as an argument of a function calling itself last"},
   {"too deeply","the data or recursion is too deep: a call in tail position runs in constant space"},
-  {"cannot assign","names never change: return the new value and bind it with let, or keep shared state in a ref"},
+  {"cannot assign","names never change: return the new value and bind it with let, or keep a state with with-state"},
   {"names this function","a function never changes; give the new value a new name"},
   {"is shared","the place is used elsewhere at the same time; take a copy, or finish one use first"},
   {"unexpected )","there is a ) with no ( to close: count the parens on this line"},

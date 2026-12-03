@@ -19,7 +19,7 @@ def expr(d, env):
         if env and R.random() < 0.4:
             return ask(d, env)
         return str(R.randint(0, 9))
-    t = R.choice(['+', '+', 'ask', 'ask', 'try', 'raise', 'answer', 'state', 'yields', 'search', 'let', 'if', 'step'])
+    t = R.choice(['+', '+', 'ask', 'ask', 'try', 'raise', 'answer', 'state', 'yields', 'search', 'let', 'if', 'step', 'memo', 'lazy'])
     if t == '+':
         return f"(+ {expr(d-1, env)} {expr(d-1, env)})"
     if t == 'ask' and env:
@@ -46,6 +46,12 @@ def expr(d, env):
         nxt = f"(thaw (freeze ({k} (+ {x} {R.randint(0, 3)}))))" if R.random() < 0.5 else f"({k} (+ {x} {R.randint(0, 3)}))"
         return (f"((fn {st} [r] (r (fn [v] v) (fn [{k} {x}] ({st} {nxt})) (fn [{e}] (+ 200 (if (number? {e}) {e} 7)))))"
                 f" (run (fn [{q}] {expr(d-1, env + [('q', q)])})))")
+    if t == 'memo':  # called twice: a kept value must be what a second call gives (compared with %fz-memo as identity)
+        m, z = fresh('m'), fresh('z')
+        return f"(let [{m} (%fz-memo (fn [{z}] {expr(d-1, env)}))] (+ ({m} 0) ({m} 0)))"
+    if t == 'lazy':
+        l = fresh('l')
+        return f"(let [{l} (%fz-lazy (fn [] {expr(d-1, env)}))] (+ ({l}) ({l})))"
     if t == 'let':
         v = fresh('v')
         return f"(let [{v} {expr(d-1, env)}] {expr(d-1, env + [('v', v)])})"
@@ -68,20 +74,25 @@ def ask(d, env):
     return n
 
 progs = [expr(5, []) for _ in range(N)]
+CACHED = '(def %fz-memo memoize) (defn %fz-lazy [f] (let [l (lazy (f))] (fn [] (force l))))\n'
+PLAIN = '(def %fz-memo identity) (defn %fz-lazy [f] f)\n'
 src = '(defn %show [f] (try (pr-str (f)) (catch e (str "raised " (pr-str e)))))\n(defn main []\n' + ''.join(f'(println (%show (fn [] {p})))\n' for p in progs) + ')\n'
 path = os.path.join(root, f'.kfuzz{seed}.lun')
-open(path, 'w').write(src)
+open(path, 'w').write(CACHED + src)
+plain = os.path.join(root, f'.kfuzz{seed}p.lun')
+open(plain, 'w').write(PLAIN + src)
 
-def run(env, *flags):
+def run(env, *flags, file=None):
     e = dict(os.environ)
     e.update(env)
-    return subprocess.run([os.path.join(root, os.environ.get('LN', 'lunula')), *flags, path], capture_output=True, text=True, timeout=600, env=e, cwd=root)
+    return subprocess.run([os.path.join(root, os.environ.get('LN', 'lunula')), *flags, file or path], capture_output=True, text=True, timeout=600, env=e, cwd=root)
 
 a = run({})
 b = run({'LN_NOINPLACE': '1'})
 c = run({}, '-O')
-os.remove(path)
-for name, x in [('in place', a), ('-O', c)]:
+d = run({}, file=plain)
+os.remove(path); os.remove(plain)
+for name, x in [('in place', a), ('-O', c), ('caches', d)]:
     if x.stdout != b.stdout or x.returncode != b.returncode:
         la, lb = x.stdout.splitlines(), b.stdout.splitlines()
         for i, p in enumerate(progs):
