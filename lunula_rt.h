@@ -11,7 +11,7 @@ static const char rt_preamble[]=
 "typedef uint64_t V;typedef int64_t i64;typedef uint64_t u64;typedef uint32_t u32;typedef uint8_t u8;\n"
 "typedef struct{u8 op,a,b,c;int32_t k;}Ins;typedef struct{u32 rc;u8 type,flag;uint16_t pad;u32 n,cap;}Obj;\n"
 "typedef struct Frame{const Ins*ip;V*r;void*p;u32 prev,aux;}Fr;\n"
-"typedef struct Pr{Ins*code;V*k;int nreg,npar,rest,ncap,ncode,nk;V self,name;void*own;int sig,io;u32 id;void*need0,*dig;V(*nat)(V*,struct Frame*,V*,int);}Pr;\n"
+"typedef struct Pr{Ins*code;V*k;int nreg,npar,rest,ncap,ncode,nk;V self,name;void*own;int sig;u32 id;void*need0,*dig;V(*nat)(V*,struct Frame*,V*,int);}Pr;\n"
 "struct Cur{const Ins*ip;V*r;Fr*fs;V*K;};\n"
 "typedef struct Rt{V(*flo)(double);void(*free)(void*);V(*arith_d)(int,V,V,int);bool(*lt_d)(V,V,int);bool(*le_d)(V,V,int);bool(*eq_d)(V,V,int);V(*nthv)(V,V);V(*getv)(V,V,V);i64(*countv)(V);V(*ncall)(void*,V*,int);V(*clos)(void*,V*,int);V(*vec)(V*,int);void(*take)(V*,const void*);bool(*callnat)(V*,int);struct Cur*cur;char**gl;V*stk_end;Fr*fr_end;char**cstack;V(*mkstr)(const char*,size_t);V(*mkint)(i64);void(*err)(const char*,...);void(*impure)(const char*);}Rt;\n"
 "struct LnAotE{char dig[33];V(*f)(V*,Fr*,V*,int);};struct LnFn{const char*s;V(*f)(V*,int);int n;};struct LnC{char dig[33];const struct LnFn*fns;Rt**rt;};struct LnAot{u32 abi;int n;const struct LnAotE*e;Rt*rt;const char*src;size_t nsrc;int optimised,nc;const struct LnC*c;};\n"

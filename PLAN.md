@@ -146,9 +146,11 @@ nested update with `update` matched the place form (52 vs 50 ms for 800k). The r
    instead of carrying on with the abort. `(handle (handle (try (ask 0) (finally (tell 0))) (tell [x] k (handle (k 0)
    (ask [x] 1)))) (ask [x] k 6))` gives 1; the oracle (tests/effects.py) says 6. The rebinding generator reaches it at
    effects seed 3 (program 203), so `make test` fails there until it is fixed.
-6. **Next:** delete the in-out call path (`CALLIO`, `Proto.io`, the `&` reader form, their verifier/emitter/freeze
-   cases); with no user assignment `let` and `loop` could become macros over `fn` (they stay forms for speed and error
-   positions); `update-in` is ~5x `update` (closures per level); `swap!` goes through two prelude calls.
+6. **Done after:** the in-out call path is gone (`CALLIO`, `Proto.io`, `Node.out`, their verifier, emitter and freeze
+   cases; the `&x` reader form stays so that `&x` still gets its :syntax hint). Bytecode for ordinary functions is
+   unchanged. `tests/run.sh` now fails when a backgrounded fuzzer fails (a bare `wait` returned 0, which hid native-code
+   mismatches during this change). **Next:** `let`/`loop` could become macros over `fn` (they stay forms for speed and
+   error positions); `update-in` is ~5x `update` (closures per level); `swap!` goes through two prelude calls.
 
 ## Revision 9 (2026-12-03): a faster interpreter
 
