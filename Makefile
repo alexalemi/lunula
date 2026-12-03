@@ -22,6 +22,7 @@ docs/tutorial.html: docs/tutorial.src.html docs/build.py web/lunula.js lunula
 # and the Neovim files in share/nvim/site/ (on Neovim's runtime path by default when PREFIX is ~/.local)
 PREFIX ?= $(HOME)/.local
 install: lunula
+	if command -v emcc >/dev/null 2>&1; then $(MAKE) web/lunula.js; fi   # the notebook's browser engine, kept in step
 	install -d $(PREFIX)/bin $(PREFIX)/share/lunula
 	install -m 755 lunula $(PREFIX)/bin/lunula
 	install -m 644 lunula.c lunula.h lunula_rt.h std.h tools/notebook.lun tools/notebook-page.html $(PREFIX)/share/lunula/
