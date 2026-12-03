@@ -227,6 +227,11 @@ Approved by the user (2026-12-03), to be built in this order, each step a green 
 6. **Removed:** user `defop`/`handle` (internal as `%`), refs and the world, `alone`, purity checks, `finally`. Also
    going, as they were built on user handlers: `+` asking `arith`, `branch`, unknown values; host ops in lunula.h become
    io questions; `with-out-str`, `--test`, `--judge` and std functions are redone over io.
+   **6.1 done as:** arithmetic and comparisons on what is not a number raise `:type`, and `if` never asks `branch`;
+   `unknown`, `trace`, `staged`, `stage` and `grad` (dual numbers over `arith`) are gone, with bench/grad.lun. T_EXPR
+   stays only for the PEG's later values (`%later-form`). The VM lost ARET/ABR and the ask paths in ADD..JNEQI and in
+   native calls. Found on the way: tests/kernel_fuzz.py had been running nothing since step 5 (`%show` was not
+   defined, and all three runs failed alike); it now defines it and fails unless every program printed.
 7. Docs rewritten last.
 
 ## Revision 11 (2026-12-03, branch kernel): three rules and a kernel over `run` (prototype)

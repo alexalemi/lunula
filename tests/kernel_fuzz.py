@@ -68,7 +68,7 @@ def ask(d, env):
     return n
 
 progs = [expr(5, []) for _ in range(N)]
-src = '(defn main []\n' + ''.join(f'(println (%show (fn [] {p})))\n' for p in progs) + ')\n'
+src = '(defn %show [f] (try (pr-str (f)) (catch e (str "raised " (pr-str e)))))\n(defn main []\n' + ''.join(f'(println (%show (fn [] {p})))\n' for p in progs) + ')\n'
 path = os.path.join(root, f'.kfuzz{seed}.lun')
 open(path, 'w').write(src)
 
@@ -92,5 +92,8 @@ for name, x in [('in place', a), ('-O', c)]:
                 sys.exit(1)
         print(f"MISMATCH ({name}) seed {seed}: exit {x.returncode} vs {b.returncode}\n{x.stderr[-500:]}")
         sys.exit(1)
+if b.returncode != 0 or len(b.stdout.splitlines()) != N:
+    print(f"kernel fuzz seed {seed}: the programs did not all run (exit {b.returncode}, {len(b.stdout.splitlines())} of {N} lines)\n{b.stderr[-500:]}")
+    sys.exit(1)
 raised = sum(1 for l in b.stdout.splitlines() if l.startswith('raised'))
 print(f"kernel fuzz seed {seed} {N} programs ok; {raised} raised")
