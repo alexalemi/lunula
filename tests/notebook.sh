@@ -33,6 +33,12 @@ printf ';; # D\n(def x (+ 1 2))\n(defn f [] 1)\n' > "$d/d.lun"
 ./lunula --notebook "$d/d.lun" -o "$d/d.html" >/dev/null; f="$d/d.html"
 want '<output aria-live="polite"><span class="v">3</span></output>'
 want '<output aria-live="polite"></output>'
+# a lone ; at the end hides the value, not what was printed
+printf ';; # Q\n(do (println "hi") 5) ;\n(+ 3 4) ; note;\n' > "$d/q.lun"
+./lunula --notebook "$d/q.lun" -o "$d/q.html" >/dev/null; f="$d/q.html"
+want '<output aria-live="polite"><span class="p">hi</span>
+</output>'
+want '<span class="v">7</span>'
 # relative paths are next to the notebook, built from anywhere; the files read go into the page for re-runs
 mkdir -p "$d/rel/sub"; printf 'hello' > "$d/rel/sub/data.txt"; printf ';; # R\n(slurp "sub/data.txt")\n' > "$d/rel/r.lun"
 (cd / && "$OLDPWD/lunula" --notebook "$d/rel/r.lun" -o "$d/r.html" >/dev/null); f="$d/r.html"

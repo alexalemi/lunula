@@ -100,7 +100,11 @@
 
 ;; Blocks in order: [:prose markdown] or [:code source [forms] flags]. A loop shares the variables of the let
 ;; around it, so its set!s gather the blocks.
-(defn %nb-cell [text run flags] [:code (%nb-trim (subs text (run 0) (run 1))) (run 2) flags])
+;; a cell whose last line ends in a lone ; (after a space, or alone on the line) shows what it printed but not its value
+(defn %nb-quiet? [code] (let [ls (split code "\n") l (%nb-trim (ls (- (count ls) 1))) n (count l)]
+                          (and (> n 0) (= (subs l (- n 1) n) ";") (or (= n 1) (contains? #{" " "\t"} (subs l (- n 2) (- n 1)))))))
+(defn %nb-cell [text run flags] (let [code (%nb-trim (subs text (run 0) (run 1)))]
+                                  [:code code (run 2) (if (%nb-quiet? code) (conj flags :quiet) flags)]))
 (defn %nb-parse [text]
   (let [fs (read-forms text)
         n (count fs)
@@ -224,7 +228,7 @@
                                  bar ""
                                  cls (%nb-join (into ["cell"] (sort (map name flags))) " ")
                                  cell (str "<div class=\"" cls "\">" (if (%nb-has? flags :hide-code) (str "<details><summary>Code</summary>" ta bar "</details>") (str ta bar))
-                                           "<output aria-live=\"polite\">" (%nb-show (%nb-run forms)) "</output></div>")]
+                                           "<output aria-live=\"polite\">" (%nb-show (let [[o [ok v]] (%nb-run forms)] [o [ok (if (and ok (%nb-has? flags :quiet)) nil v)]])) "</output></div>")]
                              (recur (rest bs) (conj out cell) k titled))))))
         tpl (%nb-template)
         tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (split tpl "<!--LIVE-->") z (split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))

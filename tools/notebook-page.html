@@ -272,7 +272,8 @@ function submit() {
   log.append(entry); log.scrollTop = log.scrollHeight;
   const o = entry.querySelector('output');
   const def = onlyDef(src); // a lone (def name ...) shows the value it gave name
-  queue.push({src: def ? src + '\n' + def[1] : src, typed: true, done: res => { o.classList.remove('busy'); show(o, res); log.scrollTop = log.scrollHeight; }});
+  const quiet = /(^|[ \t]);\s*$/.test(src.split('\n').filter(l => l.trim()).pop() ?? ''); // ends in a lone ; : no value
+  queue.push({src: def ? src + '\n' + def[1] : src, typed: true, done: res => { o.classList.remove('busy'); show(o, quiet && !res.r.startsWith('!') ? {...res, r: 'nil'} : res); log.scrollTop = log.scrollHeight; }});
   pump();
 }
 function openRepl() {
