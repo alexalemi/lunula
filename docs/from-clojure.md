@@ -469,7 +469,7 @@ Each row was checked against the binary.
 | `conj` on a list | appends at the end |
 | `(name :a/b)` | `"a/b"`: no namespaces in keywords |
 | `(char 97)` | `"a"`: no character type |
-| `(first "abc")`, `(seq "abc")`, `(vec "abc")` | `(vec "abc")` works; `first` takes a vector: `(first (vec s))` |
+| `(first "abc")`, `(seq "abc")`, `(vec "abc")` | `first`, `get` and `nth` work by byte; `(vec s)` gives whole characters |
 | `(count "λ")` | 2: bytes |
 | `(keys m)` order | hash order, the same for equal maps |
 | `{:keys [a]}`, `{a :a}`, `:as`, `:or` | all but `{a :a}`, which is written `{:a a}` |
@@ -560,7 +560,7 @@ Each row was checked against the binary.
 (conj '(1 2) 3)                 ;; => (1 2 3)
 (name :a/b)                     ;; => "a/b"
 (char 97)                       ;; => "a"
-(first "abc")                   ;; raises :type
+(first "abc")                   ;; => "a"
 (vec "abc")                     ;; => ["a" "b" "c"]
 (count "λ")                     ;; => 2
 (let [{:keys [a]} {:a 1}] a)    ;; => 1
