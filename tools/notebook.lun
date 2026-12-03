@@ -55,7 +55,7 @@
 (defn %nb-endp [st] (if (empty? (st :para)) st (assoc st :done (conj (st :done) (str "<p>" (%nb-inline (%nb-join (st :para) " ")) "</p>")) :para [])))
 (defn %nb-endl [st]
   (let [l (st :lst)]
-    (if l (assoc st :lst nil :done (conj (st :done) (str "<" (l 0) ">" (apply str (map (fn [x] (str "<li>" (%nb-inline x) "</li>")) (l 1))) "</" (l 0) ">"))) st)))
+    (if l (assoc st :lst nil :done (conj (st :done) (str "<" (l 0) ">" (str/join "" (map (fn [x] (str "<li>" (%nb-inline x) "</li>")) (l 1))) "</" (l 0) ">"))) st)))
 (defn %nb-pre [ls] (str "<pre><code>" (%nb-esc (%nb-join ls "\n")) "</code></pre>"))
 (defn %nb-md-line [st ln]
   (let [s (%nb-trim ln)]
@@ -174,9 +174,9 @@
     (let [ks (keys (first v)) ks-set (set ks)]
       (if (and (not (empty? ks)) (every? (fn [m] (and (= (count m) (count ks)) (every? (fn [k] (contains? m k)) ks))) v))
         (str "<div class=\"tbl\"><table><thead><tr>"
-             (apply str (map (fn [k] (str "<th>" (%nb-esc (if (= (type k) :keyword) (name k) (pr-str k))) "</th>")) ks))
+             (str/join "" (map (fn [k] (str "<th>" (%nb-esc (if (= (type k) :keyword) (name k) (pr-str k))) "</th>")) ks))
              "</tr></thead><tbody>"
-             (apply str (map (fn [m] (str "<tr>" (apply str (map (fn [k] (let [x (m k)] (str "<td" (if (%nb-numeric? x) " class=n" "") ">" (%nb-esc (if (%nb-str? x) x (pr-str x))) "</td>"))) ks)) "</tr>")) v))
+             (str/join "" (map (fn [m] (str "<tr>" (str/join "" (map (fn [k] (let [x (m k)] (str "<td" (if (%nb-numeric? x) " class=n" "") ">" (%nb-esc (if (%nb-str? x) x (pr-str x))) "</td>"))) ks)) "</tr>")) v))
              "</tbody></table></div><span class=\"v sr\">" (%nb-esc (pr-str v)) "</span>")
         nil))
     nil))
@@ -185,7 +185,7 @@
     (and (= (type v) :tagged) (= (tag v) 'html) (%nb-str? (untag v))) (str "<div class=\"html\">" (untag v) "</div>")
     :else (or (%nb-table v) (str "<span class=\"v\">" (%nb-esc (pr-str v)) "</span>"))))
 (defn %nb-show [[out [ok v]]]
-  (str (apply str (map (fn [l] (str "<span class=\"p\">" (%nb-esc l) "</span>\n")) (filter (fn [l] true) (lines out))))
+  (str (str/join "" (map (fn [l] (str "<span class=\"p\">" (%nb-esc l) "</span>\n")) (filter (fn [l] true) (lines out))))
        (if ok (if (nil? v) "" (%nb-value v)) (str "<span class=\"e\">" (%nb-esc (%nb-error-text v)) "</span>"))))
 
 ;; ───── Syntax highlighting, done when the page is built: spans with short classes the page's CSS colours
@@ -197,7 +197,7 @@
 (defn %nb-hl [code]
   (let [n (count code)]
     (loop [i 0 o [] after-def false]
-      (if (>= i n) (apply str o)
+      (if (>= i n) (str/join "" o)
         (let [c (subs code i (+ i 1))]
           (cond
             (= c ";") (let [j (or (str/index-of code "\n" i) n)] (recur j (conj o (%nb-span "hc" (subs code i j))) after-def))
@@ -262,7 +262,7 @@
                                            "<output aria-live=\"polite\">" (%nb-show (let [_ (reset! %test-sink []) [o [ok v]] (%nb-run forms)] [o [ok (if (and ok (%nb-has? flags :quiet)) nil v)]])) "</output>"
                                            (let [ts @%test-sink] (reset! %test-sink nil)
                                              (swap! %nb-verdicts (fn [[p f u]] [(+ p (count (filter (fn [t] (t :ok)) ts))) (+ f (count (filter (fn [t] (and (not (t :ok)) (t :want))) ts))) (+ u (count (filter (fn [t] (nil? (t :want))) ts)))]))
-                                             (apply str (map %nb-test-html ts)))
+                                             (str/join "" (map %nb-test-html ts)))
                                            "</div>")]
                              (recur (rest bs) (conj out cell) k titled))))))
         tpl (%nb-template)

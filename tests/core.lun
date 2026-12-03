@@ -48,6 +48,7 @@
 ; top-level code can assign globals
 (def hits 0) (def hits (+ hits 5)) (is hits 5) (def hits 1) (is hits 1)
 (is (apply max [1 5 2]) 5) (is (apply (fn [a & r] [a r]) 1 [2 3]) [1 [2 3]])
+(let [v (vec (range 3000))] (is [(count (apply str v)) (apply + v) (count (apply (fn [a & r] r) v)) (count (apply (fn ([a] 0) ([a & r] r)) v))] [10890 4498500 2999 2999])) ; apply spreads past 200 arguments
 (is (let [[a [b & c]] [1 [2 3 4]] {:x x} {:x 9}] [a b c x]) [1 2 [3 4] 9])
 (is (for [x [1 2 3] y [x 10] :when (odd? x) :let [z (+ x y)]] [x z]) [[1 2] [1 11] [3 6] [3 13]])
 (is (#{1 2} 2) 2) (is (#{1 2} 3) nil) (is (sort [3 1 2]) [1 2 3]) (is (split "a,b" ",") ["a" "b"])
