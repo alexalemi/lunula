@@ -10,3 +10,4 @@ __pycache__/
 .nrepl-port
 /std.h
 /stdgen
+.kfuzz*.lun

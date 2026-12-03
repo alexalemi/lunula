@@ -13,6 +13,7 @@ for s in ${SEEDS:-1 2 3 4 5 6}; do python3 tests/fuzz.py $s 400; done
 for s in 1 2 3; do python3 tests/maps.py $s; done
 for s in 1 2 3; do python3 tests/versions.py $s; done
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/effects.py $s 400; done
+for s in ${SEEDS:-1 2}; do python3 tests/kernel_fuzz.py $s 200 & pids="$pids $!"; done; LN=lunula-asan python3 tests/kernel_fuzz.py 3 60 & pids="$pids $!"; waitall
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/inline.py $s 400; done
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/table.py $s 300; done
 export LN_CACHE=${LN_CACHE:-$(mktemp -d)}

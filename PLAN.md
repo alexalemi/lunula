@@ -130,8 +130,17 @@ Approved by the user (2026-12-03), to be built in this order, each step a green 
    zero) stop the program. `try` is a macro over run: `(try body (catch e x))` is
    `((run (fn [_] body)) identity nil (fn [e] x))`. No `finally`: nothing is hidden that needs cleaning up, and the host
    cleans up what it lent when its run ends. Dropping k is dropping a value.
-4. **Speed (rule 3).** Measure, then make the common loops answer in place (no capture), with a switch to turn the
-   shortcut off and a fuzzer comparing the two.
+4. **Speed (rule 3).** Done as a shortcut the loops in lib/kernel opt into: a loop that would answer every later
+   question the same way and resume k at once answers with `(k (%in-place answer g state))` (or `%in-place-each answer
+   f` with no state). The run's frame then keeps `[g state]` where its clause was, and each later question is answered
+   on the spot as a plain clause (no capture): `(g state args)` gives `[answer state']`, kept by the clause's return
+   (`ipu_code`, an UNM frame that stores the state). It runs outside the program (the UNM frame masks it), so its errors
+   and questions skip the program, as they would from the loop. At the end the run gives `#%in-place-done [v state]`.
+   `LN_NOINPLACE=1` turns it off, and tests/kernel_fuzz.py compares the two on random programs over answer, with-state,
+   yields, all-results, try and raise (and -O). A k is never changed: the mode is set on the resumed copy. ns per
+   question, built-in vs over run: answered 8 vs 48-52; state get+put 86 vs 148; generator step 46 vs 76. Still slow:
+   making a run (raise+catch through a run 27 vs 124: `try` itself stays the built-in, the same thing in place), and
+   loops written by hand, which capture k at every question.
 5. **The host is a run.** `main` (a file's top level) gets one question, `io`: `(io :print "hi")`, `(io :read path)`.
    Only code holding io can print or touch files; a function's arguments show what it can do; anything without a
    question is pure. The host is `((run main) exit answer-io report)`.

@@ -1,0 +1,91 @@
+"""Random programs over run and lib/kernel (answer, with-state, yields, all-results, try, raise), each run twice:
+with the in-place shortcut and without it (LN_NOINPLACE=1), and the outputs compared (rule 3: a shortcut never
+changes a result). Usage: python3 tests/kernel_fuzz.py SEED COUNT"""
+import os, random, subprocess, sys
+seed = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+N = int(sys.argv[2]) if len(sys.argv) > 2 else 200
+R = random.Random(seed)
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+cnt = [0]
+
+def fresh(p):
+    cnt[0] += 1
+    return f"{p}{cnt[0]}"
+
+def expr(d, env):
+    """env: list of (kind, name): 'q' answer question (1 arg), 'st' state, 'y' yield, 'c' choose."""
+    if d <= 0 or R.random() < 0.2:
+        if env and R.random() < 0.4:
+            return ask(d, env)
+        return str(R.randint(0, 9))
+    t = R.choice(['+', '+', 'ask', 'ask', 'try', 'raise', 'answer', 'state', 'yields', 'search', 'let', 'if'])
+    if t == '+':
+        return f"(+ {expr(d-1, env)} {expr(d-1, env)})"
+    if t == 'ask' and env:
+        return ask(d, env)
+    if t == 'try':
+        e = fresh('e')
+        return f"(try {expr(d-1, env)} (catch {e} (+ 100 (if (number? {e}) {e} 7))))"
+    if t == 'raise':
+        return f"(if (< {expr(d-1, env)} 3) (raise {R.randint(0, 9)}) {expr(d-1, env)})"
+    if t == 'answer':
+        q, x = fresh('q'), fresh('x')
+        return f"(kn/answer (run (fn [{q}] {expr(d-1, env + [('q', q)])})) (fn [{x}] (+ {x} {expr(d-2, env + [('v', x)])})))"
+    if t == 'state':
+        s = fresh('st')
+        return f"(first (kn/with-state {R.randint(0, 5)} (fn [{s}] {expr(d-1, env + [('st', s)])})))"
+    if t == 'yields':
+        y = fresh('y')
+        return f"(reduce + 0 (kn/yields (fn [{y}] {expr(d-1, env + [('y', y)])})))"
+    if t == 'search':
+        c = fresh('c')
+        return f"(count (kn/all-results (fn [{c}] {expr(d-1, env + [('c', c)])})))"
+    if t == 'let':
+        v = fresh('v')
+        return f"(let [{v} {expr(d-1, env)}] {expr(d-1, env + [('v', v)])})"
+    if t == 'if':
+        return f"(if (< {expr(d-1, env)} 5) {expr(d-1, env)} {expr(d-1, env)})"
+    return str(R.randint(0, 9))
+
+def ask(d, env):
+    k, n = R.choice(env)
+    if k == 'q':
+        return f"({n} {expr(d-1, env)})"
+    if k == 'st':
+        return R.choice([f"({n})", f"(do ({n} {expr(d-1, env)}) {R.randint(0, 3)})"])
+    if k == 'y':
+        v = fresh('w')
+        return f"(let [{v} {expr(d-1, env)}] ({n} {v}) {v})"
+    if k == 'c':
+        r = R.random()  # few branches each: the number of results multiplies
+        return f"({n} [{expr(d-1, env)} {expr(d-1, env)}])" if r < 0.25 else f"({n} [{expr(d-1, env)}])" if r < 0.9 else f"({n} [])"
+    return n
+
+pre = '(import "lib/kernel/kernel.lun" :as kn)\n(defn %show [f] (try (pr-str (f)) (catch e (str "raised " (pr-str e)))))\n'
+progs = [expr(5, []) for _ in range(N)]
+src = pre + ''.join(f'(println (%show (fn [] {p})))\n' for p in progs)
+path = os.path.join(root, f'.kfuzz{seed}.lun')
+open(path, 'w').write(src)
+
+def run(env, *flags):
+    e = dict(os.environ)
+    e.update(env)
+    return subprocess.run([os.path.join(root, os.environ.get('LN', 'lunula')), *flags, path], capture_output=True, text=True, timeout=600, env=e, cwd=root)
+
+a = run({})
+b = run({'LN_NOINPLACE': '1'})
+c = run({}, '-O')
+os.remove(path)
+for name, x in [('in place', a), ('-O', c)]:
+    if x.stdout != b.stdout or x.returncode != b.returncode:
+        la, lb = x.stdout.splitlines(), b.stdout.splitlines()
+        for i, p in enumerate(progs):
+            u = la[i] if i < len(la) else '<missing> ' + x.stderr[-300:]
+            v = lb[i] if i < len(lb) else '<missing> ' + b.stderr[-300:]
+            if u != v:
+                print(f"MISMATCH ({name}) seed {seed} #{i}\n{p}\n{name}: {u}\nwritten: {v}")
+                sys.exit(1)
+        print(f"MISMATCH ({name}) seed {seed}: exit {x.returncode} vs {b.returncode}\n{x.stderr[-500:]}")
+        sys.exit(1)
+raised = sum(1 for l in b.stdout.splitlines() if l.startswith('raised'))
+print(f"kernel fuzz seed {seed} {N} programs ok; {raised} raised")
