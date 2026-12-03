@@ -141,7 +141,12 @@ nested update with `update` matched the place form (52 vs 50 ms for 800k). The r
    suites (`is` now raises at the first failure rather than counting in a global), `tests/vars.lun` and `vars.py`
    deleted (they tested assignment), the effects/table/native generators rebind instead, the guides and chapters 3, 4,
    9, 10 and 19 of the tour.
-5. **Next:** delete the in-out call path (`CALLIO`, `Proto.io`, the `&` reader form, their verifier/emitter/freeze
+5. **Found, pre-existing (main has it too):** an op performed in a `finally` that runs while an abortive clause unwinds
+   the body captures a k that, once the finally is done, returns to the original perform and performs it again,
+   instead of carrying on with the abort. `(handle (handle (try (ask 0) (finally (tell 0))) (tell [x] k (handle (k 0)
+   (ask [x] 1)))) (ask [x] k 6))` gives 1; the oracle (tests/effects.py) says 6. The rebinding generator reaches it at
+   effects seed 3 (program 203), so `make test` fails there until it is fixed.
+6. **Next:** delete the in-out call path (`CALLIO`, `Proto.io`, the `&` reader form, their verifier/emitter/freeze
    cases); with no user assignment `let` and `loop` could become macros over `fn` (they stay forms for speed and error
    positions); `update-in` is ~5x `update` (closures per level); `swap!` goes through two prelude calls.
 
