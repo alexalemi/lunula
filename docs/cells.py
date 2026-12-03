@@ -1,4 +1,4 @@
-"""What the tour and the notebook share: running cells in the WebAssembly build, and the engine to inline in a page."""
+"""For the tour build: running cells in the WebAssembly build, and the engine to inline in a page."""
 import json, os, re, subprocess
 D = os.path.dirname(os.path.abspath(__file__)); R = os.path.dirname(D)
 ENGINE = f'{R}/web/lunula.js'
@@ -18,8 +18,3 @@ def engine():
     eng = open(ENGINE).read()
     assert '</script' not in eng.lower()
     return eng
-
-def tour_style():
-    """The tour's stylesheet, so other pages look like it."""
-    src = open(f'{D}/tutorial.src.html').read()
-    return re.search(r'<style>(.*?)</style>', src, re.S).group(1)

@@ -1,0 +1,45 @@
+#!/bin/sh
+# lunula --notebook: build notebooks/example.lun and look for its outputs; then serve a directory briefly.
+set -e
+cd "$(dirname "$0")/.."
+d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+./lunula --notebook notebooks/example.lun -o "$d/ex.html" >/dev/null
+f="$d/ex.html"; bad=0
+want() { grep -qF -- "$1" "$f" || { echo "notebook: missing $1"; bad=1; }; }
+want '<title>Moons, a Lunula notebook</title>'
+want '<h2 id="tables">Tables</h2>'
+want '<td>Jupiter</td>'                                  # a vector of maps is a table
+want '<td class=n>1737.4</td>'
+want '<span class="v">[&quot;Moon&quot; &quot;Io&quot; &quot;Titan&quot;]</span>'   # a value
+want '<span class="p">measuring 4 moons</span>'          # printed output
+want '<span class="v">7487.1</span>'
+want '<span class="e">+: not a number: :two [:type]</span>'   # an error stays in its cell
+want '<span class="v">2</span>'                          # refs
+want '<span class="v">[0 10 20 :done]</span>'            # a paused program
+want '<div class="html"><p style='                       # #html
+want '<div class="cell hide-code"><details>'
+want '<div class="cell hide-result">'
+if grep -qF 'a single-; comment' "$f"; then echo "notebook: a single-; comment was shown"; bad=1; fi
+if [ -f web/lunula.js ]; then want 'id="engine"'; fi
+# percent cells
+printf ';; # P\n;; %%%%\n(def a 1)\n; kept\n(+ a 1)\n;; %%%% two\n(println "hi")\n[a]\n' > "$d/p.lun"
+./lunula --notebook "$d/p.lun" -o "$d/p.html" >/dev/null; f="$d/p.html"
+want '; kept'
+want '<span class="v">2</span>'
+want '<span class="p">hi</span>'
+want '<span class="v">[1]</span>'
+# live: a directory, switching to the file saved last
+mkdir "$d/nb"; cp "$d/p.lun" "$d/nb/"
+port=$((20000 + $$ % 20000))
+./lunula --notebook "$d/nb" --serve $port >/dev/null 2>&1 & pid=$!
+ok=0; for i in $(seq 1 80); do if curl -sf "http://127.0.0.1:$port/version" >/dev/null 2>&1; then ok=1; break; fi; sleep 0.1; done
+[ $ok = 1 ] || { echo "notebook: --serve did not start"; kill $pid; exit 1; }
+v1=$(curl -sf "http://127.0.0.1:$port/version")
+curl -sf "http://127.0.0.1:$port/" | grep -qF '<title>P</title>' || { echo "notebook: --serve page"; bad=1; }
+sleep 1; printf ';; # Q\n(+ 40 2)\n' > "$d/nb/q.lun"
+v2=$(curl -sf "http://127.0.0.1:$port/version")
+[ "$v1" != "$v2" ] || { echo "notebook: --serve did not rebuild"; bad=1; }
+curl -sf "http://127.0.0.1:$port/" | grep -qF '<span class="v">42</span>' || { echo "notebook: --serve did not switch files"; bad=1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/x")" = 404 ] || { echo "notebook: --serve 404"; bad=1; }
+kill $pid; wait $pid 2>/dev/null || true
+[ $bad = 0 ] && echo "notebook: ok"

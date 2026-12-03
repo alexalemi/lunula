@@ -1,0 +1,270 @@
+;; Lunula notebooks, in Lunula: an ordinary .lun file shown as a page of prose and live cells.
+;;
+;;   lunula --notebook notes.lun [-o notes.html]   one self-contained page
+;;   lunula --notebook notes.lun --serve [port]    live at http://127.0.0.1:PORT/ (default 7878): rebuilt when saved
+;;   lunula --notebook notes/ --serve [port]       watch every .lun under notes/, show the one saved last
+;;
+;; Top-level `;;` lines are markdown prose; every top-level form is a cell, run in order in this one program, so
+;; cells share defs. `;; @hide-code` / `;; @hide-result` above a form hide part of its cell; single-`;` comments are
+;; not shown. If any line between forms is `;; %%`, a cell is instead the run of forms between `;; %%` lines, prose
+;; and directives, and shows the last value. A vector of maps with the same keys shows as a table; a string tagged
+;; #html shows as HTML (the notebook trusts its own code). See docs/notebook.md.
+;;
+;; The page is tools/notebook-page.html with its @@NAME@@ holes filled. When web/lunula.js is at hand the page
+;; carries it, and its cells can be edited and re-run in the browser; without it the page is static.
+;; Every name here starts with %nb- so that a notebook's own defs cannot clash with it.
+
+(defn %nb-has? [xs x] (some (fn [y] (= x y)) xs))
+(defn %nb-str? [x] (= (type x) :string))
+(defn %nb-join [xs sep] (reduce (fn [a x] (if (= a "") x (str a sep x))) "" xs))
+(defn %nb-trim [s] (first (peg-match '(* (any :s) (<- (any (if-not (* (any :s) -1) 1)))) s)))
+(defn %nb-starts? [s p] (and (>= (count s) (count p)) (= (subs s 0 (count p)) p)))
+(defn %nb-esc [s] (peg-replace-all '(set "&<>\"'") (fn [m] ({"&" "&amp;" "<" "&lt;" ">" "&gt;" "\"" "&quot;" "'" "&#39;"} m)) s))
+(defn %nb-fill [tpl k v] (%nb-join (split tpl (str "@@" k "@@")) v))   ; literal: the engine's text has $ and \ in it
+
+;; ───── Markdown, small: headings, paragraphs, lists, fenced code, emphasis, inline code, links
+
+(def %nb-inline-peg
+  '(+ (* (constant :code) "`" (<- (some (if-not "`" 1))) "`")
+      (* (constant :link) "[" (<- (some (if-not "]" 1))) "](" (<- (some (if-not (set ") \t\n") 1))) ")")
+      (* (constant :strong) "**" (<- (some (if-not "*" 1))) "**")
+      (* (constant :em) "*" (<- (some (if-not "*" 1))) "*")
+      (* (constant :em) "_" (<- (some (if-not "_" 1))) "_")
+      (* (constant :text) (<- (some (if-not (set "`[*_") 1))))
+      (* (constant :text) (<- 1))))
+(defn %nb-safe-url? [u]
+  (and (not (peg-match '(* (any :s) (+ "javascript:" "JAVASCRIPT:" "Javascript:")) u))
+       (or (peg-match '(+ "http:" "https:" "mailto:" "#" "/" "./") u) (peg-match '(* (some (+ :w (set ".-"))) (+ "/" -1)) u))))
+(defn %nb-inline [t]
+  (peg-replace-all %nb-inline-peg
+    (fn [whole kind a & more]
+      (match kind
+        :code (str "<code>" (%nb-esc a) "</code>")
+        :link (if (%nb-safe-url? (first more)) (str "<a href=\"" (%nb-esc (first more)) "\">" (%nb-inline a) "</a>") (%nb-esc whole))
+        :strong (str "<strong>" (%nb-inline a) "</strong>")
+        :em (str "<em>" (%nb-inline a) "</em>")
+        _ (%nb-esc a)))
+    t))
+
+(def %nb-lower "abcdefghijklmnopqrstuvwxyz")
+(defn %nb-slug [s]
+  (let [l (peg-replace-all '(range "AZ") (fn [c] (let [n (- (ord c) 65)] (subs %nb-lower n (+ n 1)))) s)]
+    (%nb-join (filter (fn [w] (not= w "")) (split (peg-replace-all '(some (if-not (+ (range "az") (range "09")) 1)) " " l) " ")) "-")))
+
+;; the block state is a map: done (html pieces), para (lines), lst [kind items] or nil, fence (lines) or nil
+(defn %nb-endp [st] (if (empty? (st :para)) st (assoc st :done (conj (st :done) (str "<p>" (%nb-inline (%nb-join (st :para) " ")) "</p>")) :para [])))
+(defn %nb-endl [st]
+  (let [l (st :lst)]
+    (if l (assoc st :lst nil :done (conj (st :done) (str "<" (l 0) ">" (apply str (map (fn [x] (str "<li>" (%nb-inline x) "</li>")) (l 1))) "</" (l 0) ">"))) st)))
+(defn %nb-pre [ls] (str "<pre><code>" (%nb-esc (%nb-join ls "\n")) "</code></pre>"))
+(defn %nb-md-line [st ln]
+  (let [s (%nb-trim ln)]
+    (cond
+      (st :fence) (if (%nb-starts? s "```") (assoc st :done (conj (st :done) (%nb-pre (st :fence))) :fence nil) (assoc st :fence (conj (st :fence) ln)))
+      (%nb-starts? s "```") (assoc (%nb-endl (%nb-endp st)) :fence [])
+      :else
+      (let [h (peg-match '(* (<- (between 1 6 "#")) (some (set " \t")) (<- (any 1))) ln)
+            li (peg-match '(* (any (set " \t")) (+ (* (constant :ul) (set "-*")) (* (constant :ol) (some :d) (set ".)"))) (some (set " \t")) (<- (any 1))) ln)]
+        (cond
+          h (let [lvl (max 2 (count (h 0))) st (%nb-endl (%nb-endp st))]
+              (assoc st :done (conj (st :done) (str "<h" lvl " id=\"" (%nb-slug (h 1)) "\">" (%nb-inline (h 1)) "</h" lvl ">"))))
+          li (let [kind (name (li 0)) st (%nb-endp st) st (if (and (st :lst) (not= ((st :lst) 0) kind)) (%nb-endl st) st)
+                   l (or (st :lst) [kind []])]
+               (assoc st :lst [kind (conj (l 1) (li 1))]))
+          (= s "") (%nb-endl (%nb-endp st))
+          (and (st :lst) (%nb-starts? ln "  ")) (let [l (st :lst) items (l 1)] (assoc st :lst [(l 0) (conj (pop items) (str (last items) " " s))]))
+          :else (let [st (%nb-endl st)] (assoc st :para (conj (st :para) s))))))))
+(defn %nb-markdown [md]
+  (let [st (reduce %nb-md-line {:done [] :para [] :lst nil :fence nil} (split md "\n"))
+        st (if (st :fence) (assoc st :done (conj (st :done) (%nb-pre (st :fence))) :fence nil) st)]
+    (%nb-join ((%nb-endl (%nb-endp st)) :done) "\n")))
+
+;; ───── The file: forms, and the comment lines between them
+
+;; Each gap between forms (and before the first, after the last) is read line by line: [kind text], kind one of
+;; :prose (a ;; line, the ;; taken off), :hide-code / :hide-result, :percent (;; %%), :blank, :comment (;), :tail
+;; (what follows a form on its own last line: it stays with the form's code).
+(defn %nb-gap-lines [gap first?]
+  (let [ls (split gap "\n")]
+    (map (fn [i]
+           (let [ln (ls i) s (%nb-trim ln)
+                 d (peg-match '(* ";;" (any :s) "@" (<- (+ "hide-code" "hide-result")) (any :s) -1) s)]
+             (cond
+               (and (= i 0) (not first?)) [:tail ln]
+               d [(keyword (d 0)) s]
+               (peg-match '(* ";;" (any :s) "%%") s) [:percent s]
+               (%nb-starts? s ";;") [:prose (first (peg-match '(* (some ";") (? " ") (<- (any 1))) s))]
+               (%nb-starts? s ";") [:comment s]
+               :else [:blank s])))
+         (range (count ls)))))
+
+;; Blocks in order: [:prose markdown] or [:code source [forms] flags]. A loop shares the variables of the let
+;; around it, so its set!s gather the blocks.
+(defn %nb-cell [text run flags] [:code (%nb-trim (subs text (run 0) (run 1))) (run 2) flags])
+(defn %nb-parse [text]
+  (let [fs (read-forms text)
+        n (count fs)
+        gaps (map (fn [i] (%nb-gap-lines (subs text (if (= i 0) 0 ((fs (- i 1)) :end)) (if (= i n) (count text) ((fs i) :start))) (= i 0))) (range (+ n 1)))
+        percent (some (fn [g] (some (fn [l] (= (l 0) :percent)) g)) gaps)
+        blocks [] prose [] flags []   ; flags: a vector (#{} still reads as {})
+        run nil]   ; the cell being gathered: [start end forms]
+    (loop [i 0]
+      (if (> i n) nil
+        (do
+          (loop [ls (gaps i)]
+            (if (empty? ls) nil
+              (let [[k t] (first ls)]
+                (if (= k :tail)
+                  (if run (set! run [(run 0) (+ (run 1) (count t)) (run 2)]) nil)
+                  (do
+                    (if (and run (not percent)) (do (set! blocks (conj blocks (%nb-cell text run flags))) (set! run nil) (set! flags [])) nil)
+                    (cond
+                      (= k :prose) (do (if run (do (set! blocks (conj blocks (%nb-cell text run flags))) (set! run nil) (set! flags [])) nil)
+                                       (set! prose (conj prose t)))
+                      (or (= k :percent) (= k :hide-code) (= k :hide-result))
+                      (do (if run (do (set! blocks (conj blocks (%nb-cell text run flags))) (set! run nil) (set! flags [])) nil)
+                          (if (empty? prose) nil (do (set! blocks (conj blocks [:prose (%nb-join prose "\n")])) (set! prose [])))
+                          (if (or (= k :percent) (%nb-has? flags k)) nil (set! flags (conj flags k))))
+                      (= k :blank) (if (empty? prose) nil (set! prose (conj prose "")))
+                      :else nil)))
+                (recur (rest ls)))))
+          (if (and run (not percent)) (do (set! blocks (conj blocks (%nb-cell text run flags))) (set! run nil) (set! flags [])) nil)
+          (if (< i n)
+            (let [f (fs i)]
+              (if (empty? prose) nil (do (set! blocks (conj blocks [:prose (%nb-join prose "\n")])) (set! prose [])))
+              (if run (set! run [(run 0) (f :end) (conj (run 2) (f :form))]) (set! run [(f :start) (f :end) [(f :form)]])))
+            nil)
+          (recur (+ i 1)))))
+    (if run (set! blocks (conj blocks (%nb-cell text run flags))) nil)
+    (if (empty? prose) nil (set! blocks (conj blocks [:prose (%nb-join prose "\n")])))
+    blocks))
+
+;; ───── Cells: run in this program, show what they printed and their value
+
+(defn %nb-run [forms]
+  (%out-begin)
+  (let [r (try [true (reduce (fn [_ f] (eval f)) nil forms)] (catch e [false e]))]
+    [(%out-end) r]))
+
+(defn %nb-error-text [e]
+  (if (and (map? e) (e :message)) (str (e :message) (if (e :error) (str " [" (pr-str (e :error)) "]") "")) (str "raised " (pr-str e))))
+
+(defn %nb-numeric? [x] (let [t (type x)] (or (= t :int) (= t :float) (= t :number))))
+(defn %nb-table [v]
+  (if (and (vector? v) (not (empty? v)) (<= (count v) 1000) (every? map? v))
+    (let [ks (keys (first v)) ks-set (set ks)]
+      (if (and (not (empty? ks)) (every? (fn [m] (and (= (count m) (count ks)) (every? (fn [k] (contains? m k)) ks))) v))
+        (str "<div class=\"tbl\"><table><thead><tr>"
+             (apply str (map (fn [k] (str "<th>" (%nb-esc (if (= (type k) :keyword) (name k) (pr-str k))) "</th>")) ks))
+             "</tr></thead><tbody>"
+             (apply str (map (fn [m] (str "<tr>" (apply str (map (fn [k] (let [x (m k)] (str "<td" (if (%nb-numeric? x) " class=n" "") ">" (%nb-esc (if (%nb-str? x) x (pr-str x))) "</td>"))) ks)) "</tr>")) v))
+             "</tbody></table></div><span class=\"v sr\">" (%nb-esc (pr-str v)) "</span>")
+        nil))
+    nil))
+(defn %nb-value [v]
+  (cond
+    (and (= (type v) :tagged) (= (tag v) 'html) (%nb-str? (untag v))) (str "<div class=\"html\">" (untag v) "</div>")
+    :else (or (%nb-table v) (str "<span class=\"v\">" (%nb-esc (pr-str v)) "</span>"))))
+(defn %nb-show [[out [ok v]]]
+  (str (apply str (map (fn [l] (str "<span class=\"p\">" (%nb-esc l) "</span>\n")) (filter (fn [l] true) (lines out))))
+       (if ok (%nb-value v) (str "<span class=\"e\">" (%nb-esc (%nb-error-text v)) "</span>"))))
+
+;; ───── The page
+
+(def %nb-here (or (try (eval '(%here)) (catch e nil)) "tools"))
+(defn %nb-exists? [p] (not (nil? (%mtime p))))
+(defn %nb-find [paths] (first (filter %nb-exists? paths)))
+(defn %nb-template [] (read-file (or (%nb-find [(str %nb-here "/notebook-page.html")]) (raise {:error :io :message (str "notebook-page.html is not in " %nb-here)}))))
+(defn %nb-engine [] (let [p (%nb-find [(str %nb-here "/../web/lunula.js") (str %nb-here "/lunula.js")])] (if p (read-file p) nil)))
+(defn %nb-base [path] (last (split path "/")))
+(defn %nb-dir [path] (let [b (%nb-base path) n (- (count path) (count b))] (if (= n 0) "." (if (= n 1) "/" (subs path 0 (- n 1))))))
+;; a notebook's imports are relative to the notebook, as a program's are to its file
+(defn %nb-page-in-place [path text version] (let [old (%here (%nb-dir path)) r (try [true (%nb-page path text version)] (catch e [false e]))] (%here old) (if (r 0) (r 1) (raise (r 1)))))
+
+(defn %nb-page [path text version]
+  (let [eng (%nb-engine)
+        blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
+        title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (split (b 1) "\n")))) blocks)
+                  (%nb-base path))
+        body (loop [bs blocks out [] k 0 titled false]
+               (if (empty? bs) out
+                 (let [b (first bs)]
+                   (match (b 0)
+                     :error (recur (rest bs) (conj out (str "<p class=\"e\">This file could not be read: " (%nb-esc (b 1)) "</p>")) k titled)
+                     :prose (let [md (b 1)
+                                  m (if titled nil (peg-match '(* (any :s) "#" (some (set " \t")) (any (if-not "\n" 1)) (? "\n") (<- (any 1))) md))
+                                  md (if m (m 0) md)]
+                              (recur (rest bs) (if (= (%nb-trim md) "") out (conj out (%nb-markdown md))) k (or titled (not (nil? m)))))
+                     :code (let [[_ code forms flags] b
+                                 k (+ k 1)
+                                 rows (count (split code "\n"))
+                                 ta (str "<textarea spellcheck=\"false\" autocapitalize=\"off\" autocomplete=\"off\" rows=\"" rows "\" aria-label=\"Lunula code, cell " k "\" id=\"cell-" k "\"" (if eng "" " readonly") ">" (%nb-esc code) "</textarea>")
+                                 bar (if eng "<div class=\"bar\"><span class=\"hint\">Ctrl+Enter runs</span><button class=\"run\" type=\"button\">Run</button></div>" "")
+                                 cls (%nb-join (into ["cell"] (sort (map name flags))) " ")
+                                 cell (str "<div class=\"" cls "\">" (if (%nb-has? flags :hide-code) (str "<details><summary>Code</summary>" ta bar "</details>") (str ta bar))
+                                           "<output aria-live=\"polite\">" (%nb-show (%nb-run forms)) "</output></div>")]
+                             (recur (rest bs) (conj out cell) k titled))))))
+        tpl (%nb-template)
+        tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (split tpl "<!--LIVE-->") z (split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
+        reload (if version (str "<script>{const v=" (pr-str version) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>") "")]
+    (-> tpl
+        (%nb-fill "TITLE" (%nb-esc title))
+        (%nb-fill "HEADING" (%nb-inline title))
+        (%nb-fill "FILE" (%nb-esc (%nb-base path)))
+        (%nb-fill "STATUS" (if eng "The outputs shown were made when the page was built. Starting the interpreter…" "The outputs shown were made when the page was built."))
+        (%nb-fill "BODY" (%nb-join body "\n"))
+        (%nb-fill "FOOTER" (str "Made with lunula --notebook from " (%nb-esc (%nb-base path)) "."
+                                (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so its cells cannot be re-run here.</span>")))
+        (%nb-fill "RELOAD" reload))))
+
+;; ───── Live mode: rebuilt when the file (or the newest .lun under a directory) changes, checked on each request
+
+(defn %nb-lun-files [dir]
+  (mapcat (fn [nm] (let [p (str dir "/" nm)]
+                     (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) nm) [p]
+                       (try (%nb-lun-files p) (catch e [])))))
+          (%ls dir)))
+(defn %nb-newest [target]
+  (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) target) target
+    (let [fs (%nb-lun-files target)] (if (empty? fs) nil (last (sort-by %mtime fs))))))
+
+(def %nb-state (ref {:key nil :version "0" :html "<!DOCTYPE html><meta charset=\"utf-8\"><p>No .lun file yet.</p>"}))
+(defn %nb-refresh [target]
+  (let [p (%nb-newest target)]
+    (if p
+      (let [key [p (%mtime p)]]
+        (if (= key (@%nb-state :key)) nil
+          (let [v (str (%clock) "-" (pr-str (%mtime p)))
+                h (try (%nb-page-in-place p (read-file p) v) (catch e (str "<!DOCTYPE html><meta charset=\"utf-8\"><title>error</title><pre>" (%nb-esc (%nb-error-text e)) "</pre><script>{const v=" (pr-str v) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>")))]
+            (reset! %nb-state {:key key :version v :html h})
+            (println "built" p))))
+      nil)))
+(defn %nb-serve [target port]
+  (%nb-refresh target)
+  (println (str "serving " target " at http://127.0.0.1:" port "/"))
+  (%http-serve port
+    (fn [path]
+      (%nb-refresh target)
+      (cond
+        (= path "/version") [200 "text/plain" (@%nb-state :version)]
+        (or (= path "/") (= path "/index.html")) [200 "text/html; charset=utf-8" (@%nb-state :html)]
+        :else [404 "text/plain" "not found"]))))
+
+;; ───── Command line: lunula --notebook FILE [-o OUT] | --serve [PORT]
+
+(defn %nb-arg [args flag] (let [i (some (fn [i] (and (= (args i) flag) i)) (range (count args)))] (if (and i (< (+ i 1) (count args))) (args (+ i 1)) (if i true nil))))
+(defn %nb-main [args]
+  (let [target (if (> (count args) 1) (args 1) nil)]
+    (cond
+      (or (nil? target) (= target "-h") (= target "--help"))
+      (println "usage: lunula --notebook FILE.lun [-o OUT.html]\n       lunula --notebook FILE.lun|DIR --serve [PORT]")
+      (%nb-arg args "--serve")
+      (let [p (%nb-arg args "--serve")] (%nb-serve target (if (= p true) 7878 (parse-int p))))
+      :else
+      (let [o (%nb-arg args "-o")
+            out (if (%nb-str? o) o (str (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) target) (subs target 0 (- (count target) 4)) target) ".html"))]
+        (if (nil? (%mtime target)) (raise {:error :io :message (str target ": no such file")}) nil)
+        (write-file out (%nb-page-in-place target (read-file target) nil))
+        (println "wrote" out)))))
+
+(%nb-main %argv)

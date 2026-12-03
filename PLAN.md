@@ -134,12 +134,15 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
    capture by value is what makes this whole), lazy/memo cells, worlds, and paused programs (frames as proto + offset; handler labels
    renewed). Shared parts stay shared. Thawed code whose digest matches live code is that code (so thawing again costs nothing).
    `(image)`/`(restore-image b)` carry the program's own globals and ops and its world; `write-file` joins `read-file` as a host op.
-   Bytes carry a checksum; thaw checks structure (bounds, kinds, jumps, immediates) but bytes are code: thaw only what you trust.
+   Bytes carry a checksum and a build stamp (opcode table), so bytes from another build are refused; thaw checks structure (bounds, kinds, jumps, immediates) but bytes are code: thaw only what you trust.
    Fuzzed: 6,400 mutated images under ASan, no crash in thaw.
 4. **Special forms 15 -> 12**: quote if let fn loop recur def defmacro defop set! & handle. `quasiquote` and `do` are macros (a
    `let` with no bindings is not a scope, so defs in a top-level do stay top level); `try` is a macro over `handle`, which takes
-   `(raise [pattern] answer)` clauses (catch only: they cannot resume) and one `(finally ...)`. Run time unchanged [M]; startup
-   2.7 -> 3.3 ms (more prelude). **Kept on purpose:** `let` is not `((fn [x] body) v)` and `loop` is not a named fn, because a fn
+   `(raise [pattern] answer)` clauses (catch only: they cannot resume) and one `(finally ...)`. Honestly: for try this is a
+   cut of the surface, not the compiler. `handle` with raise/finally clauses rewrites to an internal `%try` node, which still compiles
+   to the old catch frames, because errors from built-ins unwind in C rather than performing an op. Making raise a real op (resumable
+   errors) is the next step if wanted. Run time unchanged [M]: static.lun median 474 ms against 488 before over 15 runs, trees
+   248 against 253. Startup 2.7 -> 3.3 ms (more prelude). **Kept on purpose:** `let` is not `((fn [x] body) v)` and `loop` is not a named fn, because a fn
    copies the variables it names and let/loop bodies share them: the variable rule is exactly the difference. Dropping loop/recur
    would mean loops could no longer assign outer variables (state goes through loop variables), plus a self-tail-call-to-jump pass.
    That is a language decision, left open.
@@ -148,7 +151,7 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
    (clone, describe, eval, load-file, completions, info, lookup, interrupt, ls-sessions, close), writes .nrepl-port, answers the
    Clojure probes Conjure sends; editors/nvim registers the lunula filetype with Conjure's Clojure client and has it start the
    server. `(test expr expected)` and `lunula --judge file [--accept]` fill in and correct expected values (`file.tested`);
-   :LunulaJudge / :LunulaJudgeAccept. `tools/notebook.py`: clerk-like notebooks from .lun files, static pages with a live engine,
+   :LunulaJudge / :LunulaJudgeAccept. `lunula --notebook` (tools/notebook.lun, written in Lunula): clerk-like notebooks from .lun files, static pages with a live engine,
    and `--serve` with reload. `macroexpand-1`, `macroexpand`, `doc`. `make install` (PREFIX, default ~/.local).
 6. **Libraries.** `(import "lib.lun" :as m :sha256 "...")`: a file runs once per (content, prefix); its top-level names get the
    prefix `m/` (also inside quasiquote, not inside quote); paths are relative to the importing file; `:sha256` pins content

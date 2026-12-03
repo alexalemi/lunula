@@ -599,10 +599,10 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 [greeting @account]</lun>
 <lun>(restore-image img)
 [greeting @account]</lun>
-<p>To keep frozen bytes, write them to a file with <code>write-file</code> and read them back with <code>read-file</code>. These are operations answered by the host program (chapter 9), so a program that embeds Lunula decides where files go. In this page, files live only in the page's memory.</p>
-<pre class="code">(write-file "session.img" (image))
+<p>To keep frozen bytes, write them to a file with <code>spit</code> (or <code>write-file</code>) and read them back with <code>slurp</code> (or <code>read-file</code>). These are operations answered by the host program (chapter 9), so a program that embeds Lunula decides where files go. In this page, files live only in the page's memory.</p>
+<pre class="code">(spit "session.img" (image))
 ;; later, perhaps in another process
-(restore-image (read-file "session.img"))</pre>
+(restore-image (slurp "session.img"))</pre>
 <p>Frozen bytes carry a checksum, so damage is caught rather than half-thawed:</p>
 <lun error>(let [s (freeze [1 2 3])] (thaw (str (subs s 0 (- (count s) 1)) "x")))</lun>
 <p class="note">Thawed bytes can contain code, and thawing runs that code when you call it. Thaw only bytes you made, or that come from someone you trust, just as you would only run their programs.</p>
@@ -638,7 +638,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <h3>Editors: Neovim and Conjure</h3>
 <p><code>make install</code> installs <code>lunula</code> under <code>~/.local</code> (or <code>PREFIX</code>), along with Neovim support: syntax highlighting, Lisp-style indentation and a filetype for <code>.lun</code> files. <code>lunula --nrepl</code> runs an nREPL server, the protocol Clojure editors speak. If you use <a href="https://github.com/Olical/conjure">Conjure</a>, the Neovim files register Lunula with Conjure's Clojure nREPL client and start the server for you: evaluate a form, a selection or the whole buffer from the editor and see the results inline. <code>:LunulaJudge</code> runs the buffer's tests and shows the changes as a diff; <code>:LunulaJudgeAccept</code> writes them in.</p>
 <h3>Notebooks</h3>
-<p>A notebook is an ordinary <code>.lun</code> file where <code>;;</code> comments are prose in markdown. <code>python3 tools/notebook.py notes.lun -o notes.html</code> turns it into a page like this one, with live cells; <code>--serve</code> rebuilds the page each time you save. A vector of maps is shown as a table. See <code>docs/notebook.md</code>.</p>
+<p>A notebook is an ordinary <code>.lun</code> file where <code>;;</code> comments are prose in markdown. <code>lunula --notebook notes.lun -o notes.html</code> turns it into a page like this one, with live cells. The notebook is itself a Lunula program (<code>tools/notebook.lun</code>): it reads the forms with <code>read-forms</code>, runs each one while collecting what it prints, and serves the page with a small built-in HTTP server; <code>--serve</code> rebuilds the page each time you save. A vector of maps is shown as a table. See <code>docs/notebook.md</code>.</p>
 </section>
 
 <section id="libraries" tabindex="-1">
@@ -811,7 +811,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>lunula --judge file.lun [--accept]</code></td><td>Run a file's <code>(test …)</code> forms and fill in or update their expected values</td></tr>
 <tr><td><code>lunula --nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
 <tr><td><code>lunula --sha256 file.lun</code></td><td>Print the hash to pin an import with</td></tr>
-<tr><td><code>python3 tools/notebook.py notes.lun -o notes.html</code></td><td>Make a notebook page; <code>--serve</code> keeps it live</td></tr>
+<tr><td><code>lunula --notebook notes.lun -o notes.html</code></td><td>Make a notebook page; <code>--serve</code> keeps it live</td></tr>
 <tr><td><code>make install</code></td><td>Install the binary, its C sources and the Neovim syntax files under <code>~/.local</code> (or <code>PREFIX</code>)</td></tr>
 <tr><td><code>LN_CC</code>, <code>LN_CFLAGS</code></td><td>Compiler and flags for <code>native</code>, <code>defc</code> and <code>-c</code></td></tr>
 <tr><td><code>LN_CACHE</code></td><td>Where built libraries are kept, keyed by the SHA-256 of their source (default <code>~/.cache/lunula</code>)</td></tr>

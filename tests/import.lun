@@ -9,4 +9,10 @@
 (test [@st/pushes @pinned/pushes] [1 0])
 (test (try (import "lib/stack.lun" :as bad :sha256 "00") (catch {:error k} k)) :invalid)
 (test (try (import "lib/nope.lun") (catch {:error k} k)) :io)
+; files: slurp and spit
+(def tmp (str "/tmp/lunula-spit-" (hash (%clock)) ".txt"))
+(spit tmp "one\n") (spit tmp [2 3] :append true)
+(test (slurp tmp) "one\n[2 3]")
+(test (try (slurp "/nonexistent/x") (catch {:error k} k)) :io)
+(spit tmp "")
 (if (test-summary) nil (raise "import: failures"))

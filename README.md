@@ -31,9 +31,10 @@ lunula -c file.lun out   # compile to a native program
 |---|---|
 | `lunula --nrepl [port]` | An nREPL server for Conjure, CIDER or Calva. It writes `.nrepl-port`. |
 | `(test expr expected)` | A snapshot test. `lunula --judge file.lun` writes `file.lun.tested` with every expected value filled in or corrected; `--accept` writes it into the file. |
-| `python3 tools/notebook.py file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page you can edit and re-run. `--serve` rebuilds it live (see [docs/notebook.md](docs/notebook.md)). |
+| `lunula --notebook file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page you can edit and re-run. `lunula --notebook file.lun --serve [port]` serves it live and rebuilds it on save (see [docs/notebook.md](docs/notebook.md)). |
 | `(import "lib.lun" :as m :sha256 "...")` | A library under the prefix `m/`, pinned to its content. `lunula --sha256 lib.lun` prints the hash. |
 | `(freeze v)` / `(thaw b)`, `(image)` / `(restore-image b)` | Any value as bytes, including functions and paused programs. An image holds the whole program. |
+| `(slurp path)`, `(spit path x)`, `(spit path x :append true)` | Read and write a whole file. They ask the host, so an embedding app decides what a program may touch. |
 | `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up from the REPL. |
 
 **Neovim:**

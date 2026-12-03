@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<!-- The page tools/notebook.lun fills in: each @@NAME@@ is replaced; the part between LIVE markers is kept only when
+     the page carries the interpreter (web/lunula.js), so its cells can be edited and re-run in the browser. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@@TITLE@@</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning: a calm, exact notebook you can type into
+   IDEA a printed lab notebook whose worked examples are live: every example is a cell that runs
+   PICTURE the language itself running: a large live cell at the top, then cells all the way down
+   COLOUR white paper, ink #10131a, prussian #0b4f8a for values, carmine #c1121f for errors; night #0f1217
+   TYPE Literata for prose and titles, JetBrains Mono for code
+   LAYOUT title and the first cell across the top; one reading column with cells at its full width; a sticky row of section links above 900px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e6e8ec);--mute:light-dark(#555b66,#a3a9b4);--rule:light-dark(#d9dde3,#2a313b);--cell:light-dark(#f5f7fa,#161b22);--blue:light-dark(#0b4f8a,#7cb6ee);--red:light-dark(#c1121f,#ff7a82);--wash:light-dark(#e8f0f8,#132233)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif;overflow-x:clip}
+h1,h2,h3{font-weight:600;line-height:1.08;letter-spacing:-.02em;text-wrap:balance;margin:0}
+h1{font-size:clamp(40px,6vw,56px)}
+h2{font-size:clamp(26px,3.4vw,34px);margin-top:8px}
+h3{font-size:19px;margin:28px 0 4px}
+p{margin:12px 0;max-width:68ch}
+a{color:var(--blue)}
+code,textarea,pre,output{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-variant-ligatures:none}
+p code,li code,td code{font-size:.86em;background:var(--cell);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(5vw,16px)}
+header{background:var(--wash);border-bottom:1px solid var(--rule)}
+header .wrap{padding-top:clamp(28px,5vw,56px);padding-bottom:clamp(24px,4vw,44px)}
+.name{display:flex;align-items:center;gap:14px}
+.name svg{width:46px;height:46px;flex:none}
+.lede{font-size:19px;max-width:60ch}
+.status{font-size:14px;color:var(--mute);margin:6px 0 0}
+.toc{position:relative;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule)}
+.toc nav{display:flex;gap:4px;overflow-x:auto;max-width:1240px;margin:0 auto;padding:6px max(2vw,10px);scrollbar-width:thin}
+.toc a{flex:none;padding:10px 10px;font-size:15px;color:var(--mute);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+.toc a:hover{color:var(--ink)}
+.toc a:is(:target-current,.target-current){color:var(--ink);border-bottom-color:var(--red);font-weight:600}
+.toc nav{scroll-target-group:auto}
+@media(min-width:900px){.toc{position:sticky;top:0}}
+section{padding:clamp(32px,5vw,56px) 0 8px;border-bottom:1px solid var(--rule)}
+section:last-of-type{border-bottom:0}
+.cell{margin:18px 0 22px;border:1px solid var(--rule);border-radius:8px;background:var(--cell);overflow:hidden}
+.cell textarea{display:block;width:100%;field-sizing:content;min-block-size:2lh;max-block-size:28lh;resize:vertical;border:0;margin:0;padding:12px 14px;background:transparent;color:var(--ink);font-size:15px;line-height:1.55;tab-size:2;white-space:pre;overflow-x:auto}
+.cell textarea:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.bar{display:flex;align-items:center;gap:10px;padding:0 8px 0 14px;border-top:1px solid var(--rule);background:var(--bg)}
+.bar .hint{font-size:13px;color:var(--mute);margin-right:auto}
+button{font:600 15px Literata,Georgia,serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--blue);background:var(--blue);color:var(--bg);cursor:pointer}
+button:hover{filter:brightness(1.12)}
+button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+button.quiet{background:transparent;color:var(--blue)}
+output{display:block;padding:10px 14px 12px;border-top:1px solid var(--rule);background:var(--bg);font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;min-height:2.6em}
+output .p{color:var(--mute)}
+output .v{color:var(--blue)}
+output .e{color:var(--red)}
+output .v::before{content:"⇒ ";color:var(--mute)}
+output .e::before{content:"raised: ";font-weight:600}
+output.busy{opacity:.55}
+.cell.native textarea{cursor:default}
+.cell.native .bar .hint{color:var(--ink)}
+.hero .cell{margin-top:24px;box-shadow:0 1px 0 var(--rule)}
+.hero .cell textarea{font-size:16px}
+.note{font-size:15px;color:var(--mute)}
+.tbl{overflow-x:auto;margin:16px 0}
+table{border-collapse:collapse;font-size:15px;min-width:100%}
+th,td{text-align:left;padding:7px 12px 7px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.forms{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none;margin:14px 0}
+.forms li code{font-size:15px;padding:4px 9px;border:1px solid var(--rule)}
+footer{padding:28px 0 48px;color:var(--mute);font-size:15px}
+@media(max-width:600px){body{font-size:16px}.lede{font-size:17px}.cell textarea{font-size:14px}table{font-size:13px}th,td{padding:6px 8px 6px 0}}
+@media(prefers-reduced-motion:no-preference){output{transition:opacity .15s}}
+.idea{margin:18px 0;padding:12px 16px;border-left:3px solid var(--blue);background:var(--wash);border-radius:0 6px 6px 0}
+.idea p{margin:6px 0}
+.idea strong:first-child{display:block;font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:var(--blue)}
+.cell.mistake{border-left:3px solid var(--red)}
+h3.try{color:var(--blue)}
+pre.code{margin:16px 0;padding:12px 14px;border:1px solid var(--rule);border-radius:8px;background:var(--cell);font-size:14.5px;line-height:1.55;overflow-x:auto}
+.lead{font-size:18px;color:var(--mute);margin-top:6px}
+dl.ref{margin:16px 0}
+dl.ref dt{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:15px;font-weight:600;margin-top:22px;padding-top:12px;border-top:1px solid var(--rule)}
+dl.ref dd{margin:4px 0 0}
+dl.ref dd p{margin:6px 0}
+dl.ref .gotcha{font-size:15px;color:var(--mute)}
+
+.cell .html{font-family:Literata,Georgia,serif}
+.cell .tbl{margin:4px 0}
+.v.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.cell.hide-code textarea,.cell.hide-code .bar{display:none}
+.cell.hide-code details textarea{display:block}
+.cell details{border-bottom:1px solid var(--rule)}
+.cell summary{padding:6px 14px;font-size:13px;color:var(--mute);cursor:pointer}
+.cell.hide-result output{display:none}
+main pre{background:var(--cell);padding:12px 14px;border-radius:8px;overflow-x:auto;font-size:14.5px}
+main h2{margin-top:40px}
+.nb-file{font-size:14px;color:var(--mute)}
+.nb-static{font-size:14px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+ <div class="name">
+  <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="var(--blue)"/><circle cx="33" cy="19" r="18" fill="var(--wash)"/></svg>
+  <h1>@@HEADING@@</h1>
+ </div>
+ <p class="nb-file">@@FILE@@ · a Lunula notebook</p>
+ <p class="status" id="status">@@STATUS@@</p>
+</div></header>
+<main class="wrap">
+@@BODY@@
+</main>
+<footer class="wrap">@@FOOTER@@</footer>
+@@RELOAD@@
+<!--LIVE-->
+<script type="text/plain" id="engine">@@ENGINE@@</script>
+<script>
+{
+const status = document.getElementById('status');
+const cells = [...document.querySelectorAll('.cell')];
+const engineSrc = document.getElementById('engine').textContent;
+const workerSrc = engineSrc + `
+;let ev=null;const out=[];
+const ready=Lunula({print:s=>out.push(s),printErr:s=>out.push(s)}).then(m=>{ev=m.cwrap('lunula_eval','string',['string'])});
+onmessage=async e=>{await ready;out.length=0;let r,trap=false;try{r=ev(e.data.src)}catch(x){r='!'+String(x);trap=true}postMessage({id:e.data.id,out:out.slice(),r,trap})};`;
+const url = URL.createObjectURL(new Blob([workerSrc], {type: 'text/javascript'}));
+let worker = null, seq = 0, pending = null, history = [];
+const queue = [];
+const LIMIT = 8000;
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+
+// a printed value, read just far enough to see a table or #html (as tools/notebook.py does)
+function readPrinted(s) {
+  let i = 0;
+  const ws = () => { while (i < s.length && ' \t\n,'.includes(s[i])) i++; };
+  const delim = ' \t\n,[](){}"';
+  function val() {
+    ws(); if (i >= s.length) throw 0;
+    const start = i, c = s[i];
+    if ('[({'.includes(c)) {
+      const close = {'[':']','(':')','{':'}'}[c]; i++; const items = [];
+      for (;;) { ws(); if (i >= s.length) throw 0; if (s[i] === close) { i++; break; } items.push(val()); }
+      const kind = {'[':'vec','(':'list','{':'map'}[c];
+      if (kind === 'map' && items.length % 2) throw 0;
+      return [kind, items, s.slice(start, i)];
+    }
+    if (c === '"') {
+      i++; let buf = '';
+      while (i < s.length && s[i] !== '"') {
+        if (s[i] === '\\' && i + 1 < s.length) { const e = s[i+1]; buf += ({n:'\n',t:'\t',r:'\r','0':'\0'})[e] ?? e; i += 2; }
+        else buf += s[i++];
+      }
+      if (i >= s.length) throw 0; i++;
+      return ['str', buf, s.slice(start, i)];
+    }
+    if (c === '#' && i + 1 < s.length && !'#"{'.includes(s[i+1])) {
+      i++; while (i < s.length && !delim.includes(s[i])) i++;
+      const tag = s.slice(start + 1, i), j = i; ws();
+      if (i < s.length && !')]}'.includes(s[i])) { const v = val(); return ['tag', [tag, v], s.slice(start, i)]; }
+      i = j; return ['atom', s.slice(start, i), s.slice(start, i)];
+    }
+    while (i < s.length && !' \t\n,[](){}'.includes(s[i])) i++;
+    if (i === start) throw 0;
+    return ['atom', s.slice(start, i), s.slice(start, i)];
+  }
+  try { const v = val(); ws(); return i === s.length ? v : null; } catch (e) { return null; }
+}
+function renderValue(r) {
+  const v = readPrinted(r);
+  if (v && v[0] === 'tag' && v[1][0] === 'html' && v[1][1][0] === 'str') return `<div class="html">${v[1][1][1]}</div>`;
+  if (v && v[0] === 'vec' && v[1].length && v[1].length <= 1000 && v[1].every(x => x[0] === 'map')) {
+    const rows = v[1].map(x => { const m = new Map(); for (let j = 0; j < x[1].length; j += 2) m.set(x[1][j][2], x[1][j+1]); return m; });
+    const keys = [...rows[0].keys()], sk = JSON.stringify([...keys].sort());
+    if (keys.length && rows.every(m => JSON.stringify([...m.keys()].sort()) === sk)) {
+      const td = x => { const n = x[0] === 'atom' && /^-?[\d.]+(e[-+]?\d+)?$/.test(x[1]); return `<td${n ? ' class=n' : ''}>${esc(x[0] === 'str' ? x[1] : x[2])}</td>`; };
+      return `<div class="tbl"><table><thead><tr>${keys.map(k => `<th>${esc(k.replace(/^:/, ''))}</th>`).join('')}</tr></thead><tbody>${rows.map(m => '<tr>' + keys.map(k => td(m.get(k))).join('') + '</tr>').join('')}</tbody></table></div><span class="v sr">${esc(r)}</span>`;
+    }
+  }
+  return `<span class="v">${esc(r)}</span>`;
+}
+function show(o, res) {
+  const lines = res.out.map(s => `<span class="p">${esc(s)}</span>\n`).join('');
+  o.innerHTML = lines + (res.r.startsWith('!') ? `<span class="e">${esc(res.r.slice(1))}</span>` : renderValue(res.r));
+}
+function start() {
+  worker = new Worker(url);
+  worker.onmessage = e => {
+    const job = pending; pending = null;
+    if (!job || job.id !== e.data.id) return;
+    clearTimeout(job.timer);
+    if (!e.data.r.startsWith('!') && !job.replay) history.push(job.src);
+    if (job.done) job.done(e.data);
+    if (e.data.trap) { worker.terminate(); const rest = queue.splice(0); start(); queue.push(...rest); }
+    pump();
+  };
+  worker.onerror = () => { status.textContent = 'The interpreter could not start in this browser.'; };
+  queue.unshift(...history.map(src => ({src, replay: true})));
+}
+function pump() {
+  if (pending || !queue.length) return;
+  const job = pending = queue.shift();
+  job.id = ++seq;
+  job.timer = setTimeout(() => {
+    worker.terminate(); pending = null;
+    if (job.done) job.done({out: [], r: '!stopped after ' + LIMIT / 1000 + ' s; the session was restarted with the cells that ran before it'});
+    const rest = queue.splice(0);
+    start(); queue.push(...rest); pump();
+  }, job.replay ? 60000 : LIMIT);
+  worker.postMessage({id: job.id, src: job.src});
+}
+function run(cell) {
+  const o = cell.querySelector('output');
+  o.classList.add('busy');
+  queue.push({src: cell.querySelector('textarea').value, done: res => { o.classList.remove('busy'); show(o, res); }});
+  pump();
+}
+for (const cell of cells) {
+  const ta = cell.querySelector('textarea');
+  cell.querySelector('button.run').addEventListener('click', () => run(cell));
+  ta.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); run(cell); }
+  });
+}
+start();
+let first = true;
+queue.push({src: '1', done: () => { if (first) { first = false; status.textContent = 'Live: the cells ran again in this page, in order, in one session. Edit a cell and press Run (Ctrl+Enter) to run it against that session.'; } }});
+for (const cell of cells) run(cell);
+}
+</script>
+<!--/LIVE-->
+</body>
+</html>
