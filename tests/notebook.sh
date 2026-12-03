@@ -28,6 +28,11 @@ want '; kept'
 want '<span class="v">2</span>'
 want '<span class="p">hi</span>'
 want '<span class="v">[1]</span>'
+# a def shows its value; nil shows nothing
+printf ';; # D\n(def x (+ 1 2))\n(defn f [] 1)\n' > "$d/d.lun"
+./lunula --notebook "$d/d.lun" -o "$d/d.html" >/dev/null; f="$d/d.html"
+want '<output aria-live="polite"><span class="v">3</span></output>'
+want '<output aria-live="polite"></output>'
 # relative paths are next to the notebook, built from anywhere; the files read go into the page for re-runs
 mkdir -p "$d/rel/sub"; printf 'hello' > "$d/rel/sub/data.txt"; printf ';; # R\n(slurp "sub/data.txt")\n' > "$d/rel/r.lun"
 (cd / && "$OLDPWD/lunula" --notebook "$d/rel/r.lun" -o "$d/r.html" >/dev/null); f="$d/r.html"

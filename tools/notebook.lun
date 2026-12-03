@@ -156,10 +156,12 @@
   (str/join "\n" (mapcat (fn [[p x]] (conj (mapv (fn [d] (str "(try (mkdir " (pr-str d) ") (catch e nil))")) (%nb-parents p))
                                            (str "(write-file " (pr-str p) " " (pr-str x) ")")))
                           @%nb-files)))
+; a cell that ends in (def name ...) shows the value it gave name; a nil result shows nothing
+(defn %nb-def? [f] (and (= (type f) :list) (= (count f) 3) (= (first f) 'def) (= (type (f 1)) :symbol)))
 (defn %nb-run [forms]
   (%out-begin)
   (let [old (%chdir (%here))
-        r (try [true (handle (reduce (fn [_ f] (eval f)) nil forms)
+        r (try [true (handle (reduce (fn [_ f] (let [v (eval f)] (if (%nb-def? f) (eval (f 1)) v))) nil forms)
                        (read-file [p] (let [x (read-file p)] (%nb-keep p x) x)))]
                (catch e [false e]))]
     (%chdir old)
@@ -186,7 +188,7 @@
     :else (or (%nb-table v) (str "<span class=\"v\">" (%nb-esc (pr-str v)) "</span>"))))
 (defn %nb-show [[out [ok v]]]
   (str (apply str (map (fn [l] (str "<span class=\"p\">" (%nb-esc l) "</span>\n")) (filter (fn [l] true) (lines out))))
-       (if ok (%nb-value v) (str "<span class=\"e\">" (%nb-esc (%nb-error-text v)) "</span>"))))
+       (if ok (if (nil? v) "" (%nb-value v)) (str "<span class=\"e\">" (%nb-esc (%nb-error-text v)) "</span>"))))
 
 ;; ───── The page
 

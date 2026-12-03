@@ -22,7 +22,7 @@ lunula --notebook notes/ --serve             # watch every .lun under notes/ and
 
 ## What a cell shows
 
-A cell shows what it printed first, then its value or its error.
+A cell shows what it printed first, then its value or its error. A value of `nil` is not shown, and a cell that ends in `(def name ...)` shows the value it gave `name`; the REPL does the same.
 
 - **Table:** a vector of maps that all have the same keys is shown as a table, with one row per map. Columns come in the order the first map's keys print in. Numbers are right-aligned.
 - **HTML:** a string tagged `#html` is shown as HTML, for example `#html "<b>bold</b>"`. This inserts the markup as is, scripts included, so open only notebooks you trust. A notebook already runs whatever code it contains.

@@ -58,6 +58,7 @@ output .e{color:var(--red)}
 output .v::before{content:"⇒ ";color:var(--mute)}
 output .e::before{content:"raised: ";font-weight:600}
 output.busy{opacity:.55}
+.cell output:empty{display:none}
 .hero .cell{margin-top:24px;box-shadow:0 1px 0 var(--rule)}
 .note{font-size:15px;color:var(--mute)}
 .tbl{overflow-x:auto;margin:16px 0}
@@ -209,7 +210,7 @@ function renderValue(r) {
 }
 function show(o, res) {
   const lines = res.out.map(s => `<span class="p">${esc(s)}</span>\n`).join('');
-  o.innerHTML = lines + (res.r.startsWith('!') ? `<span class="e">${esc(res.r.slice(1))}</span>` : renderValue(res.r));
+  o.innerHTML = lines + (res.r.startsWith('!') ? `<span class="e">${esc(res.r.slice(1))}</span>` : res.r === 'nil' ? '' : renderValue(res.r));
 }
 function start(cells = true) {
   worker = new Worker(url);
@@ -246,6 +247,20 @@ function pump() {
   }, job.replay ? 60000 : LIMIT);
   worker.postMessage({id: job.id, src: job.src});
 }
+// the name in src when src is exactly one (def name ...) form, else null
+function onlyDef(src) {
+  const m = /^\s*\(def\s+([^\s()\[\]{}"';]+)\s/.exec(src);
+  if (!m) return null;
+  let depth = 0, i = src.indexOf('(');
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"') { for (i++; i < src.length && src[i] !== '"'; i++) if (src[i] === '\\') i++; }
+    else if (c === ';') { while (i < src.length && src[i] !== '\n') i++; }
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c) && --depth === 0) break;
+  }
+  return depth === 0 && /^\s*(;[^\n]*\s*)*$/.test(src.slice(i + 1)) ? m[1] : null;
+}
 function submit() {
   const src = input.value;
   if (!src.trim()) return;
@@ -256,7 +271,8 @@ function submit() {
   entry.innerHTML = `<pre>${esc(src)}</pre><output class="busy"></output>`;
   log.append(entry); log.scrollTop = log.scrollHeight;
   const o = entry.querySelector('output');
-  queue.push({src, typed: true, done: res => { o.classList.remove('busy'); show(o, res); log.scrollTop = log.scrollHeight; }});
+  const def = onlyDef(src); // a lone (def name ...) shows the value it gave name
+  queue.push({src: def ? src + '\n' + def[1] : src, typed: true, done: res => { o.classList.remove('busy'); show(o, res); log.scrollTop = log.scrollHeight; }});
   pump();
 }
 function openRepl() {
