@@ -5,6 +5,7 @@
 ;;   (json/parse "{\"a\": 1}" {:keywordize true})      ; {:a 1}
 ;;   (json/write {:a [1 nil true]})                     ; "{\"a\":[1,null,true]}"
 ;;   (json/write {:a [1 2]} {:pretty true})             ; indented two spaces
+;;   (json/read-file io "data.json")                    ; the files take io first, the function the host hands main
 ;;
 ;; Objects become maps, arrays vectors, null nil. Integers stay integers; a number with a fraction or an exponent is a
 ;; float. Strings are UTF-8 byte strings; \uXXXX escapes (surrogate pairs too) become UTF-8. Bad input raises
@@ -51,11 +52,8 @@
                     (catch {:error :invalid :message m} (raise {:error :json :message (str "json: " m)})))]
     (if r (r 0) (raise {:error :json :message "json: not JSON"}))))
 
-;; read-file and write-file are this library's own names here, so the host's are fetched by quoted name
-(def %host-read-file core/read-file)
-(def %host-write-file core/write-file)
-;; Parses the JSON file at path (options as for parse).
-(defn read-file [path & [opts]] (parse (%host-read-file path) opts))
+;; Parses the JSON file at path (options as for parse): (read-file io path).
+(defn read-file [io path & [opts]] (parse (io :read-file path) opts))
 
 ;; ───── Writing
 
@@ -101,5 +99,5 @@
 
 (def encode write)
 (def decode parse)
-;; Writes x as JSON to path (options as for write).
-(defn write-file [path x & [opts]] (%host-write-file path (write x opts)))
+;; Writes x as JSON to path (options as for write): (write-file io path x).
+(defn write-file [io path x & [opts]] (io :write-file path (write x opts)))

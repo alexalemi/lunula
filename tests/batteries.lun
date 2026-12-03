@@ -1,6 +1,7 @@
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
 ; The batteries: strings, sequences, math, printing, control macros, the operating system.
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 ; strings
 (is [(str/upper-case "abé") (str/lower-case "AB") (str/trim " a \n") (str/triml " a ") (str/trimr " a ")] ["ABé" "ab" "a" "a " " a"])
 (is [(str/index-of "abcabc" "c") (str/index-of "abcabc" "c" 3) (str/last-index-of "abcabc" "c") (str/index-of "a" "z")] [2 5 5 nil])
@@ -12,28 +13,14 @@
 (is [(butlast [1 2 3]) (take-while odd? [1 3 4 5]) (drop-while odd? [1 3 4 5]) (distinct [1 2 1 3 2]) (dedupe [1 1 2 1])] [[1 2] [1 3] [4 5] [1 2 3] [1 2 1]])
 (is [(interleave [1 2 3] [:a :b]) (interpose 0 [1 2 3]) (zipmap [:a :b] [1 2]) (merge {:a 1} nil {:b 2} {:a 3}) (merge-with + {:a 1} {:a 2 :b 3})] [[1 :a 2 :b] [1 0 2 0 3] {:a 1 :b 2} {:a 3 :b 2} {:a 3 :b 3}])
 (is [(select-keys {:a 1 :b 2} [:a :c]) (map-indexed vector [:x :y]) (partition-by odd? [1 3 2 4 5]) (flatten [1 [2 [3 '(4)]]]) (max-key count "a" "abc" "ab") (reduce-kv (fn [a k v] (+ a v)) 0 {:a 1 :b 2})] [{:a 1} [[0 :x] [1 :y]] [[1 3] [2 4] [5]] [1 2 3 4] "abc" 3])
-(is [(< -1 (rand-int 10) 10) (sort (shuffle (range 5))) (parse-long "12") (parse-long "x") (parse-double "2.5")] [true [0 1 2 3 4] 12 nil 2.5])
 ; math
 (is [(floor 2.7) (ceil 2.1) (round 2.5) (int -2.7) (pow 2 10) (format "%.3f" (exp 1)) (try (int 1e30) (catch {:error k} k))] [2 3 3 -2 1024.0 "2.718" :type])
 ; printing
-(is [(with-out-str (pr 1 "a") (prn [1 "a"]) (print 1 "a") (printf "|%d" 3))] ["1 \"a\"[1 \"a\"]\n1 a|3"])
-(is (with-out-str (pprint {:features [:sets :refs :effects :pegs :native :freeze :notebook :nrepl :judge :more] :n 1})) "{:n 1\n :features [:sets :refs :effects :pegs :native :freeze :notebook :nrepl :judge\n            :more]}\n")
 ; control
 (is [(if-not false 1 2) (when-not false 3) (if-let [x 5] x 0) (if-let [x nil] x 0) (when-let [x 2] (* x 2))] [1 3 5 0 4])
 (is [(case 2 1 :one (2 3) :two-or-three :other) (case :z :z "zed" :x) (case 9 1 :one :dflt) (condp = 3 1 :a 3 :c :none) (try (case 5 1 2) (catch {:error k} k))] [:two-or-three "zed" :dflt :c :case])
 (is (let [n (ref 0)] (doseq [x [1 2 3] :let [y (* x 10)] :when (odd? x)] (swap! n + y)) (dotimes [i 3] (swap! n + i)) @n) 43)
-(is (str/starts-with? (with-out-str (time 1)) "Elapsed: ") true)
 ; the operating system
-(is [(string? (getenv "HOME")) (getenv "LUNULA_SURELY_UNSET") (string? (cwd)) ((stat "tests") :type) (stat "/nonexistent")] [true nil true :dir nil])
-(is (sh ["sh" "-c" "cat; echo e >&2; exit 3"] {:in "hi" :env {"X" "1"}}) {:exit 3 :out "hi" :err "e\n"})
-(is ((sh ["sh" "-c" "echo $X"] {:env {"X" "1"}}) :out) "1\n")
-(is ((sh ["no-such-program-here"] nil) :exit) 127)
-(is (handle (random) (random [] k (k 0.5))) 0.5)
-(def d (str "/tmp/lunula-bat-" (getenv "USER") "-" (int (* 1000000 (random)))))
-(mkdir d) (spit (str d "/a") "x") (rename (str d "/a") (str d "/b"))
-(is [(list-dir d) ((stat (str d "/b")) :size)] [["b"] 1])
-(rm (str d "/b")) (rm d)
-(is (stat d) nil)
 ; what the libraries and guides turned up
 (is [(and nil 1) (and 1 false) (and 1 2) (and (< 1 2) nil) (and (> 1 2) 3) (and)] [nil false 2 nil false true])
 (is [(range 1 5) (range 10 0 -3) (range 0 1 0.5) (range 3)] [[1 2 3 4] [10 7 4 1] [0 0.5] [0 1 2]])
@@ -52,12 +39,6 @@
 (is [(map identity "aλb") (vec "ab") (frequencies "aba") (count "λ")] [["a" "λ" "b"] ["a" "b"] {"a" 2 "b" 1} 2])
 (is ["λ\x41😀" (count "\r\0") (pr-str "a\rb\u0001") (read-string (pr-str "\r\t\x01"))] ["λA😀" 2 "\"a\\rb\\x01\"" "\r\t\x01"])
 (is [(count (byte 200)) (count (byte 0))] [1 1])
-(is (vector? *command-line-args*) true)
-(def ld (str "/tmp/lunula-batteries-" (int (* 1000000 (random)))))
-(mkdir ld)
-(is [(stat (str ld "/nope")) (lstat (str ld "/nope"))] [nil nil])
-(is ((lstat ld) :type) :dir)
-(rm ld)
 (is [(map + [1 2 3] [10 20]) (map vector [1 2] "ab" [:x :y :z]) (mapv + [1] [2] [3]) (mapcat (fn [a b] [a b]) [1 2] [3 4]) (map + [] [1])] [[11 22] [[1 "a" :x] [2 "b" :y]] [6] [1 3 2 4] []])
 (is [(= 0.0 -0.0) (if (= nil nil) 1 2) (let [x [1]] (if (= x nil) 1 2))] [true 1 2])
 ;; a loop tested at its recur, answered by a handler; frozen code with NTHI and nil tests
@@ -74,4 +55,26 @@
 (is [(%ar 3) (%ar 3 4) (%tot) (%tot 1 2 3) (%cn 10000) (%pt [1 2]) (%pt 1 2) ((fn s ([] (s 1)) ([x] [x])) ) ((thaw (freeze %ar)) 5)] [9 12 0 6 10000 3 [1 2] [1] 25])
 (is (try (%ar 1 2 3) (catch e (e :message))) "%ar: no arity takes 3 arguments")
 (is (try (eval '(fn ([x] x) ([y] y))) (catch e (e :error))) :syntax)
-(if (= fails 0) (println "batteries: ok") (raise (str fails " failures")))
+
+(defn main [io]
+(is [(< -1 (rand-int io 10) 10) (sort (shuffle io (range 5))) (parse-long "12") (parse-long "x") (parse-double "2.5")] [true [0 1 2 3 4] 12 nil 2.5])
+(is [(output-of (fn [io] (pr io 1 "a") (prn io [1 "a"]) (print io 1 "a") (printf io "|%d" 3)))] ["1 \"a\"[1 \"a\"]\n1 a|3"])
+(is (output-of (fn [io] (pprint io {:features [:sets :refs :effects :pegs :native :freeze :notebook :nrepl :judge :more] :n 1}))) "{:n 1\n :features [:sets :refs :effects :pegs :native :freeze :notebook :nrepl :judge\n            :more]}\n")
+(is (str/starts-with? (output-of io (fn [io] (time io 1))) "Elapsed: ") true)
+(is [(string? (io :getenv "HOME")) (io :getenv "LUNULA_SURELY_UNSET") (string? (io :cwd)) ((io :stat "tests") :type) (io :stat "/nonexistent")] [true nil true :dir nil])
+(is (io :sh ["sh" "-c" "cat; echo e >&2; exit 3"] {:in "hi" :env {"X" "1"}}) {:exit 3 :out "hi" :err "e\n"})
+(is ((io :sh ["sh" "-c" "echo $X"] {:env {"X" "1"}}) :out) "1\n")
+(is ((io :sh ["no-such-program-here"] nil) :exit) 127)
+(is (answer (run (fn [io] (io :random))) (fn [w] 0.5)) 0.5)
+(let [d (str "/tmp/lunula-bat-" (io :getenv "USER") "-" (int (* 1000000 (io :random))))]
+(io :mkdir d) (spit io (str d "/a") "x") (io :rename (str d "/a") (str d "/b"))
+(is [(io :list-dir d) ((io :stat (str d "/b")) :size)] [["b"] 1])
+(io :rm (str d "/b")) (io :rm d)
+(is (io :stat d) nil))
+(is (vector? (io :args)) true)
+(let [ld (str "/tmp/lunula-batteries-" (int (* 1000000 (io :random))))]
+(io :mkdir ld)
+(is [(io :stat (str ld "/nope")) (io :lstat (str ld "/nope"))] [nil nil])
+(is ((io :lstat ld) :type) :dir)
+(io :rm ld))
+(println io "batteries: ok"))

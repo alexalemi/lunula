@@ -5,6 +5,7 @@ export ASAN_OPTIONS=detect_leaks=0
 # waitall: wait for every background job and fail if any failed (a bare wait returns 0)
 waitall() { st=0; for p in $pids; do wait $p || st=1; done; pids=; [ $st = 0 ] || { echo "a background test failed"; exit 1; }; }
 for b in ./lunula ./lunula-asan; do $b tests/core.lun; $b tests/notes.lun; $b tests/effects.lun; for t in ideas peg data world freeze import batteries kernel; do $b tests/$t.lun; $b -O tests/$t.lun; done; $b -O tests/core.lun; $b -O tests/effects.lun; done
+LN_NOINPLACE=1 ./lunula tests/kernel.lun; LN_EAGER=1 ./lunula -e 1 >/dev/null
 ./embed-test
 ./tests/image.sh; ./tests/image.sh ./lunula-asan; ./tests/nrepl.sh; ./tests/judge.sh; ./tests/notebook.sh; ./tests/std.sh; ./tests/guides.sh
 ./lunula --help | grep -q -- '--notebook' && ./lunula -h | grep -q 'environment:' && echo 'help: ok' || { echo 'help: FAIL'; exit 1; }

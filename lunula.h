@@ -7,10 +7,11 @@
    arguments) they still release what they took and hand back the collection unchanged (ln_call returns 1).
    Out of memory, or an error inside a helper called outside ln_eval/ln_call, ends the process.
 
-   The program reaches you through ops. An op no handler on the stack answers is answered by your function.
-   To pause a script instead and resume it later, start it under a handler and keep k:
-       (defn start [] (handle (main) (frame [dt] k [:paused k])))
-   then ln_call the k, as often as you like. A script cannot pause across a function of yours that is still running. */
+   The program reaches you through io, a function that is the only way to print, touch files or ask the outside:
+   (io :write "hi"), (io :read-file path). A program gets it from you: ln_eval runs as the host, with io in scope,
+   and a file's (defn main [io] ...) is called as (main io): ln_call(ln_global("main"), &io, 1, &r) with io from ln_io().
+   ln_defop adds or replaces the answer to (io :name args...). A script cannot pause across a function of yours that is
+   still running. */
 #ifndef LUNULA_H
 #define LUNULA_H
 #include <stddef.h>
@@ -30,7 +31,8 @@ int ln_eval(const char*src,size_t len,ln_value*out);              /* 0 ok, 1 err
    At most 64 arguments. */
 int ln_call(ln_value f,const ln_value*args,int n,ln_value*out);
 ln_value ln_global(const char*name);                              /* nil when undefined */
-void ln_defop(const char*name,int params,ln_host fn,void*data);   /* also replaces write, now and read-file; call before loading code that uses it */
+void ln_defop(const char*name,int params,ln_host fn,void*data);   /* answers (io :name ...): adds one, or replaces write, read-file and the rest */
+ln_value ln_io(void);                                             /* the host's io, borrowed: pass it to main */
 void ln_raise(ln_value v);                                        /* only inside an ln_host; does not return (longjmp) */
 const char*ln_error_text(void);
 ln_value ln_error(void);

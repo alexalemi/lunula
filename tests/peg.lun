@@ -1,6 +1,7 @@
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
 ; PEGs, in Janet's vocabulary
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn kind [f] (try (f) (catch {:error k} k)))
 (is (peg-match '(* (<- :d+) "-" (<- :d+)) "12-34") ["12" "34"]) (is (peg-match '(* (<- :d+) "-" (<- :d+)) "12+34") nil) (is (peg-match "a" "ab") []) (is (peg-match '(* "a" -1) "ab") nil) (is (peg-match 2 "a") nil) (is (peg-match -1 "a") nil)
 (is (peg-match '{:main (* :pair (any (* "," :pair))) :pair (group (* (<- :w+) "=" (number :d+)))} "a=1,b=2") [["a" 1] ["b" 2]]) (is (peg-match {:main '(* :p (any (* "," :p))) :p '(<- :a)} "a,b,c") ["a" "b" "c"])
@@ -23,4 +24,4 @@
 (is (peg-match '(* "é" (<- 1)) "éa") ["a"]) (is (peg-match '(error "b") "ab") nil) (is (try (peg-match '(error (<- "a")) "ab") (catch e e)) "a") (is (try (peg-match '(* "a" (error)) "ab") (catch {:message m} m)) "peg: match error at 1")
 (is (kind (fn [] (peg-match '(foo 1) "a"))) :invalid) (is (kind (fn [] (peg-match :nope "a"))) :invalid) (is (kind (fn [] (peg-match '{:main (+ (* :main "a") "a")} "aaa"))) :invalid) (is (kind (fn [] (peg-match '(any) "a"))) :invalid) (is (kind (fn [] (peg-match {:a 1} "a"))) :invalid)
 (is (let [f (fn [i] [(peg-match calc "2 * (3 + 4)") (peg-match json "[1, {\"a\": 2}]") (try (peg-match '(* (<- 1) (<- 1 :t) (error)) "abc") (catch e 0)) (try (peg-match '(* (<- 1) (error (<- 1 :t))) "abc") (catch e 0)) (peg-match '(+ (* (<- 1) (<- 1 :t) "z") 1) "abc") (try (peg-match '(* (<- 1) (foo)) "abc") (catch e 0))])] (f 0) (f 0) (let [a (%live)] ((fn again [i] (if (< i 20) (do (f i) (again (+ i 1))) nil)) 0) (- (%live) a))) 0)
-(if (= fails 0) (println "peg: ok") (raise (str fails " failures")))
+(defn main [io] (println io "peg: ok"))

@@ -1,6 +1,7 @@
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
 ; corners of compiled code
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn m [a b] [(mod a b) (rem a b) (quot a b)]) (is (m -7 3) [2 -1 -2]) (is (m 7 -3) [-2 1 -2]) (is (m -6 3) [0 0 -2]) (is (m 7 3) [1 1 2])
 (defn mm [a b] [(min a b) (max a b)]) (def nan (- ##Inf ##Inf)) (is (mm 1 2) [1 2]) (is (mm 2.5 1.5) [1.5 2.5]) (is (mm nan 1.0) (apply (fn [a b] [(min a b) (max a b)]) [nan 1.0])) (is (mm 1.0 nan) [(apply min [1.0 nan]) (apply max [1.0 nan])])
 (defn down [x n] (if (< x 10) [x n] (down (- x 7) (+ n 1)))) (is (down 31 0) [3 4]) (is (down 31.5 0) [3.5 4]) (is (down 31 0.5) [3 4.5])
@@ -14,4 +15,4 @@
 (defn big [x] (* x 1e300)) (is (big 1e10) (apply * [1e10 1e300])) (is (let [a (do (big 1e5) (%live))] ((fn again [i] (if (< i 100) (do (= (big 1e7) (big 1e8)) (< (big 1e7) (big 1e8)) (again (+ i 1))) nil)) 0) (- (%live) a)) 0)
 (defn deep [n] (if (= n 0) 0 (+ 1 (deep (- n 1))))) (is (deep 100000) 100000) (is (try (deep 10000000) (catch {:error k} k)) :depth)
 (defop ask []) (defn gen [n] ((fn again [i a] (if (< i n) (again (+ i 1) (+ a (ask))) a)) 0 0.5)) (is (handle (gen 4) (ask [] k (+ (k 1) (k 2)))) 104.0) (is (handle (gen 3) (ask [] 2)) 6.5)
-(if (= fails 0) (println "native: ok") (raise (str fails " failures")))
+(defn main [io] (println io "native: ok"))

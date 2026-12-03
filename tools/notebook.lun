@@ -151,18 +151,20 @@
   (let [parts (split p "/") n (- (count parts) 1)]
     ((fn again [i acc] (if (<= i n) (again (+ i 1) (let [d (str/join "/" (slice parts 0 i))] (if (= d "") acc (conj acc d)))) acc)) 1 [])))
 (defn %nb-files-src []
-  (str/join "\n" (mapcat (fn [[p x]] (conj (mapv (fn [d] (str "(try (mkdir " (pr-str d) ") (catch e nil))")) (%nb-parents p))
-                                           (str "(write-file " (pr-str p) " " (pr-str x) ")")))
+  (str/join "\n" (mapcat (fn [[p x]] (conj (mapv (fn [d] (str "(try (io :mkdir " (pr-str d) ") (catch e nil))")) (%nb-parents p))
+                                           (str "(io :write-file " (pr-str p) " " (pr-str x) ")")))
                           @%nb-files)))
 ; a cell that ends in (def name ...) shows the value it gave name; a nil result shows nothing
 (defn %nb-def? [f] (and (= (type f) :list) (= (count f) 3) (= (first f) 'def) (= (type (f 1)) :symbol)))
-(defn %nb-run [forms]
+; a cell's io is the notebook's, except that the files it reads are kept
+(defn %nb-cell-io [io] (fn [& args] (let [x (apply io args)] (if (= (first args) :read-file) (%nb-keep (args 1) x) nil) x)))
+(defn %nb-run [io forms]
   (%out-begin)
-  (let [old (%chdir (%here))
-        r (try [true (handle (reduce (fn [_ f] (let [v (eval f)] (if (%nb-def? f) (eval (f 1)) v))) nil forms)
-                       (read-file [p] (let [x (read-file p)] (%nb-keep p x) x)))]
+  (let [old (io :chdir (%here))
+        cio (%nb-cell-io io)
+        r (try [true (reduce (fn [_ f] (let [v (%eval-io f cio)] (if (%nb-def? f) (%eval-io (f 1) cio) v))) nil forms)]
                (catch e [false e]))]
-    (%chdir old)
+    (io :chdir old)
     [(%out-end) r]))
 
 (defn %nb-error-text [e]
@@ -228,19 +230,19 @@
 ;; ───── The page
 
 (def %nb-here (or (try (eval '(%here)) (catch e nil)) "tools"))
-(defn %nb-mtime [p] (let [st (stat p)] (if st (st :mtime) nil)))
-(defn %nb-exists? [p] (not (nil? (%nb-mtime p))))
-(defn %nb-find [paths] (first (filter %nb-exists? paths)))
-(defn %nb-template [] (read-file (or (%nb-find [(str %nb-here "/notebook-page.html")]) (raise {:error :io :message (str "notebook-page.html is not in " %nb-here)}))))
-(defn %nb-engine [] (let [p (%nb-find [(str %nb-here "/../web/lunula.js") (str %nb-here "/lunula.js")])] (if p (read-file p) nil)))
+(defn %nb-mtime [io p] (let [st (io :stat p)] (if st (st :mtime) nil)))
+(defn %nb-exists? [io p] (not (nil? (%nb-mtime io p))))
+(defn %nb-find [io paths] (first (filter (fn [p] (%nb-exists? io p)) paths)))
+(defn %nb-template [io] (io :read-file (or (%nb-find io [(str %nb-here "/notebook-page.html")]) (raise {:error :io :message (str "notebook-page.html is not in " %nb-here)}))))
+(defn %nb-engine [io] (let [p (%nb-find io [(str %nb-here "/../web/lunula.js") (str %nb-here "/lunula.js")])] (if p (io :read-file p) nil)))
 (defn %nb-base [path] (last (split path "/")))
 (defn %nb-dir [path] (let [b (%nb-base path) n (- (count path) (count b))] (if (= n 0) "." (if (= n 1) "/" (subs path 0 (- n 1))))))
 ;; a notebook's imports are relative to the notebook, as a program's are to its file
-(defn %nb-page-in-place [path text version] (let [d (%nb-dir path) old (%here (if (str/starts-with? d "/") d (str (cwd) "/" d))) r (try [true (%nb-page path text version)] (catch e [false e]))] (%here old) (if (r 0) (r 1) (raise (r 1)))))
+(defn %nb-page-in-place [io path text version] (let [d (%nb-dir path) old (%here (if (str/starts-with? d "/") d (str (io :cwd) "/" d))) r (try [true (%nb-page io path text version)] (catch e [false e]))] (%here old) (if (r 0) (r 1) (raise (r 1)))))
 
-(defn %nb-page [path text version]
+(defn %nb-page [io path text version]
   (reset! %nb-files []) (reset! %nb-verdicts [0 0 0])
-  (let [eng (%nb-engine)
+  (let [eng (%nb-engine io)
         blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
         title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (split (b 1) "\n")))) blocks)
                   (%nb-base path))
@@ -259,13 +261,13 @@
                                  bar ""
                                  cls (%nb-join (into ["cell"] (sort (map name flags))) " ")
                                  cell (str "<div class=\"" cls "\">" (if (%nb-has? flags :hide-code) (str "<details><summary>Code</summary>" ta bar "</details>") (str ta bar))
-                                           "<output aria-live=\"polite\">" (%nb-show (let [_ (reset! %test-sink []) [o [ok v]] (%nb-run forms)] [o [ok (if (and ok (%nb-has? flags :quiet)) nil v)]])) "</output>"
+                                           "<output aria-live=\"polite\">" (%nb-show (let [_ (reset! %test-sink []) [o [ok v]] (%nb-run io forms)] [o [ok (if (and ok (%nb-has? flags :quiet)) nil v)]])) "</output>"
                                            (let [ts @%test-sink] (reset! %test-sink nil)
                                              (swap! %nb-verdicts (fn [[p f u]] [(+ p (count (filter (fn [t] (t :ok)) ts))) (+ f (count (filter (fn [t] (and (not (t :ok)) (t :want))) ts))) (+ u (count (filter (fn [t] (nil? (t :want))) ts)))]))
                                              (str/join "" (map %nb-test-html ts)))
                                            "</div>")]
                              (again (rest bs) (conj out cell) k titled)))))) blocks [] 0 false)
-        tpl (%nb-template)
+        tpl (%nb-template io)
         tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (split tpl "<!--LIVE-->") z (split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
         reload (if version (str "<script>{const v=" (pr-str version) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>") "")]
     (-> tpl
@@ -282,54 +284,57 @@
 
 ;; ───── Live mode: rebuilt when the file (or the newest .lun under a directory) changes, checked on each request
 
-(defn %nb-lun-files [dir]
+(defn %nb-lun-files [io dir]
   (mapcat (fn [nm] (let [p (str dir "/" nm)]
                      (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) nm) [p]
-                       (try (%nb-lun-files p) (catch e [])))))
-          (list-dir dir)))
-(defn %nb-newest [target]
+                       (try (%nb-lun-files io p) (catch e [])))))
+          (io :list-dir dir)))
+(defn %nb-newest [io target]
   (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) target) target
-    (let [fs (%nb-lun-files target)] (if (empty? fs) nil (last (sort-by %nb-mtime fs))))))
+    (let [fs (%nb-lun-files io target)] (if (empty? fs) nil (last (sort-by (fn [p] (%nb-mtime io p)) fs))))))
 
-(def %nb-state (ref {:key nil :version "0" :html "<!DOCTYPE html><meta charset=\"utf-8\"><p>No .lun file yet.</p>"}))
-(defn %nb-refresh [target]
-  (let [p (%nb-newest target)]
+;; the server's state: the page last built, its version, and the file (and its mtime) it was built from
+(def %nb-empty {:key nil :version "0" :html "<!DOCTYPE html><meta charset=\"utf-8\"><p>No .lun file yet.</p>"})
+(defn %nb-refresh [io target st]
+  (let [p (%nb-newest io target)]
     (if p
-      (let [key [p (%nb-mtime p)]]
-        (if (= key (@%nb-state :key)) nil
-          (let [v (str (%clock) "-" (pr-str (%nb-mtime p)))
-                h (try (%nb-page-in-place p (read-file p) v) (catch e (str "<!DOCTYPE html><meta charset=\"utf-8\"><title>error</title><pre>" (%nb-esc (%nb-error-text e)) "</pre><script>{const v=" (pr-str v) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>")))]
-            (reset! %nb-state {:key key :version v :html h})
-            (println "built" p))))
-      nil)))
-(defn %nb-serve [target port]
-  (%nb-refresh target)
-  (println (str "serving " target " at http://127.0.0.1:" port "/"))
-  (%http-serve port
-    (fn [req]
-      (let [t (req :target) q (str/index-of t "?") path (if q (subs t 0 q) t)]
-      (%nb-refresh target)
-      (cond
-        (= path "/version") [200 "text/plain" (@%nb-state :version)]
-        (or (= path "/") (= path "/index.html")) [200 "text/html; charset=utf-8" (@%nb-state :html)]
-        :else [404 "text/plain" "not found"])))))
+      (let [key [p (%nb-mtime io p)]]
+        (if (= key (st :key)) st
+          (let [v (str (io :clock) "-" (pr-str (%nb-mtime io p)))
+                h (try (%nb-page-in-place io p (io :read-file p) v) (catch e (str "<!DOCTYPE html><meta charset=\"utf-8\"><title>error</title><pre>" (%nb-esc (%nb-error-text e)) "</pre><script>{const v=" (pr-str v) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>")))]
+            (println io "built" p)
+            {:key key :version v :html h})))
+      st)))
+(defn %nb-serve [io target port]
+  (let [st (%nb-refresh io target %nb-empty)]
+    (println io (str "serving " target " at http://127.0.0.1:" port "/"))
+    (io :http-serve port
+      (fn [st req]
+        (let [t (req :target) q (str/index-of t "?") path (if q (subs t 0 q) t)
+              st (%nb-refresh io target st)]
+          [(cond
+             (= path "/version") [200 "text/plain" (st :version)]
+             (or (= path "/") (= path "/index.html")) [200 "text/html; charset=utf-8" (st :html)]
+             :else [404 "text/plain" "not found"])
+           st]))
+      st)))
 
 ;; ───── Command line: lunula --notebook FILE [-o OUT] | --serve [PORT]
 
 (defn %nb-arg [args flag] (let [i (some (fn [i] (and (= (args i) flag) i)) (range (count args)))] (if (and i (< (+ i 1) (count args))) (args (+ i 1)) (if i true nil))))
-(defn %nb-main [args]
+(defn %nb-main [io args]
   (let [target (if (> (count args) 1) (args 1) nil)]
     (cond
       (or (nil? target) (= target "-h") (= target "--help"))
-      (do (println "usage: lunula --notebook FILE.lun [-o OUT.html]\n       lunula --notebook FILE.lun|DIR --serve [PORT]")
-          (if (nil? target) (exit 2) nil))
+      (do (println io "usage: lunula --notebook FILE.lun [-o OUT.html]\n       lunula --notebook FILE.lun|DIR --serve [PORT]")
+          (if (nil? target) (io :exit 2) nil))
       (%nb-arg args "--serve")
-      (let [p (%nb-arg args "--serve")] (%nb-serve target (if (= p true) 7878 (parse-int p))))
+      (let [p (%nb-arg args "--serve")] (%nb-serve io target (if (= p true) 7878 (parse-int p))))
       :else
       (let [o (%nb-arg args "-o")
             out (if (%nb-str? o) o (str (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) target) (subs target 0 (- (count target) 4)) target) ".html"))]
-        (if (nil? (%nb-mtime target)) (raise {:error :io :message (str target ": no such file")}) nil)
-        (write-file out (%nb-page-in-place target (read-file target) nil))
-        (println "wrote" out)))))
+        (if (nil? (%nb-mtime io target)) (raise {:error :io :message (str target ": no such file")}) nil)
+        (io :write-file out (%nb-page-in-place io target (io :read-file target) nil))
+        (println io "wrote" out)))))
 
-(%nb-main %argv)
+(defn main [io] (%nb-main io %argv))

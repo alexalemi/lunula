@@ -38,11 +38,11 @@
   (t/is (= "text/css" (http/mime-type "a/b.CSS")))
   (t/is (= "application/octet-stream" (http/mime-type "a/b"))))
 
-(t/deftest static-files
-  (fs/with-temp-dir [d]
-    (spit (fs/join d "index.html") "<p>home</p>")
-    (spit (fs/join d "a.css") "p{}")
-    (let [h (http/files d)]
+(t/deftest static-files [io]
+  (fs/with-temp-dir io [d]
+    (spit io (fs/join d "index.html") "<p>home</p>")
+    (spit io (fs/join d "a.css") "p{}")
+    (let [h (http/files io d)]
       (t/is (= {:status 200 :headers {"Content-Type" "text/css"} :body "p{}"} (h (http/request "/a.css"))))
       (t/is (= "<p>home</p>" ((h (http/request "/")) :body)))
       (t/is (= 404 ((h (http/request "/nope")) :status)))
@@ -50,48 +50,48 @@
 
 ;; ───── A server in its own process, and the client
 
-(def port (+ 20000 (rand-int 20000)))
+;; {:port n :base "http://127.0.0.1:n"} while the server runs; nil when there is no curl
 (def server (ref nil))
-(defn start-server [run]
-  (let [dir (fs/create-temp-dir)
-        file (fs/join dir "server.lun")]
-    (spit file (str "(import \"std/http\" :as http)\n"
-                    "(http/serve (http/router [[:get \"/\" (fn [req] \"<h1>hi</h1>\")]\n"
-                    "  [:get \"/users/:id\" (fn [req] (http/json {:id ((req :params) :id) :q (req :query)}))]\n"
-                    "  [:post \"/echo\" (fn [req] (str (req :body) \"|\" ((req :headers) \"content-type\")))]\n"
-                    "  [:get \"/go\" (fn [req] (http/redirect \"/\"))]\n"
-                    "  [:get \"/cookie\" (fn [req] {:status 200 :headers {\"Set-Cookie\" \"a=1\" \"content-type\" \"text/x\"} :body \"c\"})]\n"
-                    "  [:get \"/boom\" (fn [req] (raise {:error :x :message \"boom\"}))]]) {:port " port "})\n"))
-    (let [pid (str/trim ((sh ["sh" "-c" (str (%self-exe) " " file " >/dev/null 2>&1 & echo $!")] nil) :out))]
-      (reset! server pid)
-      ((fn again [i]
-        (if (and (< i 100) (not= 0 ((sh ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
-          (do (sleep 30) (again (+ i 1)))
-          nil)) 0)
-      (%protect (run)
-        (finally (sh ["kill" pid] nil) (fs/delete-tree dir))))))
-(if (fs/which "curl") (t/use-fixtures :once start-server) nil)
+(defn start-server [io run]
+  (if (nil? (fs/which io "curl")) (run)
+    (let [port (+ 20000 (rand-int io 20000))
+          dir (fs/create-temp-dir io)
+          file (fs/join dir "server.lun")]
+      (spit io file (str "(import \"std/http\" :as http)\n"
+                         "(defn main [io] (http/serve io (http/router [[:get \"/\" (fn [req] \"<h1>hi</h1>\")]\n"
+                         "  [:get \"/users/:id\" (fn [req] (http/json {:id ((req :params) :id) :q (req :query)}))]\n"
+                         "  [:post \"/echo\" (fn [req] (str (req :body) \"|\" ((req :headers) \"content-type\")))]\n"
+                         "  [:get \"/go\" (fn [req] (http/redirect \"/\"))]\n"
+                         "  [:get \"/cookie\" (fn [req] {:status 200 :headers {\"Set-Cookie\" \"a=1\" \"content-type\" \"text/x\"} :body \"c\"})]\n"
+                         "  [:get \"/boom\" (fn [req] (raise {:error :x :message \"boom\"}))]]) {:port " port "}))\n"))
+      (let [pid (str/trim ((io :sh ["sh" "-c" (str (io :self-exe) " " file " >/dev/null 2>&1 & echo $!")] nil) :out))]
+        ((fn again [i]
+          (if (and (< i 100) (not= 0 ((io :sh ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
+            (do (io :sleep 30) (again (+ i 1)))
+            nil)) 0)
+        (reset! server {:port port :base (str "http://127.0.0.1:" port)})
+        (%protect (run)
+          (finally (io :sh ["kill" pid] nil) (fs/delete-tree io dir) (reset! server nil)))))))
+(t/use-fixtures :once :io start-server)
 
-(def base (str "http://127.0.0.1:" port))
-
-(t/deftest client
-  (if (nil? (fs/which "curl")) (println "no curl: skipped")
-    (do
-      (let [r (http/get (str base "/"))]
+(t/deftest client [io]
+  (if (nil? @server) (println io "no curl: skipped")
+    (let [base (@server :base)]
+      (let [r (http/get io (str base "/"))]
         (t/is (= 200 (r :status)))
         (t/is (= "<h1>hi</h1>" (r :body)))
         (t/is (= "text/html; charset=utf-8" ((r :headers) "content-type"))))
-      (t/is (= {:q {:a "b c"} :id "42"} (%json-parse ((http/get (str base "/users/42") {:query {:a "b c"}}) :body))))
-      (let [e (t/is (raises? :http (http/get (str base "/boom"))))]
+      (t/is (= {:q {:a "b c"} :id "42"} (%json-parse ((http/get io (str base "/users/42") {:query {:a "b c"}}) :body))))
+      (let [e (t/is (raises? :http (http/get io (str base "/boom"))))]
         (t/is (= [500 "boom"] [(e :status) (e :body)])))
-      (t/is (= 404 ((http/get (str base "/nope") {:throw false}) :status)))
-      (t/is (= "x=1|application/x-www-form-urlencoded" ((http/post (str base "/echo") {:body "x=1" :headers {"Content-Type" "application/x-www-form-urlencoded"}}) :body))
+      (t/is (= 404 ((http/get io (str base "/nope") {:throw false}) :status)))
+      (t/is (= "x=1|application/x-www-form-urlencoded" ((http/post io (str base "/echo") {:body "x=1" :headers {"Content-Type" "application/x-www-form-urlencoded"}}) :body))
             "a POST reaches the handler with its body and headers")
-      (t/is (= 405 ((http/post (str base "/") {:body "x" :throw false}) :status)))
-      (let [r (http/get (str base "/go") {:throw false :follow false})]
+      (t/is (= 405 ((http/post io (str base "/") {:body "x" :throw false}) :status)))
+      (let [r (http/get io (str base "/go") {:throw false :follow false})]
         (t/is (= [302 "/"] [(r :status) ((r :headers) "location")]) "a redirect sends its Location"))
-      (let [r (http/get (str base "/cookie"))]
+      (let [r (http/get io (str base "/cookie"))]
         (t/is (= ["a=1" "text/x"] [((r :headers) "set-cookie") ((r :headers) "content-type")]) "response headers reach the client"))
-      (let [r (http/head (str base "/"))]
+      (let [r (http/head io (str base "/"))]
         (t/is (= [200 "" "11"] [(r :status) (r :body) ((r :headers) "content-length")])))
-      (t/is (raises? :http (http/get "http://127.0.0.1:1/" {:timeout 2})) "a refused connection raises"))))
+      (t/is (raises? :http (http/get io "http://127.0.0.1:1/" {:timeout 2})) "a refused connection raises"))))

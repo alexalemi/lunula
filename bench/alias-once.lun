@@ -1,2 +1,2 @@
 (defn chain [v n] ((fn again [i v] (if (< i n) (again (+ i 1) (assoc v (mod (* i 7919) 100000) i)) v)) 0 v))
-(let [v (range 100000) a (%clock) w (chain v 1000000) b (%clock) x (chain (range 100000) 1000000) c (%clock)] (println "aliased once" (- b a) "never" (- c b) (count v)))
+(let [v (range 100000) a (%clock) w (chain v 1000000) b (%clock) x (chain (range 100000) 1000000) c (%clock)] (println io "aliased once" (- b a) "never" (- c b) (count v)))

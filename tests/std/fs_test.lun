@@ -24,9 +24,13 @@
     "." (fs/normalize "a/..")
     "c/d" (fs/relativize "/a/b" "/a/b/c/d")
     "../../c" (fs/relativize "/a/b/x" "/a/c")
-    true (fs/absolute? "/a")
-    (fs/join (fs/cwd) "x") (fs/absolute "x")
-    (str (fs/home) "/x") (fs/expand-home "~/x")))
+    "../x" (fs/relativize "a/b" "a/x")
+    true (fs/absolute? "/a"))
+  (t/is (raises? "both be absolute" (fs/relativize "/a" "b"))))
+
+(t/deftest paths-from-here [io]
+  (t/is (= (fs/join (fs/cwd io) "x") (fs/absolute io "x")))
+  (t/is (= (str (fs/home io) "/x") (fs/expand-home io "~/x"))))
 
 (t/deftest globs
   (t/are [pattern path want] (= want (fs/match? pattern path))
@@ -43,53 +47,58 @@
     "src/**" "src/a/b" true
     "*a*b*" "xxaxxbxx" true))
 
-(t/deftest files-and-dirs
-  (fs/with-temp-dir [d]
-    (t/is (fs/dir? d))
-    (fs/create-dirs (fs/join d "a/b/c"))
-    (t/is (fs/dir? (fs/join d "a/b/c")))
-    (fs/write-lines (fs/join d "a/x.txt") ["one" "two"])
-    (t/is (= ["one" "two"] (fs/read-lines (fs/join d "a/x.txt"))))
-    (t/is (= 8 (fs/size (fs/join d "a/x.txt"))))
-    (t/is (fs/file? (fs/join d "a/x.txt")))
-    (t/is (not (fs/exists? (fs/join d "nope"))))
-    (t/is (number? (fs/mtime (fs/join d "a/x.txt"))))
-    (t/is (raises? :io (fs/size (fs/join d "nope"))))
-    (t/is (= (fs/join d "a/b/x.txt") (fs/copy (fs/join d "a/x.txt") (fs/join d "a/b"))) "copy into a directory")
-    (t/is (raises? :io (fs/copy (fs/join d "a/x.txt") (fs/join d "a/b"))) "copy will not overwrite")
-    (fs/copy (fs/join d "a/x.txt") (fs/join d "a/b") {:replace true})
-    (fs/copy-tree (fs/join d "a") (fs/join d "z"))
+(t/deftest files-and-dirs [io]
+  (fs/with-temp-dir io [d]
+    (t/is (fs/dir? io d))
+    (fs/create-dirs io (fs/join d "a/b/c"))
+    (t/is (fs/dir? io (fs/join d "a/b/c")))
+    (fs/write-lines io (fs/join d "a/x.txt") ["one" "two"])
+    (t/is (= ["one" "two"] (fs/read-lines io (fs/join d "a/x.txt"))))
+    (t/is (= 8 (fs/size io (fs/join d "a/x.txt"))))
+    (t/is (fs/file? io (fs/join d "a/x.txt")))
+    (t/is (not (fs/exists? io (fs/join d "nope"))))
+    (t/is (number? (fs/mtime io (fs/join d "a/x.txt"))))
+    (t/is (raises? :io (fs/size io (fs/join d "nope"))))
+    (t/is (= (fs/join d "a/b/x.txt") (fs/copy io (fs/join d "a/x.txt") (fs/join d "a/b"))) "copy into a directory")
+    (t/is (raises? :io (fs/copy io (fs/join d "a/x.txt") (fs/join d "a/b"))) "copy will not overwrite")
+    (fs/copy io (fs/join d "a/x.txt") (fs/join d "a/b") {:replace true})
+    (fs/copy-tree io (fs/join d "a") (fs/join d "z"))
     (t/is (= ["a" "a/b" "a/b/c" "a/b/x.txt" "a/x.txt" "z" "z/b" "z/b/c" "z/b/x.txt" "z/x.txt"]
-             (map (fn [p] (fs/relativize d p)) (fs/walk d))))
-    (t/is (= [(fs/join d "a/b/x.txt") (fs/join d "a/x.txt")] (fs/glob (fs/join d "a") "**/*.txt")))
-    (t/is (= [(fs/join d "a/b") (fs/join d "a/x.txt")] (fs/list-dir (fs/join d "a"))))
-    (fs/move (fs/join d "z/x.txt") (fs/join d "moved.txt"))
-    (t/is (fs/file? (fs/join d "moved.txt")))
-    (fs/append (fs/join d "moved.txt") "three\n")
-    (t/is (= "one\ntwo\nthree\n" (fs/read-all (fs/join d "moved.txt"))))
-    (fs/delete-tree (fs/join d "z"))
-    (t/is (not (fs/exists? (fs/join d "z"))))
-    (t/is (= true (fs/delete-if-exists (fs/join d "moved.txt"))))
-    (t/is (= false (fs/delete-if-exists (fs/join d "moved.txt"))))
-    (spit (fs/join d ".hidden") "")
-    (t/is (= [] (filter (fn [p] (str/ends-with? p ".hidden")) (fs/walk d))))
-    (t/is (= 1 (count (filter (fn [p] (str/ends-with? p ".hidden")) (fs/walk d {:hidden true})))))))
+             (map (fn [p] (fs/relativize d p)) (fs/walk io d))))
+    (t/is (= [(fs/join d "a/b/x.txt") (fs/join d "a/x.txt")] (fs/glob io (fs/join d "a") "**/*.txt")))
+    (t/is (= [(fs/join d "a/b") (fs/join d "a/x.txt")] (fs/list-dir io (fs/join d "a"))))
+    (fs/move io (fs/join d "z/x.txt") (fs/join d "moved.txt"))
+    (t/is (fs/file? io (fs/join d "moved.txt")))
+    (fs/append io (fs/join d "moved.txt") "three\n")
+    (t/is (= "one\ntwo\nthree\n" (fs/read-all io (fs/join d "moved.txt"))))
+    (fs/delete-tree io (fs/join d "z"))
+    (t/is (not (fs/exists? io (fs/join d "z"))))
+    (t/is (= true (fs/delete-if-exists io (fs/join d "moved.txt"))))
+    (t/is (= false (fs/delete-if-exists io (fs/join d "moved.txt"))))
+    (spit io (fs/join d ".hidden") "")
+    (t/is (= [] (filter (fn [p] (str/ends-with? p ".hidden")) (fs/walk io d))))
+    (t/is (= 1 (count (filter (fn [p] (str/ends-with? p ".hidden")) (fs/walk io d {:hidden true})))))))
 
-(t/deftest temp-files
-  (let [f (fs/create-temp-file {:prefix "lunula-fs-test-" :suffix ".txt"})]
-    (t/is (fs/file? f))
+(t/deftest temp-files [io]
+  (let [f (fs/create-temp-file io {:prefix "lunula-fs-test-" :suffix ".txt"})]
+    (t/is (fs/file? io f))
     (t/is (str/ends-with? f ".txt"))
-    (fs/delete f)
-    (t/is (not (fs/exists? f))))
-  (let [kept (fs/with-temp-dir [d] d)]
-    (t/is (not (fs/exists? kept)) "with-temp-dir deletes its directory")))
+    (fs/delete io f)
+    (t/is (not (fs/exists? io f))))
+  (let [kept (fs/with-temp-dir io [d] d)]
+    (t/is (not (fs/exists? io kept)) "with-temp-dir deletes its directory")))
 
-(t/deftest programs
-  (t/is (= "/bin/sh" (or (fs/which "/bin/sh") "/bin/sh")))
-  (t/is (string? (fs/which "sh")))
-  (t/is (nil? (fs/which "no-such-program-here")))
-  (t/is (fs/executable? (fs/which "sh"))))
+(t/deftest programs [io]
+  (t/is (= "/bin/sh" (or (fs/which io "/bin/sh") "/bin/sh")))
+  (t/is (string? (fs/which io "sh")))
+  (t/is (nil? (fs/which io "no-such-program-here")))
+  (t/is (fs/executable? io (fs/which io "sh"))))
 
-(t/deftest faked-by-a-handler
-  (t/is (= true (handle (fs/dir? "/anything") (stat [p] {:type :dir :size 0 :mtime 0.0 :mode 493}))))
-  (t/is (= ["/d/x" "/d/y"] (handle (fs/list-dir "/d") (list-dir [p] ["y" "x"])))))
+(t/deftest faked-by-answers
+  (t/is (= true (answer (run (fn [io] (fs/dir? io "/anything"))) (fn [op p] {:type :dir :size 0 :mtime 0.0 :mode 493}))))
+  (t/is (= ["/d/x" "/d/y"] (answer (run (fn [io] (fs/list-dir io "/d"))) (fn [op p] ["y" "x"]))))
+  (let [made (ref [])]
+    (answer (run (fn [io] (fs/create-dirs io "/t/a/b")))
+            (fn [op p] (cond (= op :stat) (if (or (= p "/t") (some (fn [m] (= m p)) @made)) {:type :dir} nil)
+                             (= op :mkdir) (do (swap! made conj p) nil))))
+    (t/is (= ["/t/a" "/t/a/b"] @made) "create-dirs makes only the missing directories, outermost first")))

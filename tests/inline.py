@@ -57,9 +57,9 @@ env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'}
 def strip(s):return s.replace('(','[').replace(')',']').replace('nil','').split('\n')
 with tempfile.TemporaryDirectory() as d:
     f=d+'/p.clj';open(f,'w').write(clj+pre+body);w=subprocess.run(['bb',f],capture_output=True,text=True);assert w.returncode==0,w.stderr[:800]
-    f=d+'/p.lun';open(f,'w').write(pre+body)
+    f=d+'/p.lun';open(f,'w').write((pre+body).replace('(println ','(println io '))
     for b in sys.argv[3:] or ['lunula','lunula-asan','lunula -O','lunula-asan -O']:
-        g=subprocess.run([root+'/'+b.split()[0]]+b.split()[1:]+[f],capture_output=True,text=True,env=env);x,y=strip(w.stdout),strip(g.stdout)
+        g=subprocess.run([root+'/'+b.split()[0]]+b.split()[1:]+['-'],stdin=open(f),capture_output=True,text=True,env=env);x,y=strip(w.stdout),strip(g.stdout)
         if x!=y or g.returncode:
             k=0;c=0
             for k,(p,q) in enumerate(zip(x,y)):

@@ -1,9 +1,10 @@
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
 ; freeze turns any value into bytes; thaw turns them back, here or in another process.
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn kind [f] (try (f) (catch {:error k} k)))
 (defn times [f n] ((fn again [i] (if (< i n) (do (f i) (again (+ i 1))) nil)) 0))
-(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (raise {:error :test :message "a test failed: see FAIL above"})))))))))
+(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (test-fail "LEAK" d# (quote ~expr)) (raise {:error :test :message "a test failed: see FAIL above"})))))))))
 (defn rt [x] (thaw (freeze x)))
 (defn same [x] (let [y (rt x)] (and (= x y) (= (pr-str x) (pr-str y)))))
 (defop yield [x]) (defop flip [])
@@ -37,4 +38,4 @@
 ; nothing is left behind
 (noleak (rt [1 {:a [2 "x"]} #{3}])) (noleak ((rt (let [n [1]] (fn [x] (conj n x)))) 2)) (noleak (drain (rt paused))) (noleak (kind (fn [] (thaw "LNF1garbagegarbage"))))
 (noleak (rt (world)))
-(if (= fails 0) (println "freeze: ok") (raise (str fails " failures")))
+(defn main [io] (println io "freeze: ok"))

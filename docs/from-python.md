@@ -315,13 +315,15 @@ character is a one-character string.
 (map identity "ab")             ;; => ["a" "b"]
 ```
 
-Printing: `println` prints its arguments separated by spaces with a newline, like
+Printing goes through `io`, the function the host hands your `main` (see Files, below):
+`(println io x y)` prints its arguments separated by spaces with a newline, like
 `print`. `prn` prints readable forms, with quotes, like `print(repr(x))`. `printf` is
-`print(fmt % args, end="")`. `pprint` pretty-prints data.
+`print(fmt % args, end="")`. `pprint` pretty-prints data. `output-of` calls a function
+with an io that keeps what it writes, and gives that as a string.
 
 ```lunula
-(with-out-str (println "total:" 3 [1 "a"]))   ;; => "total: 3 [1 \"a\"]\n"
-(with-out-str (prn "a" 1))                    ;; => "\"a\" 1\n"
+(output-of (fn [io] (println io "total:" 3 [1 "a"])))   ;; => "total: 3 [1 \"a\"]\n"
+(output-of (fn [io] (prn io "a" 1)))                    ;; => "\"a\" 1\n"
 ```
 
 ## Numbers
@@ -417,11 +419,11 @@ backtracking search, where `k` is called once per choice (tour §10).
 stops it. That is a context manager's `__exit__`.
 
 ```lunula
-(defn with-resource [name f]
+(defn with-resource [io name f]
   (handle (f name)
-    (finally (println "closed" name))))
-(with-out-str (with-resource "db" (fn [r] (println "using" r))))   ;; => "using db\nclosed db\n"
-(with-out-str (try (with-resource "db" (fn [r] (raise :oops))) (catch e nil)))  ;; => "closed db\n"
+    (finally (println io "closed" name))))
+(output-of (fn [io] (with-resource io "db" (fn [r] (println io "using" r)))))   ;; => "using db\nclosed db\n"
+(output-of (fn [io] (try (with-resource io "db" (fn [r] (raise :oops))) (catch e nil))))  ;; => "closed db\n"
 ```
 
 Files are read and written whole (`slurp`, `spit`), so there is no file handle to close.
@@ -473,7 +475,7 @@ built into the binary and imports the same way, for example
 `(import "std/json" :as json)`.
 
 ```lunula
-(spit "geometry.lun" "(def pi 3.14159) (defn circle-area [r] (* pi r r))")
+(spit io "geometry.lun" "(def pi 3.14159) (defn circle-area [r] (* pi r r))")
 (import "geometry.lun" :as geo)
 (geo/circle-area 1)                ;; => 3.14159
 ```
@@ -481,41 +483,49 @@ built into the binary and imports the same way, for example
 
 ## Files, processes and the environment
 
+A program reaches the outside only through **`io`**, a function the host hands to
+`(defn main [io] ...)` (like `if __name__ == "__main__": main()`, but main gets the
+world as an argument). Code that does I/O takes `io` as a parameter. At the REPL,
+`lunula -e` and `lunula -` (code on stdin), `io` is in scope.
+
 | Python | Lunula |
 |---|---|
-| `open(p).read()` | `(slurp p)` |
-| `open(p, "w").write(s)`, mode `"a"` | `(spit p s)`, `(spit p s :append true)` |
-| `os.environ.get("HOME")` | `(getenv "HOME")`, `nil` if unset |
-| `subprocess.run(["ls", "-l"], capture_output=True, text=True)` | `(sh ["ls" "-l"] nil)` → `{:exit 0 :out "..." :err ""}` |
-| `subprocess.run(..., input=s, cwd=d, env=e)` | `(sh argv {:in s :dir d :env {"K" "v"}})` |
-| `os.listdir`, `os.mkdir`, `os.remove`, `os.rename`, `os.getcwd` | `list-dir`, `mkdir`, `rm`, `rename`, `cwd` |
-| `os.stat(p)`, `os.path.exists(p)` | `(stat p)` → `{:type :size ...}`, or `nil` |
-| `time.time()`, `time.sleep(s)` | `(now)` in milliseconds, `(sleep s)` |
-| `sys.stdin.read()`, `input()` | `(read-stdin)`, `(read-line)` |
-| `sys.exit(2)` | `(exit 2)` |
+| `print(x)` | `(println io x)` |
+| `open(p).read()` | `(slurp io p)` |
+| `open(p, "w").write(s)`, mode `"a"` | `(spit io p s)`, `(spit io p s :append true)` |
+| `os.environ.get("HOME")` | `(io :getenv "HOME")`, `nil` if unset |
+| `subprocess.run(["ls", "-l"], capture_output=True, text=True)` | `(io :sh ["ls" "-l"] nil)` → `{:exit 0 :out "..." :err ""}` |
+| `subprocess.run(..., input=s, cwd=d, env=e)` | `(io :sh argv {:in s :dir d :env {"K" "v"}})` |
+| `os.listdir`, `os.mkdir`, `os.remove`, `os.rename`, `os.getcwd` | `(io :list-dir p)`, `:mkdir`, `:rm`, `:rename`, `:cwd` |
+| `os.stat(p)`, `os.path.exists(p)` | `(io :stat p)` → `{:type :size ...}`, or `nil` |
+| `time.time()`, `time.sleep(s)` | `(io :now)` in milliseconds, `(io :sleep s)` |
+| `sys.stdin.read()`, `input()` | `(io :read-stdin)`, `(io :read-line)` |
+| `sys.exit(2)` | `(io :exit 2)` |
+| `random.random()`, `random.randint` | `(rand io)`, `(rand-int io n)` |
 | `json.loads`, `json.dumps` | `std/json`: `(import "std/json" :as json)` |
-| `sys.argv` | none: this build gives a script no way to read its arguments (`std/cli` parses an argument vector you already have) |
+| `sys.argv[1:]` | `(io :args)` |
 
 <!-- check
-(spit "notes.txt" "a\n") (spit "notes.txt" "b\n" :append true) (slurp "notes.txt") ;; => "a\nb\n"
-(getenv "LUNULA_SURELY_UNSET")           ;; => nil
-(sh ["echo" "hi"] nil)                   ;; => {:exit 0 :out "hi\n" :err ""}
-(sh ["sh" "-c" "cat; pwd; echo $K"] {:in "x\n" :dir "/" :env {"K" "v"}}) ;; => {:exit 0 :out "x\n/\nv\n" :err ""}
-(mkdir "sub") (spit "sub/f" "xy") [(list-dir "sub") ((stat "sub/f") :size) (stat "nope")] ;; => [["f"] 2 nil]
-(rename "sub/f" "sub/g") (rm "sub/g") (list-dir "sub") ;; => []
-(string? (cwd))                          ;; => true
-(int? (now))                             ;; => true
+(spit io "notes.txt" "a\n") (spit io "notes.txt" "b\n" :append true) (slurp io "notes.txt") ;; => "a\nb\n"
+(io :getenv "LUNULA_SURELY_UNSET")           ;; => nil
+(io :sh ["echo" "hi"] nil)                   ;; => {:exit 0 :out "hi\n" :err ""}
+(io :sh ["sh" "-c" "cat; pwd; echo $K"] {:in "x\n" :dir "/" :env {"K" "v"}}) ;; => {:exit 0 :out "x\n/\nv\n" :err ""}
+(io :mkdir "sub") (spit io "sub/f" "xy") [(io :list-dir "sub") ((io :stat "sub/f") :size) (io :stat "nope")] ;; => [["f"] 2 nil]
+(io :rename "sub/f" "sub/g") (io :rm "sub/g") (io :list-dir "sub") ;; => []
+(string? (io :cwd))                          ;; => true
+(int? (io :now))                             ;; => true
 (import "std/json" :as json)
 (json/encode {:a [1 2]})                 ;; => "{\"a\":[1,2]}"
 -->
 
-These are **operations the host answers**, so a handler can intercept them. That makes
-mocking easy, with no monkeypatching:
+Because io is an argument, a test hands code another one, with no monkeypatching.
+`(run f)` calls `(f q)` with a question function of its own; `answer` answers every
+question:
 
 ```lunula
-(defn word-count [path] (count (str/split (str/trim (slurp path)) " ")))
-(handle (word-count "/any/file.txt")
-  (read-file [p] "three little words"))   ;; => 3
+(defn word-count [io path] (count (str/split (str/trim (slurp io path)) " ")))
+(answer (run (fn [io] (word-count io "/any/file.txt")))
+  (fn [what p] "three little words"))   ;; => 3
 ```
 
 An application that embeds Lunula answers them itself, and so decides what scripts may

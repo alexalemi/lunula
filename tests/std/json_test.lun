@@ -67,11 +67,11 @@
     (t/is (= 200 (count (json/parse (json/write (zipmap (map str (range 200)) (range 200))))))
           "an object with many keys")))
 
-(t/deftest files
-  (let [p (str (or (getenv "TMPDIR") "/tmp") "/lunula-json-test-" (int (* 1e9 (random))) ".json")]
-    (json/write-file p {:a 1})
-    (t/is (= {:a 1} (json/read-file p {:keywordize true})))
-    (rm p)))
+(t/deftest files [io]
+  (let [p (str (or (io :getenv "TMPDIR") "/tmp") "/lunula-json-test-" (rand-int io 1000000000) ".json")]
+    (json/write-file io p {:a 1})
+    (t/is (= {:a 1} (json/read-file io p {:keywordize true})))
+    (io :rm p)))
 
 (t/deftest edge-cases
   (t/is (raises? :json (json/parse (str (str/join (repeat 100000 "[")) (str/join (repeat 100000 "]"))))) "too deep raises, not crashes")

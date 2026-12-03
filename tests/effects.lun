@@ -1,9 +1,10 @@
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
 ; Frames, ops, errors and the rest. `noleak` reruns an expression and checks that no objects are left behind.
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (def fails (+ fails 1))))))
-(defmacro copies [want expr] `(let [c0# (%copies) r# ~expr n# (- (%copies) c0#)] (if (= n# ~want) nil (do (println "FAIL copies" (quote ~expr) "got" n# "want" ~want) (def fails (+ fails 1))))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (def fails (+ fails 1))))))
+(defmacro copies [want expr] `(let [c0# (%copies) r# ~expr n# (- (%copies) c0#)] (if (= n# ~want) nil (do (test-fail "FAIL copies" (quote ~expr) "got" n# "want" ~want) (def fails (+ fails 1))))))
 (defn times [f n] ((fn again [i] (if (< i n) (do (f i) (again (+ i 1))) nil)) 0))
-(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 50) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (def fails (+ fails 1))))))))))
+(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 50) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (test-fail "LEAK" d# (quote ~expr)) (def fails (+ fails 1))))))))))
 (defop ask []) (defop tell [x]) (defop flip []) (defop yield [x]) (defop stop [v])
 (defn kind [f] (try (f) (catch {:error k} k)))
 ; raise, catch, finally
@@ -79,9 +80,7 @@
 (is (try (handle (%protect (raise :x) (finally (tell 1))) (tell [x] k (k 2))) (catch e [:e e])) [:e :x])
 (is (handle (handle (%protect (stop 1) (finally (tell 1))) (stop [v] k [:stopped v])) (tell [x] k (k 2))) [:stopped 1])
 ; io is ops
-(is (handle (read-file "nowhere") (read-file [p] (str "<" p ">"))) "<nowhere>") (is (handle (now) (now [] 7)) 7) (is (kind (fn [] (read-file "/nonexistent"))) :io)
-; macros have no host
-(defmacro quiet [] (try (println "compile time") (catch {:error k} k))) (is (quiet) :unhandled)
+(is (answer (run (fn [io] (slurp io "nowhere"))) (fn [what p] (str "<" p ">"))) "<nowhere>")
 ; patterns
 (is (map (fn [x] (match x 1 :one "s" :str nil :nil [] :empty [a] [a] [a & r] {:r r} {:k {:j j}} j 'q :quoted :kw :key _ :other)) [1 "s" nil [] [1] [1 2 3] {:k {:j 4}} 'q :kw {:z 1}]) [:one :str :nil :empty [1] {:r [2 3]} 4 :quoted :key :other])
 (is (let [{:a [x y] :b {:c z}} {:a [1 2] :b {:c 3}}] [x y z]) [1 2 3])
@@ -116,7 +115,7 @@
 (bad (concat [(big 1)] 5)) (bad (concat nil [(big 1)] 5)) (bad (+ 1.0e300 (str 1))) (bad (apply + [1.0e-300 1.0e-300 "x"])) (bad (apply < [1 (big 1)])) (bad (min 1.0e-300 (big 1))) (bad (max 1 2 (big 1)))
 (bad (apply max [(big 1) 1])) (bad (subs (str 12) 5)) (bad (split (str 1) (big 1))) (bad (slice (big 1) 9)) (bad (keys (big 1))) (bad (apply big (big 1))) (bad (apply big 5)) (bad (5 (big 1))) (bad ((big 1) (big 2))) (bad ({:a (big 1)} big)) (bad ((fn [a & r] a)))
 (bad (update (big 1) 9 (fn [x] x))) (bad (update (str 1) 0 (fn [x] x))) (bad (update {} [big] inc)) (bad (- (big 1))) (bad (* (big 1) (big 2))) (bad (< (big 1) (big 2))) (bad (if (< (big 1) 1) 1 2)) (bad (raise (big 1))) (bad (owned (let [v (big 1)] [v v])))
-(bad (let [v (big 1)] [(owned v) v])) (bad (big)) (bad (apply apply [big [1 2]])) (bad (name (str 1))) (bad (ord (big 1))) (bad (bit-and (big 1) 1)) (bad (sqrt (big 1))) (bad (/ 1 (big 1))) (bad (compare big big)) (bad (hash [big])) (bad (ask)) (bad (tell (big 1) (big 2))) (bad (read-file (str "/no" "ne")))
+(bad (let [v (big 1)] [(owned v) v])) (bad (big)) (bad (apply apply [big [1 2]])) (bad (name (str 1))) (bad (ord (big 1))) (bad (bit-and (big 1) 1)) (bad (sqrt (big 1))) (bad (/ 1 (big 1))) (bad (compare big big)) (bad (hash [big])) (bad (ask)) (bad (tell (big 1) (big 2)))
 (defop %flipop [])
 ; errors are an effect too: handle takes raise and finally clauses, and try is a macro for that
 (is (handle (raise :x) (raise [e] [:e e])) [:e :x]) (is (handle (nth [] 1) (raise [{:error k}] k)) :range)
@@ -135,4 +134,4 @@
 (is (handle (handle (%protect (ask) (finally (tell 0))) (tell [x] k (handle (k 0) (ask [] 1)))) (ask [] k 6)) 6)
 (def gone-k (handle (handle (%protect (ask) (finally (tell 0))) (tell [x] k k)) (ask [] k 6)))
 (is (try (gone-k 0) (catch e (e :error))) :gone)
-(if (= fails 0) (println "effects: ok") (raise (str fails " failures")))
+(defn main [io] (if (= (kind (fn [] (slurp io "/nonexistent"))) :io) nil (raise "slurp of a missing file")) (println io "effects: ok"))

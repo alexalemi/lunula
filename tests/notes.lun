@@ -1,6 +1,7 @@
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
 ; The examples from the design notes, as written there.
 (def fails 0)
-(defmacro is [expr want] `(let [g# (pr-str ~expr) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (def fails (+ fails 1))))))
+(defmacro is [expr want] `(let [g# (pr-str ~expr) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (def fails (+ fails 1))))))
 (is (let [heaps [3 4 5]
           heaps (update heaps 1 - 2)
           heaps (update heaps 0 - 3)]
@@ -15,11 +16,8 @@
     (update heaps i - n)))
 (is (handle (turn :ann [3 4 5])
   (pick [player heaps] [1 2])) [3 2 5])
-(defn greet [] (println "hello") :done)
-(is (let [lines (ref [])]
-  (handle (greet)
-    (write [text] (swap! lines conj text)))
-  @lines) ["hello\n"])
+(defn greet [io] (println io "hello") :done)
+(is (output-of greet) "hello\n")
 (defn take-stones [heaps [i n]]
   (if (<= 1 n (heaps i))
     (update heaps i - n)
@@ -40,4 +38,4 @@
 (is (unless true (raise :boom)) nil)
 (is (map #(* % %) [1 2 3]) [1 4 9])
 (is (match [1 {:a 2}] [x {:a 3}] :no [x {:a y}] (+ x y)) 3)
-(if (= fails 0) (println "notes: ok") (raise (str fails " failures")))
+(defn main [io] (println io "notes: ok"))

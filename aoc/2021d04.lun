@@ -2,4 +2,5 @@
 (def board [[14 12 2 23 17][5 18 19 24 21][22 8 4 6 7][16 1 20 3 10][25 15 9 11 13]])
 (defn wins? [marked board] (or (some (fn [row] (every? marked row)) board) (some (fn [c] (every? marked (map (fn [row] (nth row c)) board))) (range 5))))
 (defn play [board] ((fn again [i] (let [drawn (take i draws) marked (set drawn)] (if (wins? marked board) (* (last drawn) (sum (for [row board n row :when (not (marked n))] n))) (again (+ i 1))))) 0))
-(println "score" (play board))
+(defn main [io]
+  (println io "score" (play board)))

@@ -144,6 +144,31 @@ Approved by the user (2026-12-03), to be built in this order, each step a green 
 5. **The host is a run.** `main` (a file's top level) gets one question, `io`: `(io :print "hi")`, `(io :read path)`.
    Only code holding io can print or touch files; a function's arguments show what it can do; anything without a
    question is pure. The host is `((run main) exit answer-io report)`.
+   **Done as:** `io` is one native function, `(io :write s)`, `(io :read-file p)`, keyed by its first argument; the
+   ops are the old host table (write, write-err, read-file, write-file, append-file, now, exit, getenv, env, cwd, stat,
+   lstat, list-dir, mkdir, rm, rename, read-line, read-stdin, sleep, tty?, self-exe, random, sh) plus args (what
+   follows the script), clock, http-serve and chdir; none is a global any more. A file is its definitions; then the
+   host calls `(main io)` if it defines main (also in a `-c` binary). The REPL, `-e`, `-` (code on stdin), `--nrepl` and
+   `ln_eval` are the host typing: `io` is in scope there, compiled as a constant (`cur_io`), and `(%eval-io form io2)`
+   evaluates with another (the notebook gives each cell an io that also keeps the files it reads). So "the host is a
+   run" is the model, not the mechanism: the host answers io natively, as a function, and a run can stand in for it
+   (`(answer (run f) fake)`, `output-of`). Rulings:
+   - Prelude printing takes io first: `(println io x)`, print, pr, prn, printf, pprint, eprintln; `(slurp io p)`,
+     `(spit io p x)`; rand, rand-int, rand-nth and shuffle take io; the `time` and `dbg` macros take io.
+   - `with-out-str` is gone: `(output-of f)` runs `(f io)` with an io that keeps `:write`, and gives the string;
+     `(output-of io f)` passes other questions on to io. Both answer in place.
+   - `answer`, `with-state`, `yields`, `all-results` moved into the prelude (lib/kernel is gone).
+   - `:http-serve port handler state`: the handler is `(fn [state request] [[status type body] state'])`, so a
+     server keeps its state without a ref (the notebook's live mode does).
+   - `test` (the judge's form) keeps its log; `(test-summary io)` prints it.
+   - Test suites print in `(defn main [io] ...)`; failures raise. The fuzzers run their programs on stdin (`lunula -`),
+     where io is in scope.
+   - ln_defop answers `(io :name ...)`; `ln_io()` gives the host's io for `ln_call(main, &io)`.
+   - Found on the way: compiled code (`-c`) refers to symbols by intern order, so boot must intern the same names in
+     every build (http-serve and chdir are interned in the AOT runtime too, with no answer). Nothing checked it: a
+     mismatch silently turned `{:a 4}` into `{:init 4}`.
+   - Left for later: `%clock` (benchmarks), `gensym` and `import` still reach outside without asking; bench/*.lun print
+     at top level (run them with `lunula - < bench/x.lun`).
 6. **Removed:** user `defop`/`handle` (internal as `%`), refs and the world, `alone`, purity checks, `finally`. Also
    going, as they were built on user handlers: `+` asking `arith`, `branch`, unknown values; host ops in lunula.h become
    io questions; `with-out-str`, `--test`, `--judge` and std functions are redone over io.

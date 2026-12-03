@@ -22,7 +22,7 @@ want '<div class="cell hide-result">'
 if grep -qF 'a single-; comment' "$f"; then echo "notebook: a single-; comment was shown"; bad=1; fi
 if [ -f web/lunula.js ]; then want 'id="engine"'; fi
 # percent cells
-printf ';; # P\n;; %%%%\n(def a 1)\n; kept\n(+ a 1)\n;; %%%% two\n(println "hi")\n[a]\n' > "$d/p.lun"
+printf ';; # P\n;; %%%%\n(def a 1)\n; kept\n(+ a 1)\n;; %%%% two\n(println io "hi")\n[a]\n' > "$d/p.lun"
 ./lunula --notebook "$d/p.lun" -o "$d/p.html" >/dev/null; f="$d/p.html"
 want '; kept'
 want '<span class="v">2</span>'
@@ -44,16 +44,16 @@ want '<span class="hf">defn</span> <span class="hd">sq</span>'
 want '<span class="hc">; c</span>'
 if grep -qF 'FAIL (sq 3)' "$f"; then echo "notebook: a test printed FAIL into the page"; bad=1; fi
 # a lone ; at the end hides the value, not what was printed
-printf ';; # Q\n(do (println "hi") 5) ;\n(+ 3 4) ; note;\n' > "$d/q.lun"
+printf ';; # Q\n(do (println io "hi") 5) ;\n(+ 3 4) ; note;\n' > "$d/q.lun"
 ./lunula --notebook "$d/q.lun" -o "$d/q.html" >/dev/null; f="$d/q.html"
 want '<output aria-live="polite"><span class="p">hi</span>
 </output>'
 want '<span class="v">7</span>'
 # relative paths are next to the notebook, built from anywhere; the files read go into the page for re-runs
-mkdir -p "$d/rel/sub"; printf 'hello' > "$d/rel/sub/data.txt"; printf ';; # R\n(slurp "sub/data.txt")\n' > "$d/rel/r.lun"
+mkdir -p "$d/rel/sub"; printf 'hello' > "$d/rel/sub/data.txt"; printf ';; # R\n(slurp io "sub/data.txt")\n' > "$d/rel/r.lun"
 (cd / && "$OLDPWD/lunula" --notebook "$d/rel/r.lun" -o "$d/r.html" >/dev/null); f="$d/r.html"
 want '<span class="v">&quot;hello&quot;</span>'
-if [ -f web/lunula.js ]; then want '(write-file &quot;sub/data.txt&quot; &quot;hello&quot;)'; want '(mkdir &quot;sub&quot;)'; fi
+if [ -f web/lunula.js ]; then want '(io :write-file &quot;sub/data.txt&quot; &quot;hello&quot;)'; want '(io :mkdir &quot;sub&quot;)'; fi
 # live: a directory, switching to the file saved last
 mkdir "$d/nb"; cp "$d/p.lun" "$d/nb/"
 port=$((20000 + $$ % 20000))

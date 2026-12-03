@@ -1,7 +1,7 @@
 #!/bin/sh
 # Check the code in the guides for programmers coming from other languages (docs/from-*.md).
 #
-# Every fenced ```lunula block runs as its own program, in a fresh process and a fresh
+# Every fenced ```lunula block runs as its own program (on stdin, as at the REPL: io is in scope), in a fresh process and a fresh
 # temporary directory. So does every hidden block written as an HTML comment that starts
 # with `<!-- check` (used to back the idiom tables). Inside a block:
 #
@@ -32,12 +32,12 @@ PRELUDE = r'''(defn %guide-show [x] (pr-str x))
 (defn %guide-is [id want got]
   (let [g (%guide-show got)]
     (if (or (= g (%guide-want want)) (= g want)) nil
-      (println (str "GUIDE-FAIL " id ": got " g " want " want)))))
+      (println io (str "GUIDE-FAIL " id ": got " g " want " want)))))
 (defn %guide-raises [id want r]
   (let [got (if (= (r 0) :ok) (str "no error, value " (%guide-show (r 1)))
               (let [e (r 1)] (if (and (map? e) (contains? e :error)) (%guide-show (e :error)) (%guide-show e))))]
     (if (or (= got want) (= got (%guide-want want))) nil
-      (println (str "GUIDE-FAIL " id ": raised " got " want " want)))))
+      (println io (str "GUIDE-FAIL " id ": raised " got " want " want)))))
 '''
 EPILOGUE = '\n'
 
@@ -128,7 +128,7 @@ for path in sys.argv[1:]:
             f = os.path.join(d, 'block.lun')
             open(f, 'w', encoding='utf-8').write(prog)
             try:
-                r = subprocess.run([LUNULA, f], cwd=d, capture_output=True, text=True, timeout=60)
+                r = subprocess.run([LUNULA, "-"], stdin=open(f), cwd=d, capture_output=True, text=True, timeout=60)
                 out, code = r.stdout + r.stderr, r.returncode
             except subprocess.TimeoutExpired:
                 out, code = 'timed out after 60 s', -1

@@ -16,31 +16,31 @@
 (t/use-fixtures :each (fn [run] (swap! counter inc) (run)))
 (t/deftest fixtures-run (t/is (> @counter 0)))
 
-(defn run-tests-in [files & args]
-  (fs/with-temp-dir [d]
-    (doseq [[name text] files] (fs/create-dirs (fs/parent (fs/join d name))) (spit (fs/join d name) text))
-    (let [r (sh (into [(%self-exe) "--test"] (concat args [d])) {:dir d})]
+(defn run-tests-in [io files & args]
+  (fs/with-temp-dir io [d]
+    (doseq [[name text] files] (fs/create-dirs io (fs/parent (fs/join d name))) (spit io (fs/join d name) text))
+    (let [r (io :sh (into [(io :self-exe) "--test"] (concat args [d])) {:dir d})]
       (assoc r :out (str/replace (r :out) d "DIR")))))
 
 (def passing "(import \"std/test\" :as t)\n(t/deftest ok (t/is (= 2 (+ 1 1))))\n(test (+ 1 1) 2)\n")
 (def failing (str "(import \"std/test\" :as t)\n"
-                  "(t/deftest adds\n"
+                  "(t/deftest adds [io]\n"
                   "  (t/is (= 1 1))\n"
-                  "  (println \"noise\")\n"
+                  "  (println io \"noise\")\n"
                   "  (t/is (= {:a 1} {:a 2})))\n"
                   "(t/deftest other (t/is (= 1 1)))\n"
                   "(test (+ 1 1) 3)\n"))
 
-(t/deftest runner-passes
-  (let [r (run-tests-in {"a_test.lun" passing "helper.lun" "(raise :never-run)" "sub/test_b.lun" passing})]
+(t/deftest runner-passes [io]
+  (let [r (run-tests-in io {"a_test.lun" passing "helper.lun" "(raise :never-run)" "sub/test_b.lun" passing})]
     (t/is (= 0 (r :exit)))
     (t/is (str/includes? (r :out) " PASS  DIR/a_test.lun  (2 tests,"))
     (t/is (str/includes? (r :out) " PASS  DIR/sub/test_b.lun"))
     (t/is (not (str/includes? (r :out) "helper")))
     (t/is (str/includes? (r :out) "Tests:      4 passed, 4 total"))))
 
-(t/deftest runner-fails
-  (let [r (run-tests-in {"x-test.lun" failing})]
+(t/deftest runner-fails [io]
+  (let [r (run-tests-in io {"x-test.lun" failing})]
     (t/is (= 1 (r :exit)))
     (t/is (str/includes? (r :out) " FAIL  DIR/x-test.lun  (3 tests, 2 failed,"))
     (t/is (str/includes? (r :out) "✗ adds\n    DIR/x-test.lun:5\n    (t/is (= {:a 1} {:a 2}))\n      expected: {:a 1}\n        actual: {:a 2}\n          at [:a]: expected 1, actual 2"))
@@ -48,27 +48,27 @@
     (t/is (str/includes? (r :out) "    | noise") "a failing test shows what it printed")
     (t/is (str/includes? (r :out) "Tests:      2 failed, 1 passed, 3 total"))))
 
-(t/deftest runner-filters
-  (let [r (run-tests-in {"x_test.lun" failing} "--filter" "other" "-v")]
+(t/deftest runner-filters [io]
+  (let [r (run-tests-in io {"x_test.lun" failing} "--filter" "other" "-v")]
     (t/is (str/includes? (r :out) "✓ other"))
     (t/is (not (str/includes? (r :out) "✗ adds")))))
 
-(t/deftest runner-quiet
-  (let [r (run-tests-in {"a_test.lun" passing "x_test.lun" failing} "-q")]
+(t/deftest runner-quiet [io]
+  (let [r (run-tests-in io {"a_test.lun" passing "x_test.lun" failing} "-q")]
     (t/is (not (str/includes? (r :out) "PASS")))
     (t/is (str/includes? (r :out) "FAIL"))
     (t/is (str/includes? (r :out) "Files:      1 failed, 1 passed, 2 total"))))
 
-(t/deftest runner-broken-files
-  (let [r (run-tests-in {"a_test.lun" "(def x 1)\n(+ x :oops)\n" "b_test.lun" "(exit 3)" "c_test.lun" "(def"})]
+(t/deftest runner-broken-files [io]
+  (let [r (run-tests-in io {"a_test.lun" "(def x 1)\n(+ x :oops)\n" "b_test.lun" "(import \"std/test\" :as t)\n(t/deftest quits [io] (io :exit 3))" "c_test.lun" "(def"})]
     (t/is (= 1 (r :exit)))
     (t/is (str/includes? (r :out) "✗ the file stopped with an error\n    DIR/a_test.lun:2\n"))
     (t/is (str/includes? (r :out) "the test process ended (exit 3) before it reported"))
     (t/is (str/includes? (r :out) "DIR/c_test.lun"))
     (t/is (str/includes? (r :out) "Tests:      3 failed, 0 passed, 3 total"))))
 
-(t/deftest runner-top-level-and-imports
-  (let [r (run-tests-in {"lib/helper.lun" "(defn twice [x] (* 2 x))\n"
+(t/deftest runner-top-level-and-imports [io]
+  (let [r (run-tests-in io {"lib/helper.lun" "(defn twice [x] (* 2 x))\n"
                          "lib/h_test.lun" (str "(import \"std/test\" :as t)\n(import \"helper.lun\" :as h)\n"
                                                "(t/deftest uses-helper (t/is (= 4 (h/twice 2))))\n"
                                                "(t/is (= 5 (h/twice 2)))\n")})]
@@ -76,10 +76,31 @@
     (t/is (str/includes? (r :out) "✗ (top level)\n    DIR/lib/h_test.lun:4\n") "an assertion outside any deftest, with its line")
     (t/is (str/includes? (r :out) "Tests:      1 failed, 1 passed, 2 total") "imports are relative to the test file")))
 
+(t/deftest runner-io-in-tests [io]
+  (let [r (run-tests-in io {"io_test.lun" (str "(import \"std/test\" :as t)\n"
+                                              "(t/use-fixtures :each (fn [run] (run)) :io (fn [io run] (println io \"set up\") (run)))\n"
+                                              "(t/deftest reads [io] (t/is (raises? :io (slurp io \"/no/such/file\"))) (eprintln io \"to stderr\") (t/is false))\n")})]
+    (t/is (str/includes? (r :out) "✗ reads\n    DIR/io_test.lun:3\n    (t/is false)"))
+    (t/is (str/includes? (r :out) "Tests:      1 failed, 0 passed, 1 total") "an error io raises is caught inside the test")
+    (t/is (str/includes? (r :out) "    | set up") "an :io fixture writes through the test's io, which keeps it")
+    (t/is (str/includes? (r :out) "stderr:\n    | to stderr") "what is not :write goes to the real io")))
+
+(t/deftest run-tests-from-main [io]
+  (fs/with-temp-dir io [d]
+    (spit io (fs/join d "m.lun") (str "(import \"std/test\" :as t)\n(t/deftest ok [io] (println io \"hi\") (t/is (= 1 1)))\n"
+                                      "(defn main [io] (println io (t/run-tests io)))\n"))
+    (let [r (io :sh [(io :self-exe) (fs/join d "m.lun")] nil)]
+      (t/is (= 0 (r :exit)))
+      (t/is (str/includes? (r :out) "✓ ok"))
+      (t/is (str/includes? (r :out) ":pass 1") "run-tests answers the counts"))))
+
+(t/deftest io-errors-inside-a-test [io]
+  (t/is (raises? :io (slurp io "/no/such/file")) "the runner's io raises inside the test, where try sees it"))
+
 (t/deftest deftest-names
   (t/is (raises? "already defined" (eval '(t/deftest split (t/is true)))) "a test may not replace a core function"))
 
-(t/deftest runner-usage
-  (t/is (= 2 ((sh [(%self-exe) "--test" "--bogus"] nil) :exit)))
-  (t/is (str/includes? ((sh [(%self-exe) "--test" "--help"] nil) :out) "usage: lunula --test"))
-  (t/is (= 1 ((run-tests-in {"readme.txt" "x"}) :exit)) "no test files is a failure"))
+(t/deftest runner-usage [io]
+  (t/is (= 2 ((io :sh [(io :self-exe) "--test" "--bogus"] nil) :exit)))
+  (t/is (str/includes? ((io :sh [(io :self-exe) "--test" "--help"] nil) :out) "usage: lunula --test"))
+  (t/is (= 1 ((run-tests-in io {"readme.txt" "x"}) :exit)) "no test files is a failure"))

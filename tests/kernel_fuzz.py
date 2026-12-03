@@ -30,16 +30,16 @@ def expr(d, env):
         return f"(if (< {expr(d-1, env)} 3) (raise {R.randint(0, 9)}) {expr(d-1, env)})"
     if t == 'answer':
         q, x = fresh('q'), fresh('x')
-        return f"(kn/answer (run (fn [{q}] {expr(d-1, env + [('q', q)])})) (fn [{x}] (+ {x} {expr(d-2, env + [('v', x)])})))"
+        return f"(answer (run (fn [{q}] {expr(d-1, env + [('q', q)])})) (fn [{x}] (+ {x} {expr(d-2, env + [('v', x)])})))"
     if t == 'state':
         s = fresh('st')
-        return f"(first (kn/with-state {R.randint(0, 5)} (fn [{s}] {expr(d-1, env + [('st', s)])})))"
+        return f"(first (with-state {R.randint(0, 5)} (fn [{s}] {expr(d-1, env + [('st', s)])})))"
     if t == 'yields':
         y = fresh('y')
-        return f"(reduce + 0 (kn/yields (fn [{y}] {expr(d-1, env + [('y', y)])})))"
+        return f"(reduce + 0 (yields (fn [{y}] {expr(d-1, env + [('y', y)])})))"
     if t == 'search':
         c = fresh('c')
-        return f"(count (kn/all-results (fn [{c}] {expr(d-1, env + [('c', c)])})))"
+        return f"(count (all-results (fn [{c}] {expr(d-1, env + [('c', c)])})))"
     if t == 'let':
         v = fresh('v')
         return f"(let [{v} {expr(d-1, env)}] {expr(d-1, env + [('v', v)])})"
@@ -61,9 +61,8 @@ def ask(d, env):
         return f"({n} [{expr(d-1, env)} {expr(d-1, env)}])" if r < 0.25 else f"({n} [{expr(d-1, env)}])" if r < 0.9 else f"({n} [])"
     return n
 
-pre = '(import "lib/kernel/kernel.lun" :as kn)\n(defn %show [f] (try (pr-str (f)) (catch e (str "raised " (pr-str e)))))\n'
 progs = [expr(5, []) for _ in range(N)]
-src = pre + ''.join(f'(println (%show (fn [] {p})))\n' for p in progs)
+src = '(defn main [io]\n' + ''.join(f'(println io (%show (fn [] {p})))\n' for p in progs) + ')\n'
 path = os.path.join(root, f'.kfuzz{seed}.lun')
 open(path, 'w').write(src)
 

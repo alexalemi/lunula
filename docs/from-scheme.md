@@ -119,7 +119,7 @@ Note that `conj` adds at the **end**, of a list as of a vector; there is no chea
 (vec '(1 2))                                    ;; => [1 2]
 (get {:a 1} :a)                                 ;; => 1
 (some #{3} [1 3 5])                             ;; => 3
-(with-out-str (doseq [x [1 2]] (print x)))      ;; => "12"
+(output-of (fn [io] (doseq [x [1 2]] (print io x))))  ;; => "12"
 (let [ys [10 20]] (map-indexed (fn [i x] (+ x (ys i))) [1 2])) ;; => [11 22]
 (apply + 1 [2 3])                               ;; => 6
 (reverse '(1 2 3))                              ;; => [3 2 1]
@@ -384,7 +384,7 @@ For parsing, use PEGs instead of regular expressions (tour §8).
 | `(number->string 42)` / `(string->number "42")` | `(str 42)` / `(parse-long "42")`, `(parse-double "2.5")` |
 | `(symbol->string 'a)` / `(string->symbol "a")` | `(name 'a)` / `(symbol "a")` |
 | `(char->integer #\a)` / `(integer->char 97)` | `(ord "a")` / `(char 97)` |
-| `(display x)` `(newline)` / `(write x)` | `(print x)` `(println)` / `(pr x)`, `(prn x)` |
+| `(display x)` `(newline)` / `(write x)` | `(print io x)` `(println io)` / `(pr io x)`, `(prn io x)`: output goes through `io`, the function the host hands `(defn main [io] ...)` (in scope at the REPL) |
 
 <!-- check
 (str "a" "b" 1)                           ;; => "ab1"
@@ -393,7 +393,7 @@ For parsing, use PEGs instead of regular expressions (tour §8).
 [(str 42) (parse-long "42") (parse-double "2.5")] ;; => ["42" 42 2.5]
 [(name 'a) (symbol "a")]                  ;; => ["a" a]
 [(ord "a") (char 97)]                     ;; => [97 "a"]
-(with-out-str (print "x" 1) (println) (pr "x") (prn 1)) ;; => "x 1\n\"x\"1\n"
+(output-of (fn [io] (print io "x" 1) (println io) (pr io "x") (prn io 1))) ;; => "x 1\n\"x\"1\n"
 (count "λ")                               ;; => 2
 (format "%s has %d moons" "Mars" 2)       ;; => "Mars has 2 moons"
 (str/split "a,b,c" ",")                   ;; => ["a" "b" "c"]
@@ -408,7 +408,7 @@ and there is no registry or version solving (tour §17). The standard library sh
 inside the binary and imports the same way: `(import "std/json" :as json)`.
 
 ```lunula
-(spit "stack.lun" "(defn push [s x] (conj s x)) (defn top [s] (last s))")
+(spit io "stack.lun" "(defn push [s x] (conj s x)) (defn top [s] (last s))")
 (import "stack.lun" :as st)
 (st/top (st/push [1] 2))                   ;; => 2
 ```

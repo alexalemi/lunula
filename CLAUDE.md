@@ -85,6 +85,9 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   `%set!` (in-world).
 - Effects: `defop` and `handle`; a handler clause either answers plainly or takes `k` to resume. Errors are values
   raised with `raise` and caught with `try`/`catch`.
+- I/O goes through `io`, one function the host hands `(defn main [io] ...)`: `(io :write s)`, `(io :read-file p)`;
+  printing takes io first (`(println io x)`, `(slurp io p)`). A file's top level has no io; `-e`, `-` (stdin), the
+  REPL and `ln_eval` do. `(output-of f)` gives what `(f io)` wrote. Test suites print in `main`.
 - Maps print in hash order, not insertion order.
 - Overflow raises; `+` on non-numbers asks the `arith` op.
 

@@ -7,4 +7,5 @@
   (if (empty? (get q d [])) (if (contains? dist [(dec H) (dec W)]) (dist [(dec H) (dec W)]) (again (+ d 1) (dissoc q d) dist))
    (let [node (peek (get q d)) q (update q d pop)]
      (if (contains? dist node) (again d q dist) (again d (reduce (fn [q n] (update q (+ d (get-in grid n)) conj n)) q (nbrs node)) (assoc dist node d)))))) 0 {0 [[0 0]]} {}))
-(println "risk" (dijkstra))
+(defn main [io]
+  (println io "risk" (dijkstra)))

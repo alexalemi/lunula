@@ -44,8 +44,8 @@ block here runs, and `tests/guides.sh` checks the values shown after `;; =>`.
 Also the same: `#(... % %2 ...)`, `if-let`, `when-let`, `cond->`, `as->`, `case`,
 `condp`, `doseq` and `for` with `:let` and `:when`, `comp`, `partial`, `fnil`,
 `every-pred`, `some-fn`, `select-keys`, `zipmap`, `reduce-kv`, `keep`,
-`map-indexed`, `partition-by`, `interleave`, `max-key`, `assoc-in`, `get-in`, `pprint`,
-`with-out-str`, `time`. Collections and keywords are functions. `nil` and `false` are the
+`map-indexed`, `partition-by`, `interleave`, `max-key`, `assoc-in`, `get-in`. Printing
+(`pprint`, `time` too) takes `io` first (see below). Collections and keywords are functions. `nil` and `false` are the
 only false values. `(= 1 1.0)` is `false`, as in Clojure. The `clojure.string` functions
 you use most are built in under the `str/` prefix, with no `require`:
 `str/join`, `str/split`, `str/trim`, `str/upper-case`, `str/replace`, `str/includes?`,
@@ -250,7 +250,7 @@ is `"a/b"`. The standard library, built into the binary, imports the same way:
 `(import "std/json" :as json)`.
 
 ```lunula
-(spit "geo.lun" "(def pi 3.14159) (defn area [r] (* pi r r))")
+(spit io "geo.lun" "(def pi 3.14159) (defn area [r] (* pi r r))")
 (import "geo.lun" :as geo)
 (geo/area 2)                         ;; => 12.56636
 (name :a/b)                                  ;; => "a/b"
@@ -323,42 +323,46 @@ Polymorphism comes from data:
 
 There is no metadata: no `meta`, `with-meta` or `^` hints.
 
-## No Java: host operations
+## No Java, and no ambient I/O: `io`
 
-There is no interop. What a script needs from the system comes from **host operations**,
-which the embedding program answers, so an application that embeds Lunula decides what
-its scripts may touch. The command-line binary answers them with the obvious system
-calls.
+There is no interop, and no function reaches the outside on its own. Printing, files,
+the environment, programs, the clock and random numbers all go through **`io`**, one
+function the host hands to `main`: `(io :write "hi")`, `(io :read-file path)`. A file
+defines things; then the host calls `(defn main [io] ...)` with its io. Code that does
+I/O takes `io` as an argument, so a function without it cannot print or touch a file.
+At the REPL, in `lunula -e` and in `lunula -` (code on stdin), `io` is in scope.
 
 | Clojure / Java | Lunula |
 |---|---|
-| `(slurp f)` / `(spit f s)` / `(spit f s :append true)` | the same |
-| `(System/getenv "HOME")` | `(getenv "HOME")`, `nil` when unset |
-| `(clojure.java.shell/sh "ls" "-l")` | `(sh ["ls" "-l"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
-| `(System/currentTimeMillis)` | `(now)` |
-| `(Thread/sleep 10)` | `(sleep 0.01)`, in seconds |
-| `java.io.File` methods | `stat`, `list-dir`, `mkdir`, `rm`, `rename`, `cwd` |
-| `(System/exit 2)` | `(exit 2)` |
-| `*command-line-args*` | none: this build gives a script no way to read its arguments (`std/cli` parses an argument vector you already have) |
+| `(defn -main [& args] ...)` | `(defn main [io] ...)`, args from `(io :args)` |
+| `(println x)`, `print`, `prn`, `printf` | `(println io x)` and so on: io first |
+| `(slurp f)` / `(spit f s)` / `(spit f s :append true)` | `(slurp io f)` / `(spit io f s)` / `(spit io f s :append true)` |
+| `(System/getenv "HOME")` | `(io :getenv "HOME")`, `nil` when unset |
+| `(clojure.java.shell/sh "ls" "-l")` | `(io :sh ["ls" "-l"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
+| `(System/currentTimeMillis)` | `(io :now)` |
+| `(Thread/sleep 10)` | `(io :sleep 0.01)`, in seconds |
+| `java.io.File` methods | `(io :stat p)`, `:list-dir`, `:mkdir`, `:rm`, `:rename`, `:cwd` |
+| `(System/exit 2)` | `(io :exit 2)` |
+| `(rand)`, `(rand-int n)`, `shuffle` | `(rand io)`, `(rand-int io n)`, `(shuffle io xs)` |
+| `with-out-str` | `(output-of (fn [io] ...))`: what f wrote, as a string |
 
 <!-- check
-(spit "a.txt" "hi") (spit "a.txt" "!" :append true) (slurp "a.txt") ;; => "hi!"
-(getenv "LUNULA_SURELY_UNSET")             ;; => nil
-(sh ["sh" "-c" "echo $X; exit 3"] {:env {"X" "1"}})  ;; => {:exit 3 :out "1\n" :err ""}
-(int? (now))                               ;; => true
-(sleep 0.01)                               ;; => nil
-(mkdir "d") (spit "d/f" "x") [(list-dir "d") ((stat "d/f") :size) ((stat "d") :type)] ;; => [["f"] 1 :dir]
+(spit io "a.txt" "hi") (spit io "a.txt" "!" :append true) (slurp io "a.txt") ;; => "hi!"
+(io :getenv "LUNULA_SURELY_UNSET")             ;; => nil
+(io :sh ["sh" "-c" "echo $X; exit 3"] {:env {"X" "1"}})  ;; => {:exit 3 :out "1\n" :err ""}
+(int? (io :now))                               ;; => true
+(io :sleep 0.01)                               ;; => nil
+(io :mkdir "d") (spit io "d/f" "x") [(io :list-dir "d") ((io :stat "d/f") :size) ((io :stat "d") :type)] ;; => [["f"] 1 :dir]
 -->
 
-Since all I/O goes through operations, a handler can intercept it, which replaces
-`with-redefs` in tests. `slurp` asks `read-file`, printing asks `write`, and `sh`,
-`getenv` and `now` are operations of their own. `(alone f)` runs code with no I/O in
-reach at all.
+Since io is an argument, a test hands code a different one; that replaces `with-redefs`.
+`(run f)` calls `(f q)` with a question function of its own, and `answer` answers each
+question (tour §9):
 
 ```lunula
-(defn config [] (str/trim (slurp "/etc/app.conf")))
-(handle (config) (read-file [path] "  debug=1\n"))           ;; => "debug=1"
-(handle (do (println "noise") :quiet) (write [s] nil))       ;; => :quiet
+(defn config [io] (str/trim (slurp io "/etc/app.conf")))
+(answer (run config) (fn [what path] "  debug=1\n"))           ;; => "debug=1"
+(output-of (fn [io] (println io "noise") :quiet))             ;; => "noise\n"
 ```
 
 ## Errors, generators and early exit are one feature
@@ -483,7 +487,7 @@ Each row was checked against the binary.
 | `sorted-map`, `sorted-set` | `sort` on demand |
 | `seq?`, `coll?`, `sequential?`, `list?`, `true?`, `false?`, `boolean`, `identical?`, `char?` | missing; `type` gives `:vector`, `:map`, `:set`, `:list`, … |
 | `long`, `float` | `int`, `double` |
-| `println-str`, `print-str` | `with-out-str` |
+| `println-str`, `print-str`, `with-out-str` | `(output-of (fn [io] (println io 1)))` |
 | `str/reverse`, `str/escape` | missing; `(apply str (reverse s))` |
 | `conj` on a list | appends at the end |
 | `(name :a/b)` | `"a/b"`: no namespaces in keywords |
@@ -575,7 +579,8 @@ Each row was checked against the binary.
 [(int 1.5) (double 1)]          ;; => [1 1.0]
 (println-str 1)                 ;; raises :undefined
 (print-str 1)                   ;; raises :undefined
-(with-out-str (println 1))      ;; => "1\n"
+(with-out-str (println 1))      ;; raises :undefined
+(output-of (fn [io] (println io 1)))  ;; => "1\n"
 (str/reverse "ab")              ;; raises :undefined
 (str/escape "a" {})             ;; raises :undefined
 (apply str (reverse "ab"))      ;; => "ba"

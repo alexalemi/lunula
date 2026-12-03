@@ -6,4 +6,5 @@
 (def lows (for [r (range H) c (range W) :let [p [r c] v (at grid p)] :when (every? (fn [n] (let [nv (at grid n)] (or (nil? nv) (> nv v)))) (nbrs p))] p))
 (defn basin [p] ((fn again [stack seen] (if (empty? stack) seen
   (let [cur (peek stack) seen2 (assoc seen cur true) nxt (filter (fn [n] (let [v (at grid n)] (and v (< v 9) (not (seen2 n))))) (nbrs cur))] (again (into (pop stack) nxt) seen2)))) [p] {}))
-(println "risk" (sum (map (fn [p] (inc (at grid p))) lows)) "basins" (apply * (take 3 (reverse (sort (map (fn [p] (count (basin p))) lows))))))
+(defn main [io]
+  (println io "risk" (sum (map (fn [p] (inc (at grid p))) lows)) "basins" (apply * (take 3 (reverse (sort (map (fn [p] (count (basin p))) lows)))))))

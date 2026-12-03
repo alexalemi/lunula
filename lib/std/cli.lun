@@ -5,7 +5,10 @@
 ;;              :verbose {:coerce :boolean :alias :v :desc "say more"}})
 ;;   (cli/parse-args ["-vp" "8080" "--name=x" "file.txt"] spec)
 ;;   ;; {:opts {:port 8080 :verbose true :name "x"} :args ["file.txt"]}
-;;   (println (cli/help spec))
+;;   (defn main [io] (let [{:keys [opts args]} (cli/parse-args (io :args) spec)] ...))   ; the real arguments
+;;   (println io (cli/help spec))
+;;
+;; Parsing is pure: it takes the arguments as a vector, so only main, which holds io, reads the command line.
 ;;
 ;; Options: --key value, --key=value, --flag, --no-flag (false), -k value, -abc (short flags together; the last
 ;; may take a value, as may -kvalue), and -- ends the options. A spec maps each option to:
