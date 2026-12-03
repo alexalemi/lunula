@@ -108,7 +108,7 @@
       (if (= (count a) (count b)) o
         (conj o (str "at " (pr-str path) ": expected " (count a) " items, actual has " (count b)))))
     (and (string? a) (string? b) (> (+ (count a) (count b)) 20))
-    (let [i (loop [i 0] (if (and (< i (count a)) (< i (count b)) (= (nth a i) (nth b i))) (recur (+ i 1)) i))
+    (let [i ((fn again [i] (if (and (< i (count a)) (< i (count b)) (= (nth a i) (nth b i))) (again (+ i 1)) i)) 0)
           from (max 0 (- i 10))]
       (conj out (str (if (empty? path) "" (str "at " (pr-str path) ": ")) "strings differ at byte " i ": expected …"
                      (pr-str (subs a from (min (count a) (+ i 15)))) " actual …" (pr-str (subs b from (min (count b) (+ i 15)))))))
@@ -234,12 +234,12 @@
           (let [[forms bad] (try [(read-forms src) nil] (catch e [[] {:message (%err-text e)}]))
                 old (%here dir)
                 _ (%out-begin)
-                err (loop [fs forms]
+                err ((fn again [fs]
                       (if (empty? fs) bad
                         (let [f (first fs)]
                           (swap! %st assoc :form f)
                           (let [r (try (eval (f :form)) nil (catch e e))]
-                            (if r {:message (%err-text r) :line (f :line)} (recur (rest fs)))))))
+                            (if r {:message (%err-text r) :line (f :line)} (again (rest fs))))))) forms)
                 out (%out-end)]
             (%here old)
             (swap! %st assoc :form nil)
@@ -379,17 +379,17 @@ each file in its own process, and exits 1 if any test fails.
   -h, --help         this")
 
 (defn %parse-argv [args]
-  (loop [as args o {:paths [] :quiet false :verbose false :filter nil}]
+  ((fn again [as o]
     (if (empty? as) o
       (let [a (first as)]
         (cond
-          (or (= a "-q") (= a "--quiet")) (recur (rest as) (assoc o :quiet true))
-          (or (= a "-v") (= a "--verbose")) (recur (rest as) (assoc o :verbose true))
-          (= a "--filter") (if (empty? (rest as)) (assoc o :error "--filter needs a value") (recur (rest (rest as)) (assoc o :filter (second as))))
-          (str/starts-with? a "--filter=") (recur (rest as) (assoc o :filter (subs a 9)))
-          (or (= a "-h") (= a "--help")) (recur (rest as) (assoc o :help true))
+          (or (= a "-q") (= a "--quiet")) (again (rest as) (assoc o :quiet true))
+          (or (= a "-v") (= a "--verbose")) (again (rest as) (assoc o :verbose true))
+          (= a "--filter") (if (empty? (rest as)) (assoc o :error "--filter needs a value") (again (rest (rest as)) (assoc o :filter (second as))))
+          (str/starts-with? a "--filter=") (again (rest as) (assoc o :filter (subs a 9)))
+          (or (= a "-h") (= a "--help")) (again (rest as) (assoc o :help true))
           (and (str/starts-with? a "-") (not= a "-")) (assoc o :error (str "unknown option " a))
-          :else (recur (rest as) (assoc o :paths (conj (o :paths) a))))))))
+          :else (again (rest as) (assoc o :paths (conj (o :paths) a))))))) args {:paths [] :quiet false :verbose false :filter nil}))
 
 ;; run-tests: run this file's tests here and print the report. Under `lunula --test` it does nothing.
 ;; Answers {:pass :fail :error} counts of assertions.

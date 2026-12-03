@@ -149,7 +149,7 @@
     nil))
 (defn %nb-parents [p]
   (let [parts (split p "/") n (- (count parts) 1)]
-    (loop [i 1 acc []] (if (<= i n) (recur (+ i 1) (let [d (str/join "/" (slice parts 0 i))] (if (= d "") acc (conj acc d)))) acc))))
+    ((fn again [i acc] (if (<= i n) (again (+ i 1) (let [d (str/join "/" (slice parts 0 i))] (if (= d "") acc (conj acc d)))) acc)) 1 [])))
 (defn %nb-files-src []
   (str/join "\n" (mapcat (fn [[p x]] (conj (mapv (fn [d] (str "(try (mkdir " (pr-str d) ") (catch e nil))")) (%nb-parents p))
                                            (str "(write-file " (pr-str p) " " (pr-str x) ")")))
@@ -196,25 +196,25 @@
 (defn %nb-span [c s] (str "<span class=\"" c "\">" (%nb-esc s) "</span>"))
 (defn %nb-hl [code]
   (let [n (count code)]
-    (loop [i 0 o [] after-def false]
+    ((fn again [i o after-def]
       (if (>= i n) (str/join "" o)
         (let [c (subs code i (+ i 1))]
           (cond
-            (= c ";") (let [j (or (str/index-of code "\n" i) n)] (recur j (conj o (%nb-span "hc" (subs code i j))) after-def))
-            (= c "\"") (let [j (loop [j (+ i 1)] (cond (>= j n) n (= (subs code j (+ j 1)) "\\") (recur (+ j 2)) (= (subs code j (+ j 1)) "\"") (+ j 1) :else (recur (+ j 1))))
+            (= c ";") (let [j (or (str/index-of code "\n" i) n)] (again j (conj o (%nb-span "hc" (subs code i j))) after-def))
+            (= c "\"") (let [j ((fn again [j] (cond (>= j n) n (= (subs code j (+ j 1)) "\\") (again (+ j 2)) (= (subs code j (+ j 1)) "\"") (+ j 1) :else (again (+ j 1)))) (+ i 1))
                              j (min j n)]
-                         (recur j (conj o (%nb-span "hs" (subs code i j))) false))
-            (contains? #{"(" ")" "[" "]" "{" "}"} c) (recur (+ i 1) (conj o (%nb-span "hb" c)) after-def)
-            (contains? %nb-hl-stop c) (recur (+ i 1) (conj o c) after-def)
-            (contains? #{"'" "`" "~" "@" "&"} c) (recur (+ i 1) (conj o (%nb-span "hq" c)) after-def)
-            :else (let [j (loop [j i] (if (and (< j n) (not (contains? %nb-hl-stop (subs code j (+ j 1))))) (recur (+ j 1)) j))
+                         (again j (conj o (%nb-span "hs" (subs code i j))) false))
+            (contains? #{"(" ")" "[" "]" "{" "}"} c) (again (+ i 1) (conj o (%nb-span "hb" c)) after-def)
+            (contains? %nb-hl-stop c) (again (+ i 1) (conj o c) after-def)
+            (contains? #{"'" "`" "~" "@" "&"} c) (again (+ i 1) (conj o (%nb-span "hq" c)) after-def)
+            :else (let [j ((fn again [j] (if (and (< j n) (not (contains? %nb-hl-stop (subs code j (+ j 1))))) (again (+ j 1)) j)) i)
                         t (subs code i j)
                         d (subs t 0 1)
                         num (or (contains? #{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} d)
                                 (and (> (count t) 1) (contains? #{"-" "+"} d) (contains? #{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} (subs t 1 2))))
                         cls (cond (= d ":") "hk" num "hn" (contains? #{"true" "false" "nil"} t) "hn" (= d "#") "ht"
                                   after-def "hd" (contains? %nb-hl-forms t) "hf" :else nil)]
-                    (recur j (conj o (if cls (%nb-span cls t) (%nb-esc t))) (contains? %nb-hl-defs t)))))))))
+                    (again j (conj o (if cls (%nb-span cls t) (%nb-esc t))) (contains? %nb-hl-defs t))))))) 0 [] false)))
 
 ;; ───── Snapshot tests: (test expr expected) in a cell shows a verdict under it
 
@@ -244,15 +244,15 @@
         blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
         title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (split (b 1) "\n")))) blocks)
                   (%nb-base path))
-        body (loop [bs blocks out [] k 0 titled false]
+        body ((fn again [bs out k titled]
                (if (empty? bs) out
                  (let [b (first bs)]
                    (match (b 0)
-                     :error (recur (rest bs) (conj out (str "<p class=\"e\">This file could not be read: " (%nb-esc (b 1)) "</p>")) k titled)
+                     :error (again (rest bs) (conj out (str "<p class=\"e\">This file could not be read: " (%nb-esc (b 1)) "</p>")) k titled)
                      :prose (let [md (b 1)
                                   m (if titled nil (peg-match '(* (any :s) "#" (some (set " \t")) (any (if-not "\n" 1)) (? "\n") (<- (any 1))) md))
                                   md (if m (m 0) md)]
-                              (recur (rest bs) (if (= (%nb-trim md) "") out (conj out (%nb-markdown md))) k (or titled (not (nil? m)))))
+                              (again (rest bs) (if (= (%nb-trim md) "") out (conj out (%nb-markdown md))) k (or titled (not (nil? m)))))
                      :code (let [[_ code forms flags] b
                                  k (+ k 1)
                                  ta (str "<pre class=\"src\" id=\"cell-" k "\" aria-label=\"Lunula code, cell " k "\"><code>" (%nb-hl code) "</code></pre>")
@@ -264,7 +264,7 @@
                                              (swap! %nb-verdicts (fn [[p f u]] [(+ p (count (filter (fn [t] (t :ok)) ts))) (+ f (count (filter (fn [t] (and (not (t :ok)) (t :want))) ts))) (+ u (count (filter (fn [t] (nil? (t :want))) ts)))]))
                                              (str/join "" (map %nb-test-html ts)))
                                            "</div>")]
-                             (recur (rest bs) (conj out cell) k titled))))))
+                             (again (rest bs) (conj out cell) k titled)))))) blocks [] 0 false)
         tpl (%nb-template)
         tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (split tpl "<!--LIVE-->") z (split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
         reload (if version (str "<script>{const v=" (pr-str version) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>") "")]

@@ -4,8 +4,8 @@ Exercises overlays: shared writes, dropped bases (fold-in), credits (re-flatteni
 import random,subprocess,sys,os
 R=random.Random(int(sys.argv[1]) if len(sys.argv)>1 else 1);root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src=['(def fails 0)','(defn chk [name a b] (if (= a b) nil (do (println "BAD" name) (raise :bad))))',
-'(defn step [vs o] (let [[k src dst a c] o b [c] x (nth vs src) y (if (= k 0) (assoc x a b) (if (= k 1) (conj x b) (if (= k 2) (if (< 0 (count x)) (pop x) x) (if (= k 3) (dissoc x a) (if (= k 4) (update x a conj b) (if (= k 5) (do (pr-str x) (assoc x a b)) (if (= k 6) (loop [i 0 x x] (if (< i 300) (recur (+ i 1) (assoc x (mod (* i 7) a) [i])) x)) x)))))))] (assoc vs dst y)))',
-'(defn run [vs ops] (loop [i 0 vs vs] (if (< i (count ops)) (recur (+ i 1) (step vs (nth ops i))) vs)))']
+'(defn step [vs o] (let [[k src dst a c] o b [c] x (nth vs src) y (if (= k 0) (assoc x a b) (if (= k 1) (conj x b) (if (= k 2) (if (< 0 (count x)) (pop x) x) (if (= k 3) (dissoc x a) (if (= k 4) (update x a conj b) (if (= k 5) (do (pr-str x) (assoc x a b)) (if (= k 6) ((fn again [i x] (if (< i 300) (again (+ i 1) (assoc x (mod (* i 7) a) [i])) x)) 0 x) x)))))))] (assoc vs dst y)))',
+'(defn apply-ops [vs ops] ((fn again [i vs] (if (< i (count ops)) (again (+ i 1) (step vs (nth ops i))) vs)) 0 vs))']
 for t in range(30):
     isv=t%2==0; n=R.choice([60,70,200,1000]); W=R.choice([2,4,8])
     base=[[i] for i in range(n)] if isv else {i:i for i in range(n)}
@@ -33,7 +33,7 @@ for t in range(30):
                 for i in range(300): c[i*7%a]=[i]
         vs[d]=c; ops.append(f'[{k} {s} {d} {a} {b}]')
     mk=f'(map (fn [i] [i]) (range {n}))' if isv else f'(reduce (fn [m i] (assoc m i i)) {{}} (range {n}))'
-    src.append(f'(defn go{t} [ops] (run (let [b {mk}] [{" ".join("b" for _ in range(W))}]) ops))')
+    src.append(f'(defn go{t} [ops] (apply-ops (let [b {mk}] [{" ".join("b" for _ in range(W))}]) ops))')
     src.append(f'(def ops{t} (quote [{" ".join(ops)}]))')
     src.append(f'(let [x (go{t} ops{t}) l0 (%live)] (do (go{t} ops{t}) (if (< (- (%live) l0) 20) nil (do (println "LEAK {t}" (- (%live) l0)) (def fails 1)))))')
     src.append(f'(def r (go{t} ops{t}))')

@@ -2,7 +2,7 @@
 (def fails 0)
 (defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (def fails (+ fails 1))))))
 (defmacro copies [want expr] `(let [c0# (%copies) r# ~expr n# (- (%copies) c0#)] (if (= n# ~want) nil (do (println "FAIL copies" (quote ~expr) "got" n# "want" ~want) (def fails (+ fails 1))))))
-(defn times [f n] (loop [i 0] (if (< i n) (do (f i) (recur (+ i 1))) nil)))
+(defn times [f n] ((fn again [i] (if (< i n) (do (f i) (again (+ i 1))) nil)) 0))
 (defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 50) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (def fails (+ fails 1))))))))))
 (defop ask []) (defop tell [x]) (defop flip []) (defop yield [x]) (defop stop [v])
 (defn kind [f] (try (f) (catch {:error k} k)))
@@ -21,13 +21,13 @@
 (is (kind (fn [] (ask))) :unhandled) (is (kind (fn [] (mod 1 0))) :divide) (is (kind (fn [] ((fn [a] a)))) :arity)
 (is (kind (fn [] (match 3 4 5))) :no-match) (is (try (raise 5) (catch {:error e} 1) (catch 5 :five)) :five)
 ; loops and locals around try
-(is (loop [i 0 s 0] (if (< i 5) (recur (+ i 1) (+ s (try (if (odd? i) (raise 10) 1) (catch x x)))) s)) 23)
+(is ((fn again [i s] (if (< i 5) (again (+ i 1) (+ s (try (if (odd? i) (raise 10) 1) (catch x x)))) s)) 0 0) 23)
 (defn keepv [v] (let [w (conj v 1)] (try (do (conj w 2) (raise 0)) (catch e [w v])))) (is (keepv [0]) [[0 1] [0]])
 ; in place through try and handle
 (defn grow [a] (let [v [a]] (try (conj v 1) (catch e 0)))) (copies 0 (grow 1))
 (defn growh [a] (let [v [a]] (handle (conj v (ask)) (ask [] 1)))) (copies 0 (growh 1))
 (defn growk [a] (let [v [a]] (handle (conj v (ask)) (ask [] k (k 1))))) (copies 0 (growk 1)) (is (growk 0) [0 1])
-(copies 0 (let [v (loop [i 0 v []] (if (< i 100) (recur (+ i 1) ((fn [x] (conj (owned x) i)) v)) v))] (count v)))
+(copies 0 (let [v ((fn again [i v] (if (< i 100) (again (+ i 1) ((fn [x] (conj (owned x) i)) v)) v)) 0 [])] (count v)))
 (is (let [v [1]] [(kind (fn [] (owned v))) v]) [:shared [1]]) (is (owned (conj [1] 2)) [1 2]) (is (owned 5) 5)
 ; frames
 ; plain answers run where the handler is
@@ -50,7 +50,7 @@
 (is (handle (if (flip) (if (flip) 1 2) (if (flip) 3 4)) (flip [] k (into [(k true)] [(k false)]))) [[1 2] [3 4]])
 (is (handle [(flip) (flip)] (flip [] k (concat (k 0) (k 1)))) [0 0 0 1 1 0 1 1])
 (defn gen [xs] (handle (do (reduce (fn [_ x] (yield x)) nil xs) nil) (yield [x] k [x k])))
-(defn drain [g] (loop [g g o []] (if (nil? g) o (recur ((g 1) nil) (conj o (g 0)))))) (is (drain (gen (range 100))) (range 100))
+(defn drain [g] ((fn again [g o] (if (nil? g) o (again ((g 1) nil) (conj o (g 0))))) g [])) (is (drain (gen (range 100))) (range 100))
 (defn run-state [init f] ((handle (let [r (f)] (fn [s] [r s])) (ask [] k (fn [s] ((k s) s))) (tell [x] k (fn [s] ((k nil) x)))) init))
 (is (run-state 5 (fn [] (do (tell (+ 1 (ask))) (tell (* 2 (ask))) (ask)))) [12 12])
 (defn cnt [n] (if (= n 0) :done (do (tell n) (cnt (- n 1)))))
@@ -69,7 +69,7 @@
 (is (try (handle (do (ask) (raise :late)) (ask [] k (try (k 1) (catch e [:got e])))) (catch e :no)) [:got :late])
 (is (kind (fn [] ((handle (ask) (ask [] k k))))) :arity)
 (defn bt [n] (if (= n 0) [] (let [r (bt (- n 1))] (conj r (flip))))) (is (count (handle [(bt 6)] (flip [] k (into (k 0) (k 1))))) 64)
-(is (handle (loop [i 0 v []] (if (< i 3) (recur (+ i 1) (conj v (flip))) [v])) (flip [] k (into (k :a) (k :b)))) [[:a :a :a] [:a :a :b] [:a :b :a] [:a :b :b] [:b :a :a] [:b :a :b] [:b :b :a] [:b :b :b]])
+(is (handle ((fn again [i v] (if (< i 3) (again (+ i 1) (conj v (flip))) [v])) 0 []) (flip [] k (into (k :a) (k :b)))) [[:a :a :a] [:a :a :b] [:a :b :a] [:a :b :b] [:b :a :a] [:b :a :b] [:b :b :a] [:b :b :b]])
 ; the rest, captured inside a plain answer and resumed at another depth
 (defn down [n k] (if (= n 0) (k 1) (+ 0 (down (- n 1) k))))
 (is (handle (handle (tell 5) (tell [x] (+ x (ask) (ask)))) (ask [] k (down 7 k))) 7)

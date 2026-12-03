@@ -82,14 +82,14 @@
   (let [parts (filter (fn [p] (not= p "")) (split pattern "/"))]
     (fn [path]
       (let [segs (vec (filter (fn [p] (not= p "")) (split path "/")))]
-        (loop [ps parts i 0 params {}]
+        ((fn again [ps i params]
           (cond
             (empty? ps) (if (= i (count segs)) params nil)
             (str/starts-with? (first ps) "*") (assoc params (keyword (subs (first ps) 1)) (str/join "/" (slice segs i)))
             (>= i (count segs)) nil
-            (str/starts-with? (first ps) ":") (recur (rest ps) (+ i 1) (assoc params (keyword (subs (first ps) 1)) (segs i)))
-            (= (first ps) (segs i)) (recur (rest ps) (+ i 1) params)
-            :else nil))))))
+            (str/starts-with? (first ps) ":") (again (rest ps) (+ i 1) (assoc params (keyword (subs (first ps) 1)) (segs i)))
+            (= (first ps) (segs i)) (again (rest ps) (+ i 1) params)
+            :else nil)) parts 0 {})))))
 
 ;; (router [[method pattern handler] ...]): a handler that sends each request to the first route whose method
 ;; (:get, :post, ... or :any) and pattern fit, with :params in the request; 404 when none does, 405 when only the
@@ -98,14 +98,14 @@
   (let [compiled (mapv (fn [[m p h]] [m (%route-matcher p) h]) routes)
         missing (or (when opts (opts :not-found)) (fn [req] (not-found)))]
     (fn [req]
-      (loop [rs compiled wrong-method false]
+      ((fn again [rs wrong-method]
         (if (empty? rs)
           (if wrong-method (response 405 "method not allowed") (missing req))
           (let [[m match h] (first rs) params (match (req :path))]
             (cond
-              (nil? params) (recur (rest rs) wrong-method)
+              (nil? params) (again (rest rs) wrong-method)
               (or (= m :any) (= m (req :method)) (and (= m :get) (= (req :method) :head))) (h (assoc req :params params))
-              :else (recur (rest rs) true))))))))
+              :else (again (rest rs) true))))) compiled false))))
 
 ;; a handler that serves the files under root: the route's *path parameter, or else the request path. Directories
 ;; serve their index.html. Paths with .. are refused.

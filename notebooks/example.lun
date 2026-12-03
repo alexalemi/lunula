@@ -42,7 +42,7 @@ moons
 
 (defop yield [x])
 
-(def paused (handle (loop [i 0] (if (< i 3) (do (yield (* i 10)) (recur (+ i 1))) :done))
+(def paused (handle ((fn again [i] (if (< i 3) (do (yield (* i 10)) (again (+ i 1))) :done)) 0)
               (yield [x] k [x k])))
 
 (defn drain [p] (if (vector? p) (into [(p 0)] (drain ((p 1) nil))) [p]))

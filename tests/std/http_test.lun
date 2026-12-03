@@ -64,10 +64,10 @@
                     "  [:get \"/boom\" (fn [req] (raise {:error :x :message \"boom\"}))]]) {:port " port "})\n"))
     (let [pid (str/trim ((sh ["sh" "-c" (str (%self-exe) " " file " >/dev/null 2>&1 & echo $!")] nil) :out))]
       (reset! server pid)
-      (loop [i 0]
+      ((fn again [i]
         (if (and (< i 100) (not= 0 ((sh ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
-          (do (sleep 30) (recur (+ i 1)))
-          nil))
+          (do (sleep 30) (again (+ i 1)))
+          nil)) 0)
       (try (run)
         (finally (sh ["kill" pid] nil) (fs/delete-tree dir))))))
 (if (fs/which "curl") (t/use-fixtures :once start-server) nil)

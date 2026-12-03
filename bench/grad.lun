@@ -4,12 +4,12 @@
 (defn softstep [x] (cond (< x 0) 0.0 (< x 1) (* x x (- 3 (* 2 x))) true 1.0))
 (defn dsoftstep [x] (cond (< x 0) 0 (< x 1) (- (* 6 x) (* 6 x x)) true 0))
 ; a loop whose length is known and whose body branches on the unknown
-(defn leaky [x] (loop [i 0 y x] (if (< i 4) (recur (+ i 1) (if (< y 0) (* 0.1 y) (- (* 1.5 y) 0.5))) y)))
-(defn dleaky [x] (loop [i 0 y x d 1] (if (< i 4) (if (< y 0) (recur (+ i 1) (* 0.1 y) (* 0.1 d)) (recur (+ i 1) (- (* 1.5 y) 0.5) (* 1.5 d))) d)))
+(defn leaky [x] ((fn again [i y] (if (< i 4) (again (+ i 1) (if (< y 0) (* 0.1 y) (- (* 1.5 y) 0.5))) y)) 0 x))
+(defn dleaky [x] ((fn again [i y d] (if (< i 4) (if (< y 0) (again (+ i 1) (* 0.1 y) (* 0.1 d)) (again (+ i 1) (- (* 1.5 y) 0.5) (* 1.5 d))) d)) 0 x 1))
 (def n 300000)
-(defn run [f n] (loop [i 0 a 0.0] (if (< i n) (recur (+ i 1) (+ a (f (- (* 0.00002 i) 3.0)))) a)))
+(defn run [f n] ((fn again [i a] (if (< i n) (again (+ i 1) (+ a (f (- (* 0.00002 i) 3.0)))) a)) 0 0.0))
 (defn clk [f n] (let [t (%clock) a (run f n) u (%clock)] [(* 1000000 (/ (- u t) n)) a]))
-(defn best [f n] (let [b (clk f n)] (loop [i 0 b b] (if (< i 4) (let [c (clk f n)] (recur (+ i 1) (if (< (first c) (first b)) c b))) b))))
+(defn best [f n] (let [b (clk f n)] ((fn again [i b] (if (< i 4) (let [c (clk f n)] (again (+ i 1) (if (< (first c) (first b)) c b))) b)) 0 b)))
 ; what staging writes, typed in by hand
 (defn chuber [x] (if (< x 1) (if (< -1 x) (+ (* 0.5 x) (* 0.5 x)) -1) 1))
 (defn csoftstep [x] (if (< x 0) 0 (if (< x 1) (let [a (* x x) b (- 3 (* 2 x))] (+ (* (+ x x) b) (* a -2))) 0)))

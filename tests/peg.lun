@@ -10,7 +10,7 @@
 (is (peg-match '(number :h+ 16) "ff") [255]) (is (peg-match '(number (* :d+ "." :d+)) "1.25") [1.25]) (is (peg-match '(number :a+) "zz") nil) (is (peg-match '(/ (<- 1) {"a" 1 "b" 2}) "b") [2]) (is (peg-match '(/ (<- 1) "const") "b") ["const"]) (is (peg-match `(/ (* (number :d+) "+" (number :d+)) ~+) "12+30") [42]) (is (peg-match `(group (* (/ (<- 1) ~(fn [c] [c c])) "x")) "ax") [[["a" "a"]]]) (is (peg-match `(% (* (/ (number :d) ~inc) (<- 1))) "3a") ["4a"]) (is (peg-match `(/ (/ (number :d) ~inc) {4 :four}) "3") [:four]) (is (kind (fn [] (peg-match '(/ 1 inc) "a"))) :invalid)
 (is (peg-match '(split "," (group (any (<- :a)))) "ab,c,") [["a" "b"] ["c"] []]) (is (peg-match '(sub (to ";") (<- (any 1))) "abc;d") ["abc"])
 ; arithmetic
-(defn fold [a & xs] (loop [a a i 0] (if (< i (count xs)) (recur ((xs i) a (xs (+ i 1))) (+ i 2)) a)))
+(defn fold [a & xs] ((fn again [a i] (if (< i (count xs)) (again ((xs i) a (xs (+ i 1))) (+ i 2)) a)) a 0))
 (def calc `{:main (* :ws :sum -1) :ws (any :s) :tok (* ")" :ws) :sum (/ (* :prod (any (* (/ (<- "+") {"+" ~+}) :ws :prod))) ~fold) :prod (/ (* :atom (any (* (/ (<- (set "*/")) {"*" ~* "/" ~quot}) :ws :atom))) ~fold) :atom (+ (* (number :d+) :ws) (* "(" :ws :sum ")" :ws))})
 (is (peg-match calc "2 * (3 + 4) + 10/5") [16]) (is (peg-match calc "2 * (3 + 4") nil)
 ; actions are ordinary code: they may ask
@@ -22,5 +22,5 @@
 (is (peg-find :d "ab3") 2) (is (peg-find-all "an" "banana") [1 3]) (is (peg-replace-all '(some :d) (fn [m] (str "<" m ">")) "a1b22") "a<1>b<22>") (is (peg-replace "a" "x" "banana") "bxnana") (is (peg-replace-all "a" "" "banana") "bnn") (is (peg-find "z" "abc") nil) (is (peg-match "b" "ab" 1) [])
 (is (peg-match '(* "é" (<- 1)) "éa") ["a"]) (is (peg-match '(error "b") "ab") nil) (is (try (peg-match '(error (<- "a")) "ab") (catch e e)) "a") (is (try (peg-match '(* "a" (error)) "ab") (catch {:message m} m)) "peg: match error at 1")
 (is (kind (fn [] (peg-match '(foo 1) "a"))) :invalid) (is (kind (fn [] (peg-match :nope "a"))) :invalid) (is (kind (fn [] (peg-match '{:main (+ (* :main "a") "a")} "aaa"))) :invalid) (is (kind (fn [] (peg-match '(any) "a"))) :invalid) (is (kind (fn [] (peg-match {:a 1} "a"))) :invalid)
-(is (let [f (fn [i] [(peg-match calc "2 * (3 + 4)") (peg-match json "[1, {\"a\": 2}]") (try (peg-match '(* (<- 1) (<- 1 :t) (error)) "abc") (catch e 0)) (try (peg-match '(* (<- 1) (error (<- 1 :t))) "abc") (catch e 0)) (peg-match '(+ (* (<- 1) (<- 1 :t) "z") 1) "abc") (try (peg-match '(* (<- 1) (foo)) "abc") (catch e 0))])] (f 0) (f 0) (let [a (%live)] (loop [i 0] (if (< i 20) (do (f i) (recur (+ i 1))) nil)) (- (%live) a))) 0)
+(is (let [f (fn [i] [(peg-match calc "2 * (3 + 4)") (peg-match json "[1, {\"a\": 2}]") (try (peg-match '(* (<- 1) (<- 1 :t) (error)) "abc") (catch e 0)) (try (peg-match '(* (<- 1) (error (<- 1 :t))) "abc") (catch e 0)) (peg-match '(+ (* (<- 1) (<- 1 :t) "z") 1) "abc") (try (peg-match '(* (<- 1) (foo)) "abc") (catch e 0))])] (f 0) (f 0) (let [a (%live)] ((fn again [i] (if (< i 20) (do (f i) (again (+ i 1))) nil)) 0) (- (%live) a))) 0)
 (if (= fails 0) (println "peg: ok") (raise (str fails " failures")))

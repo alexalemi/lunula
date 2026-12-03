@@ -3,8 +3,8 @@
 (def grid (map (fn [l] (map parse-int (split l ""))) (lines raw)))
 (def H (count grid)) (def W (count (first grid)))
 (defn nbrs [[r c]] (filter (fn [[r c]] (and (>= r 0) (< r H) (>= c 0) (< c W))) [[(dec r) c] [(inc r) c] [r (dec c)] [r (inc c)]]))
-(defn dijkstra [] (loop [d 0 q {0 [[0 0]]} dist {}]
-  (if (empty? (get q d [])) (if (contains? dist [(dec H) (dec W)]) (dist [(dec H) (dec W)]) (recur (+ d 1) (dissoc q d) dist))
+(defn dijkstra [] ((fn again [d q dist]
+  (if (empty? (get q d [])) (if (contains? dist [(dec H) (dec W)]) (dist [(dec H) (dec W)]) (again (+ d 1) (dissoc q d) dist))
    (let [node (peek (get q d)) q (update q d pop)]
-     (if (contains? dist node) (recur d q dist) (recur d (reduce (fn [q n] (update q (+ d (get-in grid n)) conj n)) q (nbrs node)) (assoc dist node d)))))))
+     (if (contains? dist node) (again d q dist) (again d (reduce (fn [q n] (update q (+ d (get-in grid n)) conj n)) q (nbrs node)) (assoc dist node d)))))) 0 {0 [[0 0]]} {}))
 (println "risk" (dijkstra))

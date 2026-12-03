@@ -191,7 +191,7 @@ while len(progs)<N:
     if len(show(w))>20000:continue
     progs.append(s);want.append(show(w))
 src=pre+'\n'.join(f"(println (try {p} (catch e (str \"uncaught \" (pr-str (errk e))))))" for p in progs)
-leak=pre+"(defn times [f n] (loop [i 0] (if (< i n) (do (f) (recur (+ i 1))) nil)))\n"+'\n'.join(f"(let [f (fn [] (try {p} (catch e 0)))] (do (f) (f) (let [a (%live)] (do (times f 5) (if (= (%live) a) nil (println \"LEAK\" {i} (- (%live) a)))))))" for i,p in enumerate(progs))
+leak=pre+"(defn times [f n] ((fn again [i] (if (< i n) (do (f) (again (+ i 1))) nil)) 0))\n"+'\n'.join(f"(let [f (fn [] (try {p} (catch e 0)))] (do (f) (f) (let [a (%live)] (do (times f 5) (if (= (%live) a) nil (println \"LEAK\" {i} (- (%live) a)))))))" for i,p in enumerate(progs))
 env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'}
 with tempfile.TemporaryDirectory() as d:
     for b in sys.argv[3:] or ['lunula','lunula-asan']:

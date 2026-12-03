@@ -343,7 +343,7 @@ static void pr(Buf*b,V v,bool q){char t[64];DEEP();v=flat(v);
 
 // ───── Errors are values: {:error kind :message text}
 static V kw(const char*s){return (V)((u64)intern(s,strlen(s))<<3|3);}
-static V errmap(const char*f,const char*msg){static const char*t[][2]={{"no arity takes","arity"},{"names do not change","syntax"},{"assign its caller","syntax"},{"caller's name","syntax"},{"assign the caller","syntax"},{"prelude's own","syntax"},{"bytes","invalid"},{"cannot resume","invalid"},{"you pinned","invalid"},{"integer overflow","overflow"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not in this world","ref"},{"not a ref","type"},{"not a world","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
+static V errmap(const char*f,const char*msg){static const char*t[][2]={{"no arity takes","arity"},{"names do not change","syntax"},{"one way to repeat","syntax"},{"assign its caller","syntax"},{"caller's name","syntax"},{"assign the caller","syntax"},{"prelude's own","syntax"},{"bytes","invalid"},{"cannot resume","invalid"},{"you pinned","invalid"},{"integer overflow","overflow"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not in this world","ref"},{"not a ref","type"},{"not a world","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
  const char*k="invalid";for(u32 i=0;i<sizeof t/sizeof*t;i++)if(strstr(f,t[i][0])){k=t[i][1];break;}
  Map*m=mknew(0,4);m=mput(m,kw("error"),kw(k));m=mput(m,kw("message"),mkstr(msg,strlen(msg)));return PTR(m);}
 static V err_last=NIL;static void errtext(void){V v=err_val;err_val=NIL;inc(v);dec(err_last);err_last=v;if(IS(v,T_MAP)){Map*m=MAP(v);V e=mget(v,vhash(kw("error")),kw("error")),t=mget(v,vhash(kw("message")),kw("message"));(void)m;(void)e;if(t!=TOMB&&IS(t,T_STR)){snprintf(err_msg,sizeof err_msg,"%s",STR(t)->s);dec(v);return;}}
@@ -432,13 +432,16 @@ typedef struct Arena{struct Arena*next;}Arena;static Arena*arena;
 static Arena*afree(Arena*keep){while(arena&&arena!=keep){Arena*a=arena;arena=a->next;free(a);}return keep;}
 static void*anew(size_t n){Arena*a=calloc(1,sizeof(Arena)+n);a->next=arena;arena=a;return a+1;}
 typedef struct Sc{V sym;int id;struct Sc*up;Cell*cell;V form;struct Sc*at;}Sc;   // sym 0: nothing local is visible past here; form: an inlined argument and its scope
-typedef struct Fc{struct Fc*up;Sc*sc;int nid;V self;Node**caps;V*capsym;int ncap,ccap;Node*loop;Ins*code;int n,c;V*k;int nk,ck;int top,max;int reg[256];int depth;bool thru,inrest;Cell**capcell;Cell*par[256];int bx[64];int nbx;bool selfref,multi;}Fc;
+typedef struct Fc{struct Fc*up;Sc*sc;int nid;V self;Node**caps;V*capsym;int ncap,ccap;Node*loop;Ins*code;int n,c;V*k;int nk,ck;int top,max;int reg[256];int depth;bool thru,inrest;Cell**capcell;Node*selfloop,*inll[32];bool wantself,inlb[32];V inln[32],inlpend;int ninl;Cell*par[256];int bx[64];int nbx;bool selfref,multi;}Fc;
 static Node*node(int k,int n){Node*x=anew(sizeof*x);x->k=k;x->n=n;x->a=n?anew(n*sizeof(Node*)):0;return x;}
 static int newid(Fc*f,V s){if(f->nid>=255)err("function has too many locals");Sc*c=anew(sizeof*c);*c=(Sc){s,f->nid,f->sc,anew(sizeof(Cell)),0,0};c->cell->home=f;f->sc=c;return f->nid++;}
 static Node*konst(V v){Node*x=node(N_CONST,0);x->v=v;return x;}
 static Node*an(Fc*f,V x,bool tail);
+static bool mentions(V x,V s);
+static bool shadowed(Fc*f,V s){for(Sc*c=f->sc;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return false;}
 static Node*lookup(Fc*f,V s){
  for(Sc*c=f->sc;c;c=c->up){if(!c->sym)return 0;if(c->sym==s){if(c->id<0){Sc*sv=f->sc;f->sc=c->at;Node*r=an(f,c->form,false);f->sc=sv;return r;}Node*x=node(N_LOCAL,0);x->id=c->id;x->cell=c->cell;x->v=s;return x;}}
+ for(int j=f->ninl-1;j>=0;j--)if(f->inln[j]==s){f->inlb[j]=true;return konst(NIL);}
  if(f->self==s){f->selfref=true;Node*x=node(N_CAP,0);x->id=-1;return x;}
  if(!f->up)return 0;
  for(int i=0;i<f->ncap;i++)if(f->capsym[i]==s){Node*x=node(N_CAP,0);x->id=i;x->cell=f->capcell[i];x->v=s;return x;}
@@ -495,7 +498,10 @@ static Node*fnform(Fc*f,V x,u32 i,V name,bool thru){Vec*v=VEC(x);if(i<v->o.n&&IS
   V y=list(3,s_fn,np,bodylet(x,i+1,bs_));Node*r=fnform(f,y,1,name,thru);immortal(y);return r;}
  Fc*g=anew(sizeof*g);g->up=f;g->self=name;g->thru=thru;g->multi=ps->o.n&&ps->d[0]==SYM("%argc");int np=0,rest=0;int*ids=anew(256*sizeof(int));
  for(u32 j=0;j<ps->o.n;j++){V s=ps->d[j];if(isinout(s))err("&%s: a parameter cannot change the caller's name. Return the new value instead",ISSYM(VEC(s)->d[1])?nm(VEC(s)->d[1]):"x");if(!ISSYM(s))err("parameter must be a symbol");if(s==s_amp){if(j+2!=ps->o.n)err("& must be followed by one name");rest=1;continue;}ids[np++]=newid(g,s);g->par[np-1]=g->sc->cell;if(np>200)err("too many parameters");}
- Node*b=body(g,x,i+1,true);Node*r=node(N_FN,g->ncap);for(int j=0;j<g->ncap;j++)r->a[j]=g->caps[j];r->fc=g;r->body=b;r->npar=np;r->rest=rest;r->v=name;r->ids=ids;return r;}
+ /* a named fn that calls itself: its body is a loop over its parameters, and a self call in tail position jumps */
+ bool sl=false;if(name!=NIL&&!rest&&!g->multi&&np>0)for(u32 j=i+1;j<OBJ(x)->n;j++)if(mentions(VEC(x)->d[j],name))sl=true;
+ Node*b;if(sl){V lb=PTR(mkvec(0));for(int j=0;j<np;j++){V q=ps->d[j];lb=vpush(vpush(lb,q),q);}V y=list(2,s_loop,lb);for(u32 j=i+1;j<OBJ(x)->n;j++){inc(VEC(x)->d[j]);y=vpush(y,VEC(x)->d[j]);}g->wantself=true;b=an(g,y,true);g->wantself=false;immortal(y);}
+ else b=body(g,x,i+1,true);Node*r=node(N_FN,g->ncap);for(int j=0;j<g->ncap;j++)r->a[j]=g->caps[j];r->fc=g;r->body=b;r->npar=np;r->rest=rest;r->v=name;r->ids=ids;return r;}
 static Proto*code(Node*n){if(!n->p)n->p=compile_fn(n->fc,n->body,n->npar,n->rest,n->v,n->ids);return n->p;} // not before every assignment in the form has been seen
 static Node*fold(Fc*f,int op,Vec*v){Node*l=an(f,v->d[1],false);for(u32 i=2;i<v->o.n;i++){Node*p=node(N_PRIM,2);p->op=op;p->a[0]=l;p->a[1]=an(f,v->d[i],false);l=p;}return l;}
 // Find a variable to assign. A fn assigns its own copy of what it captured; try and handle blocks reach the enclosing
@@ -604,7 +610,7 @@ static Node*inreduce(Fc*f,V x,Sc*at){Vec*v=VEC(x);if(v->o.n!=4||!intact("reduce"
  for(int j=0;j<ns;j++){char a[8],b[8],s_[8];snprintf(a,8,"%%y%d",j);snprintf(b,8,"%%y%d",j+1);snprintf(s_,8,"%%s%d",j);sc=bindform(sc,SYM(s_),st[j].fn,st[j].at);V sb[4]={SYM(a),SYM(b),SYM(s_),step};
   V w=form(st[j].k==1?"(let [%A (%C %B)] %D)":st[j].k==2?"(let [%A %B] (if (%C %A) %D %z))":"(let [%A %B] (if (%C %A) %z %D))",sb,4);dec(step);step=w;}
  char a[8];snprintf(a,8,"%%y%d",ns);V sb[3]={SYM(a),step,e};
- V w=form(rng?"(let [%a %I %n %C_] (loop [%k 0 %z %a] (if (< %k %n) (recur (+ %k 1) (let [%A %k] %B)) %z)))":"(let [%a %I %v (entries %C_) %n (count %v)] (loop [%k 0 %z %a] (if (< %k %n) (recur (+ %k 1) (let [%A (nth %v %k)] %B)) %z)))",sb,2);dec(step);
+ V w=form(rng?"(let [%a %I %n %C_] (%loop [%k 0 %z %a] (if (< %k %n) (%recur (+ %k 1) (let [%A %k] %B)) %z)))":"(let [%a %I %v (entries %C_) %n (count %v)] (%loop [%k 0 %z %a] (if (< %k %n) (%recur (+ %k 1) (let [%A (nth %v %k)] %B)) %z)))",sb,2);dec(step);
  sc=bindform(sc,SYM("%C_"),rng?VEC(c)->d[1]:c,ca);
  Node*ol=f->loop;f->loop=0;f->sc=sc;f->depth++;Node*r=an(f,w,false);f->depth--;f->sc=save;f->loop=ol;immortal(w);for(Node*q=r;q->k==N_LET;q=q->a[1])if(clash(q->a[0],q->a[1]))conflict=true;return r;} // an argument assigns what a copied literal mentions
 static int uses(V x,V s){x=flat(x);if(x==s)return 1;int n=0;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=uses(VEC(x)->d[i],s);return n;}
@@ -665,6 +671,14 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
  if(!v->o.flag){Node*r=node(N_VEC,n);for(u32 i=0;i<n;i++)r->a[i]=an(f,v->d[i],false);return r;}
  if(!n){inc(x);return konst(immortal(x));}
  V h=v->d[0];
+ /* ((fn name [params] body) args), where name is only called in tail position: a loop, no closure. Tried, and undone
+    if the body uses the name any other way */
+ if(IS(h,T_VEC)&&OBJ(h)->flag==1&&OBJ(h)->n>=4&&VEC(h)->d[0]==s_fn&&ISSYM(VEC(h)->d[1])&&IS(VEC(h)->d[2],T_VEC)&&OBJ(VEC(h)->d[2])->n==n-1&&!lookup(f,s_fn)){
+  Vec*fv=VEC(h),*ps=VEC(fv->d[2]);bool ok=true;for(u32 j=0;j<ps->o.n;j++)if(!ISSYM(ps->d[j])||ps->d[j]==s_amp||ps->d[j]==SYM("%argc"))ok=false;
+  if(ok){V lb=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){inc(ps->d[j]);inc(v->d[j+1]);lb=vpush(vpush(lb,ps->d[j]),v->d[j+1]);}V y=list(2,s_loop,lb);for(u32 j=3;j<fv->o.n;j++){inc(fv->d[j]);y=vpush(y,fv->d[j]);}immortal(y);
+   if(f->ninl<32){int lv=f->ninl,nid=f->nid;f->inlpend=fv->d[1];Node*r=an(f,y,tail);f->inlpend=0;bool bad=f->ninl>lv&&f->inlb[lv];f->ninl=lv;if(!bad)return r;f->nid=nid;}}}
+ if(tail&&f->ninl&&h==f->inln[f->ninl-1]&&f->loop==f->inll[f->ninl-1]&&(int)n-1==f->loop->n-1&&!shadowed(f,h)){Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
+ if(tail&&f->selfloop&&h==f->self&&f->loop==f->selfloop&&(int)n-1==f->loop->n-1&&!shadowed(f,h)){Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
  if(ISSYM(h)&&!lookup(f,h)){
   if(h==s_quote){if(n!=2)err("quote takes one form");return konst(immortal(data(v->d[1])));}
   if(h==s_if){if(n<3||n>4)err("if takes 2 or 3 forms");Node*r=node(N_IF,3);r->a[0]=an(f,v->d[1],false);r->a[1]=an(f,v->d[2],tail);r->a[2]=n>3?an(f,v->d[3],tail):konst(NIL);return r;}
@@ -672,7 +686,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==s_def){for(Fc*u=f;u;u=u->up)if(u->inrest)err("def does not belong in a handle whose clause resumes k");if(!top(f))err("def belongs at top level; let makes local names");if(n!=3||!ISSYM(v->d[1]))err("def takes a name and a value");int g=gslot(v->d[1]);gl[g].declared=true;if(gl[g].closed)err("%s is closed and cannot be redefined",nm(v->d[1]));if(gl[g].inlined)err("%s has been copied into earlier code: define it before its first use",nm(v->d[1]));gl[g].std=booting;gl[g].src=NIL;Node*r=node(N_DEF,1);r->id=g;
    if(optimise&&!f->up&&!f->sc&&copyable(v->d[2],v->d[1])){inc(v->d[2]);gl[g].src=immortal(v->d[2]);gl[g].user=true;}else gl[g].user=false;
    if(booting)for(int i=0;inl[i];i++)if(!strcmp(inl[i],nm(v->d[1]))&&isfn(v->d[2])){inc(v->d[2]);gl[g].src=immortal(v->d[2]);}
-   V e=v->d[2];if(IS(e,T_VEC)&&OBJ(e)->flag==1&&OBJ(e)->n&&VEC(e)->d[0]==s_fn&&!f->up&&!f->sc){Node*q=fnform(f,e,1,NIL,false);q->v=v->d[1];r->a[0]=q;}else r->a[0]=an(f,e,false);return r;}
+   V e=v->d[2];if(IS(e,T_VEC)&&OBJ(e)->flag==1&&OBJ(e)->n&&VEC(e)->d[0]==s_fn&&!f->up&&!f->sc){Node*q=fnform(f,e,1,(v->d[1]==s_alone||v->d[1]==s_apply||v->d[1]==s_def||v->d[1]==s_defmacro||v->d[1]==s_defop||v->d[1]==s_fn||v->d[1]==s_handle||v->d[1]==s_if||v->d[1]==s_inout||v->d[1]==s_let||v->d[1]==s_loop||v->d[1]==s_quote||v->d[1]==s_recur||v->d[1]==s_set||v->d[1]==s_try||v->d[1]==s_update||v->d[1]==s_hm||v->d[1]==SYM("set!")?NIL:v->d[1]),false);q->v=v->d[1];r->a[0]=q;}else r->a[0]=an(f,e,false);return r;}
   if(h==s_defmacro){if(n<4||!ISSYM(v->d[1]))err("defmacro takes name, params, body");V l=list(3,s_def,v->d[1],NIL);V fnf=list(1,s_fn);for(u32 i=2;i<n;i++){inc(v->d[i]);fnf=vpush(fnf,v->d[i]);}VEC(l)->d[2]=fnf;Node*r=an(f,l,false);r->op=1;int g=gfind(v->d[1]);gl[g].user=false;gl[g].src=NIL;dec(l);return r;}
   if(h==s_let||h==s_loop){if(n<2||!IS(v->d[1],T_VEC)||OBJ(v->d[1])->n&1)err("%s needs a vector of pairs",nm(h));if(h==s_let&&!OBJ(v->d[1])->n)return body(f,x,2,tail);Vec*b=VEC(v->d[1]);u32 m=b->o.n/2;Sc*save=f->sc;
    if(patterned(b,2)){V nb=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 i=0;i<m;i++){V q=b->d[2*i],e=b->d[2*i+1];inc(e);if(h==s_let){nb=destruct(q,e,nb);continue;}if(ISSYM(q)){nb=vpush(nb,q);nb=vpush(nb,e);}else{char t[32];snprintf(t,32,"l__%lld",(long long)gsn++);V s=SYM(t);nb=vpush(nb,s);nb=vpush(nb,e);bs_=destruct(q,s,bs_);}}
@@ -682,9 +696,10 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
    Node*l=node(N_LOOP,m+1);l->id=f->nid;Node**in=l->a;
    // loop inits see only earlier loop names; ids are consecutive, so reserve them after analysing inits
    V*tmpn=anew((m+1)*8);for(u32 i=0;i<m;i++){if(!ISSYM(b->d[2*i]))err("loop binds symbols");tmpn[i]=b->d[2*i];in[i]=an(f,b->d[2*i+1],false);}
-   l->id=f->nid;l->ids=anew((m+1)*sizeof(Cell*));for(u32 i=0;i<m;i++){newid(f,tmpn[i]);((Cell**)l->ids)[i]=f->sc->cell;}Node*ol=f->loop;f->loop=l;l->a[m]=body(f,x,2,true);l->op=tail;f->loop=ol;f->sc=save;return l;}
+   l->id=f->nid;l->ids=anew((m+1)*sizeof(Cell*));for(u32 i=0;i<m;i++){newid(f,tmpn[i]);((Cell**)l->ids)[i]=f->sc->cell;}if(f->wantself){f->wantself=false;f->selfloop=l;}if(f->inlpend){f->inln[f->ninl]=f->inlpend;f->inll[f->ninl]=l;f->inlb[f->ninl++]=false;f->inlpend=0;}Node*ol=f->loop;f->loop=l;l->a[m]=body(f,x,2,true);l->op=tail;f->loop=ol;f->sc=save;return l;}
   if(h==s_recur){if(!f->loop)err("recur outside loop");if(!tail)err("recur must be in tail position of its loop");if((int)n-1!=f->loop->n-1)err("recur: expected %d args, got %d",f->loop->n-1,n-1);Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
   if(h==s_set){if(!booting)err("%%set! is the prelude's own");if(n!=3)err("set! takes a place and a value");return anset(f,v->d[1],v->d[2]);}
+  if(h==SYM("loop")||h==SYM("recur"))err("%s: Lunula has one way to repeat, a function that calls itself. Write ((fn again [i acc] ... (again (+ i 1) acc2)) 0 []); a call in tail position is a jump, so it uses no stack",nm(h));
   if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, carry a changing value through loop and recur, or keep shared state in a ref (swap!, reset!)");
   if(h==s_inout)err("&x is not Lunula: names do not change, so a function returns the new value instead");
   if(h==s_handle){V y=hraise(x);if(y){Node*r=an(f,y,tail);dec(y);return r;}return lift(f,x,false);}
@@ -1416,7 +1431,7 @@ static V docs; // symbol -> docstring, from (defn name "doc" ...)
 NAT(f_setdoc){ND;if(!ISSYM(a[0])||!IS(a[1],T_STR))err("%%set-doc: takes a name and a string");if(!docs)docs=immortal(PTR(mknew(0,4)));OBJ(docs)->rc-=IMMORTAL;docs=mset(docs,a[0],a[1]);OBJ(docs)->rc+=IMMORTAL;return NIL;}
 static const char*specials[][2]={{"quote","special form: (quote x) is x itself, unevaluated; 'x for short"},{"if","special form: (if test then else) evaluates then when test is not nil or false, else otherwise"},
  {"let","special form: (let [name value ...] body...) binds names in order; a later name may hide an earlier one"},{"fn","special form: (fn name? [params & rest] body...) makes a function that keeps the values of the outer names it uses; several arities: (fn ([x] ...) ([x y] ...))"},
- {"loop","special form: (loop [name init ...] body...) with recur jumping back to the top with new values for the names"},{"recur","special form: (recur values...) in tail position jumps to the enclosing loop or fn"},
+ {"loop","not in Lunula: repeat with a function that calls itself, ((fn again [i] (if (< i 3) (again (+ i 1)) i)) 0); a call in tail position is a jump"},{"recur","not in Lunula: call the function by its name; a call in tail position is a jump"},
  {"def","special form: (def name value) at top level defines a global"},{"defmacro","special form: (defmacro name [params] body...) defines a macro: a function from forms to a form"},
  {"defop","special form: (defop name [params]) declares an operation that handle answers"},{"set!","not in Lunula: names do not change. Use let, loop/recur, or a ref (swap!, reset!)"},
  {"&","in a parameter vector, & takes the rest of the arguments as a vector"},{"handle","special form: (handle body (op [params] k answer)... (raise [p] answer) (finally ...)) runs body answering its ops"},{0,0}};
@@ -1677,7 +1692,7 @@ static const char prelude[]=
 "(defmacro quasiquote [x] (%qq x)) (defmacro do [& body] (%concat-list (quote (let [])) body)) (defmacro try [& forms] (%try-form forms))\n"
 "(defmacro defn [name & more] (let [d (get more 0) b (if (= (type d) :string) (slice more 1) more) f (if (= (type (get b 0)) :list) `(fn ~name ~@b) `(fn ~@b))] (if (= (type d) :string) `(do (def ~name ~f) (%set-doc (quote ~name) ~d)) `(def ~name ~f))))\n"
 "(defmacro run [f] `(handle [:done (~f)] (%any [op# args#] k# [:ask op# args# k#])))\n"
-"(defmacro while [c & body] `(loop [] (if ~c (do ~@body (recur)) nil)))\n"
+"(defmacro while [c & body] `(%loop [] (if ~c (do ~@body (%recur)) nil)))\n"
 "(defmacro when [c & body] `(if ~c (do ~@body)))\n"
 "(defn first [v] (get v 0)) (defn rest [v] (if (= 0 (count v)) v (slice v 1)))\n"
 "(defn last [v] (get v (- (count v) 1))) (defn empty? [v] (= 0 (count v))) (defn nil? [x] (= x nil))\n"
@@ -1685,7 +1700,7 @@ static const char prelude[]=
 "(defmacro cond [& cs] (if (empty? cs) nil `(if ~(first cs) ~(nth cs 1) (cond ~@(slice cs 2)))))\n"
 "(defmacro and [& xs] (if (empty? xs) true (if (= 1 (count xs)) (first xs) (let [x (first xs)] (if (if (= (type x) :list) (contains? #{(quote <) (quote >) (quote <=) (quote >=) (quote =) (quote not=) (quote not) (quote nil?) (quote some?) (quote empty?) (quote zero?) (quote pos?) (quote neg?) (quote even?) (quote odd?) (quote contains?)} (first x)) false) `(if ~x (and ~@(rest xs)) false) `(let [x# ~x] (if x# (and ~@(rest xs)) x#)))))))\n"
 "(defmacro or [& xs] (if (empty? xs) nil (if (= 1 (count xs)) (first xs) `(let [x# ~(first xs)] (if x# x# (or ~@(rest xs)))))))\n"
-"(defn partition [n xs] (let [v (if (vector? xs) xs (into [] xs)) m (count v)] (loop [i 0 o []] (if (> (+ i n) m) o (recur (+ i n) (conj o (slice v i (+ i n))))))))\n"
+"(defn partition [n xs] (let [v (if (vector? xs) xs (into [] xs)) m (count v)] (%loop [i 0 o []] (if (> (+ i n) m) o (%recur (+ i n) (conj o (slice v i (+ i n))))))))\n"
 "(defmacro -> [x & fs] (if (empty? fs) x (let [f (first fs)] `(-> ~(if (= :list (type f)) (concat (list (first f) x) (rest f)) (list f x)) ~@(rest fs)))))\n"
 "(defmacro ->> [x & fs] (if (empty? fs) x (let [f (first fs)] `(->> ~(if (= :list (type f)) (concat f (list x)) (list f x)) ~@(rest fs)))))\n"
 "(defmacro as-> [x name & fs] `(let [~name ~x ~@(into [] (mapcat (fn [f] [name f]) fs))] ~name))\n"
@@ -1694,54 +1709,54 @@ static const char prelude[]=
 "(defmacro cond-> [x & cs] (let [g (gensym)] `(let [~g ~x ~@(into [] (mapcat (fn [[t f]] [g `(if ~t (-> ~g ~f) ~g)]) (partition 2 cs)))] ~g)))\n"
 "(defmacro cond->> [x & cs] (let [g (gensym)] `(let [~g ~x ~@(into [] (mapcat (fn [[t f]] [g `(if ~t (->> ~g ~f) ~g)]) (partition 2 cs)))] ~g)))\n"
 "(defn not= [a b] (not (= a b))) (defn pos? [x] (> x 0)) (defn neg? [x] (< x 0))\n"
-"(defn reduce [f init coll] (let [v (entries coll) n (count v)] (loop [i 0 acc init] (if (< i n) (recur (+ i 1) (f acc (nth v i))) acc))))\n"
-"(defn %map-many [%f %cs] (let [%vs (reduce (fn [%a %c] (conj %a (entries %c))) [] %cs) %n (reduce (fn [%a %v] (min %a (count %v))) (count (nth %vs 0)) %vs)] (loop [%i 0 %acc []] (if (< %i %n) (recur (+ %i 1) (conj %acc (apply %f (reduce (fn [%a %v] (conj %a (nth %v %i))) [] %vs)))) %acc))))\n"
-"(defn map [%f %coll & %more] (if (empty? %more) (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (conj %acc (%f %x)))) %acc))) (%map-many %f (into [%coll] %more))))\n"
-"(defn filter [%p %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (if (%p %x) (conj %acc %x) %acc))) %acc))))\n"
-"(defn into [%to %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc %to] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (conj %acc %x))) %acc))))\n"
-"(defn range [n & more] (if (empty? more) (loop [i 0 v []] (if (< i n) (recur (+ i 1) (conj v i)) v)) (let [a n b (first more) st (if (> (count more) 1) (nth more 1) 1)] (if (= st 0) (raise {:error :value :message \"range: a step of 0 never ends\"}) (loop [i a v []] (if (if (> st 0) (< i b) (> i b)) (recur (+ i st) (conj v i)) v))))))\n"
+"(defn reduce [f init coll] (let [v (entries coll) n (count v)] (%loop [i 0 acc init] (if (< i n) (%recur (+ i 1) (f acc (nth v i))) acc))))\n"
+"(defn %map-many [%f %cs] (let [%vs (reduce (fn [%a %c] (conj %a (entries %c))) [] %cs) %n (reduce (fn [%a %v] (min %a (count %v))) (count (nth %vs 0)) %vs)] (%loop [%i 0 %acc []] (if (< %i %n) (%recur (+ %i 1) (conj %acc (apply %f (reduce (fn [%a %v] (conj %a (nth %v %i))) [] %vs)))) %acc))))\n"
+"(defn map [%f %coll & %more] (if (empty? %more) (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (conj %acc (%f %x)))) %acc))) (%map-many %f (into [%coll] %more))))\n"
+"(defn filter [%p %coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (if (%p %x) (conj %acc %x) %acc))) %acc))))\n"
+"(defn into [%to %coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc %to] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (conj %acc %x))) %acc))))\n"
+"(defn range [n & more] (if (empty? more) (%loop [i 0 v []] (if (< i n) (%recur (+ i 1) (conj v i)) v)) (let [a n b (first more) st (if (> (count more) 1) (nth more 1) 1)] (if (= st 0) (raise {:error :value :message \"range: a step of 0 never ends\"}) (%loop [i a v []] (if (if (> st 0) (< i b) (> i b)) (%recur (+ i st) (conj v i)) v))))))\n"
 "(defn update-in [m ks f & args] (let [g (if (empty? args) f (fn [x] (apply f x args)))] (if (= 1 (count ks)) (update m (first ks) g) (update m (first ks) (fn [c] (update-in c (rest ks) g))))))\n"
 "(defn update [m k f & args] (if (empty? args) (update m k f) (update m k (fn [c] (apply f c args))))) (defn println [& xs] (write (%line xs)))\n"
 "(defn %from [v i] (if (< i (count v)) (slice v i) [])) (defn second [v] (get v 1))\n"
 "(defn get-in [m ks] (reduce (fn [a k] (if (nil? a) nil (get a k))) m ks)) (defn assoc-in [m ks v] (if (= 1 (count ks)) (assoc m (nth ks 0) v) (update m (nth ks 0) (fn [c] (assoc-in c (rest ks) v)))))\n"
-"(defn set [coll] (into (hash-set) coll)) (defn remove [%p %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (if (%p %x) %acc (conj %acc %x)))) %acc))))\n"
-"(defn some [p coll] (let [v (entries coll) n (count v)] (loop [i 0] (if (< i n) (let [r (p (nth v i))] (if r r (recur (+ i 1)))) nil))))\n"
-"(defn every? [p coll] (let [v (entries coll) n (count v)] (loop [i 0] (if (< i n) (if (p (nth v i)) (recur (+ i 1)) false) true))))\n"
+"(defn set [coll] (into (hash-set) coll)) (defn remove [%p %coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (if (%p %x) %acc (conj %acc %x)))) %acc))))\n"
+"(defn some [p coll] (let [v (entries coll) n (count v)] (%loop [i 0] (if (< i n) (let [r (p (nth v i))] (if r r (%recur (+ i 1)))) nil))))\n"
+"(defn every? [p coll] (let [v (entries coll) n (count v)] (%loop [i 0] (if (< i n) (if (p (nth v i)) (%recur (+ i 1)) false) true))))\n"
 "(defn mapcat [%f %coll & %more] (if (empty? %more) (%mapcat1 %f %coll) (reduce into [] (%map-many %f (into [%coll] %more)))))\n"
-"(defn %mapcat1 [%f %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (into %acc (%f %x)))) %acc)))) (defn keep [%f %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (let [%y (%f %x)] (if (nil? %y) %acc (conj %acc %y))))) %acc))))\n"
-"(defn take [n v] (slice v 0 (min n (count v)))) (defn drop [n v] (slice v (min n (count v)))) (defn repeat [n x] (loop [i 0 v []] (if (< i n) (recur (+ i 1) (conj v x)) v)))\n"
-"(defn reverse [v] (loop [i (- (count v) 1) o []] (if (< i 0) o (recur (- i 1) (conj o (nth v i))))))\n"
+"(defn %mapcat1 [%f %coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (into %acc (%f %x)))) %acc)))) (defn keep [%f %coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (let [%y (%f %x)] (if (nil? %y) %acc (conj %acc %y))))) %acc))))\n"
+"(defn take [n v] (slice v 0 (min n (count v)))) (defn drop [n v] (slice v (min n (count v)))) (defn repeat [n x] (%loop [i 0 v []] (if (< i n) (%recur (+ i 1) (conj v x)) v)))\n"
+"(defn reverse [v] (%loop [i (- (count v) 1) o []] (if (< i 0) o (%recur (- i 1) (conj o (nth v i))))))\n"
 "; sort and sort-by take an optional comparator, as in Clojure: it answers a number (negative: a goes first, like compare) or a\n"
 "; boolean (true: a goes first, like <). Both sorts are stable. A map sorts as its [key value] entries.\n"
 "(defn %before? [c a b] (let [r (c a b)] (if (= r true) true (if (= r false) false (if (nil? r) false (< r 0))))))\n"
-"(defn %merge [c xs ys] (let [nx (count xs) ny (count ys)] (loop [i 0 j 0 o []] (cond (= i nx) (into o (slice ys j)) (= j ny) (into o (slice xs i)) (%before? c (nth ys j) (nth xs i)) (recur i (+ j 1) (conj o (nth ys j))) :else (recur (+ i 1) j (conj o (nth xs i)))))))\n"
+"(defn %merge [c xs ys] (let [nx (count xs) ny (count ys)] (%loop [i 0 j 0 o []] (cond (= i nx) (into o (slice ys j)) (= j ny) (into o (slice xs i)) (%before? c (nth ys j) (nth xs i)) (%recur i (+ j 1) (conj o (nth ys j))) :else (%recur (+ i 1) j (conj o (nth xs i)))))))\n"
 "(defn %msort [c v] (let [n (count v)] (if (< n 2) v (let [h (quot n 2)] (%merge c (%msort c (slice v 0 h)) (%msort c (slice v h)))))))\n"
 "(defn %sortable [v] (if (map? v) (entries v) (if (vector? v) v (into [] v))))\n"
 "(defn sort [a & more] (if (empty? more) (%sort a) (%msort a (%sortable (first more)))))\n"
 "(defn sort-by [f a & more] (let [c (if (empty? more) nil a) v (%sortable (if (empty? more) a (first more)))]\n"
 "  (if c (map peek (%msort (fn [x y] (c (x 0) (y 0))) (map (fn [x] [(f x) x]) v)))\n"
-"    (map peek (%sort (loop [i 0 o [] n (count v)] (if (< i n) (recur (+ i 1) (conj o [(f (nth v i)) i (nth v i)]) n) o)))))))\n"
-"(defn group-by [f coll] (reduce (fn [m x] (update m (f x) (fn [g] (conj g x)))) {} coll)) (defn sum [%coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc 0] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (+ %acc %x))) %acc))))\n"
+"    (map peek (%sort (%loop [i 0 o [] n (count v)] (if (< i n) (%recur (+ i 1) (conj o [(f (nth v i)) i (nth v i)]) n) o)))))))\n"
+"(defn group-by [f coll] (reduce (fn [m x] (update m (f x) (fn [g] (conj g x)))) {} coll)) (defn sum [%coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc 0] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (+ %acc %x))) %acc))))\n"
 "(defn abs [x] (if (< x 0) (- x) x)) (defn even? [x] (= 0 (mod x 2))) (defn odd? [x] (= 1 (mod x 2))) (defn zero? [x] (= x 0)) (defn lines [s] (filter (fn [l] (not= l \"\")) (split s \"\\n\")))\n"
 "(defmacro %for [acc bs body] (if (empty? bs) `(conj ~acc ~body) (let [b (first bs) e (nth bs 1) more (slice bs 2)] (cond (= b :when) `(if ~e (%for ~acc ~more ~body) ~acc) (= b :let) `(let ~e (%for ~acc ~more ~body)) true `(reduce (fn [a# ~b] (%for a# ~more ~body)) ~acc ~e)))))\n"
 "(defn apply [f & xs] (apply f (into (pop xs) (peek xs))))\n"
 "(defmacro for [bs body] `(%for [] ~bs ~body))\n"
 "(defn apply-map [f m] (reduce (fn [acc e] (assoc acc (nth e 0) (f (nth e 1)))) {} m))\n"
 "(defn %amp [p] (and (> (count p) 1) (= '& (get p (- (count p) 2))))) (defn %ismap [p] (and (= :list (type p)) (> (count p) 0) (= 'hash-map (get p 0))))\n"
-"(defn %subs [p s f] (let [n (if (%amp p) (- (count p) 2) (count p))] (loop [i 0 o []] (if (< i n) (recur (+ i 1) (into o (f (get p i) (list 'get s i)))) o))))\n"
-"(defn %pairs [p s f] (loop [i 1 o []] (if (< i (count p)) (recur (+ i 2) (into o (f (get p (+ i 1)) (list 'get s (get p i))))) o)))\n"
+"(defn %subs [p s f] (let [n (if (%amp p) (- (count p) 2) (count p))] (%loop [i 0 o []] (if (< i n) (%recur (+ i 1) (into o (f (get p i) (list 'get s i)))) o))))\n"
+"(defn %pairs [p s f] (%loop [i 1 o []] (if (< i (count p)) (%recur (+ i 2) (into o (f (get p (+ i 1)) (list 'get s (get p i))))) o)))\n"
 "(defn %istag [p] (and (= :list (type p)) (= 'tagged (first p))))\n"
 "(defn %test [p s] (cond (= :symbol (type p)) [] (%istag p) (into [(list '= (nth p 1) (list 'tag s))] (%test (nth p 2) (list 'untag s))) (= :vector (type p)) (into [(list 'vector? s) (if (%amp p) (list '<= (- (count p) 2) (list 'count s)) (list '= (count p) (list 'count s)))] (%subs p s %test))\n"
-" (%ismap p) (into (into [(list 'map? s)] (loop [i 1 o []] (if (< i (count p)) (recur (+ i 2) (conj o (list 'contains? s (get p i)))) o))) (%pairs p s %test)) true [(list '= s p)]))\n"
+" (%ismap p) (into (into [(list 'map? s)] (%loop [i 1 o []] (if (< i (count p)) (%recur (+ i 2) (conj o (list 'contains? s (get p i)))) o))) (%pairs p s %test)) true [(list '= s p)]))\n"
 "(defn %binds [p s] (cond (= '_ p) [] (= :symbol (type p)) [p s] (= :vector (type p)) (let [b (%subs p s %binds)] (if (%amp p) (into b [(last p) (list '%from s (- (count p) 2))]) b)) (%ismap p) (%pairs p s %binds) (%istag p) (%binds (nth p 2) (list 'untag s)) true []))\n"
 "(defmacro %match [v cs else] (if (empty? cs) else `(if (and ~@(%test (first cs) v)) (let ~(%binds (first cs) v) ~(nth cs 1)) (%match ~v ~(slice cs 2) ~else))))\n"
 "(defmacro match [x & cs] `(let [v# ~x] (%match v# ~cs (raise {:error :no-match :message (str \"no match for \" (pr-str v#)) :value v#}))))\n"
-"(defmacro %catch [e & cs] `(%match ~e ~(loop [i 0 o []] (if (< i (count cs)) (let [c (nth cs i)] (recur (+ i 1) (conj (conj o (nth c 1)) (concat (list 'do) (slice c 2))))) o)) (raise ~e)))\n"
+"(defmacro %catch [e & cs] `(%match ~e ~(%loop [i 0 o []] (if (< i (count cs)) (let [c (nth cs i)] (%recur (+ i 1) (conj (conj o (nth c 1)) (concat (list 'do) (slice c 2))))) o)) (raise ~e)))\n"
 "(defn %peg-do [x] (cond (%later? x) (let [p (unknown-form x) f (nth p 0) a (map %peg-do (nth p 1))] (if (map? f) (get f (last a)) (apply f a))) (and (vector? x) (not= :list (type x))) (map %peg-do x) true x))\n"
 "(defn peg-match [p s & st] (let [r (apply %peg p s st)] (if r (if (nth r 2) (%peg-do (nth r 1)) (nth r 1)) nil)))\n"
 "(defn peg-find [p s & st] (let [r (apply %peg-find p s st)] (if r (nth r 0) nil)))\n"
-"(defn peg-find-all [p s] (loop [i 0 o []] (let [r (if (> i (count s)) nil (%peg-find p s i))] (if r (recur (max (+ 1 (nth r 0)) (nth r 1)) (conj o (nth r 0))) o))))\n"
-"(defn %peg-rep [p f s all] (loop [i 0 o \"\"] (let [r (if (> i (count s)) nil (%peg-find p s i))] (if r (let [b (nth r 0) e (nth r 1) o (str o (subs s i b) (if (= :string (type f)) f (apply f (subs s b e) (if (nth r 3) (%peg-do (nth r 2)) (nth r 2)))))] (if all (if (> e b) (recur e o) (if (< b (count s)) (recur (+ b 1) (str o (subs s b (+ b 1)))) o)) (str o (subs s e)))) (str o (subs s i))))))\n"
+"(defn peg-find-all [p s] (%loop [i 0 o []] (let [r (if (> i (count s)) nil (%peg-find p s i))] (if r (%recur (max (+ 1 (nth r 0)) (nth r 1)) (conj o (nth r 0))) o))))\n"
+"(defn %peg-rep [p f s all] (%loop [i 0 o \"\"] (let [r (if (> i (count s)) nil (%peg-find p s i))] (if r (let [b (nth r 0) e (nth r 1) o (str o (subs s i b) (if (= :string (type f)) f (apply f (subs s b e) (if (nth r 3) (%peg-do (nth r 2)) (nth r 2)))))] (if all (if (> e b) (%recur e o) (if (< b (count s)) (%recur (+ b 1) (str o (subs s b (+ b 1)))) o)) (str o (subs s e)))) (str o (subs s i))))))\n"
 "(defn peg-replace [p f s] (%peg-rep p f s false)) (defn peg-replace-all [p f s] (%peg-rep p f s true))\n"
 "(defop %ask-get [r]) (defop %ask-set [r v]) (defop %ask-new [v]) (defop %ask-snap []) (defop %ask-put [w]) (defop %ask-swap [r f xs])\n"
 "(defn %ok [p] (if (p 0) (p 1) (raise (p 1))))\n"
@@ -1781,7 +1796,7 @@ static const char prelude[]=
 "(defn subset? [a b] (every? (fn [x] (contains? b x)) a))\n"
 "(defn superset? [a b] (subset? b a))\n"
 ";; building functions from functions\n"
-"(defn comp [& fs] (if (empty? fs) identity (let [fs (into [] fs) n (count fs)] (fn [& args] (loop [i (- n 2) x (if (= (count args) 1) ((nth fs (- n 1)) (nth args 0)) (apply (nth fs (- n 1)) args))] (if (< i 0) x (recur (- i 1) ((nth fs i) x))))))))\n"
+"(defn comp [& fs] (if (empty? fs) identity (let [fs (into [] fs) n (count fs)] (fn [& args] (%loop [i (- n 2) x (if (= (count args) 1) ((nth fs (- n 1)) (nth args 0)) (apply (nth fs (- n 1)) args))] (if (< i 0) x (%recur (- i 1) ((nth fs i) x))))))))\n"
 "(defn partial [f & pre] (if (= (count pre) 1) (let [a (nth pre 0)] (fn [& args] (if (empty? args) (f a) (if (= (count args) 1) (f a (nth args 0)) (apply f (concat pre args)))))) (fn [& args] (apply f (concat pre args)))))\n"
 "(defn juxt [& fs] (fn [& args] (into [] (map (fn [f] (apply f args)) fs))))\n"
 "(defn complement [f] (fn [& args] (if (= (count args) 1) (not (f (nth args 0))) (not (apply f args)))))\n"
@@ -1808,26 +1823,26 @@ static const char prelude[]=
 "(defn vec [c] (into [] c)) (defn mapv [f c & more] (if (empty? more) (map f c) (%map-many f (into [c] more)))) (defn filterv [p c] (filter p c))\n"
 "(defn butlast [c] (let [v (vec c)] (if (empty? v) v (pop v)))) (defn ffirst [c] (first (first c)))\n"
 "(defn nthrest [c n] (drop n c))\n"
-"(defn take-while [p c] (let [v (entries c) n (count v)] (loop [i 0] (if (and (< i n) (p (nth v i))) (recur (+ i 1)) (slice v 0 i)))))\n"
-"(defn drop-while [p c] (let [v (entries c) n (count v)] (loop [i 0] (if (and (< i n) (p (nth v i))) (recur (+ i 1)) (slice v i)))))\n"
+"(defn take-while [p c] (let [v (entries c) n (count v)] (%loop [i 0] (if (and (< i n) (p (nth v i))) (%recur (+ i 1)) (slice v 0 i)))))\n"
+"(defn drop-while [p c] (let [v (entries c) n (count v)] (%loop [i 0] (if (and (< i n) (p (nth v i))) (%recur (+ i 1)) (slice v i)))))\n"
 "(defn distinct [c] (nth (reduce (fn [[o seen] x] (if (contains? seen x) [o seen] [(conj o x) (conj seen x)])) [[] #{}] c) 0))\n"
 "(defn dedupe [c] (reduce (fn [o x] (if (and (> (count o) 0) (= (peek o) x)) o (conj o x))) [] c))\n"
-"(defn interleave [a b] (let [a (entries a) b (entries b) n (min (count a) (count b))] (loop [i 0 o []] (if (< i n) (recur (+ i 1) (conj o (nth a i) (nth b i))) o))))\n"
+"(defn interleave [a b] (let [a (entries a) b (entries b) n (min (count a) (count b))] (%loop [i 0 o []] (if (< i n) (%recur (+ i 1) (conj o (nth a i) (nth b i))) o))))\n"
 "(defn interpose [sep c] (reduce (fn [o x] (if (empty? o) [x] (conj o sep x))) [] c))\n"
-"(defn zipmap [ks vs] (let [ks (entries ks) vs (entries vs) n (min (count ks) (count vs))] (loop [i 0 m {}] (if (< i n) (recur (+ i 1) (assoc m (nth ks i) (nth vs i))) m))))\n"
+"(defn zipmap [ks vs] (let [ks (entries ks) vs (entries vs) n (min (count ks) (count vs))] (%loop [i 0 m {}] (if (< i n) (%recur (+ i 1) (assoc m (nth ks i) (nth vs i))) m))))\n"
 "(defn merge [& ms] (reduce (fn [a m] (if (nil? m) a (reduce (fn [a [k v]] (assoc a k v)) (if (nil? a) {} a) m))) nil ms))\n"
 "(defn merge-with [f & ms] (reduce (fn [a m] (if (nil? m) a (reduce (fn [a [k v]] (if (contains? a k) (assoc a k (f (get a k) v)) (assoc a k v))) (if (nil? a) {} a) m))) nil ms))\n"
 "(defn select-keys [m ks] (reduce (fn [o k] (if (contains? m k) (assoc o k (get m k)) o)) {} ks))\n"
-"(defn map-indexed [f c] (let [v (entries c) n (count v)] (loop [i 0 o []] (if (< i n) (recur (+ i 1) (conj o (f i (nth v i)))) o))))\n"
+"(defn map-indexed [f c] (let [v (entries c) n (count v)] (%loop [i 0 o []] (if (< i n) (%recur (+ i 1) (conj o (f i (nth v i)))) o))))\n"
 "(defn keep-indexed [f c] (filter some? (map-indexed f c)))\n"
-"(defn partition-by [f c] (let [v (entries c) n (count v)] (loop [i 0 o [] cur [] k nil] (if (< i n) (let [x (nth v i) fx (f x)] (if (or (empty? cur) (= fx k)) (recur (+ i 1) o (conj cur x) fx) (recur (+ i 1) (conj o cur) [x] fx))) (if (empty? cur) o (conj o cur))))))\n"
+"(defn partition-by [f c] (let [v (entries c) n (count v)] (%loop [i 0 o [] cur [] k nil] (if (< i n) (let [x (nth v i) fx (f x)] (if (or (empty? cur) (= fx k)) (%recur (+ i 1) o (conj cur x) fx) (%recur (+ i 1) (conj o cur) [x] fx))) (if (empty? cur) o (conj o cur))))))\n"
 "(defn flatten [c] (reduce (fn [o x] (if (or (vector? x) (= (type x) :list)) (into o (flatten x)) (conj o x))) [] c))\n"
 "(defn max-key [f & xs] (reduce (fn [a b] (if (> (f b) (f a)) b a)) (first xs) (rest xs)))\n"
 "(defn min-key [f & xs] (reduce (fn [a b] (if (< (f b) (f a)) b a)) (first xs) (rest xs)))\n"
 "(defn reduce-kv [f init m] (reduce (fn [a [k v]] (f a k v)) init m))\n"
 "(defn rand [] (random)) (defn rand-int [n] (int (* (random) n)))\n"
 "(defn rand-nth [c] (nth (entries c) (rand-int (count c))))\n"
-"(defn shuffle [c] (let [v (vec c)] (loop [i (- (count v) 1) v v] (if (< i 1) v (let [j (rand-int (+ i 1)) x (nth v i)] (recur (- i 1) (assoc (assoc v i (nth v j)) j x)))))))\n"
+"(defn shuffle [c] (let [v (vec c)] (%loop [i (- (count v) 1) v v] (if (< i 1) v (let [j (rand-int (+ i 1)) x (nth v i)] (%recur (- i 1) (assoc (assoc v i (nth v j)) j x)))))))\n"
 "(defn parse-long [s] (try (parse-int s) (catch e nil)))\n"
 "(defn parse-double [s] (let [x (try (read-string s) (catch e nil))] (if (number? x) (+ x 0.0) nil)))\n"
 ";; printing\n"
@@ -1835,7 +1850,7 @@ static const char prelude[]=
 "(defn print [& xs] (write (str/join \" \" xs)))\n"
 "(defn eprintln [& xs] (write-err (str (str/join \" \" xs) \"\\n\")))\n"
 "(defn printf [f & xs] (write (apply format f xs)))\n"
-"(defn %fill [o c items ind] (let [pad (str \"\\n\" ind (apply str (map (fn [_] \" \") (range (count o)))))] (loop [i 0 out o w (+ (count ind) (count o))] (if (< i (count items)) (let [it (nth items i) sp (if (= i 0) \"\" \" \")] (if (and (> i 0) (> (+ w 1 (count it)) 79)) (recur (+ i 1) (str out pad it) (+ (count ind) (count o) (count it))) (recur (+ i 1) (str out sp it) (+ w (count sp) (count it))))) (str out c)))))\n"
+"(defn %fill [o c items ind] (let [pad (str \"\\n\" ind (apply str (map (fn [_] \" \") (range (count o)))))] (%loop [i 0 out o w (+ (count ind) (count o))] (if (< i (count items)) (let [it (nth items i) sp (if (= i 0) \"\" \" \")] (if (and (> i 0) (> (+ w 1 (count it)) 79)) (%recur (+ i 1) (str out pad it) (+ (count ind) (count o) (count it))) (%recur (+ i 1) (str out sp it) (+ w (count sp) (count it))))) (str out c)))))\n"
 "(defn %pp [x ind] (let [s (pr-str x)] (if (or (< (+ (count s) (count ind)) 80) (not (or (vector? x) (map? x) (set? x)))) s\n"
 "  (let [[o c items] (cond (map? x) [\"{\" \"}\" (map (fn [[k v]] (let [ks (pr-str k)] (str ks \" \" (%pp v (str ind \" \" (apply str (map (fn [_] \" \") (range (+ 1 (count ks)))))))))) x)] (set? x) [\"#{\" \"}\" (map (fn [y] (%pp y (str ind \"  \"))) x)] :else [\"[\" \"]\" (map (fn [y] (%pp y (str ind \" \"))) x)])]\n"
 "    (if (and (not (map? x)) (every? (fn [it] (not (str/includes? it \"\\n\"))) items)) (%fill o c items ind) (str o (str/join (str \"\\n\" ind (if (= o \"#{\") \"  \" \" \")) items) c))))))\n"
@@ -1845,10 +1860,10 @@ static const char prelude[]=
 "(defmacro when-not [c & body] `(if ~c nil (do ~@body)))\n"
 "(defmacro if-let [[name e] a & b] `(let [t# ~e] (if t# (let [~name t#] ~a) ~(first b))))\n"
 "(defmacro when-let [[name e] & body] `(let [t# ~e] (if t# (let [~name t#] ~@body) nil)))\n"
-"(defmacro dotimes [[i n] & body] `(let [n# ~n] (loop [~i 0] (if (< ~i n#) (do ~@body (recur (+ ~i 1))) nil))))\n"
+"(defmacro dotimes [[i n] & body] `(let [n# ~n] (%loop [~i 0] (if (< ~i n#) (do ~@body (%recur (+ ~i 1))) nil))))\n"
 "(defmacro doseq [bs & body] (if (empty? bs) `(do ~@body nil)\n"
 "  (let [[x c & more] bs] (cond (= x :when) `(if ~c (doseq [~@more] ~@body) nil) (= x :let) `(let ~c (doseq [~@more] ~@body))\n"
-"    :else `(let [v# (entries ~c) n# (count v#)] (loop [i# 0] (if (< i# n#) (do (let [~x (nth v# i#)] (doseq [~@more] ~@body)) (recur (+ i# 1))) nil)))))))\n"
+"    :else `(let [v# (entries ~c) n# (count v#)] (%loop [i# 0] (if (< i# n#) (do (let [~x (nth v# i#)] (doseq [~@more] ~@body)) (%recur (+ i# 1))) nil)))))))\n"
 "(defmacro case [e & cs] (let [g (gensym) n (count cs) pairs (partition 2 cs) dflt (if (odd? n) (last cs) `(raise {:error :case :message (str \"case: no clause for \" (pr-str ~g))}))]\n"
 "  `(let [~g ~e] (cond ~@(mapcat (fn [[k v]] [(if (= (type k) :list) `(contains? ~(set k) ~g) `(= ~g (quote ~k))) v]) pairs) :else ~dflt))))\n"
 "(defmacro condp [pred e & cs] (let [g (gensym) n (count cs) pairs (partition 2 cs) dflt (if (odd? n) (last cs) `(raise {:error :case :message (str \"condp: no clause for \" (pr-str ~g))}))]\n"
@@ -1859,13 +1874,13 @@ static const char prelude[]=
 "(defn alone [f] (%wall (first (in-world (empty-world) f))))\n"
 "(defn %bad [c v path blame] (raise {:error :contract :message (str \"expected \" (pr-str c) \", got \" (pr-str v) (if (= [] path) \"\" (str \" at \" (pr-str path)))) :path path :value v :blame blame}))\n"
 "(defn %fits [c v] (let [r (try (do (%chk c v [] :value) true) (catch {:error :contract} false))] r))\n"
-"(defn %items [c v path b] (loop [i 0 o v] (if (< i (count v)) (let [x (nth v i) y (%chk c x (conj path i) b)] (recur (+ i 1) (if (= x y) o (assoc o i y)))) o)))\n"
+"(defn %items [c v path b] (%loop [i 0 o v] (if (< i (count v)) (let [x (nth v i) y (%chk c x (conj path i) b)] (%recur (+ i 1) (if (= x y) o (assoc o i y)))) o)))\n"
 "(defn %chk [c v path b] (let [t (type v) bad (fn [] (%bad c v path b))] (cond\n"
 " (= :keyword (type c)) (if (or (= c :any) (= c t) (and (= c :number) (or (= t :int) (= t :float))) (and (= c :fn) (= t :op))) v (bad))\n"
 " (= :tagged (type c)) (if (and (= t :tagged) (= (tag c) (tag v))) (tagged (tag c) (%chk (untag c) (untag v) (conj path (tag c)) b)) (bad))\n"
 " (map? c) (if (map? v) (reduce (fn [o [k s]] (let [opt (and (vector? s) (= :opt (first s))) s (if opt (nth s 1) s)] (if (contains? v k) (let [x (v k) y (%chk s x (conj path k) b)] (if (= x y) o (assoc o k y))) (if opt o (%bad c v (conj path k) b))))) v c) (bad))\n"
-" (vector? c) (let [h (first c)] (cond (= h :or) (loop [i 1] (cond (= i (count c)) (bad) (%fits (nth c i) v) (%chk (nth c i) v path b) true (recur (+ i 1)))) (= h :and) (reduce (fn [x s] (%chk s x path b)) v (rest c)) (= h :maybe) (if (nil? v) v (%chk (nth c 1) v path b))\n"
-"  (= h :tuple) (if (and (= t :vector) (= (count v) (- (count c) 1))) (loop [i 0 o v] (if (< i (count v)) (recur (+ i 1) (assoc o i (%chk (nth c (+ i 1)) (nth v i) (conj path i) b))) o)) (bad))\n"
+" (vector? c) (let [h (first c)] (cond (= h :or) (%loop [i 1] (cond (= i (count c)) (bad) (%fits (nth c i) v) (%chk (nth c i) v path b) true (%recur (+ i 1)))) (= h :and) (reduce (fn [x s] (%chk s x path b)) v (rest c)) (= h :maybe) (if (nil? v) v (%chk (nth c 1) v path b))\n"
+"  (= h :tuple) (if (and (= t :vector) (= (count v) (- (count c) 1))) (%loop [i 0 o v] (if (< i (count v)) (%recur (+ i 1) (assoc o i (%chk (nth c (+ i 1)) (nth v i) (conj path i) b))) o)) (bad))\n"
 "  (= h :map-of) (if (map? v) (reduce (fn [o [k x]] (assoc o (%chk (nth c 1) k (conj path k) b) (%chk (nth c 2) x (conj path k) b))) {} v) (bad)) (= h :one-of) (if (contains? (nth c 1) v) v (bad))\n"
 "  (= h :=>) (if (or (= t :fn) (= t :op)) (let [ins (nth c 1) out (nth c 2) f v n (count ins)] (fn [& xs] (if (= n (count xs)) (%chk out (apply f (map (fn [i] (%chk (nth ins i) (nth xs i) (conj path i) :caller)) (range n))) (conj path :out) :function) (%bad c xs path :caller)))) (bad))\n"
 "  (= 1 (count c)) (if (= t :vector) (%items h v path b) (bad)) true (if (= c v) v (bad))))\n"
@@ -1896,14 +1911,14 @@ static const char prelude[]=
 "(defn %c-source [text fs pure] (str \"#include <math.h>\\n#include <stdlib.h>\\n#include <stdio.h>\\n#line 1 \\\"defc\\\"\\n\" text \"\\n\" (apply str (map (fn [f] (%c-wrap f pure)) fs)) \"Rt*ln_rt=&R;const struct LnFn ln_fns[]={\" (apply str (map (fn [f] (str \"{\\\"\" (f :name) \"\\\",w_\" (f :name) \",\" (count (f :params)) \"},\")) fs)) \"{0,0,0}};\\n\"))\n"
 "(defmacro defc [& xs] (let [pure (contains? (set xs) :pure) ss (filter (fn [x] (= :string (type x))) xs) flags (filter (fn [x] (= \"-\" (subs x 0 1))) ss) text (apply str (map (fn [x] (str x \"\\n\")) (filter (fn [x] (not= \"-\" (subs x 0 1))) ss))) fs (%c-parse text) g (gensym)]\n"
 " (concat (list 'do (list 'def g (list '%cload (%c-source text fs pure) (apply str (map (fn [x] (str x \" \")) flags))))) (map (fn [i] (list 'def (symbol ((fs i) :name)) (list 'nth g i))) (range (count fs))))))\n"
-"(defn %fn-arities [name cs] (let [arm (fn [c] (if (= (type c) :list) nil (raise {:error :syntax :message \"fn: each arity is ([params] body ...)\"})) (let [ps (nth c 0) _ (if (= (type ps) :vector) nil (raise {:error :syntax :message \"fn: an arity starts with its parameter vector\"})) k (loop [i 0] (if (< i (count ps)) (if (= (str (nth ps i)) \"&\") i (recur (+ i 1))) -1))] {:ps ps :body (slice c 1) :k (if (< k 0) (count ps) k) :var (>= k 0)})) arms (map arm cs) arms (into (filter (fn [a] (not (a :var))) arms) (filter (fn [a] (a :var)) arms)) _ (if (or (not (= (count (set (map (fn [a] [(a :k) (a :var)]) arms))) (count arms))) (> (count (filter (fn [a] (a :var)) arms)) 1)) (raise {:error :syntax :message \"fn: two arities take the same number of arguments\"}) nil) m (reduce (fn [x a] (max x (a :k))) 0 arms) va (some (fn [a] (a :var)) arms) slot (fn [i] (symbol (str \"%a\" i))) params (into (into [(quote %argc)] (map slot (range m))) (if va [(quote &) (quote %rest)] [])) clause (fn [a] (let [k (a :k) ps (a :ps) bs (loop [i 0 b []] (if (< i k) (recur (+ i 1) (conj (conj b (nth ps i)) (slot i))) b)) more (map slot (range k m)) rv (if (= k m) (quote %rest) (list (quote if) (list (quote >) (quote %argc) m) (list (quote into) (into [] more) (quote %rest)) (list (quote slice) (into [] more) 0 (list (quote -) (quote %argc) k)))) bs (if (a :var) (conj (conj bs (nth ps (+ k 1))) rv) bs)] [(list (if (a :var) (quote >=) (quote =)) (quote %argc) k) (concat (list (quote loop) bs) (a :body))])) tail (list (quote raise) (list (quote hash-map) :error :arity :message (list (quote str) (if name (str name) \"fn\") \": no arity takes \" (quote %argc) \" argument\" (list (quote if) (list (quote =) (quote %argc) 1) \"\" \"s\")))) disp (reduce (fn [acc a] (let [[t b] (clause a)] (list (quote if) t b acc))) tail (reverse arms))] (concat (list (quote fn)) (if name [name] []) (list params disp))))\n"
+"(defn %fn-arities [name cs] (let [arm (fn [c] (if (= (type c) :list) nil (raise {:error :syntax :message \"fn: each arity is ([params] body ...)\"})) (let [ps (nth c 0) _ (if (= (type ps) :vector) nil (raise {:error :syntax :message \"fn: an arity starts with its parameter vector\"})) k (%loop [i 0] (if (< i (count ps)) (if (= (str (nth ps i)) \"&\") i (%recur (+ i 1))) -1))] {:ps ps :body (slice c 1) :k (if (< k 0) (count ps) k) :var (>= k 0)})) arms (map arm cs) arms (into (filter (fn [a] (not (a :var))) arms) (filter (fn [a] (a :var)) arms)) _ (if (or (not (= (count (set (map (fn [a] [(a :k) (a :var)]) arms))) (count arms))) (> (count (filter (fn [a] (a :var)) arms)) 1)) (raise {:error :syntax :message \"fn: two arities take the same number of arguments\"}) nil) m (reduce (fn [x a] (max x (a :k))) 0 arms) va (some (fn [a] (a :var)) arms) slot (fn [i] (symbol (str \"%a\" i))) params (into (into [(quote %argc)] (map slot (range m))) (if va [(quote &) (quote %rest)] [])) clause (fn [a] (let [k (a :k) ps (a :ps) bs (%loop [i 0 b []] (if (< i k) (%recur (+ i 1) (conj (conj b (nth ps i)) (slot i))) b)) more (map slot (range k m)) rv (if (= k m) (quote %rest) (list (quote if) (list (quote >) (quote %argc) m) (list (quote into) (into [] more) (quote %rest)) (list (quote slice) (into [] more) 0 (list (quote -) (quote %argc) k)))) bs (if (a :var) (conj (conj bs (nth ps (+ k 1))) rv) bs)] [(list (if (a :var) (quote >=) (quote =)) (quote %argc) k) (concat (list (quote %loop) bs) (a :body))])) tail (list (quote raise) (list (quote hash-map) :error :arity :message (list (quote str) (if name (str name) \"fn\") \": no arity takes \" (quote %argc) \" argument\" (list (quote if) (list (quote =) (quote %argc) 1) \"\" \"s\")))) disp (reduce (fn [acc a] (let [[t b] (clause a)] (list (quote if) t b acc))) tail (reverse arms))] (concat (list (quote fn)) (if name [name] []) (list params disp))))\n"
 
 "(defmacro lazy [& body] `(%lazy (fn [] ~@body)))\n"
 "(defn force [t] (if (%chas t) (%cget t) (let [f (%cfn t) n (%crefs t) x (alone f)] (do (%cput t n x) (if (%chas t) (%cget t) x)))))\n"
 "(defn memoize [f] (let [m (%memo f)] (fn [& args] (if (%chas m args) (%cget m args) (let [n (%crefs m) x (alone (fn [] (apply f args)))] (do (%cput m n x args) x))))))\n"
 "(defn iterate [f x] [x (lazy (iterate f (f x)))]) (defn lrest [s] (if (nil? s) nil (force (nth s 1)))) (defn lmap [f s] (if (nil? s) nil [(f (nth s 0)) (lazy (lmap f (lrest s)))]))\n"
-"(defn lfilter [p s] (loop [s s] (if (nil? s) nil (if (p (nth s 0)) [(nth s 0) (lazy (lfilter p (lrest s)))] (recur (lrest s))))))\n"
-"(defn ltake [n s] (loop [n n s s o []] (if (or (nil? s) (= n 0)) o (recur (- n 1) (if (= n 1) nil (lrest s)) (conj o (nth s 0))))))\n"
+"(defn lfilter [p s] (%loop [s s] (if (nil? s) nil (if (p (nth s 0)) [(nth s 0) (lazy (lfilter p (lrest s)))] (%recur (lrest s))))))\n"
+"(defn ltake [n s] (%loop [n n s s o []] (if (or (nil? s) (= n 0)) o (%recur (- n 1) (if (= n 1) nil (lrest s)) (conj o (nth s 0))))))\n"
 "(defn %form [x] (cond (unknown? x) (unknown-form x) (vector? x) (concat (list 'vector) (map %form x)) (map? x) (concat (list 'hash-map) (mapcat (fn [e] [(nth e 0) (%form (nth e 1))]) x)) true x))\n"
 "(defn trace [f & xs] (handle (%form (apply f xs)) (arith [op args] k (let [g (gensym)] (list 'let [g (into (list op) (map %form args))] (k (unknown g))))) (branch [c] k (list 'if (%form c) (k true) (k false)))))\n"
 "(defn %uses [x s] (cond (= x s) 1 (vector? x) (reduce (fn [a y] (+ a (%uses y s))) 0 x) true 0))\n"
@@ -1917,7 +1932,7 @@ static const char prelude[]=
 "(defn %dual [l op args] (let [a (get args 0) b (get args 1) x (%dv a l) y (%dv b l) p (%dd a l) q (%dd b l) n (count args)] (cond (and (= op '-) (= n 1)) (%du l (- x) (%- 0 p)) (= op '+) (%du l (%+ x y) (%+ p q)) (= op '-) (%du l (%- x y) (%- p q)) (= op '*) (%du l (%* x y) (%+ (%* p y) (%* x q)))\n"
 " (= op '/) (let [r (/ x y)] (%du l r (if (%is q 0) (if (%is p 0) 0 (/ p y)) (/ (%- p (%* r q)) y)))) (= op 'sqrt) (let [r (sqrt x)] (%du l r (if (%is p 0) 0 (/ p (* 2 r))))) (= op '=) (= x y) (= op '<) (< x y) (= op '<=) (<= x y) (= op '>) (> x y) (= op '>=) (>= x y) (= op 'min) (if (< x y) a b) (= op 'max) (if (> x y) a b) true (raise {:error :type :message (str \"grad: no rule for \" op)}))))\n"
 "(defn grad [f] (fn [x] (let [l (try (%level) (catch {:error :unhandled} 0))] (%dd (handle (f (%du l x 1)) (arith [op args] (%dual l op args)) (%level [] (+ l 1))) l))))\n"
-"(defn frequencies [%coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc {}] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (assoc %acc %x (+ 1 (get %acc %x 0))))) %acc))))\n";
+"(defn frequencies [%coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc {}] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (assoc %acc %x (+ 1 (get %acc %x 0))))) %acc))))\n";
 
 // ───── Compiled code
 // A proto's bytecode as one C function. Numbers whose kind is known live in C locals, unboxed; every other value lives in
@@ -2146,7 +2161,7 @@ static int natflags(const char*s){static const char*aware[]={"conj","assoc","dis
  static const char*fast[]={"assoc","conj","mod","quot","rem",0};for(int i=0;fast[i];i++)if(!strcmp(s,fast[i]))f|=(i+1)<<8;
  for(int i=0;aware[i];i++)if(!strcmp(s,aware[i]))f|=1;for(int i=0;reads[i];i++)if(!strcmp(s,reads[i]))f|=2;for(int i=0;eff[i];i++)if(!strcmp(s,eff[i]))f|=4;return f;}
 static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;stk=malloc(8ull*NSTK);frs=malloc(sizeof(Frame)*NFRM);stk_end=stk+NSTK;fr_end=frs+NFRM;
- s_fn=SYM("fn");s_world=SYM("world");s_ref=SYM("ref");gworld=mkworld(0,0,PTR(mknew(0,4)));s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("loop");s_recur=SYM("recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");s_inout=SYM("inout");s_mark=SYM("%mark");s_alone=SYM("%wall");s_handle=SYM("handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("defop");s_apply=SYM("apply");
+ s_fn=SYM("fn");s_world=SYM("world");s_ref=SYM("ref");gworld=mkworld(0,0,PTR(mknew(0,4)));s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("%loop");s_recur=SYM("%recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");s_inout=SYM("inout");s_mark=SYM("%mark");s_alone=SYM("%wall");s_handle=SYM("handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("defop");s_apply=SYM("apply");
  for(int i=0;nats[i].s;i++){Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=nats[i].f;t->name=nats[i].s;t->lo=nats[i].lo;t->hi=nats[i].hi;t->fl=natflags(nats[i].s);int g=gslot(SYM(nats[i].s));gl[g].v=immortal(PTR(t));gl[g].closed=true;}
  for(u32 i=0;i<sizeof pegname/sizeof*pegname;i++)pegop[SYM(pegname[i].s)>>3]=pegname[i].op;aret_k[0]=(V)(uintptr_t)&aret_proto;abr_k[0]=(V)(uintptr_t)&abr_proto;sy_add=SYM("+");sy_sub=SYM("-");sy_mul=SYM("*");sy_lt=SYM("<");sy_le=SYM("<=");sy_eq=SYM("=");
  for(int i=0;i<3;i++){V s=SYM(i==2?"%any":i?"branch":"arith");int g=gslot(s);*(i==2?&op_any:i?&op_branch:&op_arith)=g;Ques*q=(Ques*)mk(sizeof(Ques),T_OP,g,0);q->sym=s;q->np=i?(i==2?2:1):2;q->host=0;q->uhost=0;gl[g].v=immortal(PTR(q));gl[g].closed=true;}
@@ -2226,7 +2241,7 @@ static void nrepl_msg(FILE*o,V m){const char*op=mstr(m,"op");if(!op)op="";static
  else if(!strcmp(op,"completions")||!strcmp(op,"complete")){const char*p=mstr(m,"prefix");if(!p)p=mstr(m,"symbol");if(!p)p="";size_t pl=strlen(p);Buf b={0};bs(&b,"l");int k=0;
   for(u32 g=0;g<ngl&&k<200;g++){if(!gl[g].v||(gl[g].v==HOLE&&gl[g].lazy==NIL))continue;const char*n=nm(gl[g].sym);if(*n=='%'&&*p!='%')continue;if(strncmp(n,p,pl))continue;V v=gl[g].v;
    const char*ty=gl[g].lazy!=NIL?(!strcmp(nm(VEC(gl[g].lazy)->d[0]),"defmacro")?"macro":"function"):gl[g].macro?"macro":IS(v,T_FN)||IS(v,T_NATIVE)?"function":IS(v,T_OP)?"function":"var";bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,n);bstr0(&b,"type");bstr0(&b,ty);bs(&b,"e");k++;}
-  static const char*forms[]={"quote","if","let","fn","loop","recur","def","defmacro","defop","handle",0};for(int i=0;forms[i];i++)if(!strncmp(forms[i],p,pl)){bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,forms[i]);bstr0(&b,"type");bstr0(&b,"special-form");bs(&b,"e");}
+  static const char*forms[]={"quote","if","let","fn","def","defmacro","defop","handle",0};for(int i=0;forms[i];i++)if(!strncmp(forms[i],p,pl)){bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,forms[i]);bstr0(&b,"type");bstr0(&b,"special-form");bs(&b,"e");}
   bs(&b,"e");reply(o,m,0,0,"completions",b.s,"done",0);free(b.s);}
  else if(!strcmp(op,"info")||!strcmp(op,"lookup")){const char*s=mstr(m,"sym");if(!s)s=mstr(m,"symbol");if(!s){reply(o,m,0,0,0,0,"done","no-info");return;}V y=SYM(s);int g=gfind(y);
   if(g<0||!gl[g].v||gl[g].v==HOLE){reply(o,m,0,0,0,0,"done","no-info");return;}Buf d={0};bput(&d,"",0);describe(&d,y);Buf b={0};bs(&b,"d");bstr0(&b,"doc");bstr0(&b,d.s);bstr0(&b,"name");bstr0(&b,s);bstr0(&b,"ns");bstr0(&b,"user");bs(&b,"e");

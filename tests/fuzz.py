@@ -19,7 +19,7 @@ def e(t,env,d):
         i,a=fresh('i'),fresh('a');k=R.choice('iv')
         en=env+[(a,t)]
         b=fresh('b'); en2=en+[(b,k)]
-        return f"(loop [{i} 0 {a} {g(t)} {b} {g(k)}] (if (< {i} {R.randint(1,4)}) (recur (+ {i} 1) {e(t,en2+[(i,'i')],d-2)} {e(k,en2+[(i,'i')],d-2)}) {e(t,en2,d-2)}))"
+        return f"((fn again [{i} {a} {b}] (if (< {i} {R.randint(1,4)}) (again (+ {i} 1) {e(t,en2+[(i,'i')],d-2)} {e(k,en2+[(i,'i')],d-2)}) {e(t,en2,d-2)})) 0 {g(t)} {g(k)})"
     if c==3:
         p=fresh('p');k=R.choice('ivm');return f"((fn [{p}] {e(t,env+[(p,k)],d-1)}) {g(k)})"
     if c==4:
