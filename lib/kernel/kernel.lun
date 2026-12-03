@@ -1,20 +1,12 @@
-;; Handlers, try, state, generators and search written as plain functions over run.
-;; (run f) calls (f q) and returns r. (r done ask) is (done v) if f finished with v, or (ask k args...) if f asked
-;; (q args...); (k answer) carries on to the next question or the end, and gives the next r. Each run has one
-;; question, so the answering code already knows which it is: for two kinds, nest two runs, or say which in the first
-;; argument. A question asked of an outer run passes through inner runs untouched.
+;; State, generators and search written as plain functions over run.
+;; (run f) calls (f q) and returns r. (r done ask failed) is (done v) if f finished with v, (ask k args...) if f asked
+;; (q args...), or (failed e) if f stopped with error e; leave failed out to let the error go on. (k answer) carries on
+;; to the next question or the end, and gives the next r. Each run has one question, so the answering code already
+;; knows which it is: for two kinds, nest two runs, or say which in the first argument. A question goes to its own run,
+;; past any runs inside it.
 
 ;; Answer every question with (f args...).
 (defn answer [r f] (r identity (fn [k & args] (answer (k (apply f args)) f))))
-
-;; Give up on k: it carries on as if its question raised, so the finally blocks inside it run, and nothing else.
-;; Gives nil, or the next r when a finally block asks a question of its own.
-(def %abandoned (%fail-in :abandoned)) ; no program can raise this: its tag cannot be written
-(defn abandon [k] (try (k (%fail-out %abandoned)) (catch e (if (= e %abandoned) nil (raise e)))))
-
-;; try: raising is a question nobody resumes. (try* (fn [throw] ...) (fn [e] ...))
-(defn try* [f on-error]
-  ((fn step [r] (r identity (fn [k e] (let [next (abandon k)] (if next (step next) (on-error e)))))) (run f)))
 
 ;; State: (st) reads it, (st v) replaces it. The value is carried by the loop, not stored anywhere. Gives [value state].
 (defn with-state [s f]
@@ -26,4 +18,4 @@
 
 ;; Search: (choose xs) resumes once per x (k can be resumed more than once); (choose []) gives up on this branch.
 (defn all-results [f]
-  ((fn step [r] (r (fn [v] [v]) (fn [k xs] (if (empty? xs) (let [next (abandon k)] (if next (step next) [])) (reduce (fn [acc x] (into acc (step (k x)))) [] xs))))) (run f)))
+  ((fn step [r] (r (fn [v] [v]) (fn [k xs] (reduce (fn [acc x] (into acc (step (k x)))) [] xs)))) (run f)))

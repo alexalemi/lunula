@@ -68,7 +68,7 @@
         (if (and (< i 100) (not= 0 ((sh ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
           (do (sleep 30) (again (+ i 1)))
           nil)) 0)
-      (try (run)
+      (%protect (run)
         (finally (sh ["kill" pid] nil) (fs/delete-tree dir))))))
 (if (fs/which "curl") (t/use-fixtures :once start-server) nil)
 

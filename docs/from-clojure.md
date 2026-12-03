@@ -398,7 +398,7 @@ everything, `(catch {:error :range} ...)` only range errors. The map you raise i
 ```lunula
 (try (nth [1 2] 5) (catch {:error k :message m} [k m]))   ;; => [:range "nth: index 5 out of range (count 2)"]
 (try (raise {:error :funds :need 10}) (catch {:error :funds :need n} n) (catch e :other)) ;; => 10
-(let [log (ref [])] (try (raise :x) (catch e (swap! log conj e)) (finally (swap! log conj :done))) @log) ;; => [:x :done]
+(try 1 (finally 2))                                        ;; raises :syntax
 ```
 
 Writing `(catch Exception e ...)` out of habit does not do what it looks like: the

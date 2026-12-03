@@ -14,14 +14,19 @@
 (defn play [n] (fn [move] ((fn turn [heap player] (if (= heap 0) (other player) (turn (- heap (move heap player)) (other player)))) n :a)))
 (defn winner [r] (r identity (fn [k heap player] (if (some (fn [m] (= player (winner (k m)))) (moves heap)) player (other player)))))
 (is (map (fn [n] (winner (run (play n)))) [1 2 3 4 5 6]) [:a :a :b :a :a :b])
-(is (kn/try* (fn [throw] (+ 1 (throw :bad))) (fn [e] [:caught e])) [:caught :bad])
+; the third outcome: f stopped with an error. Without failed, the error goes on from where r is called
+(is ((run (fn [q] (+ 1 (raise :bad)))) identity nil (fn [e] [:failed e])) [:failed :bad])
+(is ((run (fn [q] (quot 1 0))) identity nil (fn [e] (e :error))) (try (quot 1 0) (catch e (e :error))))
+(is (try ((run (fn [q] (raise :bad))) identity nil) (catch e [:passed-on e])) [:passed-on :bad])
+(is ((run (fn [q] (q) (raise :later))) identity (fn [k] ((k nil) identity nil (fn [e] [:after-resume e])))) [:after-resume :later])
+(is ((run (fn [q] (try (raise 1) (catch e (+ e 1))))) identity nil) 2)
 (is (kn/with-state 1 (fn [st] (st (+ 10 (st))) (* 2 (st)))) [22 11])
 (is (kn/yields (fn [yield] (yield 1) (yield 2) (yield 3) :end)) [1 2 3])
 (is (kn/all-results (fn [choose] (let [a (choose [1 2 3]) b (choose [1 2 3])] (if (= 4 (+ a b)) [a b] (choose []))))) [[1 3] [2 2] [3 1]])
 ; nested: a question of the outer run passes through the inner one; a try around it inside sees what the inner run raises
 (is (kn/answer (run (fn [out] (kn/answer (run (fn [in] (+ (in 1) (out 10)))) (fn [x] (* 2 x))))) (fn [x] (+ x 5))) 17)
 (is (kn/yields (fn [y] (kn/with-state 0 (fn [st] (y (st)) (st 5) (y (st)))))) [0 5])
-(is (kn/answer (run (fn [out] (kn/try* (fn [throw] (out (throw 1))) (fn [e] [:inner e])))) inc) [:inner 1])
+(is (kn/answer (run (fn [out] (try (out (raise 1)) (catch e [:inner e])))) inc) [:inner 1])
 ; a question names its run by how many runs are around it (so two runs of f in one place are equal, rule 1).
 ; Kept after its run ends, it asks whichever run is at that depth, or raises where none is
 (let [esc ((run (fn [q] q)) identity nil)]
@@ -42,11 +47,6 @@
 (is (kn/yields (fn [y] (y (str 1)) (println "printed inside a run") (y 2))) ["1" 2])
 ; a question can pause inside a function passed to sort-by (it is Lunula code)
 (is (kn/yields (fn [y] (sort-by (fn [x] (y x)) [2 1]))) [2 1])
-; giving up on k runs the finally blocks inside it, once; a question asked there goes to the same loop
-(is (with-out-str (kn/try* (fn [throw] (try (throw 1) (finally (println "cleanup")))) identity)) "cleanup\n")
-(is (kn/try* (fn [throw] (try (throw 1) (finally (throw 2)))) identity) 2)
-(is (with-out-str (kn/all-results (fn [choose] (try (choose []) (finally (print "x")))))) "x")
-(is (kn/yields (fn [y] (kn/try* (fn [throw] (try (throw 1) (finally (y :cleaned)))) identity))) [:cleaned])
 ; an answer is only a value: a tagged one is passed back as it is
 (is ((run (fn [q] (q))) nil (fn [k] ((k (tagged (quote %raise-out) 1)) identity nil))) (tagged (quote %raise-out) 1))
 ; a paused run resumed with fewer runs around it, which then starts a run: the new run takes a depth no run around it has

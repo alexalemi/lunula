@@ -221,7 +221,7 @@
     (if (exists? p) (create-temp-file opts) (do (write-file p "") p))))
 ;; (with-temp-dir [d] body...): d is a new directory, deleted with all it holds when body ends
 (defmacro with-temp-dir [[name & [opts]] & body]
-  `(let [~name (create-temp-dir ~opts)] (try (do ~@body) (finally (delete-tree ~name)))))
+  `(let [~name (create-temp-dir ~opts)] (%protect (do ~@body) (finally (delete-tree ~name)))))
 
 ;; ───── Programs
 

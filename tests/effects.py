@@ -57,7 +57,7 @@ def S(e):
     if t=='handle':return f"(handle {S(e[1])} "+' '.join(f"({o} [{x}] {k+' ' if k else ''}{S(b)})" for o,x,k,b in e[2])+")"
     if t=='k':return f"({e[1]} {S(e[2])})"
     if t=='try':return f"(try {S(e[1])} (catch {e[2]}r (let [{e[2]} (errk {e[2]}r)] {S(e[3])})))"
-    if t=='fin':return f"(try {S(e[1])} (finally {S(e[2])}))"
+    if t=='fin':return f"(%protect {S(e[1])} (finally {S(e[2])}))"
     if t=='raise':return f"(raise {S(e[1])})"
     if t=='fn':return f"(let [{e[1]} (fn [{e[2]}] {S(e[3])})] {S(e[4])})"
     if t=='do':return f"(do {S(e[1])} {S(e[2])})"

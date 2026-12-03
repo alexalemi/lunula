@@ -363,11 +363,7 @@ pattern on the `:error` key:
 (try (nth [1 2] 5) (catch e (e :error)))      ;; => :range
 (try (+ 1 nil) (catch e (e :error)))          ;; => :type
 
-(let [log (ref [])]
-  (try (raise :boom)
-    (catch e (swap! log conj [:caught e]))
-    (finally (swap! log conj :cleanup)))
-  @log)                                       ;; => [[:caught :boom] :cleanup]
+(try 1 (finally 2))                           ;; raises :syntax
 ```
 
 Uncaught errors print the message, the kind in brackets, the source line and often a
