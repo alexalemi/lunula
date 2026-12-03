@@ -1,0 +1,127 @@
+;; std/time: instants as milliseconds since 1970 (UTC), calendar dates, ISO 8601 and strftime-style formats.
+;;
+;;   (import "std/time" :as time)
+;;   (time/now)                                        ; 1796271217676, from the host op now
+;;   (time/iso 0)                                      ; "1970-01-01T00:00:00.000Z"
+;;   (time/parse-iso "2026-12-02T09:30:00+01:00")      ; milliseconds
+;;   (time/format (time/now) "%Y-%m-%d %H:%M")         ; "2026-12-02 08:30"
+;;   (time/date 0)                                     ; {:year 1970 :month 1 :day 1 :hour 0 ... :weekday 4}
+;;
+;; Everything is UTC: there is no time-zone database. Weekdays run 1 (Monday) to 7 (Sunday).
+
+;; this library has its own now and format, so the host's are fetched by quoted name
+(def %host-now core/now)
+(def %fmt core/format)
+
+(defn now [] (%host-now))
+;; milliseconds since t
+(defn since [t] (- (%host-now) t))
+
+(defn %fdiv [a b] (let [q (quot a b)] (if (and (not= (rem a b) 0) (not= (< a 0) (< b 0))) (- q 1) q)))
+
+;; days since 1970-01-01 to [year month day] and back (Howard Hinnant's algorithms)
+(defn %civil [z]
+  (let [z (+ z 719468) era (%fdiv z 146097) doe (- z (* era 146097))
+        yoe (quot (- (+ (- doe (quot doe 1460)) (quot doe 36524)) (quot doe 146096)) 365)
+        doy (- doe (- (+ (* 365 yoe) (quot yoe 4)) (quot yoe 100)))
+        mp (quot (+ (* 5 doy) 2) 153)
+        d (+ (- doy (quot (+ (* 153 mp) 2) 5)) 1)
+        m (if (< mp 10) (+ mp 3) (- mp 9))
+        y (+ yoe (* era 400))]
+    [(if (<= m 2) (+ y 1) y) m d]))
+(defn %days [y m d]
+  (let [y (if (<= m 2) (- y 1) y) era (%fdiv y 400) yoe (- y (* era 400))
+        doy (+ (quot (+ (* 153 (+ m (if (> m 2) -3 9))) 2) 5) (- d 1))
+        doe (+ (- (+ (* yoe 365) (quot yoe 4)) (quot yoe 100)) doy)]
+    (+ (* era 146097) doe -719468)))
+
+(defn leap-year? [y] (and (= 0 (mod y 4)) (or (not= 0 (mod y 100)) (= 0 (mod y 400)))))
+(defn days-in-month [y m] (if (= m 2) (if (leap-year? y) 29 28) ([31 28 31 30 31 30 31 31 30 31 30 31] (- m 1))))
+
+;; the calendar date and time of an instant
+(defn date [ms]
+  (let [ms (int ms) days (%fdiv ms 86400000) in-day (- ms (* days 86400000))
+        [y m d] (%civil days)]
+    {:year y :month m :day d
+     :hour (quot in-day 3600000) :minute (rem (quot in-day 60000) 60) :second (rem (quot in-day 1000) 60) :millis (rem in-day 1000)
+     :weekday (+ 1 (mod (+ days 3) 7)) :yday (+ 1 (- days (%days y 1 1)))}))
+
+;; the instant of a calendar date: {:year 2026 :month 12 :day 2 :hour 9}; missing parts are their least
+(defn instant [{:year y :month m :day d :hour h :minute mi :second s :millis ms}]
+  (+ (* (%days (or y 1970) (or m 1) (or d 1)) 86400000) (* (or h 0) 3600000) (* (or mi 0) 60000) (* (or s 0) 1000) (or ms 0)))
+
+;; "2026-12-02T09:30:00.000Z"
+(defn iso [ms]
+  (let [t (date ms)]
+    (%fmt "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ" (t :year) (t :month) (t :day) (t :hour) (t :minute) (t :second) (t :millis))))
+
+(def %iso-peg
+  '(* (number (4 :d)) "-" (number (2 :d)) "-" (number (2 :d))
+      (+ (* (set "T ") (number (2 :d)) ":" (number (2 :d)) (+ (* ":" (number (2 :d))) (constant 0))
+            (+ (* "." (<- (some :d))) (constant "0"))
+            (+ (* (set "Zz") (constant 0) (constant 0) (constant 0))
+               (* (<- (set "+-")) (number (2 :d)) (opt ":") (number (2 :d)))
+               (* (constant 0) (constant 0) (constant 0))))
+         (* (constant 0) (constant 0) (constant 0) (constant "0") (constant 0) (constant 0) (constant 0)))
+      -1))
+;; the instant an ISO 8601 text names: a date, or a date and time with Z, an offset like +01:00, or neither (UTC)
+(defn parse-iso [s]
+  (let [m (peg-match %iso-peg s)]
+    (if (nil? m) (raise {:error :time :message (str "time: not an ISO 8601 date: " (pr-str s))}) nil)
+    (let [[y mo d h mi sec frac sign oh om] m
+          ms (int (* 1000 (parse-double (str "0." frac))))
+          off (* (if (= sign "-") -1 1) (+ (* oh 3600000) (* om 60000)))]
+      (if (or (< mo 1) (> mo 12) (< d 1) (> d (days-in-month y mo)) (> h 23) (> mi 59) (> sec 60))
+        (raise {:error :time :message (str "time: no such date: " (pr-str s))}) nil)
+      (- (instant {:year y :month mo :day d :hour h :minute mi :second sec :millis ms}) off))))
+
+(def %day-names ["Monday" "Tuesday" "Wednesday" "Thursday" "Friday" "Saturday" "Sunday"])
+(def %month-names ["January" "February" "March" "April" "May" "June" "July" "August" "September" "October" "November" "December"])
+
+;; strftime: %Y year, %m month, %d day, %e day space-padded, %H %M %S, %L milliseconds, %j day of year, %a %A day
+;; name, %b %B month name, %y two-digit year, %s seconds since 1970, %F = %Y-%m-%d, %T = %H:%M:%S, %% a percent
+(defn format [ms pattern]
+  (let [t (date ms)]
+    (peg-replace-all '(* "%" (<- 1))
+      (fn [whole c]
+        (cond
+          (= c "Y") (str (t :year))
+          (= c "y") (%fmt "%02d" (mod (t :year) 100))
+          (= c "m") (%fmt "%02d" (t :month))
+          (= c "d") (%fmt "%02d" (t :day))
+          (= c "e") (%fmt "%2d" (t :day))
+          (= c "H") (%fmt "%02d" (t :hour))
+          (= c "M") (%fmt "%02d" (t :minute))
+          (= c "S") (%fmt "%02d" (t :second))
+          (= c "L") (%fmt "%03d" (t :millis))
+          (= c "j") (%fmt "%03d" (t :yday))
+          (= c "a") (subs (%day-names (- (t :weekday) 1)) 0 3)
+          (= c "A") (%day-names (- (t :weekday) 1))
+          (= c "b") (subs (%month-names (- (t :month) 1)) 0 3)
+          (= c "B") (%month-names (- (t :month) 1))
+          (= c "s") (str (%fdiv (int ms) 1000))
+          (= c "F") (%fmt "%04d-%02d-%02d" (t :year) (t :month) (t :day))
+          (= c "T") (%fmt "%02d:%02d:%02d" (t :hour) (t :minute) (t :second))
+          (= c "%") "%"
+          :else whole))
+      pattern)))
+
+(def %unit-ms {:ms 1 :millis 1 :seconds 1000 :minutes 60000 :hours 3600000 :days 86400000 :weeks 604800000})
+;; (plus t 3 :days); :months and :years keep the day where they can (Jan 31 + 1 month is Feb 28 or 29)
+(defn plus [ms n unit]
+  (cond
+    (contains? %unit-ms unit) (+ ms (* n (%unit-ms unit)))
+    (or (= unit :months) (= unit :years))
+    (let [t (date ms)
+          total (+ (* 12 (t :year)) (- (t :month) 1) (if (= unit :years) (* 12 n) n))
+          y (%fdiv total 12) m (+ 1 (mod total 12))]
+      (instant (assoc t :year y :month m :day (min (t :day) (days-in-month y m)))))
+    :else (raise {:error :time :message (str "time/plus: unknown unit " (pr-str unit))})))
+
+;; a duration for people: (duration 3723000) is "1h 2m 3s", (duration 1500) "1.5 s", (duration 12) "12 ms"
+(defn duration [ms]
+  (cond
+    (< ms 1000) (str (round ms) " ms")
+    (< ms 60000) (%fmt "%.1f s" (/ ms 1000.0))
+    :else (let [s (quot (int ms) 1000) h (quot s 3600) m (rem (quot s 60) 60) sec (rem s 60)]
+            (str/join " " (filter some? [(if (> h 0) (str h "h") nil) (if (or (> h 0) (> m 0)) (str m "m") nil) (str sec "s")])))))

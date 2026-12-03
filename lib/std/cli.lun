@@ -1,0 +1,138 @@
+;; std/cli: command-line arguments, in the manner of babashka.cli.
+;;
+;;   (import "std/cli" :as cli)
+;;   (def spec {:port {:coerce :long :default 80 :alias :p :desc "port to listen on"}
+;;              :verbose {:coerce :boolean :alias :v :desc "say more"}})
+;;   (cli/parse-args ["-vp" "8080" "--name=x" "file.txt"] spec)
+;;   ;; {:opts {:port 8080 :verbose true :name "x"} :args ["file.txt"]}
+;;   (println (cli/help spec))
+;;
+;; Options: --key value, --key=value, --flag, --no-flag (false), -k value, -abc (short flags together; the last
+;; may take a value, as may -kvalue), and -- ends the options. A spec maps each option to:
+;;   :coerce   :string (default) :long :double :boolean :keyword :symbol, or [:long] etc. to collect repeats
+;;   :alias    a one-letter short name, :p for -p
+;;   :default  the value when it is not given;  :require true  it must be given
+;;   :desc     for help;  :ref  the value's name in help ("PORT");  :validate  a function the value must satisfy
+;; A spec can also be a vector of [key map] pairs, which keeps its order in help. Options not in the spec are
+;; accepted as strings (a following word that is not an option is the value) unless {:restrict true}.
+;; Errors raise {:error :cli :message ...}.
+
+(defn %fail [msg & [more]] (raise (merge {:error :cli :message msg} more)))
+(defn %entries [spec] (if (map? spec) (sort-by first (vec spec)) (vec spec)))
+(defn %spec-map [spec] (if (map? spec) spec (into {} spec)))
+(defn %opt-name [k] (str "--" (name k)))
+
+(defn %coerce-one [k how s]
+  (let [bad (fn [what] (%fail (str (%opt-name k) ": expected " what ", got " (pr-str s)) {:option k :value s}))]
+    (cond
+      (or (nil? how) (= how :string)) s
+      (or (= how :long) (= how :int)) (or (parse-long s) (bad "an integer"))
+      (or (= how :double) (= how :number)) (or (parse-double s) (bad "a number"))
+      (= how :boolean) (cond (= s "true") true (= s "false") false :else (bad "true or false"))
+      (= how :keyword) (keyword (if (str/starts-with? s ":") (subs s 1) s))
+      (= how :symbol) (symbol s)
+      (fn? how) (how s)
+      :else (%fail (str (%opt-name k) ": unknown :coerce " (pr-str how))))))
+
+(defn %boolean? [o] (let [c (o :coerce)] (or (= c :boolean) (= c [:boolean]))))
+
+;; puts a value in, collecting when the spec says [:type]
+(defn %put [opts k o v]
+  (let [c (o :coerce)]
+    (if (vector? c)
+      (assoc opts k (conj (or (opts k) []) (if (string? v) (%coerce-one k (first c) v) v)))
+      (assoc opts k (if (string? v) (%coerce-one k c v) v)))))
+
+;; parse-args: {:opts {...} :args [positional...]}. Options: {:restrict true} rejects options not in the spec;
+;; {:args->opts [:file]} gives the first positional arguments names in :opts.
+(defn parse-args [args & [spec opts]]
+  (let [spec (%spec-map (or spec {}))
+        settings (or opts {})
+        short (into {} (keep (fn [[k o]] (if (o :alias) [(name (o :alias)) k] nil)) (vec spec)))
+        known (fn [k] (or (spec k) (if (settings :restrict) (%fail (str "unknown option " (%opt-name k)) {:option k}) {})))
+        out {} pos []]
+    (loop [as (vec args)]
+      (if (empty? as) nil
+        (let [a (first as) more (vec (rest as))
+              value-next? (fn [] (and (not (empty? more)) (not (and (str/starts-with? (first more) "-") (> (count (first more)) 1) (nil? (parse-double (first more)))))))]
+          (cond
+            (= a "--") (set! pos (into pos more))
+            (str/starts-with? a "--")
+            (let [body (subs a 2) i (str/index-of body "=")
+                  key-s (if i (subs body 0 i) body)
+                  k (keyword key-s)]
+              (cond
+                i (do (set! out (%put out k (known k) (subs body (+ i 1)))) (recur more))
+                (and (str/starts-with? key-s "no-") (or (%boolean? (or (spec (keyword (subs key-s 3))) {})) (nil? (spec k))))
+                (let [k2 (keyword (subs key-s 3))] (known k2) (set! out (assoc out k2 false)) (recur more))
+                :else
+                (let [o (known k)]
+                  (cond
+                    (%boolean? o) (do (set! out (%put out k o true)) (recur more))
+                    (and (empty? o) (not (value-next?))) (do (set! out (assoc out k true)) (recur more))
+                    (empty? more) (%fail (str (%opt-name k) " needs a value") {:option k})
+                    :else (do (set! out (%put out k o (first more))) (recur (rest more)))))))
+            (and (str/starts-with? a "-") (> (count a) 1) (nil? (parse-double a)))
+            ;; -abc: each letter a short option; one that takes a value takes the rest of the word, or the next word
+            (let [letters (subs a 1)
+                  r (loop [i 0 more more]
+                      (if (>= i (count letters)) more
+                        (let [c (nth letters i)
+                              k (or (short c) (keyword c))
+                              o (known k)]
+                          (cond
+                            (or (%boolean? o) (and (empty? o) (or (< (+ i 1) (count letters)) (empty? more) (str/starts-with? (first more) "-"))))
+                            (do (set! out (%put out k o true)) (recur (+ i 1) more))
+                            (< (+ i 1) (count letters)) (do (set! out (%put out k o (subs letters (+ i 1)))) more)
+                            (empty? more) (%fail (str "-" c " needs a value") {:option k})
+                            :else (do (set! out (%put out k o (first more))) (rest more))))))]
+              (recur (vec r)))
+            :else (do (set! pos (conj pos a)) (recur more))))))
+    ;; positional names, defaults, requirements, validation
+    (let [names (or (settings :args->opts) [])
+          n (min (count names) (count pos))]
+      (doseq [i (range n)] (set! out (%put out (names i) (or (spec (names i)) {}) (pos i))))
+      (set! pos (vec (slice pos n))))
+    (doseq [[k o] (vec spec)]
+      (if (and (not (contains? out k)) (contains? o :default)) (set! out (assoc out k (o :default))) nil)
+      (if (and (o :require) (not (contains? out k))) (%fail (str "missing required option " (%opt-name k)) {:option k}) nil)
+      (if (and (o :validate) (contains? out k) (not ((o :validate) (out k))))
+        (%fail (str (%opt-name k) ": invalid value " (pr-str (out k))) {:option k :value (out k)}) nil))
+    {:opts out :args pos}))
+
+;; just the options map
+(defn parse-opts [args & [spec opts]] ((parse-args args spec opts) :opts))
+
+;; help text, one option a line: "  -p, --port PORT  port to listen on (default: 80)"
+(defn help [spec]
+  (let [rows (map (fn [[k o]]
+                    (let [flag (str (if (o :alias) (str "-" (name (o :alias)) ", ") "    ") (%opt-name k)
+                                    (if (%boolean? o) "" (str " " (or (o :ref) (str/upper-case (name k))))))
+                          d (str/join " " (filter some? [(o :desc)
+                                                         (if (contains? o :default) (str "(default: " (pr-str (o :default)) ")") nil)
+                                                         (if (o :require) "(required)" nil)]))]
+                      [flag d]))
+                  (%entries spec))
+        w (reduce max 0 (map (fn [r] (count (r 0))) rows))]
+    (str/join "\n" (map (fn [[f d]] (str/trimr (str "  " f (apply str (repeat (- w (count f)) " ")) "  " d))) rows))))
+
+;; the subcommands of a dispatch table, one a line, with their :desc
+(defn commands [table]
+  (let [rows (map (fn [e] [(str/join " " (e :cmds)) (or (e :desc) "")]) (filter (fn [e] (not (empty? (e :cmds)))) table))
+        w (reduce max 0 (map (fn [r] (count (r 0))) rows))]
+    (str/join "\n" (map (fn [[c d]] (str/trimr (str "  " c (apply str (repeat (- w (count c)) " ")) "  " d))) rows))))
+
+;; Subcommands. table is a vector of {:cmds ["remote" "add"] :fn f :spec {...} :desc "..."}; the entry with the
+;; longest :cmds that starts args wins (an entry with :cmds [] is the default), and its :fn gets
+;; {:opts {...} :args [...] :cmds [...]}. With no match it raises {:error :cli} whose message lists the commands.
+(defn dispatch [table args & [opts]]
+  (let [args (vec args)
+        fits (filter (fn [e] (let [c (e :cmds)] (and (<= (count c) (count args)) (= c (vec (slice args 0 (count c))))))) table)
+        best (last (sort-by (fn [e] (count (e :cmds))) fits))]
+    (if (nil? best)
+      (%fail (str (if (empty? args) "no command given" (str "unknown command " (pr-str (first args))))
+                  "; the commands are:\n" (commands table))
+             {:cmds args})
+      (let [r (parse-args (slice args (count (best :cmds))) (best :spec) (merge opts (best :opts)))]
+        ((best :fn) (assoc r :cmds (best :cmds)))))))
+

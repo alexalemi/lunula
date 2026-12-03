@@ -1,0 +1,56 @@
+;; std/csv: comma-separated values (RFC 4180), in the manner of clojure.data.csv.
+;;
+;;   (import "std/csv" :as csv)
+;;   (csv/read "name,age\n\"Lovelace, Ada\",36\n")        ; [["name" "age"] ["Lovelace, Ada" "36"]]
+;;   (csv/read-maps "name,age\nAda,36\n" {:keywordize true})  ; [{:name "Ada" :age "36"}]
+;;   (csv/write [["a" "b,c"] [1 nil]])                      ; "a,\"b,c\"\n1,\n"
+;;
+;; Fields are strings; quoted fields may hold the separator, "" for a quote, and line breaks. Lines may end in
+;; \n or \r\n. Options: {:separator "\t"} (one character) and {:quote "'"}.
+
+(def %cr (char 13))
+
+(defn %grammar [sep q]
+  `{:main (* (any (* :row :eol)) (opt (* (! -1) :row)) (+ -1 (error (group (* (constant "a separator or line end") (line) (column))))))
+    :eol (+ (* ~%cr "\n") "\n" ~%cr)
+    :row (group (* :field (any (* ~sep :field))))
+    :field (+ :quoted (<- (any (if-not (set ~(str sep "\n" %cr)) 1))))
+    :quoted (* ~q (% (any (+ (<- (some (if-not ~q 1))) (* ~(str q q) (constant ~q))))) ~q)})
+
+(def %default (%grammar "," "\""))
+(defn %peg [opts]
+  (let [sep (or (when opts (opts :separator)) ",") q (or (when opts (opts :quote)) "\"")]
+    (if (and (= sep ",") (= q "\"")) %default (%grammar sep q))))
+
+;; the rows of a CSV text, each a vector of strings
+(defn read [s & [opts]]
+  (try (or (peg-match (%peg opts) s) [])
+    (catch [what l c] (raise {:error :csv :line l :column c :message (str "csv: expected " what " at line " l ", column " c)}))))
+
+;; the rows after the first as maps keyed by the first row; {:keywordize true} makes the keys keywords
+(defn read-maps [s & [opts]]
+  (let [rows (read s opts)]
+    (if (empty? rows) []
+      (let [ks (if (when opts (opts :keywordize)) (mapv keyword (first rows)) (first rows))]
+        (mapv (fn [r] (zipmap ks r)) (rest rows))))))
+
+(defn %cell [x sep q]
+  (let [s (cond (nil? x) "" (string? x) x (keyword? x) (name x) :else (str x))]
+    (if (or (str/includes? s sep) (str/includes? s q) (str/includes? s "\n") (str/includes? s %cr)
+            (str/starts-with? s " ") (str/ends-with? s " "))
+      (str q (str/replace s q (str q q)) q)
+      s)))
+
+;; CSV text from rows (any values; nil is empty), each row ending in \n ({:newline "\r\n"} for CRLF)
+(defn write [rows & [opts]]
+  (let [sep (or (when opts (opts :separator)) ",") q (or (when opts (opts :quote)) "\"")
+        nl (or (when opts (opts :newline)) "\n")]
+    (str/join (map (fn [r] (str (str/join sep (map (fn [x] (%cell x sep q)) r)) nl)) rows))))
+
+;; CSV text from maps: a header row, then a row per map. {:columns [:a :b]} picks and orders the columns;
+;; otherwise they are the first map's keys, sorted.
+(defn write-maps [maps & [opts]]
+  (let [cols (or (when opts (opts :columns)) (sort (keys (or (first maps) {}))))]
+    (write (into [(mapv (fn [k] (if (keyword? k) (name k) k)) cols)]
+                 (map (fn [m] (mapv (fn [k] (m k)) cols)) maps))
+           opts)))

@@ -238,7 +238,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(loop [i 0 acc []]
   (if (&lt; i 5) (recur (+ i 1) (conj acc (* i i))) acc))</lun>
 <lun error>(loop [i 0] (if (&lt; i 3) (+ 1 (recur (+ i 1))) i))</lun>
-<p>Ordinary recursion is also fine, to depths of hundreds of thousands of calls. A <code>fn</code> can be given a name so that it can call itself:</p>
+<p>Ordinary recursion is also fine, to depths of about a hundred thousand calls. A <code>fn</code> can be given a name so that it can call itself:</p>
 <lun>((fn fact [n] (if (&lt; n 2) 1 (* n (fact (- n 1))))) 15)</lun>
 <h3 class="try">Try it</h3>
 <p>Write <code>(defn sum-squares [n] …)</code> using <code>loop</code>/<code>recur</code>, so that <code>(sum-squares 3)</code> is 0 + 1 + 4 + 9 = 14. Then write it again with <code>let</code> and <code>while</code>. Both are fine: the variable belongs to the function call, so the function still depends only on its argument.</p>
@@ -381,11 +381,11 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <li><strong>Call <code>k</code> once</strong>: the program continues. This is a coroutine, a generator or a log.</li>
 <li><strong>Call <code>k</code> more than once</strong>: the rest of the program runs once for each answer. This is a search.</li>
 </ul>
-<lun>(defop log [msg])
-[(handle (do (log "x") (println "after the log") 1) (log [m] k :stopped-early))
+<lun>(defop note [msg])
+[(handle (do (note "x") (println "after the note") 1) (note [m] k :stopped-early))
  (handle (+ 1 (ask :x)) (ask [q] k (k 10)))
  (handle (+ 1 (ask :x)) (ask [q] k [(k 10) (k 20)]))]</lun>
-<p>Note that "after the log" was never printed: the first handler did not call <code>k</code>. Here is a generator. The producer just yields values; the handler decides what to do with each one, then resumes the producer:</p>
+<p>Note that "after the note" was never printed: the first handler did not call <code>k</code>. Here is a generator. The producer just yields values; the handler decides what to do with each one, then resumes the producer:</p>
 <lun>(defop yield [x])
 (defn count-to [n]
   (loop [i 1] (when (&lt;= i n) (yield i) (recur (+ i 1)))))
@@ -628,20 +628,28 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p><code>doc</code> says what a name is, and <code>macroexpand</code> shows what a macro writes (chapter 6).</p>
 <h3>Snapshot tests</h3>
 <p><code>(test expr expected)</code> checks a value and reports a difference. <code>(test expr)</code> with no expected value just shows the value, so you can write the test first and fill in the answer later. <code>test-summary</code> counts the results:</p>
-<lun>(defn double [x] (* 2 x))
-(test (double 21))
-(test (map double [1 2]) [2 4])
-(test (double 2) 5)
+<lun>(defn twice [x] (* 2 x))
+(test (twice 21))
+(test (map twice [1 2]) [2 4])
+(test (twice 2) 5)
 (test-summary)</lun>
 <p>Filling in answers by hand is tedious, so <code>lunula --judge file.lun</code> does it for you. It runs the file's tests, prints what changed, and writes the file with the new values to <code>file.lun.tested</code> for you to look over. <code>--accept</code> writes them into the file itself. If a file starts like this:</p>
-<pre class="code">(defn double [x] (* 2 x))
-(test (double 21))
-(test (double 2) 5)</pre>
+<pre class="code">(defn twice [x] (* 2 x))
+(test (twice 21))
+(test (twice 2) 5)</pre>
 <p>then after <code>lunula --judge file.lun --accept</code> it reads:</p>
-<pre class="code">(defn double [x] (* 2 x))
-(test (double 21) 42)
-(test (double 2) 4)</pre>
+<pre class="code">(defn twice [x] (* 2 x))
+(test (twice 21) 42)
+(test (twice 2) 4)</pre>
 <p>Read the diff before accepting: a changed value is either a fix you meant or a bug you did not.</p>
+<h3>Test suites</h3>
+<p>For a project, <code>lunula --test</code> runs every <code>*_test.lun</code> file under <code>tests/</code>, each in its own process, and reports each failure with its file and line, the expression, and what was expected and found. Tests are written with the <code>std/test</code> library, in the style of <code>clojure.test</code>:</p>
+<pre class="code">(import "std/test" :as t)
+(t/deftest arithmetic
+  (t/is (= 4 (+ 2 2)))
+  (t/testing "division"
+    (t/is (raises? :divide (/ 1 0)))))</pre>
+<p><code>-v</code> lists every test, <code>--filter TEXT</code> runs the ones whose names contain the text, and the exit status says whether everything passed, for use in CI.</p>
 <h3>Editors: Neovim and Conjure</h3>
 <p><code>make install</code> installs <code>lunula</code> under <code>~/.local</code> (or <code>PREFIX</code>), along with Neovim support: syntax highlighting, Lisp-style indentation and a filetype for <code>.lun</code> files. <code>lunula --nrepl</code> runs an nREPL server, the protocol Clojure editors speak. If you use <a href="https://github.com/Olical/conjure">Conjure</a>, the Neovim files register Lunula with Conjure's Clojure nREPL client and start the server for you: evaluate a form, a selection or the whole buffer from the editor and see the results inline. <code>:LunulaJudge</code> runs the buffer's tests and shows the changes as a diff; <code>:LunulaJudgeAccept</code> writes them in.</p>
 <h3>Notebooks</h3>
@@ -676,6 +684,11 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <h3 class="try">Try it</h3>
 <p>Write a second version of the library, with a <code>size</code> function, to <code>"stack2.lun"</code>, and import it as <code>st2</code> next to <code>st</code>.</p>
 <lun>(doc st/push)</lun>
+<h3>The standard library</h3>
+<p>Some libraries come with Lunula, built into the binary: <code>(import "std/json" :as json)</code> needs no file. They are <code>std/json</code>, <code>std/test</code>, <code>std/fs</code> (files and paths), <code>std/process</code> (running programs), <code>std/cli</code> (command-line options), <code>std/http</code> (a server with a router, and a client), <code>std/csv</code>, <code>std/base64</code>, <code>std/html</code> (pages written as vectors) and <code>std/time</code>. Each is an ordinary Lunula file in <code>lib/std/</code>, imported under the prefix you choose like any other. The ones that only compute also work in this page:</p>
+<lun>(import "std/json" :as json)
+(json/parse "{\"name\": \"Ada\", \"langs\": [\"lisp\", \"c\"]}")</lun>
+<p>See <code>docs/std.md</code> for all of them. For scripts, the core also has <code>*command-line-args*</code>, <code>getenv</code>, <code>sh</code> to run a program, and <code>stat</code>, <code>list-dir</code>, <code>mkdir</code> and <code>rm</code> for files.</p>
 </section>
 
 <section id="native" tabindex="-1">
@@ -817,6 +830,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>lunula -c file.lun out</code></td><td>Build a standalone executable</td></tr>
 <tr><td><code>lunula --judge file.lun [--accept]</code></td><td>Run a file's <code>(test …)</code> forms and fill in or update their expected values</td></tr>
 <tr><td><code>lunula --nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
+<tr><td><code>lunula --test [path …]</code></td><td>Run the <code>*_test.lun</code> files under <code>tests/</code> (or the paths given)</td></tr>
 <tr><td><code>lunula --sha256 file.lun</code></td><td>Print the hash to pin an import with</td></tr>
 <tr><td><code>lunula --notebook notes.lun -o notes.html</code></td><td>Make a notebook page; <code>--serve</code> keeps it live</td></tr>
 <tr><td><code>make install</code></td><td>Install the binary, its C sources and the Neovim syntax files under <code>~/.local</code> (or <code>PREFIX</code>)</td></tr>

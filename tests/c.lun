@@ -23,9 +23,9 @@ double point_x(point *p) { return p->x; }
 void point_free(point *p) { free(p); }
 const char *nothing(void) { return NULL; }
 static int count_ = 0; int counted(void) { return ++count_; }
-unsigned char byte(unsigned char b) { return b + 1; }")
+unsigned char inc8(unsigned char b) { return b + 1; }")
 (is (greeting "bob" 2) "hi bob; hi bob") (is (twice 21) 42) (is (let [s "abc" u (upcase s)] [s u]) ["abc" "ABC"]) (is (let [v [1 2 3] w (scale v 3 0.5)] [v w]) [[1 2 3] [0.5 1.0 1.5]]) (is (total (map inc (range 4)) 4) 10.0) (is (bump [1 2] 2) [2 [2 3]]) (is [(is_big 101) (is_big 1)] [true false]) (is (nothing) nil)
-(is (let [p (point_new 1.5 2)] (let [x (point_x p)] (do (point_free p) x))) 1.5) (is [(counted) (counted)] [1 2]) (is (kind (fn [] (alone counted))) :unhandled) (is (byte 7) 8) (is (kind (fn [] (byte 256))) :invalid) (is (kind (fn [] (byte -1))) :invalid) (is (kind (fn [] (total [1 :a] 2))) :invalid) (is (kind (fn [] (greeting 5 1))) :invalid)
+(is (let [p (point_new 1.5 2)] (let [x (point_x p)] (do (point_free p) x))) 1.5) (is [(counted) (counted)] [1 2]) (is (kind (fn [] (alone counted))) :unhandled) (is (inc8 7) 8) (is (kind (fn [] (inc8 256))) :invalid) (is (kind (fn [] (inc8 -1))) :invalid) (is (kind (fn [] (total [1 :a] 2))) :invalid) (is (kind (fn [] (greeting 5 1))) :invalid)
 (is (kind (fn [] (eval '(defc "struct s { int x; }; struct s by_value(struct s x);")))) :c) (is (kind (fn [] (eval '(defc "int broken(int x) { return y; }")))) :invalid)
 (is (let [f (fn [i] [(greeting "x" 1) (upcase "abc") (scale [1 2] 2 3) (try (hypot (str i) 1) (catch e 0)) (try (total [1 (str i)] 1) (catch e 0))])] (f 0) (f 0) (let [a (%live)] (loop [i 0] (if (< i 20) (do (f i) (recur (+ i 1))) nil)) (- (%live) a))) 0)
 (defc "int twice_(int x);" "int twice_(int x) { return 2*x; }") (is (twice_ 21) 42)

@@ -31,22 +31,38 @@ lunula --help        # every command and environment variable
 | | |
 |---|---|
 | `lunula --nrepl [port]` | An nREPL server for Conjure, CIDER or Calva. It writes `.nrepl-port`. |
+| `lunula --test [PATH ...]` | The test runner: every `*_test.lun` under `tests/` (or the paths given), each in its own process, with `file:line`, expected and actual for every failure. `-v`, `-q`, `--filter TEXT`. Tests are written with `std/test`. |
 | `(test expr expected)` | A snapshot test. `lunula --judge file.lun` writes `file.lun.tested` with every expected value filled in or corrected; `--accept` writes it into the file. |
 | `lunula --notebook file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page you can edit and re-run. `lunula --notebook file.lun --serve [port]` serves it live and rebuilds it on save (see [docs/notebook.md](docs/notebook.md)). |
 | `(import "lib.lun" :as m :sha256 "...")` | A library under the prefix `m/`, pinned to its content. `lunula --sha256 lib.lun` prints the hash. |
 | `(freeze v)` / `(thaw b)`, `(image)` / `(restore-image b)` | Any value as bytes, including functions and paused programs. An image holds the whole program. |
 | `(slurp path)`, `(spit path x)`, `(spit path x :append true)` | Read and write a whole file. They ask the host, so an embedding app decides what a program may touch. |
 | `comp`, `partial`, `juxt`, `complement`, `constantly`, `fnil`; `(sort-by keyfn comparator coll)` | Clojure's function builders, and sorts that take a comparator (a number like `compare`, or a boolean like `>`). Maps sort as their `[k v]` entries. `(exit code)` ends a script. |
-| `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up from the REPL. |
+| `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up from the REPL. `defn` takes a docstring. |
+| `*command-line-args*`, `(sh ["prog" "arg"] opts)`, `getenv`, `stat`, `list-dir`, ... | Scripting: the arguments after the script, programs, the environment and the file system. |
 
 **Neovim:**
 - `make install` puts syntax highlighting, filetype settings and the Conjure hookup in `~/.local/share/nvim/site`.
 - With [Conjure](https://github.com/Olical/conjure) installed, `.lun` buffers evaluate through `lunula --nrepl`. Conjure starts the server when there is no `.nrepl-port`.
 - `:LunulaJudge` shows what a file's tests would change, and `:LunulaJudgeAccept` writes it.
 
+## Standard library
+
+`(import "std/json" :as json)` loads a library that is built into the binary. Each one is a Lunula file in `lib/std/`, and [docs/std.md](docs/std.md) describes them all:
+
+- `std/test`: `deftest`, `is`, `testing`, `are`, fixtures, and the `lunula --test` runner
+- `std/json`: parse and write JSON
+- `std/fs`: files, directories, paths and globs
+- `std/process`: run programs with `shell`, `sh` and `out`
+- `std/cli`: command-line options, help text and subcommands
+- `std/http`: an HTTP server with a router, and a client
+- `std/csv`, `std/base64`, `std/html` (hiccup-style), `std/time` (UTC dates, ISO 8601, strftime)
+
 ## Learn it
 
 `docs/tutorial.html` is the tour. It explains each idea and has a live REPL in every example. The page is self-contained: open it in a browser. `make docs/tutorial.html` rebuilds it, which needs emscripten.
+
+Coming from another Lisp or from Python? [docs/from-clojure.md](docs/from-clojure.md), [docs/from-scheme.md](docs/from-scheme.md), [docs/from-janet.md](docs/from-janet.md) and [docs/from-python.md](docs/from-python.md) say what carries over, what differs and what is missing. Every example in them is checked by `make test`.
 
 `PLAN.md` holds the design and the decisions behind it, newest first. `spec/holds.md` says when an update happens in place.
 

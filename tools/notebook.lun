@@ -244,12 +244,13 @@
   (%nb-refresh target)
   (println (str "serving " target " at http://127.0.0.1:" port "/"))
   (%http-serve port
-    (fn [path]
+    (fn [req]
+      (let [t (req :target) q (str/index-of t "?") path (if q (subs t 0 q) t)]
       (%nb-refresh target)
       (cond
         (= path "/version") [200 "text/plain" (@%nb-state :version)]
         (or (= path "/") (= path "/index.html")) [200 "text/html; charset=utf-8" (@%nb-state :html)]
-        :else [404 "text/plain" "not found"]))))
+        :else [404 "text/plain" "not found"])))))
 
 ;; ───── Command line: lunula --notebook FILE [-o OUT] | --serve [PORT]
 

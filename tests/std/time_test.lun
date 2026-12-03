@@ -1,0 +1,43 @@
+;; std/time
+(import "std/test" :as t)
+(import "std/time" :as time)
+
+(t/deftest iso-8601
+  (t/is (= "1970-01-01T00:00:00.000Z" (time/iso 0)))
+  (t/are [text want] (= want (time/iso (time/parse-iso text)))
+    "2026-12-02T09:30:00+01:00" "2026-12-02T08:30:00.000Z"
+    "2026-12-02T09:30:00-0130" "2026-12-02T11:00:00.000Z"
+    "2000-02-29" "2000-02-29T00:00:00.000Z"
+    "1969-07-20T20:17:40.5Z" "1969-07-20T20:17:40.500Z"
+    "1600-03-01 12:00" "1600-03-01T12:00:00.000Z")
+  (t/is (raises? :time (time/parse-iso "2023-02-29")))
+  (t/is (raises? :time (time/parse-iso "yesterday"))))
+
+(t/deftest dates
+  (t/is (= {:year 1970 :month 1 :day 1 :hour 0 :minute 0 :second 0 :millis 0 :weekday 4 :yday 1} (time/date 0)))
+  (t/is (= 4 ((time/date (time/parse-iso "1900-03-01")) :weekday)) "1 March 1900 was a Thursday")
+  (t/is (= -1000 (time/instant {:year 1969 :month 12 :day 31 :hour 23 :minute 59 :second 59})))
+  (t/is (= {:year 1969 :month 12 :day 31 :hour 23 :minute 59 :second 59 :millis 0 :weekday 3 :yday 365} (time/date -1000)))
+  (t/is (every? (fn [d] (= d (time/date (time/instant d))))
+                (map (fn [i] (time/date (* i 7777777777))) (map (fn [i] (- i 300)) (range 600))))
+        "instant undoes date")
+  (t/is (time/leap-year? 2000))
+  (t/is (not (time/leap-year? 1900)))
+  (t/is (= 29 (time/days-in-month 2024 2))))
+
+(t/deftest formatting
+  (t/is (= "Thursday  1 January 1970, 00:00:00 (001) %" (time/format 0 "%A %e %B %Y, %T (%j) %%")))
+  (t/is (= "Fri Jan 70 1970-01-02 000 86400" (time/format 86400000 "%a %b %y %F %L %s")))
+  (t/is (= "%Q" (time/format 0 "%Q")) "unknown directives stay"))
+
+(t/deftest arithmetic
+  (t/is (= "2024-02-29T00:00:00.000Z" (time/iso (time/plus (time/parse-iso "2024-01-31") 1 :months))))
+  (t/is (= "2025-02-28T00:00:00.000Z" (time/iso (time/plus (time/parse-iso "2024-02-29") 1 :years))))
+  (t/is (= "2023-12-31T00:00:00.000Z" (time/iso (time/plus (time/parse-iso "2024-01-31") -1 :months))))
+  (t/is (= 90061000 (time/plus (time/plus (time/plus 0 1 :days) 1 :hours) 61 :seconds)))
+  (t/is (raises? :time (time/plus 0 1 :fortnights)))
+  (t/is (= ["12 ms" "1.5 s" "1h 2m 3s" "2m 0s"] (map time/duration [12 1500 3723000 120000]))))
+
+(t/deftest clock
+  (t/is (int? (time/now)))
+  (t/is (= 5 (handle (time/since 10) (now [] 15))) "the host op now can be answered in a test"))

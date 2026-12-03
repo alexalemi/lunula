@@ -7,6 +7,6 @@ int main(int argc,char**argv){
   for(int i=1;i<argc;i++){FILE*f=fopen(argv[i],"rb");if(!f){perror(argv[i]);return 1;}
     const char*b=strrchr(argv[i],'/');b=b?b+1:argv[i];int bl=(int)strlen(b);if(bl>4&&!strcmp(b+bl-4,".lun"))bl-=4;
     printf(" {\"%.*s\",\"",bl,b);unsigned long n=0;int c,col=0;
-    while((c=fgetc(f))!=EOF){n++;if(c=='\\'||c=='"')printf("\\%c",c);else if(c=='\n'){printf("\\n\"\n\"");col=0;continue;}else if(c<32||c>126)printf("\\%03o",c);else putchar(c);col++;}
+    while((c=fgetc(f))!=EOF){n++;if(c=='\\'||c=='"'||c=='?')printf("\\%c",c);else if(c=='\n'){printf("\\n\"\n\"");col=0;continue;}else if(c<32||c>126)printf("\\%03o",c);else putchar(c);col++;}
     fclose(f);printf("\",%luul},\n",n);}
   puts(" {0,0,0}};");return 0;}

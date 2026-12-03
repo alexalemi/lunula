@@ -1,0 +1,80 @@
+;; std/process: running programs, in the manner of babashka.process.
+;;
+;;   (import "std/process" :as p)
+;;   (p/shell "git status --short")                ; prints its output; raises if the exit code is not 0
+;;   (p/sh "ls" "-l" dir)                          ; {:exit 0 :out "..." :err ""}, never raises
+;;   (p/sh {:dir "/tmp" :in "hi" :env {"X" "1"}} "cat")
+;;   (p/out "git rev-parse HEAD")                  ; stdout, trimmed; raises on failure
+;;
+;; A command is one string, split into words the way a shell would (quotes and backslashes, but no globs, pipes
+;; or $VARS), or a string and more arguments, which are used as they are. A leading map holds options:
+;;   :dir "path"      run there
+;;   :in "text"       standard input
+;;   :env {"K" "v"}   added to the environment (:extra-env is the same)
+;;   :out :string     (shell only) keep the output in the result instead of printing it
+;;   :continue true   (shell only) do not raise on a non-zero exit
+;; For a real shell line, (p/sh "sh" "-c" "ls | wc -l"). Everything goes through the host op sh, so a handler
+;; can answer it in a test.
+
+;; this library has its own sh, so the host's is fetched by quoted name
+(def %host-sh core/sh)
+
+;; (tokenize "a 'b c' \"d\\\"e\"") is ["a" "b c" "d\"e"]
+(def %token-peg
+  '{:main (* (any :sp) (any (* :word (any :sp))) -1)
+    :sp (set " \t\n")
+    :word (% (some (+ :single :double :escaped (<- (if-not (set " \t\n'\"\\") 1)))))
+    :single (* "'" (<- (any (if-not "'" 1))) "'")
+    :double (* "\"" (any (+ (* "\\" (<- (set "\"\\$`"))) (<- (if-not (set "\"\\") 1)) (<- "\\"))) "\"")
+    :escaped (* "\\" (<- 1))})
+(defn tokenize [s]
+  (or (peg-match %token-peg s)
+      (raise {:error :invalid :message (str "process: unbalanced quotes in " (pr-str s))})))
+
+;; [opts argv] from the arguments of sh and shell
+(defn %args [args]
+  (let [[opts args] (if (and (not (empty? args)) (map? (first args))) [(first args) (vec (rest args))] [{} (vec args)])]
+    (if (empty? args) (raise {:error :invalid :message "process: no command"}) nil)
+    (let [cmd (first args)
+          argv (cond (vector? cmd) (into cmd (rest args))
+                     (= (count args) 1) (tokenize cmd)
+                     :else (into (tokenize cmd) (map str (rest args))))]
+      (if (empty? argv) (raise {:error :invalid :message "process: no command"}) nil)
+      [opts argv])))
+
+(defn %run [opts argv]
+  (let [env (merge (opts :extra-env) (opts :env))
+        r (%host-sh argv {:dir (opts :dir) :in (opts :in) :env (if (empty? env) nil env)})]
+    (assoc r :cmd argv)))
+
+;; runs a program and waits: {:exit n :out "..." :err "..." :cmd [...]}. Never raises for a failing program
+;; (one that cannot be started exits with 127).
+(defn sh [& args] (let [[opts argv] (%args args)] (%run opts argv)))
+
+;; raises {:error :process ...} unless the result's exit code is 0; otherwise answers the result
+(defn check [r]
+  (if (= (r :exit) 0) r
+    (raise (assoc r :error :process
+                    :message (str "process: " (str/join " " (or (r :cmd) ["command"])) " exited with " (r :exit)
+                                  (let [e (str/trim (or (r :err) ""))] (if (= e "") "" (str ": " (if (> (count e) 300) (str (subs e 0 300) "…") e)))))))))
+
+;; runs a program, prints what it printed (stdout, then stderr), and raises if it fails. With {:out :string} the
+;; output is kept in the result instead.
+(defn shell [& args]
+  (let [[opts argv] (%args args)
+        r (%run opts argv)]
+    (if (= (opts :out) :string) nil
+      (do (print (r :out)) (if (= (r :err) "") nil (write-err (r :err)))))
+    (if (opts :continue) r (check r))))
+
+;; the standard output of a program, trimmed; raises if it fails
+(defn out [& args] (str/trim ((check (apply sh args)) :out)))
+
+;; the output's lines
+(defn lines [& args] (str/split-lines ((check (apply sh args)) :out)))
+
+;; does the program exit 0?
+(defn ok? [& args] (= 0 ((apply sh args) :exit)))
+
+;; a string quoted for sh -c: (escape "it's") is "'it'\\''s'"
+(defn escape [s] (str "'" (str/replace s "'" "'\\''") "'"))

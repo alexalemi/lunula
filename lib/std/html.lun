@@ -1,0 +1,70 @@
+;; std/html: HTML from data, in the manner of hiccup.
+;;
+;;   (import "std/html" :as h)
+;;   (h/html [:ul#moons.list (for [m ["Io" "Europa"]] [:li {:class ["moon" (if (= m "Io") "inner")]} m])])
+;;   ;; "<ul class=\"list\" id=\"moons\"><li class=\"moon inner\">Io</li><li class=\"moon\">Europa</li></ul>"
+;;   (h/document [:head [:title "x"]] [:body [:p "a < b"]])     ; "<!DOCTYPE html>\n<html>...</html>"
+;;
+;; An element is [:tag attrs? children...]: :tag may carry #id and .classes; attrs is a map whose true values are
+;; bare attributes and whose nil or false values are left out; :class may be a vector, :style a map. Text is
+;; escaped. A vector or list that does not start with a keyword is a sequence of children, and nil is nothing.
+;; (h/raw "<b>x</b>") is put in as it is (it is tagged #html, which a notebook also shows as HTML): use it to nest
+;; a string that h/html already made.
+
+(def %esc-peg '(set "&<>\"'"))
+(def %esc-map {"&" "&amp;" "<" "&lt;" ">" "&gt;" "\"" "&quot;" "'" "&#39;"})
+;; text with & < > " ' replaced by entities
+(defn escape [s] (let [s (str s)] (if (peg-find %esc-peg s) (peg-replace-all %esc-peg (fn [c] (%esc-map c)) s) s)))
+
+;; HTML to put in as it is
+(defn raw [s] (tagged 'html (str s)))
+(defn raw? [x] (and (= (type x) :tagged) (= (tag x) 'html)))
+
+(def %void #{"area" "base" "br" "col" "embed" "hr" "img" "input" "link" "meta" "source" "track" "wbr"})
+
+;; "div#id.a.b" to ["div" "id" ["a" "b"]]
+(defn %parse-tag [k]
+  (let [m (peg-match '(* (<- (any (if-not (set "#.") 1))) (+ (* "#" (<- (any (if-not "." 1)))) (constant nil))
+                         (group (any (* "." (<- (any (if-not "." 1)))))) -1)
+                     (name k))]
+    (if m m (raise {:error :html :message (str "html: bad tag " (pr-str k))}))))
+
+(defn %attr-value [k v]
+  (cond
+    (and (= k :class) (or (vector? v) (= (type v) :list) (set? v))) (str/join " " (map (fn [c] (if (keyword? c) (name c) (str c))) (filter (fn [c] (and (some? c) (not= c false))) v)))
+    (and (= k :style) (map? v)) (str/join ";" (map (fn [[sk sv]] (str (if (keyword? sk) (name sk) sk) ":" (if (keyword? sv) (name sv) sv))) (sort-by (fn [e] (str (first e))) (vec v))))
+    (keyword? v) (name v)
+    :else (str v)))
+
+(defn %attrs [m]
+  (str/join (map (fn [[k v]]
+                   (cond (or (nil? v) (= v false)) ""
+                         (= v true) (str " " (name k))
+                         :else (str " " (name k) "=\"" (escape (%attr-value k v)) "\"")))
+                 (sort-by (fn [e] (str (first e))) (vec m)))))
+
+(defn %render [x]
+  (cond
+    (nil? x) ""
+    (string? x) (escape x)
+    (raw? x) (untag x)
+    (and (vector? x) (not (empty? x)) (keyword? (first x)))
+    (let [[t id classes] (%parse-tag (first x))
+          has-attrs (and (> (count x) 1) (map? (x 1)))
+          attrs (if has-attrs (x 1) {})
+          kids (slice x (if has-attrs 2 1))
+          cls (concat classes (let [c (attrs :class)] (cond (nil? c) [] (or (vector? c) (= (type c) :list) (set? c)) (vec c) :else [c])))
+          attrs (merge attrs (if id {:id id} {}) (if (empty? cls) {} {:class (vec cls)}))
+          t (if (= t "") "div" t)]
+      (if (contains? %void t)
+        (str "<" t (%attrs attrs) ">")
+        (str "<" t (%attrs attrs) ">" (str/join (map %render kids)) "</" t ">")))
+    (or (vector? x) (= (type x) :list)) (str/join (map %render x))
+    (= (type x) :tagged) (%render (untag x))
+    :else (escape (str x))))
+
+;; the HTML of elements, strings or sequences of them, as a string
+(defn html [& xs] (str/join (map %render xs)))
+
+;; a whole page: <!DOCTYPE html> and an <html> holding xs
+(defn document [& xs] (str "<!DOCTYPE html>\n" (%render (into [:html] xs))))

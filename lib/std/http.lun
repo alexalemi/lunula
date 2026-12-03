@@ -1,0 +1,193 @@
+;; std/http: a small HTTP server with a router, and a client.
+;;
+;;   (import "std/http" :as http)
+;;   (def app (http/router [[:get "/" (fn [req] (http/html "<h1>hi</h1>"))]
+;;                          [:get "/users/:id" (fn [req] (http/json {:id ((req :params) :id)}))]
+;;                          [:get "/static/*path" (http/files "public")]]))
+;;   (http/serve app {:port 8080})                       ; serves 127.0.0.1:8080 until the process ends
+;;
+;;   (http/get "https://example.com" {:headers {"Accept" "text/html"}})   ; {:status 200 :headers {...} :body "..."}
+;;   (http/post url {:body (json/write data) :headers {"Content-Type" "application/json"}})
+;;
+;; The server runs on the host's built-in one (%http-serve), which hands it the method, target, headers and body;
+;; formerly it handed a handler only the request
+;; target, so every request looks like a GET with no headers or body, and a response can set only its status,
+;; Content-Type and body. A request is a map {:method :get :uri "/a?b=1" :path "/a" :query-string "b=1"
+;; :query {"b" "1"} :headers {} :body nil}; a route's :params are added to it. A handler answers a response map
+;; {:status 200 :headers {"Content-Type" "..."} :body "..."}, or a string (200, text/html).
+;;
+;; The client runs curl, so it needs curl on PATH. It raises {:error :http :status ...} for a status of 400 or
+;; more unless {:throw false}.
+
+(import "std/json" :as %json)
+;; this library has its own get, so a map is read by calling it, (m k), never with get
+
+;; ───── URLs
+
+(def %unreserved '(+ (range "az") (range "AZ") (range "09") (set "-_.~")))
+;; percent-encodes everything but letters, digits and -_.~
+(defn url-encode [s]
+  (peg-replace-all `(if-not ~%unreserved 1) (fn [c] (format "%%%02X" (ord c))) (str s)))
+(defn %hex [h] (first (peg-match '(number :h+ 16) h)))
+;; a string of one byte, 0-255
+(defn %byte [n] (byte n))
+;; decodes %XX; with {:plus true}, + is a space (as in query strings)
+(defn url-decode [s & [opts]]
+  (let [s (if (when opts (opts :plus)) (str/replace s "+" " ") s)]
+    (if (str/includes? s "%")
+      (peg-replace-all '(* "%" (<- (* :h :h))) (fn [m h] (%byte (%hex h))) s)
+      s)))
+
+;; "a=1&b=x+y" to {"a" "1" "b" "x y"}; a repeated key keeps the last value
+(defn parse-query [qs]
+  (if (or (nil? qs) (= qs "")) {}
+    (into {} (map (fn [part] (let [i (str/index-of part "=")]
+                               (if i [(url-decode (subs part 0 i) {:plus true}) (url-decode (subs part (+ i 1)) {:plus true})]
+                                 [(url-decode part {:plus true}) ""])))
+                  (filter (fn [p] (not= p "")) (split qs "&"))))))
+;; {"a" 1 :b "x y"} to "a=1&b=x%20y"
+(defn query-string [m]
+  (str/join "&" (map (fn [[k v]] (str (url-encode (if (keyword? k) (name k) k)) "=" (url-encode v))) (sort-by (fn [e] (str (first e))) (vec m)))))
+
+;; ───── Responses
+
+(defn response [status body & [content-type]]
+  {:status status :headers {"Content-Type" (or content-type "text/plain; charset=utf-8")} :body body})
+(defn html [body] (response 200 body "text/html; charset=utf-8"))
+(defn text [body] (response 200 body "text/plain; charset=utf-8"))
+(defn json [data & [status]] (response (or status 200) (%json/write data) "application/json"))
+(defn not-found [& [body]] (response 404 (or body "not found")))
+(defn bad-request [& [body]] (response 400 (or body "bad request")))
+(defn redirect [url & [status]] {:status (or status 302) :headers {"Location" url "Content-Type" "text/plain"} :body (str "see " url)})
+
+(def mime-types
+  {"html" "text/html; charset=utf-8" "htm" "text/html; charset=utf-8" "css" "text/css" "js" "text/javascript"
+   "mjs" "text/javascript" "json" "application/json" "txt" "text/plain; charset=utf-8" "md" "text/markdown; charset=utf-8"
+   "svg" "image/svg+xml" "png" "image/png" "jpg" "image/jpeg" "jpeg" "image/jpeg" "gif" "image/gif" "webp" "image/webp"
+   "ico" "image/x-icon" "wasm" "application/wasm" "pdf" "application/pdf" "xml" "application/xml" "csv" "text/csv"
+   "lun" "text/plain; charset=utf-8" "woff2" "font/woff2"})
+(defn mime-type [path]
+  (let [i (str/last-index-of path ".")]
+    (or (and i (mime-types (str/lower-case (subs path (+ i 1))))) "application/octet-stream")))
+
+;; ───── Requests and routing
+
+;; the request map for a request target such as "/a/b?x=1"
+(defn request [target & [method]]
+  (let [i (str/index-of target "?")
+        path (if i (subs target 0 i) target)
+        qs (if i (subs target (+ i 1)) "")]
+    {:method (or method :get) :uri target :path (url-decode path) :query-string qs :query (parse-query qs) :headers {} :body nil}))
+
+;; "/users/:id/*rest" to a matcher: (m "/users/7/a/b") is {:id "7" :rest "a/b"}, or nil
+(defn %route-matcher [pattern]
+  (let [parts (filter (fn [p] (not= p "")) (split pattern "/"))]
+    (fn [path]
+      (let [segs (vec (filter (fn [p] (not= p "")) (split path "/")))]
+        (loop [ps parts i 0 params {}]
+          (cond
+            (empty? ps) (if (= i (count segs)) params nil)
+            (str/starts-with? (first ps) "*") (assoc params (keyword (subs (first ps) 1)) (str/join "/" (slice segs i)))
+            (>= i (count segs)) nil
+            (str/starts-with? (first ps) ":") (recur (rest ps) (+ i 1) (assoc params (keyword (subs (first ps) 1)) (segs i)))
+            (= (first ps) (segs i)) (recur (rest ps) (+ i 1) params)
+            :else nil))))))
+
+;; (router [[method pattern handler] ...]): a handler that sends each request to the first route whose method
+;; (:get, :post, ... or :any) and pattern fit, with :params in the request; 404 when none does, 405 when only the
+;; method is wrong. Patterns: "/a/:name" takes one segment, "/a/*rest" the rest of the path.
+(defn router [routes & [opts]]
+  (let [compiled (mapv (fn [[m p h]] [m (%route-matcher p) h]) routes)
+        missing (or (when opts (opts :not-found)) (fn [req] (not-found)))]
+    (fn [req]
+      (loop [rs compiled wrong-method false]
+        (if (empty? rs)
+          (if wrong-method (response 405 "method not allowed") (missing req))
+          (let [[m match h] (first rs) params (match (req :path))]
+            (cond
+              (nil? params) (recur (rest rs) wrong-method)
+              (or (= m :any) (= m (req :method)) (and (= m :get) (= (req :method) :head))) (h (assoc req :params params))
+              :else (recur (rest rs) true))))))))
+
+;; a handler that serves the files under root: the route's *path parameter, or else the request path. Directories
+;; serve their index.html. Paths with .. are refused.
+(defn files [root]
+  (fn [req]
+    (let [p (or (when (req :params) (first (vals (req :params)))) (req :path))
+          p (if (str/starts-with? p "/") (subs p 1) p)
+          full (if (= p "") root (str root "/" p))
+          st (stat full)]
+      (cond
+        (str/includes? p "..") (response 403 "forbidden")
+        (nil? st) (not-found)
+        (= (st :type) :dir) (let [ix (str full "/index.html")] (if (stat ix) (response 200 (read-file ix) (mime-type ix)) (not-found)))
+        :else (response 200 (read-file full) (mime-type full))))))
+
+;; a response from what a handler answered: a map, a string, or nil
+(defn %normalize [r]
+  (cond
+    (map? r) (merge {:status 200 :headers {} :body ""} r)
+    (string? r) (html r)
+    (nil? r) (not-found)
+    (and (vector? r) (= (count r) 3)) {:status (r 0) :headers {"Content-Type" (r 1)} :body (r 2)}
+    :else (response 500 (str "the handler answered " (pr-str r)))))
+(defn %content-type [hs] (or (some (fn [[k v]] (if (= (str/lower-case k) "content-type") v nil)) (vec (or hs {}))) "text/plain; charset=utf-8"))
+
+;; (serve handler {:port 8080 :log true}): serve 127.0.0.1:port until the process ends. Errors in the handler
+;; answer 500 with the message.
+(defn serve [handler & [opts]]
+  (let [port (or (when opts (opts :port)) 8080)
+        log (when opts (opts :log))]
+    (println (str "serving http://127.0.0.1:" port "/"))
+    (%http-serve port
+      (fn [incoming]
+        (let [req (if (string? incoming) (request incoming) (merge (request (incoming :target) (incoming :method)) {:headers (incoming :headers) :body (incoming :body)}))
+              r (try (%normalize (handler req))
+                     (catch e (response 500 (if (and (map? e) (string? (e :message))) (e :message) (pr-str e)))))
+              body (let [b (r :body)] (if (string? b) b (if (nil? b) "" (str b))))]
+          (if log (println (r :status) (name (req :method)) (req :uri)) nil)
+          [(r :status) (%content-type (r :headers)) body])))))
+
+;; ───── The client, through curl
+
+(def %marker "\n--lunula-http-status--")
+(defn %parse-head [block]
+  (let [ls (filter (fn [l] (not= l "")) (map (fn [l] (str/trimr l)) (split block "\n")))
+        status (first (peg-match '(* "HTTP/" (some (if-not " " 1)) " " (number :d+)) (or (first ls) "")))]
+    {:status status
+     :headers (into {} (keep (fn [l] (let [i (str/index-of l ":")] (if i [(str/lower-case (subs l 0 i)) (str/trim (subs l (+ i 1)))] nil))) (rest ls)))}))
+
+;; (send {:method :get :url "..." :headers {} :query {} :body "..." :timeout 10 :follow true :throw true :insecure false})
+(defn send [req]
+  (let [method (str/upper-case (name (or (req :method) :get)))
+        url (if (and (req :query) (not (empty? (req :query))))
+              (str (req :url) (if (str/includes? (req :url) "?") "&" "?") (query-string (req :query)))
+              (req :url))
+        hfile (str (or (getenv "TMPDIR") "/tmp") "/lunula-http-" (int (* 1e9 (random))))
+        argv (concat ["curl" "-sS" "-D" hfile "--compressed"] (if (= method "HEAD") ["--head" "-o" "/dev/null"] ["-X" method])
+                     (if (= (req :follow) false) [] ["-L"])
+                     (if (req :timeout) ["--max-time" (str (req :timeout))] [])
+                     (if (req :insecure) ["-k"] [])
+                     (mapcat (fn [[k v]] ["-H" (str k ": " v)]) (vec (or (req :headers) {})))
+                     (if (some? (req :body)) ["--data-binary" "@-"] [])
+                     [url])
+        r (core/sh (vec argv) {:in (if (some? (req :body)) (str (req :body)) nil)})
+        head (try (read-file hfile) (catch e ""))]
+    (try (rm hfile) (catch e nil))
+    (if (not= (r :exit) 0)
+      (raise {:error :http :message (str "http: " method " " url ": " (str/trim (r :err))) :exit (r :exit)})
+      nil)
+    ;; with redirects there is a block of headers per response: the last one is the answer
+    (let [blocks (filter (fn [b] (str/starts-with? b "HTTP/")) (map str/triml (split (str/replace head (char 13) "") "\n\n")))
+          h (%parse-head (or (last blocks) ""))
+          res {:status (h :status) :headers (h :headers) :body (r :out)}]
+      (if (and (not= (req :throw) false) (some? (res :status)) (>= (res :status) 400))
+        (raise (merge res {:error :http :message (str "http: " method " " url " answered " (res :status))}))
+        res))))
+
+(defn get [url & [opts]] (send (merge opts {:method :get :url url})))
+(defn head [url & [opts]] (send (merge opts {:method :head :url url})))
+(defn post [url & [opts]] (send (merge opts {:method :post :url url})))
+(defn put [url & [opts]] (send (merge opts {:method :put :url url})))
+(defn patch [url & [opts]] (send (merge opts {:method :patch :url url})))
+(defn delete [url & [opts]] (send (merge opts {:method :delete :url url})))

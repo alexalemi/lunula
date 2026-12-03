@@ -1,0 +1,26 @@
+;; std/csv
+(import "std/test" :as t)
+(import "std/csv" :as csv)
+
+(t/deftest reading
+  (t/is (= [["name" "age"] ["Lovelace, Ada" "36"]] (csv/read "name,age\n\"Lovelace, Ada\",36\n")))
+  (t/is (= [["q\"x" "multi\nline" ""]] (csv/read "\"q\"\"x\",\"multi\nline\",")))
+  (t/is (= [["a" "b"] ["c" "d"]] (csv/read (str "a,b" (char 13) "\nc,d" (char 13) "\n"))) "CRLF")
+  (t/is (= [["a"] [""] ["b"]] (csv/read "a\n\nb")))
+  (t/is (= [] (csv/read "")))
+  (t/is (= [["a" "b"]] (csv/read "a\tb\n" {:separator "\t"})))
+  (t/is (= [["a,b" "c"]] (csv/read "'a,b',c" {:quote "'"})))
+  (t/is (raises? :csv (csv/read "\"a\"b,c"))))
+
+(t/deftest maps
+  (t/is (= [{:a "1" :b "2"} {:a "3" :b "4"}] (csv/read-maps "a,b\n1,2\n3,4\n" {:keywordize true})))
+  (t/is (= [{"a" "1"}] (csv/read-maps "a\n1\n")))
+  (t/is (= "a,b\n1,2\n" (csv/write-maps [{:a 1 :b 2}])))
+  (t/is (= "b,a\n2,1\n" (csv/write-maps [{:a 1 :b 2}] {:columns [:b :a]}))))
+
+(t/deftest writing
+  (t/is (= "a,\"b,c\"\n1,,\"q\"\"\",\" s\"\n" (csv/write [["a" "b,c"] [1 nil "q\"" " s"]])))
+  (t/is (= "\"x\ny\"\n" (csv/write [["x\ny"]])))
+  (t/is (= "a;b\r\n" (csv/write [["a" "b"]] {:separator ";" :newline "\r\n"})) "")
+  (let [rows [["a" "b,c" "d\"e" "f\ng" ""] ["1" "" " " "x"]]]
+    (t/is (= rows (csv/read (csv/write rows))) "round trip")))

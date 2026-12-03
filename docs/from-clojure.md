@@ -1,0 +1,612 @@
+# Lunula for Clojure programmers
+
+Lunula reads like Clojure: vectors, maps, sets and keywords, `defn`, `let` with a
+binding vector, destructuring, threading macros, `->>` pipelines over `map`, `filter` and
+`reduce`. Most core names mean what you expect. Underneath it is a different machine:
+
+- One C file, no JVM. It starts in about 3 ms and embeds like Lua.
+- Values are immutable, and an update to a value nothing else holds happens **in place**.
+  There are no transients because there is nothing for them to do.
+- **Everything is eager.** There are no lazy sequences; `map` and `filter` return vectors.
+- **A `fn` copies the variables it names**, so closures never change outer variables.
+  Shared state lives in refs, and all refs live in one immutable "world".
+- **Effect handlers** are the one mechanism for exceptions, generators, early exit and
+  dependency injection.
+
+This guide covers what is the same, what differs and why, and the specific traps.
+Pointers of the form "tour §N" refer to the tour, `docs/tutorial.html`. Every `lunula`
+block here runs, and `tests/guides.sh` checks the values shown after `;; =>`.
+
+## What carries over
+
+```lunula
+(defn summarize [people]
+  (->> people
+       (filter #(>= (:age %) 18))
+       (map :name)
+       (sort)
+       (str/join ", ")))
+(summarize [{:name "Bo" :age 31} {:name "Al" :age 12} {:name "Cy" :age 45}])  ;; => "Bo, Cy"
+
+(-> {:name "moon"} (assoc :age 4) (update :age inc))     ;; => {:name "moon" :age 5}
+(let [[a b & more] [1 2 3 4]] [a b more])                ;; => [1 2 [3 4]]
+(for [x (range 4) y (range x) :when (odd? (+ x y))] [x y]) ;; => [[1 0] [2 1] [3 0] [3 2]]
+(group-by odd? (range 6))                                ;; => {true [1 3 5] false [0 2 4]}
+(frequencies [:a :b :a])                                 ;; => {:a 2 :b 1}
+(sort-by :age > [{:age 3} {:age 9}])                     ;; => [{:age 9} {:age 3}]
+(merge-with + {:a 1} {:a 2 :b 3})                        ;; => {:a 3 :b 3}
+(update-in {:a {:b 1}} [:a :b] inc)                      ;; => {:a {:b 2}}
+((juxt inc dec) 5)                                       ;; => [6 4]
+(some-> {:a {:b 2}} :a :b (* 10))                        ;; => 20
+(union #{1 2} #{2 3})                                    ;; => #{1 2 3}
+```
+
+Also the same: `#(... % %2 ...)`, `if-let`, `when-let`, `cond->`, `as->`, `case`,
+`condp`, `doseq` and `for` with `:let` and `:when`, `comp`, `partial`, `fnil`,
+`every-pred`, `some-fn`, `select-keys`, `zipmap`, `reduce-kv`, `keep`,
+`map-indexed`, `partition-by`, `interleave`, `max-key`, `assoc-in`, `get-in`, `pprint`,
+`with-out-str`, `time`. Collections and keywords are functions. `nil` and `false` are the
+only false values. `(= 1 1.0)` is `false`, as in Clojure. The `clojure.string` functions
+you use most are built in under the `str/` prefix, with no `require`:
+`str/join`, `str/split`, `str/trim`, `str/upper-case`, `str/replace`, `str/includes?`,
+`str/starts-with?`, `str/index-of`, `str/split-lines`, `str/blank?`, `str/capitalize`.
+
+## Eager, and vectors everywhere
+
+There are no lazy sequences and no `seq` abstraction. Every sequence function takes a
+vector (or a map, as its `[k v]` entries, or a set) and returns a vector. So results can
+be counted, compared, printed and indexed without forcing anything, and pipelines never
+hold onto a head or leak a dynamic binding out of a lazy body.
+
+```lunula
+(map inc [1 2 3])            ;; => [2 3 4]
+(type (filter odd? (range 5))) ;; => :vector
+((map inc [1 2 3]) 0)        ;; => 2
+(map (fn [[k v]] [k (inc v)]) {:a 1})  ;; => [[:a 2]]
+(into {} (map (fn [[k v]] [k (inc v)]) {:a 1}))  ;; => {:a 2}
+```
+
+The consequences:
+
+- No infinite sequences in ordinary code: `(range)` and `cycle` do not exist.
+  `range` takes an end, or a start, an end and an optional step, and returns a vector.
+- `iterate` returns a lazy pair `[x #lazy]`, to be used with `ltake`, `lrest`, `lmap`
+  and `lfilter` (tour §12). `take` does not understand it.
+- Infinite or on-demand streams are generators: an effect handler (below).
+- `reduce` with an early exit uses an effect instead of `reduced`.
+
+```lunula
+(map #(+ 2 (* 3 %)) (range 4))     ;; => [2 5 8 11]
+(take 3 (iterate inc 0))           ;; => [0 #lazy]
+(ltake 3 (iterate inc 0))          ;; => [0 1 2]
+(range 2 5)                        ;; => [2 3 4]
+```
+
+Lists exist only as code. A quoted list is a vector with a flag that prints it with
+parentheses, so `(vector? '(1 2))` is true and `conj` adds to the **end** of a list too.
+
+```lunula
+[(vector? '(1 2)) (conj '(1 2) 3) (= '(1 2) [1 2])]   ;; => [true (1 2 3) true]
+```
+
+`count` and `subs` work on a string in bytes, and there is no character type. The
+sequence functions (`map`, `filter`, `vec`, `frequencies`, ...) see a string as its
+characters, each a one-character string:
+
+```lunula
+(split "abc" "")              ;; => ["a" "b" "c"]
+(frequencies (split "aab" "")) ;; => {"a" 2 "b" 1}
+(count "λ")                   ;; => 2
+(reverse "abc")               ;; => ["c" "b" "a"]
+(frequencies "aab")           ;; => {"a" 2 "b" 1}
+```
+
+## Maps iterate in hash order
+
+Maps and sets are hash tables kept in hash order, not insertion order, and small maps
+are no exception. Equal maps print, iterate and hash identically however they were
+built, but the order is not one you chose. Sort when order matters; a map sorts as its
+entries. There is no `sorted-map` or `sorted-set`.
+
+```lunula
+(keys {:a 1 :b 2 :c 3 :d 4})                 ;; => [:c :b :d :a]
+(= (keys {:a 1 :b 2}) (keys {:b 2 :a 1}))    ;; => true
+(sort {:b 1 :a 2})                           ;; => [[:a 2] [:b 1]]
+```
+
+## Functions: one arity, eager `reduce`
+
+`fn` and `defn` take exactly one parameter vector. There are no multi-arity functions
+and no `:pre`/`:post` maps (a map in that position is just an expression in the body).
+`defn` takes a docstring, which `doc` shows. Optional arguments come from destructuring the rest:
+
+```lunula
+(defn greet [name & [greeting]]
+  (str (or greeting "Hello") ", " name))
+[(greet "Ada") (greet "Ada" "Hi")]          ;; => ["Hello, Ada" "Hi, Ada"]
+(defn f "a docstring" [x] x)
+(f 1)                                       ;; => 1
+```
+
+`reduce` always takes an initial value, and `map` takes one collection. Calls in tail
+position do not grow the stack (including mutual recursion), so `trampoline` and
+`letfn` are not needed and do not exist. Globals can be used before they are defined,
+so neither is `declare`.
+
+```lunula
+(reduce + 0 [1 2 3])                        ;; => 6
+(reduce + [1 2 3])                          ;; raises :arity
+(map + [1 2] [10 20])                       ;; raises :arity
+(map-indexed (fn [i x] (+ x ([10 20] i))) [1 2])  ;; => [11 22]
+
+(defn ev? [n] (if (= n 0) true (od? (- n 1))))
+(defn od? [n] (if (= n 0) false (ev? (- n 1))))
+(ev? 1000001)                               ;; => false
+```
+
+`loop`/`recur` exist for a different reason than in Clojure: a `loop` body can assign
+the variables around it, and a `fn` cannot (next section).
+
+## Destructuring is smaller
+
+Vector patterns, `&` and `:as` work as in Clojure, and so do `:keys`, `:strs`, `:or`
+and `:as` in a map pattern. **Other map patterns are written key first,** `{:key name}`,
+which is the opposite of Clojure's `{name :key}`; `{n :name}` is refused.
+
+```lunula
+(let [{:name n :age a} {:name "Ada" :age 36}] [n a])  ;; => ["Ada" 36]
+(let [{"k" v} {"k" 1}] v)                             ;; => 1
+(let [{:keys [a b]} {:a 1 :b 2}] [a b])               ;; => [1 2]
+(let [{:keys [a] :or {a 0} :as m} {}] [a m])          ;; => [0 {}]
+(let [{n :name} {:name "Ada"}] n)                     ;; raises :invalid
+(let [[x :as all] [1 2]] all)                         ;; => [1 2]
+(let [{n :name} {}] (or n "default"))                 ;; raises :invalid
+(let [{:n n} {}] (or n "default"))                    ;; => "default"
+```
+
+`match` (tour §7) does deeper structural matching, with literals and tags.
+
+## No atoms: variables and refs
+
+Every local is a variable. `set!` assigns it, or a place inside it:
+
+```lunula
+(let [v [1 2 3]
+      before v]
+  (set! (v 0) 99)
+  [v before])                  ;; => [[99 2 3] [1 2 3]]
+```
+
+`before` is unchanged: `set!` changes which value `v` holds, never the value. When
+nothing else holds the value, the update happens in place, so this is the idiom for
+building a vector or map in a loop, and it is as fast as a transient:
+
+```lunula
+(let [m {} c (%copies)]
+  (dotimes [i 10000] (set! (m i) (* i i)))
+  [(count m) (m 99) (- (%copies) c)])        ;; => [10000 9801 0]
+```
+
+The rule that will surprise you: **a `fn` copies the outer variables it names when it is
+made**. Assigning one changes only that call's copy. So the closure-over-a-local tricks
+do nothing, and do so silently:
+
+```lunula
+(let [n 0]
+  (doseq [x [1 2 3]] (set! n (+ n x)))      ; doseq is not a fn: this works
+  [n (do (map (fn [x] (set! n (+ n x))) [1 2 3]) n)])   ;; => [6 6]
+```
+
+In return, a function's result depends only on its arguments and captured values, which
+is what makes `memoize`, `freeze` and multi-shot continuations sound (tour §4).
+
+State that outlives a call goes in a **ref**: `(ref v)`, `@r`, `reset!`, `swap!`. The name
+`atom` gives a hint pointing here. Unlike atoms, refs are not independent cells. Every
+ref's value lives in one immutable map, the world, so the whole program state can be
+snapshotted and restored, or run against a private copy (tour §11):
+
+```lunula
+(def account (ref {:balance 100}))
+(swap! account update :balance - 30)          ;; => {:balance 70}
+(def saved (world))
+(swap! account update :balance - 50)
+(restore! saved)
+@account                                      ;; => {:balance 70}
+(first (in-world (world) (fn [] (swap! account assoc :balance 0) @account)))  ;; => {:balance 0}
+@account                                      ;; => {:balance 70}
+```
+
+There are no watches, validators, agents, STM transactions or `compare-and-set!`, and
+no threads to race: one interpreter runs one program. A world snapshot replaces most uses
+of a transaction: take it, try the changes, restore it on failure.
+
+Globals are assigned with `def` (top level only) or `set!` from top-level code. A
+function cannot `def` or `set!` a global.
+
+## Namespaces become prefixes
+
+There is no `ns`, `require` or namespace object. `(import "file.lun" :as m)` runs a file
+once and gives its top-level names the prefix `m/`, inside its own code too. A slash in
+a name is just part of the name: `str/join` is one global, built in, and `(name :a/b)`
+is `"a/b"`. The standard library, built into the binary, imports the same way:
+`(import "std/json" :as json)`.
+
+```lunula
+(spit "geo.lun" "(def pi 3.14159) (defn area [r] (* pi r r))")
+(import "geo.lun" :as geo)
+(geo/area 2)                         ;; => 12.56636
+(name :a/b)                                  ;; => "a/b"
+```
+
+`:sha256 "..."` pins a library's exact content; `lunula --sha256 file.lun`
+prints the hash. There is no registry, no version solving and no private names
+(tour §17).
+
+## No regex: PEGs
+
+There are no regular expressions. `#"..."` is a **raw string** (backslashes kept), not a
+pattern, so `(str/split s #"\d")` splits on the two characters `\d` and quietly finds
+nothing. Use string separators, or a PEG: a grammar written as data, with Janet's
+vocabulary (tour §8).
+
+```lunula
+(str/split "a1b22c" #"\d")                          ;; => ["a1b22c"]
+(peg-match '(some (+ (<- :a+) :d+)) "a1b22c")       ;; => ["a" "b" "c"]
+(peg-replace-all '(some :d) "#" "a1b22c")           ;; => "a#b#c"
+(str/replace "a1b22c" '(some :d) "#")               ;; => "a#b#c"
+(peg-match '{:main (* :pair (any (* "," :pair)))
+             :pair (group (* (<- :w+) "=" (number :d+)))}
+           "a=1,b=22")                              ;; => [["a" 1] ["b" 22]]
+```
+
+| Clojure | Lunula |
+|---|---|
+| `(re-find #"\d+" s)` | `(peg-match '(* (any (if-not :d 1)) (<- :d+)) s)` returns `[match]`, or `nil` |
+| `(re-matches #"\d+" s)` | `(peg-match '(* (<- :d+) -1) s)` |
+| `(re-seq #"\d+" s)` | `(peg-match '(any (+ (<- :d+) 1)) s)` |
+| position of a match | `(peg-find pat s)`, `(peg-find-all pat s)` |
+| `(str/replace s #"\s+" " ")` | `(peg-replace-all '(some :s) " " s)` |
+
+<!-- check
+(peg-match '(* (any (if-not :d 1)) (<- :d+)) "ab12c3") ;; => ["12"]
+(peg-match '(* (<- :d+) -1) "123")                     ;; => ["123"]
+(peg-match '(* (<- :d+) -1) "12x")                     ;; => nil
+(peg-match '(any (+ (<- :d+) 1)) "a1b22")              ;; => ["1" "22"]
+[(peg-find :d "ab3") (peg-find-all "an" "banana")]     ;; => [2 [1 3]]
+(peg-replace-all '(some :s) " " "a  b \n c")           ;; => "a b c"
+-->
+
+## No protocols, multimethods or records
+
+Polymorphism comes from data:
+
+- **Tagged values** replace records and types: `#point {:x 1 :y 2}` is a map with a tag.
+  `match` dispatches on tag and shape, like a closed multimethod.
+- **Maps of functions** replace protocol instances.
+- **Effects** replace dynamic dispatch on context: code asks, and the nearest handler
+  decides what the operation means (below).
+- **Contracts** (`check`) replace spec: shapes are data, maps are open, function
+  contracts blame the caller or the function (tour §7).
+
+```lunula
+(defn area [s]
+  (match s
+    #circle r          (* 3 r r)
+    #rect {:w w :h h}  (* w h)
+    _                  :unknown))
+(map area [#circle 2 #rect {:w 2 :h 3} :blob])    ;; => [12 6 :unknown]
+
+(def shapes {:square {:area (fn [s] (* s s))}})
+(((shapes :square) :area) 4)                      ;; => 16
+
+(check {:x :int :tags [:keyword]} {:x 1 :tags [:a] :extra "fine"}) ;; => {:x 1 :tags [:a] :extra "fine"}
+(try (check {:x :int} {:x "1"}) (catch e (e :path)))               ;; => [:x]
+```
+
+There is no metadata: no `meta`, `with-meta` or `^` hints.
+
+## No Java: host operations
+
+There is no interop. What a script needs from the system comes from **host operations**,
+which the embedding program answers, so an application that embeds Lunula decides what
+its scripts may touch. The command-line binary answers them with the obvious system
+calls.
+
+| Clojure / Java | Lunula |
+|---|---|
+| `(slurp f)` / `(spit f s)` / `(spit f s :append true)` | the same |
+| `(System/getenv "HOME")` | `(getenv "HOME")`, `nil` when unset |
+| `(clojure.java.shell/sh "ls" "-l")` | `(sh ["ls" "-l"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
+| `(System/currentTimeMillis)` | `(now)` |
+| `(Thread/sleep 10)` | `(sleep 0.01)`, in seconds |
+| `java.io.File` methods | `stat`, `list-dir`, `mkdir`, `rm`, `rename`, `cwd` |
+| `(System/exit 2)` | `(exit 2)` |
+| `*command-line-args*` | none: this build gives a script no way to read its arguments (`std/cli` parses an argument vector you already have) |
+
+<!-- check
+(spit "a.txt" "hi") (spit "a.txt" "!" :append true) (slurp "a.txt") ;; => "hi!"
+(getenv "LUNULA_SURELY_UNSET")             ;; => nil
+(sh ["sh" "-c" "echo $X; exit 3"] {:env {"X" "1"}})  ;; => {:exit 3 :out "1\n" :err ""}
+(int? (now))                               ;; => true
+(sleep 0.01)                               ;; => nil
+(mkdir "d") (spit "d/f" "x") [(list-dir "d") ((stat "d/f") :size) ((stat "d") :type)] ;; => [["f"] 1 :dir]
+-->
+
+Since all I/O goes through operations, a handler can intercept it, which replaces
+`with-redefs` in tests. `slurp` asks `read-file`, printing asks `write`, and `sh`,
+`getenv` and `now` are operations of their own. `(alone f)` runs code with no I/O in
+reach at all.
+
+```lunula
+(defn config [] (str/trim (slurp "/etc/app.conf")))
+(handle (config) (read-file [path] "  debug=1\n"))           ;; => "debug=1"
+(handle (do (println "noise") :quiet) (write [s] nil))       ;; => :quiet
+```
+
+## Errors, generators and early exit are one feature
+
+`defop` declares an operation; `handle` gives it a meaning for the code inside. A clause
+without `k` answers and the program continues. A clause with `k` gets the rest of the
+computation as a function, and may resume it once, several times or never (tour §9, §10).
+
+```lunula
+(defop ask [question])
+(defn greet [] (str "Hello, " (ask "name?")))
+[(handle (greet) (ask [q] "Ada")) (handle (greet) (ask [q] "Bo"))]   ;; => ["Hello, Ada" "Hello, Bo"]
+
+;; early exit from reduce: a clause that never resumes
+(defop stop [v])
+(handle (reduce (fn [a x] (if (> a 10) (stop a) (+ a x))) 0 (range 100))
+  (stop [v] k v))                                                    ;; => 15
+
+;; a generator, consumed eagerly
+(defop yield [x])
+(let [out []]
+  (handle (doseq [i (range 5)] (when (odd? i) (yield i)))
+    (yield [x] (set! out (conj out x))))
+  out)                                                               ;; => [1 3]
+
+;; search: resume once per choice
+(defop choose [xs])
+(handle (let [a (choose [1 2 3]) b (choose [1 2 3])] (if (= 4 (+ a b)) [[a b]] []))
+  (choose [xs] k (mapcat k xs)))                                     ;; => [[1 3] [2 2] [3 1]]
+```
+
+Exceptions are values. `raise` takes anything; built-in errors are maps with `:error`
+and `:message`. `catch` takes a **pattern**, not a class: `(catch e ...)` catches
+everything, `(catch {:error :range} ...)` only range errors. The map you raise is the
+`ex-data`; there is no `ex-info`, `throw` or `assert`.
+
+```lunula
+(try (nth [1 2] 5) (catch {:error k :message m} [k m]))   ;; => [:range "nth: index 5 out of range (count 2)"]
+(try (raise {:error :funds :need 10}) (catch {:error :funds :need n} n) (catch e :other)) ;; => 10
+(let [log []] (try (raise :x) (catch e (set! log (conj log e))) (finally (set! log (conj log :done)))) log) ;; => [:x :done]
+```
+
+Writing `(catch Exception e ...)` out of habit does not do what it looks like: the
+symbol `Exception` is the pattern, it matches anything and binds it to the name
+`Exception`. With a body it then fails with a confusing error about resuming `k`.
+
+## In-place updates when unique
+
+The promise, from `spec/holds.md`: an update to a value that nothing else holds happens
+in place; a write to a shared value copies once (amortised O(log n) for large values,
+through an overlay). So persistent-collection code and transient-style code are the same
+code. What holds a value: live variables that will still be used, containers, captured
+closures, paused continuations, and globals. A global's value is shared, so a loop that
+appends to a vector should keep it in a local and `def` the result once.
+
+```lunula
+(let [v [1 2 3] w v c (%copies)]
+  (set! v (conj v 4))
+  [v w (- (%copies) c)])           ;; => [[1 2 3 4] [1 2 3] 1]
+```
+
+`(owned v)` asserts that `v` is unique, raising `:shared` if not.
+
+## Integers and math
+
+Integers are 61-bit (up to 2⁶⁰−1) and overflow raises `:overflow`; there is no
+promotion to BigInt and no `*'`. `/` always returns a float: there are no ratios. `quot`,
+`rem` and `mod` behave as in Clojure.
+
+```lunula
+(/ 1 2)                          ;; => 0.5
+(/ 6 2)                          ;; => 3.0
+(* 1152921504606846975 2)        ;; raises :overflow
+[(quot -7 2) (rem -7 2) (mod -7 2)]  ;; => [-3 -1 1]
+```
+
+## Freeze, native code, tools
+
+- `(freeze v)` turns any value into bytes, closures and paused continuations included;
+  `(thaw b)` brings it back. `(image)` freezes the whole program (tour §15).
+- `lunula -c prog.lun out` compiles a program to a native executable through C, with no
+  JVM and a 3 ms start. `(native f)` compiles one function in process; `defc` declares C
+  functions from their prototypes (tour §18).
+
+```lunula
+(def add5 (let [n 5] (fn [x] (+ x n))))
+((thaw (freeze add5)) 1)           ;; => 6
+(= (thaw (freeze add5)) add5)      ;; => true
+```
+
+| Tool | Clojure counterpart |
+|---|---|
+| `lunula --nrepl [port]` | nREPL for Conjure, CIDER or Calva; writes `.nrepl-port` |
+| `(test expr expected)`, `lunula --judge file.lun [--accept]` | snapshot tests; judge fills in or corrects expected values, like a REPL-driven test |
+| `lunula --test [dir]` | `clojure -X:test`; runs `*_test.lun`, `*-test.lun`, `test_*.lun`. `std/test` has `deftest`, `is`, `testing` and `are` in the manner of `clojure.test` |
+| `lunula --notebook file.lun --serve` | Clerk: `;;` comments as prose, live page |
+| `(doc name)`, `macroexpand-1`, `macroexpand` | the same; `doc` shows a `defn` docstring, or the arity |
+
+## Clojure functions that are missing or differ
+
+Each row was checked against the binary.
+
+| Clojure | In Lunula |
+|---|---|
+| `seq`, `next`, `cons`, `lazy-seq`, `doall`, `dorun`, `realized?`, `cycle`, `repeatedly` | missing: collections are their own sequences, all eager. `(into [x] xs)` for `cons` |
+| `(range)`, `(range a b)`, `(range a b step)` | the finite ones, as vectors |
+| `(reduce f coll)` | init required: `(reduce f init coll)` |
+| `reduced`, `trampoline`, `letfn`, `declare`, `defonce`, `comment` | missing; early exit via an effect, tail calls are proper, globals can be named before definition |
+| `(map f a b)`, `(mapv f a b)` | one collection only |
+| `(partition n step coll)`, `partition-all` | only `(partition n coll)`, which drops a short tail |
+| `(nth coll i not-found)` | the same |
+| `(pr-str a b)` | one argument |
+| `subvec` | `(slice v start end?)` |
+| `take-last`, `drop-last`, `split-at`, `split-with`, `reductions` | missing |
+| `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `ref`, `swap!`, `reset!`, `@`; `world`/`restore!` |
+| `transient`, `persistent!`, `conj!` | not needed: unique values update in place |
+| `ns`, `require`, `namespace`, `defn-` | `import` with `:as` prefix |
+| `defrecord`, `deftype`, `defprotocol`, `defmulti`, `reify` | tagged values, `match`, maps of functions |
+| `meta`, `with-meta`, `:pre`/`:post` | missing |
+| `re-find`, `re-seq`, `re-matches`, regex literals | PEGs; `#"..."` is a raw string |
+| `throw`, `ex-info`, `ex-data`, `assert` | `raise` any value; error maps; `catch` by pattern |
+| `sorted-map`, `sorted-set` | `sort` on demand |
+| `seq?`, `coll?`, `sequential?`, `list?`, `true?`, `false?`, `boolean`, `identical?`, `char?` | missing; `type` gives `:vector`, `:map`, `:set`, `:list`, … |
+| `long`, `float` | `int`, `double` |
+| `println-str`, `print-str` | `with-out-str` |
+| `str/reverse`, `str/escape` | missing; `(apply str (reverse s))` |
+| `conj` on a list | appends at the end |
+| `(name :a/b)` | `"a/b"`: no namespaces in keywords |
+| `(char 97)` | `"a"`: no character type |
+| `(first "abc")`, `(seq "abc")`, `(vec "abc")` | `(vec "abc")` works; `first` takes a vector: `(first (vec s))` |
+| `(count "λ")` | 2: bytes |
+| `(keys m)` order | hash order, the same for equal maps |
+| `{:keys [a]}`, `{a :a}`, `:as`, `:or` | all but `{a :a}`, which is written `{:a a}` |
+| `(take n (iterate f x))` | `(ltake n (iterate f x))` |
+| `for` with `:while` | `:let` and `:when` only |
+| `not-any?`, `not-every?`, `when-some`, `if-some`, `key`, `val`, `update-keys`, `update-vals`, `doto`, `run!`, `binding`, `with-redefs` | missing; `doseq` for `run!`, `(not (some f xs))`, `(into {} (map ...))` over entries, handlers for `binding`/`with-redefs` |
+
+<!-- check
+(seq [1])                       ;; raises :undefined
+(next [1])                      ;; raises :undefined
+(cons 1 [2])                    ;; raises :undefined
+(lazy-seq [1])                  ;; raises :undefined
+(doall [1])                     ;; raises :undefined
+(dorun [1])                     ;; raises :undefined
+(realized? 1)                   ;; raises :undefined
+(cycle [1])                     ;; raises :undefined
+(repeatedly 2 rand)             ;; raises :undefined
+(range 1 3)                     ;; => [1 2]
+(reduced 1)                     ;; raises :undefined
+(trampoline inc 1)              ;; raises :undefined
+(letfn [] 1)                    ;; raises :undefined
+(declare 1)                     ;; raises :undefined
+(defonce 1 1)                   ;; raises :undefined
+(comment 1)                     ;; raises :undefined
+(mapv + [1] [2])                ;; raises :arity
+(partition 2 1 [1 2 3])         ;; raises :arity
+(partition-all 2 [1 2 3])       ;; raises :undefined
+(partition 2 [1 2 3])           ;; => [[1 2]]
+(nth [1] 5 :x)                  ;; => :x
+(get [1] 5 :x)                  ;; => :x
+(pr-str 1 2)                    ;; raises :arity
+(subvec [1 2 3] 1)              ;; raises :undefined
+[(slice [1 2 3 4] 1 3) (slice [1 2 3] 1)] ;; => [[2 3] [2 3]]
+(take-last 1 [1])               ;; raises :undefined
+(drop-last [1])                 ;; raises :undefined
+(split-at 1 [1])                ;; raises :undefined
+(split-with odd? [1])           ;; raises :undefined
+(reductions + [1])              ;; raises :undefined
+(atom 0)                        ;; raises :undefined
+(add-watch 1 2 3)               ;; raises :undefined
+(agent 1)                       ;; raises :undefined
+(dosync 1)                      ;; raises :undefined
+(alter 1 inc)                   ;; raises :undefined
+(volatile! 1)                   ;; raises :undefined
+(transient [])                  ;; raises :undefined
+(persistent! [])                ;; raises :undefined
+(conj! [] 1)                    ;; raises :undefined
+(ns 1)                          ;; raises :undefined
+(require 1)                     ;; raises :undefined
+(namespace :a/b)                ;; raises :undefined
+(defn- 1 2)                     ;; raises :undefined
+(defrecord 1 2)                 ;; raises :undefined
+(deftype 1 2)                   ;; raises :undefined
+(defprotocol 1)                 ;; raises :undefined
+(defmulti 1 2)                  ;; raises :undefined
+(reify)                         ;; raises :undefined
+(meta [1])                      ;; raises :undefined
+(with-meta [1] {})              ;; raises :undefined
+(re-find "a" "a")               ;; raises :undefined
+(re-seq "a" "a")                ;; raises :undefined
+(re-matches "a" "a")            ;; raises :undefined
+(count #"\d")                   ;; => 2
+(throw 1)                       ;; raises :undefined
+(ex-info "x" {})                ;; raises :undefined
+(ex-data 1)                     ;; raises :undefined
+(assert true)                   ;; raises :undefined
+(sorted-map :a 1)               ;; raises :undefined
+(sorted-set 1)                  ;; raises :undefined
+(seq? [1])                      ;; raises :undefined
+(coll? [1])                     ;; raises :undefined
+(sequential? [1])               ;; raises :undefined
+(list? [1])                     ;; raises :undefined
+(true? true)                    ;; raises :undefined
+(false? false)                  ;; raises :undefined
+(boolean 1)                     ;; raises :undefined
+(identical? 1 1)                ;; raises :undefined
+(char? "a")                     ;; raises :undefined
+[(type [1]) (type {}) (type #{}) (type '(1))] ;; => [:vector :map :set :list]
+(long 1.5)                      ;; raises :undefined
+(float 1)                       ;; raises :undefined
+[(int 1.5) (double 1)]          ;; => [1 1.0]
+(println-str 1)                 ;; raises :undefined
+(print-str 1)                   ;; raises :undefined
+(with-out-str (println 1))      ;; => "1\n"
+(str/reverse "ab")              ;; raises :undefined
+(str/escape "a" {})             ;; raises :undefined
+(apply str (reverse "ab"))      ;; => "ba"
+(conj '(1 2) 3)                 ;; => (1 2 3)
+(name :a/b)                     ;; => "a/b"
+(char 97)                       ;; => "a"
+(first "abc")                   ;; raises :type
+(vec "abc")                     ;; => ["a" "b" "c"]
+(count "λ")                     ;; => 2
+(let [{:keys [a]} {:a 1}] a)    ;; => 1
+(let [{:a a} {:a 1}] a)         ;; => 1
+(ltake 2 (iterate inc 5))       ;; => [5 6]
+(for [x [1 2] :while true] x)   ;; raises :invalid
+(not-any? odd? [1])             ;; raises :undefined
+(not-every? odd? [1])           ;; raises :undefined
+(when-some [x 1] x)             ;; raises :undefined
+(if-some [x 1] x 2)             ;; raises :undefined
+(key 1)                         ;; raises :undefined
+(val 1)                         ;; raises :undefined
+(update-keys {} inc)            ;; raises :undefined
+(update-vals {} inc)            ;; raises :undefined
+(doto 1)                        ;; raises :undefined
+(run! inc [1])                  ;; raises :undefined
+(binding [] 1)                  ;; raises :undefined
+(with-redefs [] 1)              ;; raises :undefined
+(let [n 0] (doseq [x [1 2]] (set! n (+ n x))) n) ;; => 3
+(not (some odd? [2 4]))         ;; => true
+(into {} (map (fn [[k v]] [k (inc v)]) {:a 1})) ;; => {:a 2}
+-->
+
+## Speed
+
+From `bench/compare/README.md` (measured 2026-12-02; whole-process wall time in ms,
+startup included; "warm" times `(run)` inside one JVM after warmup):
+
+| ms | startup | fib 35 | loop | trees | map | sieve |
+|---|---|---|---|---|---|---|
+| lunula | 3.4 | 239 | 552 | 271 | 278 | 799 |
+| lunula -c | 3.9 | 159 | 119 | 148 | 184 | 418 |
+| babashka | 8.7 | 1968 | 3517 | 916 | 1428 | 2843 |
+| Clojure JVM, whole process | 636 | 648 | 722 | 722 | 1164 | 2421 |
+| Clojure JVM, warm | 0 | 40 | 109 | 60 | 543 | 1380 |
+
+Against babashka, the interpreter is 3.4–8× faster. Against a warm JVM it loses on numeric code
+(fib, loop, trees) and wins where the JVM must go through persistent collections or
+transients (map, sieve). For scripts and short processes, startup dominates.
+
+## Where to go next
+
+- Tour §3–4 (variables and the function rule), §9–12 (effects, paused programs, refs,
+  `alone`/`memoize`/`lazy`), §15 (freezing), §17 (libraries), §19 (the twelve special
+  forms).
+- `spec/holds.md` for in-place updates, and `PLAN.md` for the decisions behind them.
+- `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,
+  test, csv, time and more), each imported as `(import "std/NAME" :as x)`.

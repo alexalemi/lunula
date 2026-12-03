@@ -1,0 +1,49 @@
+;; std/process
+(import "std/test" :as t)
+(import "std/process" :as p)
+
+(t/deftest tokenizing
+  (t/are [s want] (= want (p/tokenize s))
+    "ls -la" ["ls" "-la"]
+    "  a   b  " ["a" "b"]
+    "a 'b c' d" ["a" "b c" "d"]
+    "echo \"x \\\"y\\\" z\"" ["echo" "x \"y\" z"]
+    "a\\ b" ["a b"]
+    "x'y'\"z\"" ["xyz"]
+    "''" [""]
+    "" [])
+  (t/is (raises? :invalid (p/tokenize "echo 'oops"))))
+
+(t/deftest running
+  (t/is (= {:exit 0 :out "hi\n" :err "" :cmd ["echo" "hi"]} (p/sh "echo hi")))
+  (t/is (= "a b\n" ((p/sh "echo" "a b") :out)) "extra arguments are not split")
+  (t/is (= "x2\n" ((p/sh {:in "x" :env {"Y" "2"}} "sh -c" "cat; echo $Y") :out)))
+  (t/is (= "/\n" ((p/sh {:dir "/"} "pwd") :out)))
+  (t/is (= "a\n" ((p/sh ["echo" "a"]) :out)) "a vector is the argv as it is")
+  (t/is (= 3 ((p/sh "sh -c 'exit 3'") :exit)))
+  (t/is (= 127 ((p/sh "no-such-program-here") :exit)))
+  (t/is (= "hello" (p/out "echo '  hello  '")))
+  (t/is (= ["a" "b"] (p/lines "printf 'a\\nb\\n'")))
+  (t/is (p/ok? "true"))
+  (t/is (not (p/ok? "false"))))
+
+(t/deftest failing
+  (let [e (t/is (raises? :process (p/shell "sh -c 'echo bad >&2; exit 2'")))]
+    (t/is (= 2 (e :exit)))
+    (t/is (= "process: sh -c echo bad >&2; exit 2 exited with 2: bad" (e :message))))
+  (t/is (raises? :process (p/out "false")))
+  (t/is (= 1 ((p/shell {:continue true :out :string} "false") :exit)))
+  (t/is (= {:exit 0 :out "x\n" :err "" :cmd ["echo" "x"]} (p/check (p/sh "echo x")))))
+
+(t/deftest shell-prints
+  (t/is (= "printed\n" (with-out-str (p/shell "echo printed"))))
+  (t/is (= "" (with-out-str (p/shell {:out :string} "echo kept")))))
+
+(t/deftest faked-by-a-handler
+  (t/is (= "abc" (handle (p/out "git rev-parse HEAD") (sh [argv opts] {:exit 0 :out "abc\n" :err ""})))
+        "the host op sh can be answered in a test")
+  (t/is (= "git rev-parse HEAD" (handle (p/out "git rev-parse HEAD") (sh [argv opts] {:exit 0 :out (str/join " " argv) :err ""})))))
+
+(t/deftest escaping
+  (t/is (= "'it'\\''s'" (p/escape "it's")))
+  (t/is (= "it's\n" ((p/sh "sh" "-c" (str "echo " (p/escape "it's"))) :out))))

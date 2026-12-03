@@ -1,0 +1,26 @@
+;; std/base64
+(import "std/test" :as t)
+(import "std/base64" :as b64)
+
+(t/deftest rfc-4648-vectors
+  (t/are [plain coded] (and (= coded (b64/encode plain)) (= plain (b64/decode coded)))
+    "" ""
+    "f" "Zg=="
+    "fo" "Zm8="
+    "foo" "Zm9v"
+    "foob" "Zm9vYg=="
+    "fooba" "Zm9vYmE="
+    "foobar" "Zm9vYmFy"))
+
+(t/deftest url-alphabet
+  (t/is (= "Pz8-" (b64/encode "??>" {:url true})))
+  (t/is (= "Zm8" (b64/encode "fo" {:url true})) "no padding")
+  (t/is (= "??>" (b64/decode "Pz8-")))
+  (t/is (= "fo" (b64/decode "Zm8"))))
+
+(t/deftest bytes
+  (let [s (str "é" (char 0) "x" (char 255) "😀")]
+    (t/is (= s (b64/decode (b64/encode s)))))
+  (t/is (= "foobar" (b64/decode "Zm9v\nYmFy\n")) "whitespace is ignored")
+  (t/is (raises? :base64 (b64/decode "a!")))
+  (t/is (raises? :base64 (b64/decode "Zm9vY"))))

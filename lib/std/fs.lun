@@ -1,0 +1,232 @@
+;; std/fs: files, directories and paths, in the manner of babashka.fs.
+;;
+;;   (import "std/fs" :as fs)
+;;   (fs/exists? "README.md")                       ; true
+;;   (fs/glob "src" "**/*.lun")                     ; every .lun under src, as paths
+;;   (fs/create-dirs "out/a/b")                     ; mkdir -p
+;;   (fs/with-temp-dir [d] (fs/write-lines (fs/join d "x.txt") ["a" "b"]))
+;;
+;; Paths are strings. Everything goes through the host ops stat, list-dir, mkdir, rm, rename, read-file and
+;; write-file, so a handler can fake a file system in a test, and an embedding app decides what may be touched.
+;; Note: stat follows symbolic links, so a link shows as what it points to, and a dangling link as missing.
+
+;; this library has its own list-dir and cwd, so the host's are fetched by quoted name
+(def %host-list-dir core/list-dir)
+(def %host-cwd core/cwd)
+
+;; ───── Paths
+
+;; (join "a" "b/" "c") is "a/b/c"; an absolute part starts over.
+(defn join [& parts]
+  (reduce (fn [acc p]
+            (let [p (str p)]
+              (cond (= p "") acc
+                    (str/starts-with? p "/") p
+                    (= acc "") p
+                    (str/ends-with? acc "/") (str acc p)
+                    :else (str acc "/" p))))
+          "" parts))
+
+(defn absolute? [p] (str/starts-with? p "/"))
+
+(defn %strip-slashes [p] (if (and (> (count p) 1) (str/ends-with? p "/")) (%strip-slashes (subs p 0 (- (count p) 1))) p))
+
+;; the last part of a path: (file-name "a/b.txt") is "b.txt"
+(defn file-name [p]
+  (let [p (%strip-slashes p) i (str/last-index-of p "/")]
+    (if (and i (> (count p) 1)) (subs p (+ i 1)) p)))
+
+;; the directory part, or nil: (parent "a/b.txt") is "a", (parent "b.txt") nil, (parent "/x") "/"
+(defn parent [p]
+  (let [p (%strip-slashes p) i (str/last-index-of p "/")]
+    (cond (nil? i) nil
+          (= p "/") nil
+          (= i 0) "/"
+          :else (subs p 0 i))))
+
+;; (extension "a/b.tar.gz") is "gz"; nil when there is none (a leading dot does not count)
+(defn extension [p]
+  (let [n (file-name p) i (str/last-index-of n ".")]
+    (if (and i (> i 0)) (subs n (+ i 1)) nil)))
+
+;; (strip-ext "a/b.txt") is "a/b"
+(defn strip-ext [p]
+  (let [e (extension p)] (if e (subs p 0 (- (count p) (count e) 1)) p)))
+
+;; [name extension]: (split-ext "b.txt") is ["b" "txt"]
+(defn split-ext [p] [(file-name (strip-ext p)) (extension p)])
+
+;; the parts of a path: (components "/a/b") is ["a" "b"]
+(defn components [p] (vec (filter (fn [s] (not= s "")) (split p "/"))))
+
+;; . and .. taken out, and doubled slashes: (normalize "a/./b/../c") is "a/c"
+(defn normalize [p]
+  (let [abs (absolute? p)
+        parts (reduce (fn [acc c]
+                        (cond (= c ".") acc
+                              (= c "..") (if (and (not (empty? acc)) (not= (last acc) "..")) (pop acc) (if abs acc (conj acc "..")))
+                              :else (conj acc c)))
+                      [] (components p))
+        s (str/join "/" parts)]
+    (if abs (str "/" s) (if (= s "") "." s))))
+
+(defn cwd [] (%host-cwd))
+(defn home [] (or (getenv "HOME") "/"))
+;; ~ at the start is the home directory
+(defn expand-home [p] (if (or (= p "~") (str/starts-with? p "~/")) (str (home) (subs p 1)) p))
+;; the path from the root, normalized
+(defn absolute [p] (normalize (if (absolute? p) p (join (cwd) p))))
+;; the path of p seen from base: (relativize "/a/b" "/a/b/c/d") is "c/d"
+(defn relativize [base p]
+  (let [b (components (absolute base)) q (components (absolute p))
+        n (loop [i 0] (if (and (< i (count b)) (< i (count q)) (= (b i) (q i))) (recur (+ i 1)) i))
+        ups (repeat (- (count b) n) "..")
+        r (str/join "/" (concat ups (slice q n)))]
+    (if (= r "") "." r)))
+
+;; ───── Asking about files
+
+(defn exists? [p] (some? (stat p)))
+(defn file? [p] (let [s (stat p)] (and (some? s) (= (s :type) :file))))
+(defn dir? [p] (let [s (stat p)] (and (some? s) (= (s :type) :dir))))
+(defn %must [p who] (or (stat p) (raise {:error :io :message (str who ": " p ": no such file or directory") :path p})))
+;; size in bytes
+(defn size [p] ((%must p "fs/size") :size))
+;; last modified, in seconds since 1970 (a float)
+(defn mtime [p] ((%must p "fs/mtime") :mtime))
+;; permission bits as a number, such as 420 (octal 644)
+(defn mode [p] ((%must p "fs/mode") :mode))
+(defn executable? [p] (let [s (stat p)] (and (some? s) (= (s :type) :file) (not= 0 (bit-and (s :mode) 73)))))
+;; is a newer than b (or b missing)?
+(defn newer? [a b] (let [sb (stat b)] (or (nil? sb) (> (mtime a) (sb :mtime)))))
+
+;; the entries of a directory as paths, sorted
+(defn list-dir [d] (mapv (fn [n] (join d n)) (sort (%host-list-dir d))))
+
+;; every path under root, depth first and sorted, root not included; (walk root {:hidden true}) includes dot files
+(defn walk [root & [opts]]
+  (let [hidden (when opts (opts :hidden))]
+    (mapcat (fn [n]
+              (if (and (not hidden) (str/starts-with? n ".")) []
+                (let [p (join root n)]
+                  (if (dir? p) (into [p] (walk p opts)) [p]))))
+            (sort (%host-list-dir root)))))
+;; root and everything under it
+(defn file-seq [root] (if (dir? root) (into [root] (walk root {:hidden true})) [root]))
+
+;; ───── Globs: * any characters but /, ? one, ** any number of directories, {a,b} either, [abc] one of
+
+;; A PEG does not backtrack into a repetition, so a glob is compiled from its right end: each * is a rule that
+;; tries the rest of the pattern first, then eats one more character and tries again.
+(defn %glob-tokens [pat]
+  (loop [i 0 out []]
+    (if (>= i (count pat)) out
+      (let [c (nth pat i) more (subs pat i)]
+        (cond
+          (str/starts-with? more "**/") (recur (+ i 3) (conj out [:dirs]))
+          (str/starts-with? more "**") (recur (+ i 2) (conj out [:all]))
+          (= c "*") (recur (+ i 1) (conj out [:star]))
+          (= c "?") (recur (+ i 1) (conj out [:one]))
+          (and (= c "[") (str/index-of pat "]" (+ i 1)))
+          (let [j (str/index-of pat "]" (+ i 1))] (recur (+ j 1) (conj out [:set (subs pat (+ i 1) j)])))
+          (and (= c "{") (str/index-of pat "}" (+ i 1)))
+          (let [j (str/index-of pat "}" (+ i 1))] (recur (+ j 1) (conj out [:alt (split (subs pat (+ i 1) j) ",")])))
+          :else (recur (+ i 1) (conj out [:lit c])))))))
+;; [pattern rules]: tokens before cont, new rules added to rules
+(defn %glob-compile [tokens cont rules]
+  (loop [ts (reverse tokens) cont cont rules rules]
+    (if (empty? ts) [cont rules]
+      (let [[k x] (first ts) id (keyword (str "r" (count rules)))]
+        (cond
+          (= k :lit) (recur (rest ts) (list '* x cont) rules)
+          (= k :one) (recur (rest ts) (list '* '(if-not "/" 1) cont) rules)
+          (= k :set) (recur (rest ts) (list '* (list 'set x) cont) rules)
+          (= k :star) (recur (rest ts) id (assoc rules id (list '+ cont (list '* '(if-not "/" 1) id))))
+          (= k :all) (recur (rest ts) id (assoc rules id (list '+ cont (list '* 1 id))))
+          (= k :dirs) (recur (rest ts) id (assoc rules id (list '+ cont (list '* '(some (if-not "/" 1)) "/" id))))
+          (= k :alt) (let [r (reduce (fn [[alts rs] a] (let [[p rs] (%glob-compile (%glob-tokens a) cont rs)] [(conj alts p) rs]))
+                                     [[] (assoc rules id true)] x)]
+                       (recur (rest ts) (apply list '+ (r 0)) (r 1))))))))
+(defn %glob-peg [pat]
+  (let [[main rules] (%glob-compile (%glob-tokens pat) -1 {})]
+    (assoc (into {} (filter (fn [[k v]] (not= v true)) rules)) :main main)))
+
+;; does the glob match the whole path? (match? "*.lun" "a.lun") is true, (match? "*.lun" "d/a.lun") false
+(defn match? [pattern path] (some? (peg-match (%glob-peg pattern) path)))
+
+;; the paths under root whose path relative to root matches pattern, sorted: (glob "." "**/*.lun").
+;; Dot files are skipped unless {:hidden true}.
+(defn glob [root pattern & [opts]]
+  (let [peg (%glob-peg pattern)
+        base (if (str/ends-with? root "/") root (str root "/"))]
+    (if (= root ".")
+      (vec (filter (fn [p] (peg-match peg p)) (map (fn [p] (subs p 2)) (walk root opts))))
+      (vec (filter (fn [p] (peg-match peg (subs p (count base)))) (walk root opts))))))
+
+;; ───── Changing files
+
+;; makes a directory (its parent must exist); fine if it is already there
+(defn create-dir [p] (mkdir p) p)
+;; makes a directory and any parents it needs (mkdir -p)
+(defn create-dirs [p]
+  (if (dir? p) p
+    (do (let [up (parent p)] (if (and up (not (exists? up))) (create-dirs up) nil))
+        (mkdir p) p)))
+;; removes a file or an empty directory
+(defn delete [p] (rm p) nil)
+(defn delete-if-exists [p] (if (exists? p) (do (rm p) true) false))
+;; removes a directory and everything in it (rm -rf); nothing if it is missing
+(defn delete-tree [p]
+  (let [s (stat p)]
+    (cond (nil? s) nil
+          (= (s :type) :dir) (do (doseq [n (%host-list-dir p)] (delete-tree (join p n))) (rm p) nil)
+          :else (do (rm p) nil))))
+;; copies a file; into a directory if dest is one. Raises if dest exists, unless {:replace true}.
+(defn copy [src dest & [opts]]
+  (let [dest (if (dir? dest) (join dest (file-name src)) dest)]
+    (if (and (exists? dest) (not (when opts (opts :replace))))
+      (raise {:error :io :message (str "fs/copy: " dest " exists (pass {:replace true} to overwrite)") :path dest}) nil)
+    (write-file dest (read-file src))
+    dest))
+;; copies a directory and everything in it to dest, which is made
+(defn copy-tree [src dest & [opts]]
+  (create-dirs dest)
+  (doseq [n (%host-list-dir src)]
+    (let [s (join src n) d (join dest n)]
+      (if (dir? s) (copy-tree s d opts) (copy s d opts))))
+  dest)
+;; renames or moves; into a directory if dest is one
+(defn move [src dest]
+  (let [dest (if (dir? dest) (join dest (file-name src)) dest)] (rename src dest) dest))
+
+;; ───── Contents
+
+(defn read-lines [p] (str/split-lines (read-file p)))
+(defn write-lines [p lines] (write-file p (str/join (map (fn [l] (str l "\n")) lines))) p)
+(defn read-all [p] (read-file p))
+(defn write-all [p s] (write-file p s) p)
+(defn append [p s] (spit p s :append true) p)
+
+;; ───── Temporary files
+
+(defn temp-dir [] (%strip-slashes (or (getenv "TMPDIR") "/tmp")))
+(defn %rand-name [prefix] (str prefix (getenv "USER") "-" (int (* 1e9 (random)))))
+;; makes a new empty directory under temp-dir; {:prefix "x-"} names it
+(defn create-temp-dir [& [opts]]
+  (let [p (join (temp-dir) (%rand-name (or (when opts (opts :prefix)) "lunula-")))]
+    (if (exists? p) (create-temp-dir opts) (do (mkdir p) p))))
+;; makes a new empty file under temp-dir; {:prefix "x-" :suffix ".txt"}
+(defn create-temp-file [& [opts]]
+  (let [p (join (temp-dir) (str (%rand-name (or (when opts (opts :prefix)) "lunula-")) (or (when opts (opts :suffix)) "")))]
+    (if (exists? p) (create-temp-file opts) (do (write-file p "") p))))
+;; (with-temp-dir [d] body...): d is a new directory, deleted with all it holds when body ends
+(defmacro with-temp-dir [[name & [opts]] & body]
+  `(let [~name (create-temp-dir ~opts)] (try (do ~@body) (finally (delete-tree ~name)))))
+
+;; ───── Programs
+
+;; the full path of a program on PATH, or nil
+(defn which [program]
+  (if (str/includes? program "/") (if (executable? program) program nil)
+    (some (fn [d] (let [p (join d program)] (if (executable? p) p nil)))
+          (split (or (getenv "PATH") "") ":"))))

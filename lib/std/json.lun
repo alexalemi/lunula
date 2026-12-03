@@ -1,0 +1,105 @@
+;; std/json: JSON text to Lunula data and back.
+;;
+;;   (import "std/json" :as json)
+;;   (json/parse "{\"a\": [1, 2.5, null]}")            ; {"a" [1 2.5 nil]}
+;;   (json/parse "{\"a\": 1}" {:keywordize true})      ; {:a 1}
+;;   (json/write {:a [1 nil true]})                     ; "{\"a\":[1,null,true]}"
+;;   (json/write {:a [1 2]} {:pretty true})             ; indented two spaces
+;;
+;; Objects become maps, arrays vectors, null nil. Integers stay integers; a number with a fraction or an exponent is a
+;; float. Strings are UTF-8 byte strings; \uXXXX escapes (surrogate pairs too) become UTF-8. Bad input raises
+;; {:error :json :message "json: expected ... at line L, column C"}.
+
+;; ───── Reading
+
+(defn %hex [s] (first (peg-match '(number :h+ 16) s)))
+(defn %utf8 [cp] (char cp))
+;; a string with backslashes in it: the plain runs are copied, each escape is decoded
+(def %escape-peg
+  `(any (+ (<- (some (if-not "\\" 1)))
+           (* "\\u" (/ (* (<- (* (set "dD") (set "89abAB") :h :h)) "\\u" (<- (* (set "dD") (set "cdefCDEF") :h :h)))
+                        ~(fn [hi lo] (char (+ 65536 (* (- (%hex hi) 55296) 1024) (- (%hex lo) 56320))))))
+           (* "\\u" (/ (<- 4) ~(fn [h] (char (%hex h)))))
+           (* "\\" (/ (<- 1) {"n" "\n" "t" "\t" "r" ~(char 13) "b" ~(char 8) "f" ~(char 12) "/" "/" "\\" "\\" "\"" "\""})))))
+(defn %unescape [s] (str/join (peg-match %escape-peg s)))
+(defn %fail [what] `(error (group (* (constant ~what) (line) (column)))))
+(defn %grammar [key-fn]
+  `{:main (* :ws (+ :value ~(%fail "a value")) :ws (+ -1 ~(%fail "the end of the text")))
+    :ws (any (set ~(str " \t\n" (char 13))))
+    :value (+ :string :number :object :array
+              (* "true" (constant true)) (* "false" (constant false)) (* "null" (constant nil)))
+    :string (+ (* "\"" (<- (any (if-not (set "\"\\") 1))) "\"")
+               (* "\"" (/ (<- (any (+ (some (if-not (set "\"\\") 1)) (* "\\" (+ (set "\"\\/bfnrt") (* "u" :h :h :h :h) ~(%fail "an escape")))))) ~%unescape)
+                  (+ "\"" ~(%fail "a closing quote"))))
+    :number (number (* (opt "-") (+ "0" (* (range "19") (any :d))) (opt (* "." (some :d))) (opt (* (set "eE") (opt (set "+-")) (some :d)))))
+    :key ~(if key-fn `(/ :string ~key-fn) :string)
+    :array (group (* "[" :ws (+ "]" (* (+ :value ~(%fail "a value")) (any (* :ws "," :ws (+ :value ~(%fail "a value")))) :ws (+ "]" ~(%fail "',' or ']'"))))))
+    :pair (* (+ :key ~(%fail "a string key")) :ws (+ ":" ~(%fail "':'")) :ws (+ :value ~(%fail "a value")))
+    :object (/ (group (* "{" :ws (+ "}" (* :pair (any (* :ws "," :ws :pair)) :ws (+ "}" ~(%fail "',' or '}'"))))))
+               ~(fn [kvs] (into {} (partition 2 kvs))))})
+(def %plain (%grammar nil))
+(def %keywordized (%grammar keyword))
+
+;; Parses JSON text. Options: {:keywordize true} makes object keys keywords.
+(defn parse
+  [s & [opts]]
+  (if (string? s) nil (raise {:error :json :message (str "json/parse: takes a string, got " (pr-str (type s)))}))
+  (let [g (if (and opts (opts :keywordize)) %keywordized %plain)
+        r (try (peg-match g s)
+               (catch [what l c] (raise {:error :json :line l :column c
+                                         :message (str "json: expected " what " at line " l ", column " c)}))
+                    (catch {:error :invalid :message m} (raise {:error :json :message (str "json: " m)})))]
+    (if r (r 0) (raise {:error :json :message "json: not JSON"}))))
+
+;; read-file and write-file are this library's own names here, so the host's are fetched by quoted name
+(def %host-read-file core/read-file)
+(def %host-write-file core/write-file)
+;; Parses the JSON file at path (options as for parse).
+(defn read-file [path & [opts]] (parse (%host-read-file path) opts))
+
+;; ───── Writing
+
+(def %esc-peg `(+ (set "\"\\") (range ~(str (char 0) (char 31)))))
+(def %esc-map {"\"" "\\\"" "\\" "\\\\" "\n" "\\n" "\t" "\\t"})
+(defn %esc-char [c] (or (%esc-map c) (if (= (ord c) 13) "\\r" (format "\\u%04x" (ord c)))))
+(defn %quote [s] (str "\"" (if (peg-find %esc-peg s) (peg-replace-all %esc-peg %esc-char s) s) "\""))
+(defn %key [k]
+  (cond (string? k) k
+        (keyword? k) (subs (str k) 1)
+        (symbol? k) (str k)
+        :else (pr-str k)))
+(defn %num [x]
+  (if (float? x)
+    (let [s (str x)] (if (str/starts-with? s "##") (raise {:error :json :message (str "json: cannot write " s)}) s))
+    (str x)))
+(defn %write [x pretty ind]
+  (let [t (type x)]
+    (cond
+      (= t :string) (%quote x)
+      (= t :nil) "null"
+      (= t :bool) (if x "true" "false")
+      (or (= t :int) (= t :float)) (%num x)
+      (= t :keyword) (%quote (subs (str x) 1))
+      (= t :symbol) (%quote (str x))
+      (= t :map)
+      (if (empty? x) "{}"
+        (let [in (str ind "  ")
+              items (map (fn [[k v]] (str (%quote (%key k)) (if pretty ": " ":") (%write v pretty in))) x)]
+          (if pretty (str "{\n" in (str/join (str ",\n" in) items) "\n" ind "}") (str "{" (str/join "," items) "}"))))
+      (or (= t :vector) (= t :list) (= t :set))
+      (if (empty? x) "[]"
+        (let [in (str ind "  ")
+              items (map (fn [v] (%write v pretty in)) (vec x))]
+          (if pretty (str "[\n" in (str/join (str ",\n" in) items) "\n" ind "]") (str "[" (str/join "," items) "]"))))
+      (= t :tagged) (%write (untag x) pretty ind)
+      :else (raise {:error :json :message (str "json: cannot write a " (name t) ": " (pr-str x))}))))
+
+;; Lunula data as JSON text. Maps become objects (keyword keys lose their colon), vectors, lists and sets arrays, nil null. Options: {:pretty true} indents by two spaces.
+(defn write
+  [x & [opts]]
+  (%write x (and opts (opts :pretty)) ""))
+
+(def encode write)
+(def decode parse)
+;; Writes x as JSON to path (options as for write).
+(defn write-file [path x & [opts]] (%host-write-file path (write x opts)))

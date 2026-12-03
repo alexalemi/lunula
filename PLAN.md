@@ -115,6 +115,45 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 8 (2026-12-02): batteries, sets, startup
+
+The user asked for a batteries-included language (babashka, clove and Janet's spork as references) with better
+tooling, a real set type, Clojure's comparator and threading forms, and speed comparisons.
+
+1. **Sets are their own type** (a map with flag 1, each member its own value). See the Open list item 6 below.
+2. **The operating system is host ops**, never bare natives: getenv env cwd sh stat list-dir mkdir rm rename read-line
+   read-stdin write-err sleep random tty? exit (and read-file write-file append-file). An embedding app answers or
+   refuses each; a handler can answer any of them in a test (random, sh, now). `sh` takes an argv vector, no shell.
+   `exit` inside an nREPL or notebook server raises instead. `%http-serve` exists only in the command-line binary.
+3. **Core gaps go in the prelude; libraries load on demand.** Strings are `str/...` (clojure.string's usual alias),
+   because core `replace` means something else; most are C natives. Math (floor ceil round int pow exp log trig).
+   Printing (pr prn print printf eprintln pprint), control macros (if-let when-let doseq dotimes case condp time dbg
+   with-out-str), the common sequence functions. All eager, as before.
+4. **The standard library is compiled in.** lib/std/*.lun becomes std.h at build time; `(import "std/NAME" :as x)`
+   resolves it from anywhere, in -c programs and in the tour. `lunula --test` is std/test's `main`.
+5. **Startup: the prelude compiles on first use.** A top-level defn/defmacro in the prelude is kept as a form and
+   compiled when gfind first resolves its name. Startup 4.7 -> 1.2 ms (the prelude itself 3.5 -> 0.5 ms); run time
+   unchanged [M]. LN_EAGER=1 loads eagerly.
+6. **Speed against other languages** is in bench/compare/README.md. Lunula's worst case is `assoc` on vectors
+   (sieve: 37x C, slower than CPython): every assoc is a native call (~18 ns). Next: an assoc opcode with a
+   unique-vector fast path, like NTH.
+7. **External review fixes**: immortal() could wrap its 32-bit count; conj/hash-map argument slots on error;
+   eval_src leaks on error; thaw now checks operands b, c and call windows; sort's scratch buffer; nREPL bencode
+   integers; clojure.core/ stripping inside strings; embedding API releases refused inputs. Open from the review:
+   thaw does not yet run the ownership verifier on untrusted code; one VM per process (an ln_vm context);
+   macOS paths (/proc/self/exe, st_mtim).
+8. **What writing the libraries and the guides turned up**, fixed: map patterns take Clojure's `:keys :strs :or :as`
+   (other map patterns stay key first) and vector patterns `:as`; `and` returns the first false value, not `false`
+   (a comparison first keeps the old, faster expansion: a temporary cost 45% in a tight loop); `range` takes start,
+   end and step; `nth` and `update-in` take Clojure's extra arguments; `defn` takes a docstring and `doc` describes
+   special forms; strings are sequences of one-character strings to `entries` (so map, filter, vec, frequencies),
+   while `count` stays bytes; `(catch Exception e ...)` ignores the class; reader escapes \u \x \r \0 \e;
+   `*command-line-args*`; `byte`; `lstat`; `%http-serve` gives the handler {:method :target :headers :body} and
+   takes response headers; `core/NAME` reaches a built-in that a library shadows; an import's later definitions can
+   be named early, as in a file. New natives are closed names, so `byte`, `double` and `log` can no longer be
+   user definitions (the tour and a test renamed theirs). Open: `apply` caps at about 200 arguments (it needs a heap
+   path for natives); `-e` printing past a NUL is fixed.
+
 ## Revision 7 (2026-12-02): one rule for variables, the world, freezing, fewer forms, tools, libraries
 
 1. **One rule for variables.** A fn copies what it names when it is made; assigning a captured variable changes only that call's
