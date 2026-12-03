@@ -46,4 +46,9 @@
 (test (some->> [1 2] (map inc) first) 2)
 (test (cond-> 1 true inc false (* 10) (= 1 1) (* 3)) 6)
 (test (cond->> [1 2] true (map inc) false (filter odd?)) [2 3])
+; a library's later definitions can be named early, and core/NAME reaches a built-in the library shadows
+(spit "/tmp/lunula-fwd-test.lun" "(defn ev? [n] (if (= n 0) true (od? (- n 1))))\n(defn od? [n] (if (= n 0) false (ev? (- n 1))))\n(defn count [x] :mine)\n(defn both [x] [(count x) (core/count x)])\n")
+(import "/tmp/lunula-fwd-test.lun" :as fw)
+(test [(fw/ev? 10) (fw/od? 7) (fw/both [1 2])] [true true [:mine 2]])
+(rm "/tmp/lunula-fwd-test.lun")
 (if (test-summary) nil (raise "import: failures"))

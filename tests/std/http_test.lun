@@ -59,6 +59,8 @@
                     "(http/serve (http/router [[:get \"/\" (fn [req] \"<h1>hi</h1>\")]\n"
                     "  [:get \"/users/:id\" (fn [req] (http/json {:id ((req :params) :id) :q (req :query)}))]\n"
                     "  [:post \"/echo\" (fn [req] (str (req :body) \"|\" ((req :headers) \"content-type\")))]\n"
+                    "  [:get \"/go\" (fn [req] (http/redirect \"/\"))]\n"
+                    "  [:get \"/cookie\" (fn [req] {:status 200 :headers {\"Set-Cookie\" \"a=1\" \"content-type\" \"text/x\"} :body \"c\"})]\n"
                     "  [:get \"/boom\" (fn [req] (raise {:error :x :message \"boom\"}))]]) {:port " port "})\n"))
     (let [pid (str/trim ((sh ["sh" "-c" (str (%self-exe) " " file " >/dev/null 2>&1 & echo $!")] nil) :out))]
       (reset! server pid)
@@ -86,6 +88,10 @@
       (t/is (= "x=1|application/x-www-form-urlencoded" ((http/post (str base "/echo") {:body "x=1" :headers {"Content-Type" "application/x-www-form-urlencoded"}}) :body))
             "a POST reaches the handler with its body and headers")
       (t/is (= 405 ((http/post (str base "/") {:body "x" :throw false}) :status)))
+      (let [r (http/get (str base "/go") {:throw false :follow false})]
+        (t/is (= [302 "/"] [(r :status) ((r :headers) "location")]) "a redirect sends its Location"))
+      (let [r (http/get (str base "/cookie"))]
+        (t/is (= ["a=1" "text/x"] [((r :headers) "set-cookie") ((r :headers) "content-type")]) "response headers reach the client"))
       (let [r (http/head (str base "/"))]
         (t/is (= [200 "" "11"] [(r :status) (r :body) ((r :headers) "content-length")])))
       (t/is (raises? :http (http/get "http://127.0.0.1:1/" {:timeout 2})) "a refused connection raises"))))

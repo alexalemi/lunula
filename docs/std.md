@@ -180,9 +180,7 @@ The client is `get`, `post`, `put`, `patch`, `delete`, `head` and `send`. It tak
 (http/get "http://127.0.0.1:8080/hello/moon")   ; {:status 200 :headers {...} :body "hello moon"}
 ```
 
-The built-in server limits the request map:
-- every request looks like a GET with no headers or body;
-- a response sets only its status, Content-Type and body.
+A request carries its method, headers (lower-case names) and body, and a response sends all of its headers, so `redirect` and cookies work. The server answers one request at a time, on 127.0.0.1 only.
 
 ## std/csv
 

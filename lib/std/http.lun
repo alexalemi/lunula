@@ -9,11 +9,9 @@
 ;;   (http/get "https://example.com" {:headers {"Accept" "text/html"}})   ; {:status 200 :headers {...} :body "..."}
 ;;   (http/post url {:body (json/write data) :headers {"Content-Type" "application/json"}})
 ;;
-;; The server runs on the host's built-in one (%http-serve), which hands it the method, target, headers and body;
-;; formerly it handed a handler only the request
-;; target, so every request looks like a GET with no headers or body, and a response can set only its status,
-;; Content-Type and body. A request is a map {:method :get :uri "/a?b=1" :path "/a" :query-string "b=1"
-;; :query {"b" "1"} :headers {} :body nil}; a route's :params are added to it. A handler answers a response map
+;; The server runs on the host's built-in one (%http-serve), which hands it the method, target, headers
+;; (lower-case names) and body, and sends every header of the response. A request is a map {:method :get :uri "/a?b=1" :path "/a" :query-string "b=1"
+;; :query {"b" "1"} :headers {"host" "..."} :body "..."}; a route's :params are added to it. A handler answers a response map
 ;; {:status 200 :headers {"Content-Type" "..."} :body "..."}, or a string (200, text/html).
 ;;
 ;; The client runs curl, so it needs curl on PATH. It raises {:error :http :status ...} for a status of 400 or
@@ -146,7 +144,9 @@
                      (catch e (response 500 (if (and (map? e) (string? (e :message))) (e :message) (pr-str e)))))
               body (let [b (r :body)] (if (string? b) b (if (nil? b) "" (str b))))]
           (if log (println (r :status) (name (req :method)) (req :uri)) nil)
-          [(r :status) (%content-type (r :headers)) body])))))
+          [(r :status) (assoc (into {} (filter (fn [[k v]] (and (string? k) (string? v) (not= (str/lower-case k) "content-type"))) (vec (or (r :headers) {}))))
+                              "Content-Type" (%content-type (r :headers)))
+           body])))))
 
 ;; ───── The client, through curl
 

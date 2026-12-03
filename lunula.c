@@ -1356,7 +1356,7 @@ NAT(f_trym){ND;V xs=a[0];if(xs!=NIL&&!ISV(xs))err("try takes forms");if(xs!=NIL)
  for(u32 i=0;i<n;i++){V c=VEC(xs)->d[i];bool isc=IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&(VEC(c)->d[0]==s_catch||VEC(c)->d[0]==s_finally);
   if(!isc){if(seen)err("try takes body forms, then (catch pattern answer), then one (finally cleanup)");inc(c);b=vpush(b,c);continue;}seen=true;
   if(VEC(c)->d[0]==s_finally){inc(c);cl=vpush(cl,c);continue;}if(OBJ(c)->n<2)err("catch takes a pattern, then the answer");
-  u32 at=1;{V k=VEC(c)->d[1];if(OBJ(c)->n>=3&&((ISSYM(k)&&nm(k)[0]>='A'&&nm(k)[0]<='Z')||k==kw("default")))at=2;} // (catch Exception e ...): Clojure's class is ignored; everything is caught
+  u32 at=1;{V k=VEC(c)->d[1];if(OBJ(c)->n>=4&&((ISSYM(k)&&nm(k)[0]>='A'&&nm(k)[0]<='Z'&&ISSYM(VEC(c)->d[2]))||k==kw("default")))at=2;} // (catch Exception e ...): Clojure's class is ignored; everything is caught
   V pv=PTR(mkvec(1));inc(VEC(c)->d[at]);VEC(pv)->d[0]=VEC(c)->d[at];V r=list(2,SYM("raise"),pv);for(u32 j=at+1;j<OBJ(c)->n;j++){inc(VEC(c)->d[j]);r=vpush(r,VEC(c)->d[j]);}cl=vpush(cl,r);}
  h=vpush(h,b);for(u32 i=0;i<OBJ(cl)->n;i++){inc(VEC(cl)->d[i]);h=vpush(h,VEC(cl)->d[i]);}dec(cl);dec(xs);return h;}
 // the macro a form's head names, or nil: what macroexpand-1 calls
@@ -1371,7 +1371,7 @@ static const char*specials[][2]={{"quote","special form: (quote x) is x itself, 
  {"defop","special form: (defop name [params]) declares an operation that handle answers"},{"set!","special form: (set! name value) changes a local or global variable; (set! (place) value) updates inside a value"},
  {"&","special form: (& f) passes a variable to f in-out; in a parameter vector, & takes the rest as a vector"},{"handle","special form: (handle body (op [params] k answer)... (raise [p] answer) (finally ...)) runs body answering its ops"},{0,0}};
 static void describe(Buf*b,V s){if(ISSYM(s))for(int i=0;specials[i][0];i++)if(!strcmp(nm(s),specials[i][0])){bs(b,specials[i][0]);bs(b,": ");bs(b,specials[i][1]);return;}
- if(ISSYM(s)&&docs){V d=mget(docs,vhash(s),s);if(d!=TOMB&&IS(d,T_STR)){int g=gfind(s);if(g>=0&&gl[g].v!=HOLE){Buf q={0};bput(&q,"",0);int g2=g;(void)g2;}bs(b,nm(s));bs(b,": ");bput(b,STR(d)->s,OBJ(d)->n);return;}}
+ if(ISSYM(s)&&docs){V d=mget(docs,vhash(s),s);if(d!=TOMB&&IS(d,T_STR)){bs(b,nm(s));bs(b,": ");bput(b,STR(d)->s,OBJ(d)->n);return;}}
  int g=ISSYM(s)?gfind(s):-1;char t[160];if(g<0||!gl[g].v||gl[g].v==HOLE){snprintf(t,sizeof t,"%s is not defined",ISSYM(s)?nm(s):"?");bs(b,t);return;}V v=gl[g].v;const char*n=nm(s);
  if(gl[g].macro&&IS(v,T_FN)){Proto*p=FN(v)->p;snprintf(t,sizeof t,"%s: a macro of %d%s forms",n,p->npar,p->rest?" or more":"");}
  else if(IS(v,T_FN)){Proto*p=FN(v)->p;snprintf(t,sizeof t,"%s: a function of %d%s argument%s",n,p->npar,p->rest?" or more":"",p->npar==1&&!p->rest?"":"s");}
