@@ -1,10 +1,10 @@
 ; Refs: shared state lives in one immutable value, the world.
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (set! fails (+ fails 1))))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn kind [f] (try (f) (catch {:error k} k)))
 (defn times [f n] (loop [i 0] (if (< i n) (do (f i) (recur (+ i 1))) nil)))
-(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (set! fails (+ fails 1))))))))))
-(defmacro copies [want expr] `(let [c0# (%copies) r# ~expr n# (- (%copies) c0#)] (if (= n# ~want) nil (do (println "FAIL copies" (quote ~expr) "got" n# "want" ~want) (set! fails (+ fails 1))))))
+(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (raise {:error :test :message "a test failed: see FAIL above"})))))))))
+(defmacro copies [want expr] `(let [c0# (%copies) r# ~expr n# (- (%copies) c0#)] (if (= n# ~want) nil (do (println "FAIL copies" (quote ~expr) "got" n# "want" ~want) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defop flip []) (defop ask [])
 ; a counter is a fn holding a ref
 (defn make-counter [] (let [n (ref 0)] (fn [] (swap! n inc))))
@@ -34,7 +34,7 @@
 (is (handle (swap! (ref 1) + [2]) (arith [op a] :asked)) :asked)
 ; nothing is left behind
 ; refs live as long as their world: a scoped world is the unit of reclamation
-(is (let [a (%live)] (times (fn [i] (ref [i])) 10) (- (%live) a)) 10)
+(is (let [a (%live)] (times (fn [i] (ref [i])) 10) (<= (- (%live) a) 1)) true)   ; a dropped ref's cell goes at the next ref made
 (noleak (in-world (world) (fn [] (let [r (ref [(+ 1 1)])] (swap! r conj 1) (reset! r [2]) @r)))) (noleak (in-world (world) (fn [] (try (swap! (ref [1]) nth 9) (catch e 0))))) (noleak (in-world (world) (fn [] (swap! (ref [1]) conj 2))))
 (noleak (handle (first (in-world (world) (fn [] (let [r (ref [1])] (swap! r conj (if (flip) 1 2)) @r)))) (flip [] k [(k true) (k false)])))
 (noleak (let [w (world) r (ref [1 2])] (swap! r conj 3) (restore! w) 0)) (noleak (try (reset! 5 [1]) (catch e 0))) (noleak (try (reset! (first (in-world (empty-world) (fn [] (ref 1)))) [1]) (catch e 0))) (noleak (try (swap! 5 conj [1]) (catch e 0)))

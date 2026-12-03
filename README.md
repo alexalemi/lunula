@@ -2,15 +2,15 @@
 
 A small, embeddable, fast Lisp where every value is immutable. It is one C file.
 
-- **Values never change; variables do.** `(set! x (conj x 1))` updates in place when nothing else holds `x`, through reference counting and uniqueness. A `fn` copies what it names, so functions never change.
+- **Values never change, and neither do names.** `let` binds, `loop`/`recur` carries a value through time, and `(conj v 1)` updates `v` in place when nothing else holds it, through reference counting and uniqueness. There is no assignment.
 - **Effects and handlers.** State, errors, generators and search are all one feature: `defop` and `handle`, with continuations you can resume once, twice or never. A paused program is a value.
-- **Shared state is a value too.** Every `ref` lives in one immutable world, which you can snapshot, roll back, fork in a search, or `freeze` to bytes along with the rest of the program.
+- **Shared state lives in refs, and is a value too.** Every `ref` lives in one immutable world, which you can snapshot, roll back, fork in a search, or `freeze` to bytes along with the rest of the program.
 - **PEGs** instead of regular expressions, **tagged data** with optional structural contracts, and **identity by content** (`digest`).
 - **Native code and C:**
   - `native` compiles a function in process.
   - `lunula -c` builds a program.
   - `defc` calls C from a prototype.
-- **Twelve special forms:** `quote if let fn loop recur def defmacro defop set! & handle`. Everything else is a macro or a function.
+- **Ten special forms:** `quote if let fn loop recur def defmacro defop handle`. Everything else is a macro or a function.
 
 ## Build and run
 

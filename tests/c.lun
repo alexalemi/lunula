@@ -1,6 +1,6 @@
 ; C: declared, defined, and called
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (set! fails (+ fails 1))))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn kind [f] (try (f) (catch {:error k} k)))
 (defc :pure "-lm" "double hypot(double x, double y); double ldexp(double, int);" "/* a comment (x); */ int abs(int); // another(y);")
 (is (hypot 3 4) 5.0) (is (hypot 3.0 4) 5.0) (is (ldexp 1.5 4) 24.0) (is (abs -7) 7) (is (map abs [-1 2 -3]) [1 2 3]) (is (kind (fn [] (hypot "a" 1))) :invalid) (is (try (hypot 1 "a") (catch {:message m} m)) "hypot: argument 2 should be a number") (is (kind (fn [] (hypot 1))) :arity) (is (kind (fn [] (abs 4294967296))) :invalid) (is (kind (fn [] (abs 1.5))) :invalid)

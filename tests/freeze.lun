@@ -1,9 +1,9 @@
 ; freeze turns any value into bytes; thaw turns them back, here or in another process.
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (set! fails (+ fails 1))))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn kind [f] (try (f) (catch {:error k} k)))
 (defn times [f n] (loop [i 0] (if (< i n) (do (f i) (recur (+ i 1))) nil)))
-(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (set! fails (+ fails 1))))))))))
+(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (raise {:error :test :message "a test failed: see FAIL above"})))))))))
 (defn rt [x] (thaw (freeze x)))
 (defn same [x] (let [y (rt x)] (and (= x y) (= (pr-str x) (pr-str y)))))
 (defop yield [x]) (defop flip [])
@@ -25,9 +25,9 @@
 (defn drain [p] (if (vector? p) (into [(p 0)] (drain ((p 1) nil))) [p]))
 (def paused (handle (gen) (yield [x] k [x k])))
 (is (drain (rt paused)) [0 1 4 9 16 :done]) (is (drain paused) [0 1 4 9 16 :done]) (is (= paused (rt paused)) true)
-(is (let [p (handle (let [x 1] (set! x (+ x (yield x))) (yield x) x) (yield [v] k [v k])) q (rt p)] [(first ((q 1) 5)) (first ((q 1) 7)) (first ((p 1) 5))]) [6 8 6])
+(is (let [p (handle (let [x 1 x (+ x (yield x))] (yield x) x) (yield [v] k [v k])) q (rt p)] [(first ((q 1) 5)) (first ((q 1) 7)) (first ((p 1) 5))]) [6 8 6])
 ; a paused program that holds a handler of its own: its labels are new on thaw
-(is (let [p (handle (handle (let [n 0] (set! n (+ n (yield 1))) (+ n (flip))) (flip [] k (k 100))) (yield [v] k [v k])) q (rt p)] [((q 1) 5) ((p 1) 5)]) [105 105])
+(is (let [p (handle (handle (let [n (yield 1)] (+ n (flip))) (flip [] k (k 100))) (yield [v] k [v k])) q (rt p)] [((q 1) 5) ((p 1) 5)]) [105 105])
 ; refs and worlds
 (is (let [r (ref 1) w (rt (world))] (reset! r 99) (restore! w) @r) 1)
 (is (let [[r w] (in-world (empty-world) (fn [] (ref [1 2])))] (first (in-world (rt w) (fn [] @r)))) [1 2])

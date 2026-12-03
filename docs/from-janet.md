@@ -9,9 +9,8 @@ arrays or buffers. In their place:
 
 - Maps, vectors and sets are immutable, and an update to one that nothing else holds
   happens **in place**, so they serve where you would reach for `@{}` and `@[]`.
-- **A `fn` copies the variables it names.** A closure never sees later changes to an
-  outer variable and never changes one; Janet's `var` captured by a closure has no
-  equivalent. Shared state lives in refs.
+- **Names never change.** There is no `var` and no `set`: `let` binds, `loop`/`recur`
+  rebinds the loop's names, and shared, changing state lives in refs.
 - **Effect handlers** replace fibers: one mechanism for errors, generators, early exit
   and backtracking, with continuations that can be resumed more than once.
 
@@ -29,18 +28,18 @@ Lunula's reader follows Clojure rather than Janet, which matters most for quasiq
 | `'(a b)` | `'(a b)` | |
 | `@[1 2]`, `@{:a 1}`, `@"buf"` | `[1 2]`, `{:a 1}`, `"buf"` | `@x` is `(deref x)`, for refs |
 | `[1 2]` (tuple), `{:a 1}` (struct) | `[1 2]`, `{:a 1}` | |
-| `(fn [x &opt y] ...)` | `(fn [x & [y]] ...)` | `&name` is an in-out parameter in Lunula |
+| `(fn [x &opt y] ...)` | `(fn [x & [y]] ...)` | `&opt` is a :syntax error |
 | `(fn [& args] ...)` | `(fn [& args] ...)` | `args` is a vector |
 | `(defn f "doc" [x] ...)` | the same | `(doc f)` shows it |
-| `(var x 1)`, `(set x 2)` | `(let [x 1] ...)`, `(set! x 2)` | Every local is assignable |
-| `(++ x)`, `(+= x 2)` | `(set! x (inc x))`, `(set! x (+ x 2))` | |
+| `(var x 1)`, `(set x 2)` | `(let [x 1 x (+ x 1)] ...)`, `loop`/`recur`, or a `ref` | No assignment |
+| `(++ x)`, `(+= x 2)` | `(inc x)`, `(+ x 2)` as a new binding; `(swap! r + 2)` on a ref | |
 | `#` comment | `;` comment | `#` starts tags, sets and `#(...)` short functions |
 
 ```lunula
 (let [x 5 xs [1 2]] `(a ~x ~@xs))          ;; => (a 5 1 2)
 (let [x 5] `(a ,x))                        ;; => (a x)
 ((fn [x & [y]] [x y]) 1)                   ;; => [1 nil]
-(let [x 1] (set! x (+ x 2)) x)             ;; => 3
+(let [x 1 x (+ x 2)] x)                    ;; => 3
 ```
 
 Habits that fail, and how:
@@ -48,60 +47,56 @@ Habits that fail, and how:
 ```lunula
 @[1 2]                                     ;; raises :type
 (peg-match ~(<- :d+) "12")                 ;; raises :undefined
-(defn f [x &opt y] [x y]) (f 1 2)          ;; raises :arity
+(defn f [x &opt y] [x y])                  ;; raises :syntax
 ```
-
-The last one is accepted at definition: `&opt` reads as an in-out parameter called
-`opt`, and the error comes only at the call.
 
 ## Data: immutable, updated in place when unique
 
 | Janet | Lunula |
 |---|---|
-| `@[]` / `(array/push a x)` | `[]` / `(set! a (conj a x))` |
-| `(array/pop a)` | `(peek a)`, then `(set! a (pop a))` |
-| `(put a i x)` / `(put t k v)` | `(set! (a i) x)` / `(set! (t k) v)` |
-| `(put-in t [:a :b] v)`, `(update t k f)` | `(set! ((t :a) :b) v)`, `(set! t (update t k f))` |
+| `@[]` / `(array/push a x)` | `[]` / `(conj a x)` |
+| `(array/pop a)` | `(peek a)` and `(pop a)` |
+| `(put a i x)` / `(put t k v)` | `(assoc a i x)` / `(assoc t k v)` |
+| `(put-in t [:a :b] v)`, `(update t k f)` | `(assoc-in t [:a :b] v)`, `(update t k f)` |
 | `(get ds k)`, `(in ds k)` | `(get ds k)` or `(ds k)` |
 | `(length x)` | `(count x)` |
 | `(keys t)`, `(values t)`, `(pairs t)` | `(keys t)`, `(vals t)`, `(entries t)` |
 | `(table/clone t)` | not needed: `t` itself |
-| `(sort a)` (in place) | `(set! a (sort a))`, or just `(sort a)` for the value |
-| `(buffer/push-string b s)` | `(set! b (str b s))`, or collect parts and `str/join` |
+| `(sort a)` (in place) | `(sort a)`, which returns the sorted value |
+| `(buffer/push-string b s)` | `(str b s)`, or collect parts and `str/join` |
 
 <!-- check
-(let [a []] (set! a (conj a 1)) (set! a (conj a 2)) a) ;; => [1 2]
-(let [a [1 2] top (peek a)] (set! a (pop a)) [top a]) ;; => [2 [1]]
-(let [a [1 2] t {}] (set! (a 0) 9) (set! (t :k) 1) [a t]) ;; => [[9 2] {:k 1}]
-(let [t {:a {:b 1}}] (set! ((t :a) :b) 2) (set! t (update t :n (fnil inc 0))) t) ;; => {:a {:b 2} :n 1}
+(conj (conj [] 1) 2)                   ;; => [1 2]
+(let [a [1 2]] [(peek a) (pop a)])     ;; => [2 [1]]
+[(assoc [1 2] 0 9) (assoc {} :k 1)]    ;; => [[9 2] {:k 1}]
+(update (assoc-in {:a {:b 1}} [:a :b] 2) :n (fnil inc 0)) ;; => {:a {:b 2} :n 1}
 [(get {:a 1} :a) ({:a 1} :a) ([5 6] 1)] ;; => [1 1 6]
 (count [1 2])                          ;; => 2
 (let [t {:a 1}] [(keys t) (vals t) (entries t)]) ;; => [[:a] [1] [[:a 1]]]
-(let [a [3 1 2]] (set! a (sort a)) a)  ;; => [1 2 3]
-(let [b "ab"] (set! b (str b "cd")) b) ;; => "abcd"
+(sort [3 1 2])                         ;; => [1 2 3]
+(str "ab" "cd")                        ;; => "abcd"
 (length [1])                           ;; raises :undefined
 -->
 
-The update syntax looks like mutation, but what changes is the variable, not the value.
-Anything else holding the old value still sees it, which is the difference from a Janet
-table shared between two names:
+An update returns a new value; the old one is unchanged, and anything else holding it
+still sees it. That is the difference from a Janet table shared between two names:
 
 ```lunula
 (let [t {:hits 0}
-      alias t]
-  (set! (t :hits) 1)
-  [t alias])                               ;; => [{:hits 1} {:hits 0}]
+      t2 (assoc t :hits 1)]
+  [t2 t])                                  ;; => [{:hits 1} {:hits 0}]
 ```
 
-The cost is what you would pay for a table. Values are reference counted; when the
-variable is the only holder, `conj`, `assoc` and `set!` update the storage in place. A
-shared value is copied on its first update (for large values, through an overlay that
-makes it amortised O(log n)), and then the variable owns its copy. `spec/holds.md` gives
-the rules, and `%copies` counts copies:
+The cost is what you would pay for a table. Values are reference counted; when nothing
+else holds a value, `conj`, `assoc` and `update` change its storage in place. A shared
+value is copied on its first update (for large values, through an overlay that makes it
+amortised O(log n)), and then the new value owns its copy. So a `loop` that carries a
+map through `recur` builds it without copying. `spec/holds.md` gives the rules, and
+`%copies` counts copies:
 
 ```lunula
-(let [m {} c (%copies)]
-  (dotimes [i 10000] (set! (m i) (* i i)))
+(let [c (%copies)
+      m (loop [m {} i 0] (if (< i 10000) (recur (assoc m i (* i i)) (inc i)) m))]
   [(count m) (- (%copies) c)])             ;; => [10000 0]
 ```
 
@@ -121,33 +116,31 @@ which is true in Janet, is false here. `/` always gives a float, as in Janet.
 Strings are immutable and byte-indexed, as Janet's are. The sequence
 functions (`map`, `filter`, `vec`) see a string as its characters, each a one-character string.
 
-## `def`, `var` and the variable rule
+## `def`, `var` and assignment
 
 In Janet, `def` makes an immutable binding anywhere and `var` a mutable one, and a
 closure captures the variable itself, so it sees later `set`s and can make its own.
 
-In Lunula, `def` is for globals only, at top level. Every local made by `let` (or a
-parameter) can be assigned with `set!`. And a `fn` **copies** the outer variables it
-names when it is made. Assigning one inside the function changes only that call's copy:
+In Lunula, `def` is for globals only, at top level; a second `def` of a name replaces
+it. Locals are made by `let`, and no name is ever assigned: there is no `set!`. A value
+that changes as a loop runs is carried by `loop`/`recur` or `reduce`; a closure sees the
+values its names had when it was made, which never change.
+
+```lunula
+(let [x 1] (set! x 2))                     ;; raises :syntax
+(loop [i 0 n 0] (if (< i 4) (recur (inc i) (+ n i)) n))   ;; => 6
+(reduce + 0 [1 2 3])                       ;; => 6
+```
+
+For state shared between calls, use a ref: `(ref v)`, `@r`, `(swap! r f args...)`,
+`(reset! r v)`. All refs live in one immutable value, the world, which you can snapshot
+with `(world)`, roll back with `(restore! w)`, or fork with `(in-world w f)` (tour §11).
+A ref that nothing holds is reclaimed, so a local ref is fine as scratch state. A
+`swap!` costs about 130 ns against about 2 ns for a loop variable, so keep refs out of
+inner loops.
 
 ```lunula
 ;; Janet: (var n 0) (defn bump [] (++ n)) (bump) (bump) n  => 2
-(defn make-counter []
-  (let [n 0] (fn [] (set! n (+ n 1)) n)))
-(let [c (make-counter)] [(c) (c) (c)])     ;; => [1 1 1]
-
-(let [n 0]
-  (map (fn [x] (set! n (+ n x))) [1 2 3])  ; the fn changes its own copy
-  n)                                       ;; => 0
-```
-
-Loops (`loop`, `while`, `doseq`, `dotimes`) and `handle` bodies are not functions, so
-they do assign the variables around them. For state shared between calls, use a ref:
-`(ref v)`, `@r`, `(swap! r f args...)`, `(reset! r v)`. All refs live in one immutable
-value, the world, which you can snapshot with `(world)`, roll back with `(restore! w)`,
-or fork with `(in-world w f)` (tour §11).
-
-```lunula
 (defn make-counter []
   (let [n (ref 0)] (fn [] (swap! n inc))))
 (let [c (make-counter)] [(c) (c) (c)])     ;; => [1 2 3]
@@ -155,14 +148,8 @@ or fork with `(in-world w f)` (tour §11).
 
 Why: a function's result depends only on its arguments and what it captured, so
 functions compare by content, can be memoized safely, and freeze to bytes with
-everything they need (tour §4, §14, §15).
-
-To let a function assign a caller's variable, mark both ends with `&`:
-
-```lunula
-(defn push! [&stack x] (set! stack (conj stack x)) nil)
-(let [s [1]] (push! &s 2) s)               ;; => [1 2]
-```
+everything they need (tour §4, §14, §15). A function that would update a caller's
+`var` returns the new value instead.
 
 ## Loops and sequence functions
 
@@ -186,8 +173,8 @@ Clojure's: bindings, then `recur` in tail position. The everyday forms:
 
 <!-- check
 (with-out-str (doseq [x [1 2]] (print x)))          ;; => "12"
-(let [acc []] (dotimes [i 3] (set! acc (conj acc i))) acc) ;; => [0 1 2]
-(let [acc []] (doseq [x [1 2 3] :when (odd? x)] (set! acc (conj acc x))) acc) ;; => [1 3]
+(let [acc (ref [])] (dotimes [i 3] (swap! acc conj i)) @acc) ;; => [0 1 2]
+(let [acc (ref [])] (doseq [x [1 2 3] :when (odd? x)] (swap! acc conj x)) @acc) ;; => [1 3]
 (for [x [1 2 3] :when (odd? x)] (* x x))            ;; => [1 9]
 (let [ys [10 20]] (map-indexed (fn [i x] (+ x (ys i))) [1 2])) ;; => [11 22]
 [(reduce + 0 [1 2]) (filter odd? [1 2 3]) (range 3)] ;; => [3 [1 3] [0 1 2]]
@@ -265,9 +252,9 @@ be called **more than once**, each call running the rest from the same point (to
 (defop yield [x])
 (defn body [] (yield 1) (yield 2) 3)
 
-(let [out []]
-  [(handle (body) (yield [x] (set! out (conj out x))))    ; answer each yield with nil
-   out])                                                   ;; => [3 [1 2]]
+(let [out (ref [])]
+  [(handle (body) (yield [x] (swap! out conj x)))         ; answer each yield with nil
+   @out])                                                  ;; => [3 [1 2]]
 
 (defn start [f] (handle (do (f) nil) (yield [x] k [x k])))  ; a resumable "fiber"
 (let [[a k1] (start body) [b k2] (k1 nil)] [a b])          ;; => [1 2]
@@ -309,8 +296,9 @@ takes a pattern:
 (try (raise {:error :mine :n 7}) (catch {:error :mine :n n} n))   ;; => 7
 ```
 
-A `handle` body whose clause resumes `k` may not assign variables outside it, since it
-can run more than once. `finally` runs however the body ends, and once per resume.
+`finally` runs however the body ends, and once per resume. State kept during a search
+that resumes `k` (a memo table, say) goes in a ref made inside `(alone (fn [] ...))`,
+which gives it a fresh world freed as a unit.
 
 ## The OS: host operations
 
@@ -406,7 +394,7 @@ little slower on a tight integer loop (552 against 518). Compiled with `-c`, the
 
 ## Where to go next
 
-- Tour §3–4 (variables and the function rule), §8 (PEGs), §9–11 (effects, paused
+- Tour §3–4 (names and functions), §8 (PEGs), §9–11 (effects, paused
   programs, refs), §15 (freezing), §17 (libraries), §18 (C and native code).
 - `spec/holds.md` for when updates are in place; `PLAN.md` for the design, newest
   revision first.
