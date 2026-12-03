@@ -136,9 +136,14 @@ and gives the same shape. It is a prelude macro over a catch-all handler clause 
   cannot pause, so it goes outward to a handler that answers in place, or to the host.
 - `lib/kernel/kernel.lun` writes `handle*`, `try*` (over a `throw` op), `with-state`, `yields` and `all-results` as loops
   (tests/kernel.lun). `LN_KERNEL=1 tests/effects.py` rewrites every `handle` in the fuzzer's programs into a loop over
-  `run`: seeds 1, 3, 5, 6, 7 agree with the oracle on all 400 programs; every mismatch found (seeds 2, 4, 8) shrinks to
-  one question, **finally**: `(try (tell 0) (finally (raise 0)))` under a clause that does not resume. The built-in
-  handle unwinds the body and runs the finally; a loop that drops k runs nothing.
+  `run`. First run: seeds 1, 3, 5, 6, 7 agreed with the oracle; every mismatch was an error or a finally. Two
+  continuation answers fix them (perform, T_CONT): `(k #%raise-in e)` raises e where the question was asked (a
+  forwarded question nobody answers, so a try around it sees it); `(k #%raise-out e)` raises it there as a failed
+  answer: only finally blocks inside k run, and the first try that may catch it is outside k (an error from a plain
+  clause). An abort clause first *abandons* k, `(k #%raise-out token)` caught outside, so k's finally blocks run (and
+  questions they ask are answered by the same loop). Now seeds 1-24 (400 programs each) agree but one: seed 11 #88,
+  nested handlers where an outer plain clause fails while an inner loop is forwarding: the inner body is not on the
+  stack then, so its finally does not run. Masking by handler identity would be needed.
 - Cost, ns per step (bench/kernel.lun), built-in vs over run: op answered 14 vs 280; state get+put 139 vs 428;
   raise+catch 39 vs 355; generator step 70 vs 243; 8 queens 2.6 ms vs 14 ms. Rule 3 therefore needs the compiler to
   recognise these loops (answer in place without capturing; abort without capturing).
@@ -146,9 +151,9 @@ and gives the same shape. It is a prelude macro over a catch-all handler clause 
 **Phase 2 (done): one way to repeat.** `loop` and `recur` are :syntax errors whose hint shows the idiom
 `((fn again [i acc] ... (again (+ i 1) acc2)) 0 [])`. Special forms: `quote if let fn def defmacro defop handle`.
 - A named fn whose body mentions its name is analysed as a loop over its parameters, and a call to its own name in tail
-  position (unshadowed, same count) becomes a jump. A `defn`'s name now means the function itself inside its body (rule
-  1: redefining the global later does not change an old function's recursion); special-form names (apply, update...)
-  are left alone, since the prelude's `apply` calls the special form.
+  position (unshadowed, same count) becomes a jump. A `defn`'s name stays the global inside its body (tried the
+  other way: `(def fib (memoize fib))` then recursed without the cache), so its tail self call is a tail call through
+  the global, not a jump.
 - `((fn name [params] body) args)` whose name is only called in tail position compiles to a plain loop with no closure:
   tried, and undone if the name is used any other way (a stack of names per function; the loop is matched by its form,
   so a loop in an argument cannot take the slot). Not inside a body the optimiser copied in (`f->depth`), where literals
@@ -159,10 +164,9 @@ and gives the same shape. It is a prelude macro over a catch-all handler clause 
 - Fixed on the way (pre-existing on main): compiled code entered mid-function (a loop head) skipped the stack checks, so
   deep non-tail recursion inside a loop wrote past the frame stack in `tests/native`; such entries now check and raise.
 
-**Open: finally.** A candidate that needs no VM magic: abandoning is explicit. A loop that will not resume k answers it
-with an abandon token; a question's call site turns that token into an `%abandon` question, which every loop between
-propagates (a finally loop runs its cleanup on the way); a plain clause that raises resumes k with a raise token so the
-raise happens where the question was asked. Dropping k without answering runs nothing, and the refcounter never runs code.
+**Finally, as prototyped:** abandoning is explicit (answer k with a raise-out token, as above). Dropping k without
+answering runs nothing, and the refcounter never runs code. `lib/kernel` forwards with raise-in/raise-out; its handlers
+do not abandon yet.
 
 ## Revision 10 (2026-12-03, branch simple-names): names never change
 

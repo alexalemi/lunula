@@ -2,6 +2,12 @@
 ;; (run f) calls f and returns [:done v], or [:ask op args k] at the first question f asks. Calling (k answer)
 ;; carries on to the next question or the end, and returns the same shape again.
 
+;; Ask a question outward on behalf of a run. If nobody answers it, the error is raised where it was first asked
+;; (k resumed with #%raise-in e), so a try around the question sees it, as it would with no run in between. Any other
+;; error came from the code that answered: it goes back through k as #%raise-out e, so k's finally blocks run but its
+;; catches do not see it, and it carries on outward from the run.
+(defn %forward [op args] (try (apply op args) (catch e (tagged (if (= (get e :error) :unhandled) '%raise-in '%raise-out) e))))
+
 ;; Deep handler: clauses maps an op to (fn [args k] ...); k resumes and keeps handling. Questions no clause
 ;; answers go outward unchanged.
 (defn handle* [f clauses]
@@ -9,7 +15,7 @@
      (if (= (r 0) :done) (r 1)
        (let [c (get clauses (r 1)) k (r 3)]
          (if c (c (r 2) (fn [v] (step (k v))))
-           (step (k (apply (r 1) (r 2))))))))
+           (step (k (%forward (r 1) (r 2))))))))
    (run f)))
 
 ;; try: raising is a question that nobody resumes.
@@ -24,7 +30,7 @@
        (let [op (r 1) k (r 3)]
          (cond (= op get-state) (step (k s) s)
                (= op put-state) (step (k nil) ((r 2) 0))
-               :else (step (k (apply op (r 2))) s)))))
+               :else (step (k (%forward op (r 2))) s)))))
    (run f) s))
 
 ;; Generators: collect what f yields.
@@ -33,7 +39,7 @@
   ((fn step [r acc]
      (if (= (r 0) :done) acc
        (if (= (r 1) yield) (step ((r 3) nil) (conj acc ((r 2) 0)))
-         (step ((r 3) (apply (r 1) (r 2))) acc))))
+         (step ((r 3) (%forward (r 1) (r 2))) acc))))
    (run f) []))
 
 ;; Search: choose resumes k once per option (k can be resumed more than once); fail gives up a branch.
@@ -44,5 +50,5 @@
        (let [op (r 1) k (r 3)]
          (cond (= op fail) []
                (= op choose) (reduce (fn [acc x] (into acc (step (k x)))) [] ((r 2) 0))
-               :else (step (k (apply op (r 2))))))))
+               :else (step (k (%forward op (r 2))))))))
    (run f)))

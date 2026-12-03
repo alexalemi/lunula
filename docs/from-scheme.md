@@ -204,8 +204,8 @@ As in Scheme, a procedure calling itself is the way to repeat; there is no `loop
 starting values. A call to its own name in tail position compiles to a jump, and when the
 name is used only that way, no closure is made: the whole form is a plain jump. The
 arguments are evaluated outside the `fn`, as in a named `let`. Inside a `defn`, the name
-means the procedure itself, not the global, so redefining the global later does not
-change what the old procedure calls.
+is the global, so `(def f (memoize f))` caches the recursive calls too; a tail call to it
+uses no stack.
 
 ```lunula
 ;; Scheme: (let loop ((i 0) (acc '())) (if (< i 5) (loop (+ i 1) (cons (* i i) acc)) acc))

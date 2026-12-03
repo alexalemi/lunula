@@ -167,8 +167,8 @@ named `fn` to the initial values at once:
 When the name is called only in tail position, as here, the compiler makes no closure: the
 form compiles to a plain jump, as Clojure's `loop` does. Unlike `loop`'s bindings, the arguments are evaluated in the
 outer scope, like any call, so a later one cannot use an earlier one. Inside a `defn`, its
-name means the function itself, not the global, so redefining the global later does not
-change what the old function calls. A call to itself that is not in tail position, as in
+name is the global, as in Clojure, so `(def f (memoize f))` caches the recursive calls too;
+a tail call to it is still a tail call and uses no stack. A call to itself that is not in tail position, as in
 `fib`, is ordinary recursion and uses the stack.
 
 This matters more than in Clojure: with no assignment, a function calling itself with new

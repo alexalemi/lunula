@@ -227,7 +227,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 [(area 3) (area 3 4)]</lun>
 <p>A <code>fn</code> can be given a name so that it can call itself. A call to itself that is not the last thing it does, like the one inside <code>*</code> below, is ordinary recursion: it waits for the result and uses stack, which is fine to depths of about a hundred thousand calls:</p>
 <lun>((fn fact [n] (if (&lt; n 2) 1 (* n (fact (- n 1))))) 15)</lun>
-<p>A call in the last position needs no stack, however deep it goes. Inside a <code>defn</code>, the name means the function itself, so a later <code>defn</code> of the same name does not change what the old one calls:</p>
+<p>A call in the last position needs no stack, however deep it goes. Inside a <code>defn</code>, the name is the global, so <code>(def f (memoize f))</code> (chapter 12) caches the recursive calls too:</p>
 <lun>(defn count-down [n] (if (= n 0) :done (count-down (- n 1))))
 (count-down 3000000)</lun>
 <h3 class="try">Try it</h3>
@@ -736,7 +736,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <dt>(fn name? [params…] body…)</dt>
 <dd><p>Makes a function. <code>&amp; rest</code> collects extra arguments into a vector. An optional name lets the function call itself; a call to itself in tail position is a jump and uses no stack, which is how Lunula repeats. Several arities are written <code>(fn ([x] …) ([x y] …))</code>; a call to its own name then picks the arity again.</p>
 <p><code>((fn [a &amp; more] more) 1 2 3)</code> ⇒ <code>[2 3]</code>. <code>((fn again [i s] (if (&lt; i 4) (again (+ i 1) (+ s i)) s)) 0 0)</code> ⇒ 6.</p>
-<p class="gotcha">A function keeps the values of the outer names it uses. Use a ref (chapter 11) for state that lasts between calls. <code>defn</code> is a macro for <code>(def name (fn …))</code>; inside its body, the name means the function itself, not the global. There is no <code>loop</code> or <code>recur</code>: both are <code>:syntax</code> errors.</p></dd>
+<p class="gotcha">A function keeps the values of the outer names it uses. Use a ref (chapter 11) for state that lasts between calls. <code>defn</code> is a macro for <code>(def name (fn …))</code>; inside its body, the name is the global. There is no <code>loop</code> or <code>recur</code>: both are <code>:syntax</code> errors.</p></dd>
 
 <dt>(def name value)</dt>
 <dd><p>Defines or redefines a global. Gives <code>nil</code>.</p>

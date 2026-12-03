@@ -54,7 +54,7 @@ def S(e):
     if t=='io':return f"((fn [&{e[2]}] {S(e[3])}) &{e[1]})"
     if t=='call':return f"({e[3]}{e[1]} {S(e[2])})"
     if t=='op':return f"({e[1]} {S(e[2])})"
-    if t=='handle' and KERNEL:return f"(%h (fn [] {S(e[1])}) {{"+' '.join(f"{o} (fn [{x} {k or '_'}] {S(b) if k else '('+'%k-plain '+S(b)+')'})" if False else (f"{o} (fn [{x} {k}] {S(b)})" if k else f"{o} (fn [{x} %r] (%r {S(b)}))") for o,x,k,b in e[2])+"})"
+    if t=='handle' and KERNEL:return f"(%h (fn [] {S(e[1])}) {{"+' '.join((f"{o} (fn [{x} {k} %ab] {S(b)})" if ment(b,k) else f"{o} (fn [{x} {k} %ab] (%ab) {S(b)})") if k else f"{o} (fn [{x} %r %ab] (%r (try {S(b)} (catch %e (tagged (quote %raise-out) %e)))))" for o,x,k,b in e[2])+"})"
     if t=='handle':return f"(handle {S(e[1])} "+' '.join(f"({o} [{x}] {k+' ' if k else ''}{S(b)})" for o,x,k,b in e[2])+")"
     if t=='k':return f"({e[1]} {S(e[2])})"
     if t=='try':return f"(try {S(e[1])} (catch {e[2]}r (let [{e[2]} (errk {e[2]}r)] {S(e[3])})))"
@@ -177,7 +177,7 @@ def show(v):
     if isinstance(v,str):return v
     if v[:2]==('%','uncaught'):return 'uncaught '+show(v[2])
     return '['+' '.join(map(show,v))+']'
-pre=('(defn %h [f cl] ((fn step [r] (if (= (r 0) :done) (r 1) (let [c (get cl (r 1))] (if c (c ((r 2) 0) (fn [v] (step ((r 3) v)))) (step ((r 3) (apply (r 1) (r 2)))))))) (run f)))\n' if KERNEL else '')+'''(defop ask [x]) (defop tell [x]) (defn num [x] (cond (vector? x) (count x) (= :int (type x)) x true 0)) (defn errk [e] (match e {:error k} k _ e))
+pre=('(defn %fw [op args] (try (apply op args) (catch e (tagged (if (= (get e :error) :unhandled) (quote %raise-in) (quote %raise-out)) e))))\n(def %tok [:abandon]) (defn %h [f cl] ((fn step [r] (if (= (r 0) :done) (r 1) (let [c (get cl (r 1)) k (r 3)] (if c (c ((r 2) 0) (fn [v] (step (k v))) (fn [] (try (step (k (tagged (quote %raise-out) %tok))) (catch e (if (= e %tok) nil (raise e)))))) (step (k (%fw (r 1) (r 2)))))))) (run f)))\n' if KERNEL else '')+'''(defop ask [x]) (defop tell [x]) (defn num [x] (cond (vector? x) (count x) (= :int (type x)) x true 0)) (defn errk [e] (match e {:error k} k _ e))
 (defn chk [f] (do (f) (f) (let [a (%live) r (f) b (- (%live) a)] (do (println r) (- (%live) a)))))
 '''
 progs=[];want=[];stats={}
