@@ -1,0 +1,4 @@
+(def tape (map parse-int (lines (read-file "/home/alemi/projects/clove/benchmarks/aoc/input/05.txt"))))
+(defn exit [t bump] (let [n (count t)] (loop [t t loc 0 step 0] (if (or (< loc 0) (>= loc n)) step (let [v (nth t loc)] (recur (assoc t loc (bump v)) (+ loc v) (inc step)))))))
+(println "Answer1:" (exit tape inc))
+(println "Answer2:" (exit tape (fn [v] (if (>= v 3) (dec v) (inc v)))))

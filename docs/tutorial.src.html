@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lunula language tour</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning: a calm, exact notebook you can type into
+   IDEA a printed lab notebook whose worked examples are live: every example is a cell that runs
+   PICTURE the language itself running: a large live cell at the top, then cells all the way down
+   COLOUR white paper, ink #10131a, prussian #0b4f8a for values, carmine #c1121f for errors; night #0f1217
+   TYPE Literata for prose and titles, JetBrains Mono for code
+   LAYOUT title and the first cell across the top; one reading column with cells at its full width; a sticky row of section links above 900px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e6e8ec);--mute:light-dark(#555b66,#a3a9b4);--rule:light-dark(#d9dde3,#2a313b);--cell:light-dark(#f5f7fa,#161b22);--blue:light-dark(#0b4f8a,#7cb6ee);--red:light-dark(#c1121f,#ff7a82);--wash:light-dark(#e8f0f8,#132233)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif;overflow-x:clip}
+h1,h2,h3{font-weight:600;line-height:1.08;letter-spacing:-.02em;text-wrap:balance;margin:0}
+h1{font-size:clamp(40px,6vw,56px)}
+h2{font-size:clamp(26px,3.4vw,34px);margin-top:8px}
+h3{font-size:19px;margin:28px 0 4px}
+p{margin:12px 0;max-width:68ch}
+a{color:var(--blue)}
+code,textarea,pre,output{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-variant-ligatures:none}
+p code,li code,td code{font-size:.86em;background:var(--cell);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(5vw,16px)}
+header{background:var(--wash);border-bottom:1px solid var(--rule)}
+header .wrap{padding-top:clamp(28px,5vw,56px);padding-bottom:clamp(24px,4vw,44px)}
+.name{display:flex;align-items:center;gap:14px}
+.name svg{width:46px;height:46px;flex:none}
+.lede{font-size:19px;max-width:60ch}
+.status{font-size:14px;color:var(--mute);margin:6px 0 0}
+.toc{position:relative;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule)}
+.toc nav{display:flex;gap:4px;overflow-x:auto;max-width:1240px;margin:0 auto;padding:6px max(2vw,10px);scrollbar-width:thin}
+.toc a{flex:none;padding:10px 10px;font-size:15px;color:var(--mute);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+.toc a:hover{color:var(--ink)}
+.toc a:is(:target-current,.target-current){color:var(--ink);border-bottom-color:var(--red);font-weight:600}
+.toc nav{scroll-target-group:auto}
+@media(min-width:900px){.toc{position:sticky;top:0}}
+section{padding:clamp(32px,5vw,56px) 0 8px;border-bottom:1px solid var(--rule)}
+section:last-of-type{border-bottom:0}
+.cell{margin:18px 0 22px;border:1px solid var(--rule);border-radius:8px;background:var(--cell);overflow:hidden}
+.cell textarea{display:block;width:100%;field-sizing:content;min-block-size:2lh;max-block-size:28lh;resize:vertical;border:0;margin:0;padding:12px 14px;background:transparent;color:var(--ink);font-size:15px;line-height:1.55;tab-size:2;white-space:pre;overflow-x:auto}
+.cell textarea:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.bar{display:flex;align-items:center;gap:10px;padding:0 8px 0 14px;border-top:1px solid var(--rule);background:var(--bg)}
+.bar .hint{font-size:13px;color:var(--mute);margin-right:auto}
+button{font:600 15px Literata,Georgia,serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--blue);background:var(--blue);color:var(--bg);cursor:pointer}
+button:hover{filter:brightness(1.12)}
+button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+button.quiet{background:transparent;color:var(--blue)}
+output{display:block;padding:10px 14px 12px;border-top:1px solid var(--rule);background:var(--bg);font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;min-height:2.6em}
+output .p{color:var(--mute)}
+output .v{color:var(--blue)}
+output .e{color:var(--red)}
+output .v::before{content:"⇒ ";color:var(--mute)}
+output .e::before{content:"raised: ";font-weight:600}
+output.busy{opacity:.55}
+.cell.native textarea{cursor:default}
+.cell.native .bar .hint{color:var(--ink)}
+.hero .cell{margin-top:24px;box-shadow:0 1px 0 var(--rule)}
+.hero .cell textarea{font-size:16px}
+.note{font-size:15px;color:var(--mute)}
+.tbl{overflow-x:auto;margin:16px 0}
+table{border-collapse:collapse;font-size:15px;min-width:100%}
+th,td{text-align:left;padding:7px 12px 7px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.forms{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none;margin:14px 0}
+.forms li code{font-size:15px;padding:4px 9px;border:1px solid var(--rule)}
+footer{padding:28px 0 48px;color:var(--mute);font-size:15px}
+@media(max-width:600px){body{font-size:16px}.lede{font-size:17px}.cell textarea{font-size:14px}table{font-size:13px}th,td{padding:6px 8px 6px 0}}
+@media(prefers-reduced-motion:no-preference){output{transition:opacity .15s}}
+.idea{margin:18px 0;padding:12px 16px;border-left:3px solid var(--blue);background:var(--wash);border-radius:0 6px 6px 0}
+.idea p{margin:6px 0}
+.idea strong:first-child{display:block;font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:var(--blue)}
+.cell.mistake{border-left:3px solid var(--red)}
+h3.try{color:var(--blue)}
+.lead{font-size:18px;color:var(--mute);margin-top:6px}
+dl.ref{margin:16px 0}
+dl.ref dt{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:15px;font-weight:600;margin-top:22px;padding-top:12px;border-top:1px solid var(--rule)}
+dl.ref dd{margin:4px 0 0}
+dl.ref dd p{margin:6px 0}
+dl.ref .gotcha{font-size:15px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap hero">
+  <div class="name">
+   <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="var(--blue)"/><circle cx="33" cy="19" r="18" fill="var(--wash)"/></svg>
+   <h1>Lunula</h1>
+  </div>
+  <p class="lede">A small, fast language in the Lisp family. This tour teaches it from the ground up: what a value is, why values never change, how a program can stop and ask its caller for help, and why a stopped program is itself a value. Every example is live: edit it and press Run.</p>
+  <p class="status" id="status">The interpreter is the real one, compiled to WebAssembly. Starting it…</p>
+<lun>; Flip two coins. The handler gets the paused program as k
+; and runs the rest of it twice: once per side.
+(defop flip [])
+(handle [(flip) (flip)]
+  (flip [] k [(k :heads) (k :tails)]))</lun>
+  <p class="note">By the end of the tour you will be able to read every line of this example. Cells share one session and run top to bottom, like a notebook, so a name defined in one cell can be used in later ones. A cell with a red edge contains a deliberate mistake, so you can see the error it gives.</p>
+ </div>
+</header>
+<div class="toc"><nav aria-label="Sections">
+ <a href="#values">Values</a><a href="#names">Names</a><a href="#variables">Variables</a><a href="#functions">Functions</a><a href="#collections">Collections</a><a href="#code">Code is data</a><a href="#data">Tagged data</a><a href="#pegs">PEGs</a><a href="#effects">Effects</a><a href="#paused">Paused programs</a><a href="#refs">Refs and the world</a><a href="#alone">Alone, memoize, lazy</a><a href="#tracing">Tracing</a><a href="#identity">Identity</a><a href="#native">C and native code</a><a href="#forms">Special forms</a><a href="#syntax">Syntax</a>
+</nav></div>
+<main class="wrap">
+
+<section id="values" tabindex="-1">
+<h2>1. Values</h2>
+<p class="lead">A program computes values from other values. Lunula's values never change.</p>
+<div class="idea"><strong>The idea</strong>
+<p>A <em>value</em> is a piece of data: a number, a string, a list of things. In many languages a list is a box whose contents can change while other code is holding it. In Lunula a value is never changed after it is made. "Adding" to a vector gives you a new vector; the old one is still there, exactly as it was.</p>
+<p>This is what lets you reason about a program in pieces. If a function receives a vector, nothing anywhere else can change that vector underneath it. You will see later that this costs little: the implementation notices when nobody else is looking and updates in place.</p></div>
+<p>Everything you type is an <em>expression</em>, and running it gives a value. A list in parentheses is a call: the first item is the function, the rest are its arguments. So <code>(+ 1 2)</code> means "call <code>+</code> with 1 and 2".</p>
+<lun>[(+ 1 2) (* 2 (+ 3 4)) (str "lun" "ula") (count "moon")]</lun>
+<p>The square brackets made a <em>vector</em>: an ordered collection. The main kinds of value are:</p>
+<div class="tbl"><table>
+<thead><tr><th>Kind</th><th>Examples</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Integers</td><td><code>42</code> <code>-7</code></td><td>Exact up to about ±10<sup>18</sup>. Overflow raises an error rather than wrapping round.</td></tr>
+<tr><td>Floats</td><td><code>1.5</code> <code>7.342e22</code> <code>##NaN</code></td><td>64-bit doubles.</td></tr>
+<tr><td>Strings</td><td><code>"Luna"</code></td><td></td></tr>
+<tr><td>Keywords</td><td><code>:name</code> <code>:full</code></td><td>Names that stand for themselves. Use them as map keys and as labels.</td></tr>
+<tr><td>Symbols</td><td><code>'moon</code></td><td>Names that stand for something else. In code they name variables.</td></tr>
+<tr><td>Vectors</td><td><code>[1 2 3]</code></td><td>Ordered, indexed from 0.</td></tr>
+<tr><td>Maps</td><td><code>{:a 1 :b 2}</code></td><td>Keys to values. Any value can be a key.</td></tr>
+<tr><td>Sets</td><td><code>#{:a :b}</code></td><td>A map from each member to <code>true</code>, and it prints as one.</td></tr>
+<tr><td><code>nil</code>, <code>true</code>, <code>false</code></td><td></td><td>Only <code>nil</code> and <code>false</code> count as false in a test. <code>0</code> and <code>[]</code> count as true.</td></tr>
+</tbody></table></div>
+<p>Collections can be called like functions. Calling a vector with an index or a map with a key looks the item up, and calling a keyword with a map looks itself up in the map:</p>
+<lun>(def moon {:name "Luna" :radius-km 1737.4 :phases [:new :waxing :full :waning]})
+[(moon :name) (:radius-km moon) ((moon :phases) 2) (count (moon :phases))]</lun>
+<p>Functions such as <code>assoc</code> and <code>conj</code> build new values from old ones. Look at the last item in the result: <code>moon</code> itself has not changed.</p>
+<lun>[(assoc moon :mass-kg 7.342e22) (conj [1 2] 3) moon]</lun>
+<p>A printed value is also valid code: you can paste it back in and get the same value.</p>
+<p>Here is a mistake: arithmetic on something that is not a number. The error names the function and the value it received:</p>
+<lun error>(+ 1 :two)</lun>
+<h3 class="try">Try it</h3>
+<p>Change the cell below so that it gives the number of phases plus the length of the moon's name.</p>
+<lun>(+ (count (moon :phases)) 0)</lun>
+</section>
+
+<section id="names" tabindex="-1">
+<h2>2. Names: <code>def</code> and <code>let</code></h2>
+<p class="lead">Names refer to values. <code>def</code> makes a name for the whole program; <code>let</code> makes names for one expression.</p>
+<div class="idea"><strong>The idea</strong>
+<p>A name is a label attached to a value. <code>def</code> attaches a <em>global</em> name, which any later code can use. <code>let</code> attaches <em>local</em> names, which exist only inside the <code>let</code>. Keep globals for things the whole program needs, such as functions and constants, and use <code>let</code> for everything else. Code that uses only local names is easier to follow, because you can see every name it depends on.</p></div>
+<lun>(def earth-radius 6371)
+(let [r (moon :radius-km)
+      ratio (/ r earth-radius)]
+  [r ratio])</lun>
+<p><code>let</code> takes a vector of pairs, each a name and its value, then a body. Each name can be used by the pairs after it and by the body. The body's value is the value of the whole <code>let</code>.</p>
+<p>A name can also be a pattern, which takes a value apart. A vector pattern names items by position, and <code>&amp;</code> collects the rest. A map pattern names values by key:</p>
+<lun>(let [[first-phase second-phase &amp; others] (moon :phases)
+      {:name n :radius-km r} moon]
+  [first-phase others n r])</lun>
+<p><code>def</code> belongs at the top level of a program. To make a temporary name inside a function, use <code>let</code>:</p>
+<lun error>(defn setup [] (def scratch 1))</lun>
+<h3 class="try">Try it</h3>
+<p>Use a <code>let</code> to name the moon's circumference (2 × 3.14159 × radius), then give it divided by 1000.</p>
+<lun>(let [c 0]
+  c)</lun>
+</section>
+
+<section id="variables" tabindex="-1">
+<h2>3. Variables change; values don't</h2>
+<p class="lead"><code>set!</code> changes which value a local name holds. It never changes the value itself.</p>
+<div class="idea"><strong>The idea</strong>
+<p>A local name is a <em>variable</em>: it holds one value at a time, and <code>set!</code> puts a different value in it. This gives you ordinary loops and counters without giving up immutable values.</p>
+<p>The difference between a value and a variable matters most when two names share a value. Below, <code>before</code> and <code>heaps</code> start out holding the same vector. <code>(set! (heaps 1) 2)</code> means "make <code>heaps</code> hold a vector like this one but with 2 at index 1". Only <code>heaps</code> changes. The value that <code>before</code> holds is untouched.</p></div>
+<lun>(let [heaps [3 4 5]
+      before heaps]
+  (set! (heaps 1) 2)
+  [before heaps])</lun>
+<p>A place inside a variable can be at any depth, through maps and vectors:</p>
+<lun>(let [m {:a {:b [1 2]}}]
+  (set! (((m :a) :b) 1) 12)
+  m)</lun>
+<h3>Why this is fast: reference counting and uniqueness</h3>
+<p>If every <code>set!</code> copied the vector, loops would be slow. Instead, every value keeps a count of how many places refer to it. When <code>set!</code> changes a value that only one place refers to, nobody else could tell the difference, so the change is made in place. A copy is made only when the value is shared, as with <code>before</code> above, and only once: after that copy, the variable holds its own unshared value.</p>
+<p>You can watch this happen. <code>%copies</code> is a debugging function that counts the copies made so far. Sharing a vector costs one copy. Changing a vector that nobody shares costs none, however many times you do it:</p>
+<lun>(let [c (%copies) v [1 2 3] w v]
+  (set! (v 0) 9)
+  [:shared-copies (- (%copies) c) v w])</lun>
+<lun>(let [c (%copies) v (into [] (range 1000))]
+  (loop [i 0]
+    (when (&lt; i 1000) (set! (v i) (* i i)) (recur (+ i 1))))
+  [:copies (- (%copies) c) (v 999)])</lun>
+<p>With <code>set!</code>, the usual loops are easy to write. <code>while</code> repeats its body as long as its test is true:</p>
+<lun>(defn fib-iter [n]
+  (let [a 0 b 1]
+    (while (> n 0)
+      (let [t a] (set! a b) (set! b (+ t b)))
+      (set! n (- n 1)))
+    a))
+(fib-iter 50)</lun>
+<p>A variable has to exist before <code>set!</code> can change it. <code>set!</code> never creates a name:</p>
+<lun error>(let [x 1] (set! y 2))</lun>
+<h3 class="try">Try it</h3>
+<p>Write a <code>while</code> loop that doubles <code>x</code> until it is over 1000.</p>
+<lun>(let [x 1]
+  x)</lun>
+</section>
+
+<section id="functions" tabindex="-1">
+<h2>4. Functions: one rule for variables</h2>
+<p class="lead">A function copies the variables it names when it is made. It never changes a variable outside itself.</p>
+<p><code>fn</code> makes a function from a parameter vector and a body; <code>defn</code> makes one and names it. A function is a value like any other: you can store it, pass it and return it.</p>
+<lun>(defn adder [n] (fn [x] (+ x n)))
+(def add10 (adder 10))
+[(add10 5) (map (adder 1) [1 2 3])]</lun>
+<div class="idea"><strong>The idea: a function copies what it names</strong>
+<p>The inner function mentions <code>n</code>, which belongs to <code>adder</code>. When the inner function is made, it takes a copy of <code>n</code>'s value at that moment. It <em>captures</em> it. That is all a closure is in Lunula: code plus the values it captured.</p>
+<p>The rule has one consequence that surprises people coming from other languages. A function may <code>set!</code> a captured variable, but that changes only its own copy for the rest of that call. The next call starts again from the captured value. Outer variables never change.</p></div>
+<lun>(defn make-counter []
+  (let [n 0]
+    (fn [] (set! n (+ n 1)) n)))
+(let [c (make-counter)] [(c) (c) (c)])</lun>
+<p>The answer is <code>[1 1 1]</code>, not <code>[1 2 3]</code>. Each call copies <code>n</code> = 0, adds one and returns 1. In the same way, the outer <code>n</code> below stays 0 however many times the function runs:</p>
+<lun>(let [n 0]
+  [(map (fn [x] (set! n (+ n x)) n) [1 2 3]) n])</lun>
+<p>Why make the rule this strict? Because now <em>a function's result depends only on its captured values and its arguments</em>. Calling a function cannot quietly change something elsewhere, so you can call it twice, cache it, run it in a search or save it to disk, and it behaves the same way each time. When you do want state that lasts between calls, ask for it explicitly with a <a href="#refs">ref</a>, as in chapter 11.</p>
+<p>A function value itself never changes either. It makes no sense to pass one as something it may assign, and Lunula says so:</p>
+<lun error>(let [c (make-counter)] (&amp;c))</lun>
+<h3>In-out parameters: <code>&amp;</code></h3>
+<p>Sometimes a function should update one of its caller's variables, such as pushing onto a stack. The function marks the parameter with <code>&amp;</code>, and the caller marks the variable with <code>&amp;</code> too. So every place where a variable might change is visible where you read the call:</p>
+<lun>(defn push! [&amp;stack x] (set! stack (conj stack x)) (count stack))
+(let [s [1 2]]
+  [(push! &amp;s 3) s])</lun>
+<lun error>(let [s [1 2]] (push! s 3))</lun>
+<h3>Loops without variables: <code>loop</code> and <code>recur</code></h3>
+<p><code>loop</code> is like <code>let</code>, but its body can jump back to the start with new values using <code>recur</code>. The jump takes no stack, so a loop can run forever in constant space. <code>recur</code> must be the last thing the loop does. It is a jump, not a call, so nothing can be waiting for its result:</p>
+<lun>(loop [i 0 acc []]
+  (if (&lt; i 5) (recur (+ i 1) (conj acc (* i i))) acc))</lun>
+<lun error>(loop [i 0] (if (&lt; i 3) (+ 1 (recur (+ i 1))) i))</lun>
+<p>Ordinary recursion is also fine, to depths of hundreds of thousands of calls. A <code>fn</code> can be given a name so that it can call itself:</p>
+<lun>((fn fact [n] (if (&lt; n 2) 1 (* n (fact (- n 1))))) 15)</lun>
+<h3 class="try">Try it</h3>
+<p>Write <code>(defn sum-squares [n] …)</code> using <code>loop</code>/<code>recur</code>, so that <code>(sum-squares 3)</code> is 0 + 1 + 4 + 9 = 14. Then write it again with <code>let</code> and <code>while</code>. Both are fine: the variable belongs to the function call, so the function still depends only on its argument.</p>
+<lun>(defn sum-squares [n]
+  0)
+(sum-squares 3)</lun>
+</section>
+
+<section id="collections" tabindex="-1">
+<h2>5. Collections and sequence functions</h2>
+<p class="lead">Most work on data is done by passing functions to <code>map</code>, <code>filter</code> and <code>reduce</code>.</p>
+<div class="idea"><strong>The idea</strong>
+<p>Instead of writing a loop for each job, describe the job with small functions. <code>map</code> applies a function to each item. <code>filter</code> keeps the items a test accepts. <code>reduce</code> combines the items one at a time into a single result. Because values never change, these pieces can be combined freely without worrying about one step disturbing another.</p></div>
+<lun>[(map inc [1 2 3])
+ (filter odd? (range 10))
+ (reduce + 0 (range 101))
+ (frequencies (map count ["moon" "sun" "star"]))
+ (group-by odd? (range 6))
+ (sort-by - [3 1 2])
+ (for [x (range 4) y (range x)] [x y])]</lun>
+<p>Equal maps print, hash and iterate in the same order, however they were built. Any value can be a key, including vectors, maps and functions:</p>
+<lun>(let [m (into {} (map (fn [w] [w (count w)]) ["new" "crescent" "gibbous"]))]
+  [(keys m) (m "crescent") (dissoc m "new") ({[1 2] :pair} [1 2]) (get m "full" :none)])</lun>
+<p>Looking a missing key up in a map gives <code>nil</code>. Indexing past the end of a vector is an error, because it is almost always a bug:</p>
+<lun error>(nth [:new :full] 5)</lun>
+<h3 class="try">Try it</h3>
+<p>Give the words in this vector that have more than four letters, in capitals. Hint: <code>filter</code>, then <code>map</code> with <code>upper-case</code>, or your own function.</p>
+<lun>(let [words ["new" "waxing" "full" "waning" "crescent"]]
+  words)</lun>
+</section>
+
+<section id="code" tabindex="-1">
+<h2>6. Code is data: <code>quote</code> and macros</h2>
+<p class="lead">A Lunula program is made of the same lists, vectors and symbols it computes with. A macro is a function that writes code.</p>
+<div class="idea"><strong>The idea</strong>
+<p>When Lunula reads <code>(+ 2 3 4)</code>, it first builds a list of four items: the symbol <code>+</code> and three numbers. Only then does it run that list as a call. <code>quote</code>, written <code>'</code>, stops at the first step and gives you the list itself. Because code is ordinary data, a program can take code apart and build new code with the functions it already knows.</p></div>
+<lun>(let [form '(+ 2 3 4)]
+  [(first form) (rest form) (eval form) (eval (apply list '* (rest form)))])</lun>
+<p>A <em>macro</em> is a function that runs when code is compiled. It receives the code of its arguments, not their values, and returns new code that is compiled in its place. <code>defn</code>, <code>when</code>, <code>cond</code>, <code>and</code>, <code>or</code>, <code>while</code>, <code>for</code> and <code>match</code> are all macros written in Lunula.</p>
+<p>Writing code with <code>list</code> quickly gets awkward, so there is a template syntax. A backquote <code>`</code> quotes a template. Inside it, <code>~x</code> inserts the value of <code>x</code>, and <code>~@xs</code> splices the items of a list into the template:</p>
+<lun>(defmacro unless [test &amp; body] `(if ~test nil (do ~@body)))
+(defmacro swap-args [[f a b]] (list f b a))
+[(unless false :ran) (unless true :ran) (swap-args (- 1 10))]</lun>
+<p>A classic mistake: a macro that makes a local name can capture a name from the code it is given. Here <code>bad-or</code>'s own <code>x</code> hides the caller's <code>x</code>, so the answer is <code>nil</code> instead of 5:</p>
+<lun>(defmacro bad-or [a b] `(let [x ~a] (if x x ~b)))
+(let [x 5] (bad-or nil x))</lun>
+<p>The fix is to end the name with <code>#</code>. Inside a template, <code>x#</code> becomes a fresh name that cannot clash with anything:</p>
+<lun>(defmacro good-or [a b] `(let [x# ~a] (if x# x# ~b)))
+(let [x 5] (good-or nil x))</lun>
+<h3 class="try">Try it</h3>
+<p>Write a macro <code>(twice e)</code> that runs <code>e</code> two times, so that <code>(twice (println "hi"))</code> prints two lines.</p>
+<lun>(defmacro twice [e] e)
+(twice (println "hi"))</lun>
+</section>
+
+<section id="data" tabindex="-1">
+<h2>7. Tagged data, <code>match</code> and contracts</h2>
+<p class="lead">A tag says what a value means. <code>match</code> takes values apart by shape. A contract checks a shape where data crosses a boundary.</p>
+<div class="idea"><strong>The idea</strong>
+<p>Data is <em>open</em>: a map may carry more keys than any one function cares about, and that is fine. What you need is a way to say what a piece of data <em>is</em>, and a way to check it where it matters, without declaring a class for everything. A tag, written <code>#name</code> in front of any value, gives the value a kind. <code>match</code> selects code by shape and tag. A contract is a description of a shape, and it is ordinary data too.</p></div>
+<lun>(defn area [s]
+  (match s
+    #circle r          (* 3.14159 r r)
+    #rect {:w w :h h}  (* w h)
+    _                  :unknown))
+(map area [#circle 1 #rect {:w 2 :h 3} :blob])</lun>
+<p><code>match</code> tries each pattern in turn. A symbol matches anything and names it, <code>_</code> matches anything without naming it, and literals must be equal. Vectors, maps and tags match by structure:</p>
+<lun>[(match [:move 3 4] [:move x y] (+ x y) [:stop] 0)
+ (match 5 0 :zero n (* n 10))
+ [(tag #point [1 2]) (untag #point [1 2])]]</lun>
+<p><code>check</code> returns the value if it fits the contract, and raises an error otherwise. The error says where in the value the problem is (<code>:path</code>) and who is to blame:</p>
+<lun>[(check {:x :int :tags [:keyword]} {:x 1 :tags [:a :b] :extra "fine"})
+ (try (check {:x :int :tags [:keyword]} {:x 1 :tags [:a "b"]})
+   (catch e [(e :path) (e :message)]))]</lun>
+<p>A contract on a function wraps it. Bad arguments blame the caller, and a bad result blames the function:</p>
+<lun>(def half (check [:=&gt; [:int] :int] (fn [x] (quot x 2))))
+[(half 10) (try (half "ten") (catch e (e :blame)))]</lun>
+<lun error>(check [:int] [1 2 "3"])</lun>
+<h3 class="try">Try it</h3>
+<p>Add a <code>#square</code> case to <code>area</code> (a square with side <code>s</code>) and call it on <code>#square 3</code>.</p>
+<lun>(area #square 3)</lun>
+</section>
+
+<section id="pegs" tabindex="-1">
+<h2>8. Parsing with PEGs</h2>
+<p class="lead">A parsing expression grammar is a pattern made of data. It is more readable than a regular expression, and more powerful.</p>
+<div class="idea"><strong>The idea</strong>
+<p>A PEG matches text from left to right. Each pattern either matches and moves forward, or fails. <code>(* a b)</code> means a then b. <code>(+ a b)</code> means a, or else b (the first choice that works wins, so a PEG is never ambiguous). <code>(any a)</code> means zero or more and <code>(some a)</code> one or more. <code>:d</code>, <code>:a</code>, <code>:w</code> and <code>:s</code> match one digit, letter, word character or space. <code>:d+</code> means one or more digits. <code>(&lt;- p)</code> captures the text that <code>p</code> matched. A grammar is a map of named rules, starting at <code>:main</code>. The vocabulary follows Janet's.</p></div>
+<lun>[(peg-match '(&lt;- :d+) "123abc")
+ (peg-match '(* (&lt;- :d+) -1) "123abc")
+ (peg-match '(some (* (&lt;- :a+) (any :s))) "waxing gibbous moon")
+ (peg-replace-all '(&lt;- :d+) "#" "a1b22c333")]</lun>
+<p>In the second pattern, <code>-1</code> means "the end of the text". It fails because "abc" is left over, so the result is <code>nil</code>. A grammar with named rules:</p>
+<lun>(peg-match '{:main (* :pair (any (* "," :pair)))
+             :pair (group (* (&lt;- :w+) "=" (number :d+)))}
+           "a=1,b=22,c=333")</lun>
+<p>Because a grammar is data, a backquote template can put real functions into it. <code>(/ p f)</code> passes what <code>p</code> captured to <code>f</code>. Here is a four-function calculator:</p>
+<lun>(defn fold [a &amp; xs]
+  (loop [a a i 0]
+    (if (&lt; i (count xs)) (recur ((xs i) a (xs (+ i 1))) (+ i 2)) a)))
+(def calc
+  `{:main (* :ws :sum -1) :ws (any :s)
+    :sum  (/ (* :prod (any (* (/ (&lt;- (set "+-")) {"+" ~+ "-" ~-}) :ws :prod))) ~fold)
+    :prod (/ (* :atom (any (* (/ (&lt;- (set "*/")) {"*" ~* "/" ~quot}) :ws :atom))) ~fold)
+    :atom (+ (* (number :d+) :ws) (* "(" :ws :sum ")" :ws))})
+(peg-match calc "2 * (3 + 4) - 10/5")</lun>
+<h3 class="try">Try it</h3>
+<p><code>peg-find-all</code> gives the position of every place a pattern matches, skipping past each match. Change the pattern so that it finds only the words of five or more letters. <code>(at-least n p)</code> matches <code>p</code> at least <code>n</code> times.</p>
+<lun>(peg-find-all '(some :a) "the moon is waxing tonight")</lun>
+</section>
+
+<section id="effects" tabindex="-1">
+<h2>9. Effects: code asks, a handler answers</h2>
+<p class="lead">An operation is a question a program asks without knowing who will answer. The nearest handler around it decides what happens next.</p>
+<div class="idea"><strong>The idea</strong>
+<p>Many things a program needs come from outside it: input, a log, the time, a random choice, an error to report. If code calls these directly, it is tied to one way of doing them. Lunula lets code <em>ask</em> instead. <code>defop</code> declares an operation, and calling it pauses the program and passes the question to the nearest <code>handle</code> around the call. The same code can then be run with different handlers: a real one, a test one, or one that tries every answer.</p>
+<p>The handler gets more than the question. It also gets <code>k</code>, <em>the rest of the program</em> from the point where it asked, as a function. Calling <code>(k answer)</code> resumes the program with that answer. This paused rest of a program is called a <em>continuation</em>.</p></div>
+<p>The simplest clause has no <code>k</code>. Its value is the answer, and the program carries on:</p>
+<lun>(defop ask [question])
+(defn greet [] (str "Hello, " (ask "name?") "!"))
+[(handle (greet) (ask [q] "Ada"))
+ (handle (greet) (ask [q] "Grace"))]</lun>
+<p>A clause that names <code>k</code> decides for itself whether to continue, and its value becomes the value of the whole <code>handle</code>. There are three cases, and they cover a great deal of programming:</p>
+<ul>
+<li><strong>Never call <code>k</code></strong>: the program stops there. This is an exception.</li>
+<li><strong>Call <code>k</code> once</strong>: the program continues. This is a coroutine, a generator or a log.</li>
+<li><strong>Call <code>k</code> more than once</strong>: the rest of the program runs once for each answer. This is a search.</li>
+</ul>
+<lun>(defop log [msg])
+[(handle (do (log "x") (println "after the log") 1) (log [m] k :stopped-early))
+ (handle (+ 1 (ask :x)) (ask [q] k (k 10)))
+ (handle (+ 1 (ask :x)) (ask [q] k [(k 10) (k 20)]))]</lun>
+<p>Note that "after the log" was never printed: the first handler did not call <code>k</code>. Here is a generator. The producer just yields values; the handler decides what to do with each one, then resumes the producer:</p>
+<lun>(defop yield [x])
+(defn count-to [n]
+  (loop [i 1] (when (&lt;= i n) (yield i) (recur (+ i 1)))))
+(let [squares []]
+  (handle (count-to 5)
+    (yield [x] (set! squares (conj squares (* x x)))))
+  squares)</lun>
+<div class="idea"><strong>Handlers share variables</strong>
+<p>The <code>handle</code> body and its clauses are not functions. They are part of the code around them, so <code>set!</code> in a clause changes the enclosing variable, as with <code>squares</code> above. The one rule from chapter 4 still holds: a <code>fn</code> copies what it names. <code>handle</code> and <code>try</code> are not <code>fn</code>s.</p></div>
+<h3>Errors are an effect that never resumes</h3>
+<p><code>raise</code> asks with no way back, and <code>try</code> is a handler for it. Any value can be raised, and <code>catch</code> takes a pattern, like <code>match</code>. Built-in errors are maps with an <code>:error</code> kind and a <code>:message</code>. <code>finally</code> runs however the body ends:</p>
+<lun>[(try (raise {:error :mine :why 42}) (catch {:error :mine :why w} w))
+ (try (+ 1 :a) (catch e (e :error)))
+ (try (nth [1 2] 5) (catch e (e :message)))
+ (try (raise :oops) (catch e [:caught e]) (finally (println "cleanup")))]</lun>
+<p>An operation with no handler around it is an error. The message says which operation was asked:</p>
+<lun error>(greet)</lun>
+<p>Arithmetic on values that are not numbers asks <code>arith</code> before it raises, so a handler can give <code>+</code> a meaning for its own data:</p>
+<lun>(handle (+ [1 2] [10 20])
+  (arith [op [a b]] (map (fn [i] (+ (a i) (b i))) (range (count a)))))</lun>
+<h3 class="try">Try it</h3>
+<p>Change the <code>flip</code> handler below so that it returns both outcomes, <code>[:heads :tails]</code>, by calling <code>k</code> twice. Then put two <code>(flip)</code>s in a vector and see how many results you get.</p>
+<lun>(defop flip [])
+(handle (if (flip) :heads :tails)
+  (flip [] k (k true)))</lun>
+</section>
+
+<section id="paused" tabindex="-1">
+<h2>10. Paused programs are values</h2>
+<p class="lead">Two continuations are equal when everything they will still use is equal. So a handler can use them as keys in a table.</p>
+<div class="idea"><strong>The idea</strong>
+<p>The <code>k</code> a handler receives is a value like any other. You can keep it and call it later, as many times as you like:</p></div>
+<lun>(def saved nil)
+(handle (+ 1 (ask :x)) (ask [q] k (do (set! saved k) :paused)))</lun>
+<lun>[(saved 1) (saved 100)]</lun>
+<p>Because values never change, a continuation is determined by where it is in the code and the values its remaining code will use. Lunula compares continuations by exactly that. Two searches that reach the same point with the same state are paused at <em>equal</em> continuations, even if they got there by different routes.</p>
+<p>That gives dynamic programming for free. The walk below takes random steps right or up across a grid and fails if it overshoots. The handler counts the paths by trying both directions at each step, and it keeps a table keyed by <code>k</code>, so it never explores the same future twice:</p>
+<lun>(defop fail [])
+(defn walk [n]
+  (let [x 0 y 0]
+    (while (or (&lt; x n) (&lt; y n))
+      (if (flip) (set! x (+ x 1)) (set! y (+ y 1)))
+      (if (or (&gt; x n) (&gt; y n)) (fail) nil))
+    1))
+(defn paths [n]
+  (let [seen {}]
+    (handle (walk n)
+      (fail [] k 0)
+      (flip [] k (if (contains? seen k) (seen k)
+                   (let [v (+ (k true) (k false))]
+                     (set! (seen k) v) v))))))
+(map paths [1 2 3 10 16])</lun>
+<p>Without the table, <code>(paths 16)</code> would run the walk once per path, six hundred million times. With it, each point of the grid is explored once. The walk itself contains no recurrence and no table: the handler added them from outside.</p>
+<p>The same handler idea plays games. The player just plays. The handler tries every move and remembers positions it has already solved:</p>
+<lun>(defop choose [turn n])
+(defn moves [heaps] (for [i (range (count heaps)) n (range (heaps i))] (assoc heaps i n)))
+(defn nim [heaps]
+  (let [turn 1 ms (moves heaps)]
+    (while (&gt; (count ms) 0)
+      (set! ms (moves (ms (choose turn (count ms)))))
+      (set! turn (- turn)))
+    (- turn)))
+(defn solve [game]
+  (let [seen {} asked 0]
+    [(handle (game)
+       (choose [turn n] k
+         (or (seen k)
+             (set! (seen k)
+               (do (set! asked (+ asked 1))
+                   (* turn (reduce (fn [b i] (max b (* turn (k i)))) -1 (range n))))))))
+     asked]))
+[(solve (fn [] (nim [1 2 2]))) (solve (fn [] (nim [3 4 5])))]</lun>
+<p class="note">Each result is [winner, positions solved]. A winner of 1 means the first player wins.</p>
+<h3 class="try">Try it</h3>
+<p>Remove the table from <code>paths</code> (always compute <code>(+ (k true) (k false))</code>) and time <code>(paths 10)</code> against the version above. Do not try 16!</p>
+<lun>(paths 10)</lun>
+</section>
+
+<section id="refs" tabindex="-1">
+<h2>11. Shared state: refs and the world</h2>
+<p class="lead">When state really must outlive a call, put it in a ref. Every ref lives in one immutable value, the world, so the whole state can be saved, restored and forked.</p>
+<div class="idea"><strong>The idea</strong>
+<p>Chapter 4's rule means a function cannot keep a counter in a captured variable. Some programs do need state that lasts: a cache, a count of visits, an account balance. Lunula provides this with <em>refs</em>. <code>(ref v)</code> makes a ref holding <code>v</code>. <code>@r</code> (short for <code>(deref r)</code>) reads it. <code>(reset! r v)</code> stores a new value, and <code>(swap! r f args…)</code> stores <code>(f current args…)</code>.</p>
+<p>What is unusual is where the values are kept. A ref is only a name, like a key. The values of all refs live together in one map, called <em>the world</em>, and the world is itself an immutable value. Changing a ref makes a new world. This is cheap, because the map is persistent and is updated in place when nobody else holds it. Because the world is a value, three things that are hard elsewhere become easy:</p>
+<ul><li><strong>Snapshot</strong>: <code>(world)</code> gives the current world. Keeping it costs nothing.</li>
+<li><strong>Roll back</strong>: <code>(restore! w)</code> puts a saved world back, undoing every ref change since.</li>
+<li><strong>Fork</strong>: <code>(in-world w f)</code> runs <code>f</code> against its own copy of a world and returns <code>[result new-world]</code>. A search that tries two answers gets two separate worlds.</li></ul></div>
+<p>Here is the counter from chapter 4 again. This time it counts, because the count lives in a ref, outside any one call:</p>
+<lun>(defn make-counter [] (let [n (ref 0)] (fn [] (swap! n inc))))
+(def c (make-counter))
+[(c) (c) (c)]</lun>
+<p>A bank account. Note how <code>withdraw</code> checks before it changes anything, so a failed withdrawal leaves the balance as it was:</p>
+<lun>(def account (ref {:balance 100}))
+(defn withdraw [amount]
+  (if (&gt; amount (@account :balance))
+    (raise {:error :funds :message "Insufficient funds"})
+    (swap! account update :balance - amount)))
+[(withdraw 30) (try (withdraw 500) (catch e (e :message))) @account]</lun>
+<h3>Snapshot and roll back</h3>
+<lun>(def before (world))
+(withdraw 50)
+(def after @account)
+(restore! before)
+[after @account]</lun>
+<p><code>restore!</code> undid the withdrawal: the balance is back to 70. In another language you would need a transaction system for this. Here it is one value saved and put back.</p>
+<h3>Run code in its own world</h3>
+<p><code>in-world</code> runs a function against a world of your choosing and hands back both the result and the world it ended with. The program's own world is not touched:</p>
+<lun>(let [[result w] (in-world (world) (fn [] (withdraw 70) (@account :balance)))]
+  [result (@account :balance) (first (in-world w (fn [] (@account :balance))))])</lun>
+<h3>Searches fork the world</h3>
+<p>When a handler calls <code>k</code> twice, as in chapter 9, the world inside <code>in-world</code> is part of the paused program, so each branch gets its own. Below, one branch withdraws 10 and the other 60, and each sees only its own withdrawal:</p>
+<lun>(handle (first (in-world (world)
+                 (fn [] (if (flip) (withdraw 10) (withdraw 60)) (@account :balance))))
+  (flip [] k [(k true) (k false)]))</lun>
+<p>Without <code>in-world</code>, both branches change the program's one world, one after the other. The second branch sees the first branch's withdrawal: 70 − 10 − 60 = 0:</p>
+<lun>[(handle (do (if (flip) (withdraw 10) (withdraw 60)) (@account :balance))
+   (flip [] k [(k true) (k false)]))
+ (do (restore! before) @account)]</lun>
+<p><code>(empty-world)</code> gives a world with no refs in it. A ref belongs to the world it was made in. Using it in a different world is an error, not a silent wrong answer:</p>
+<lun>(first (in-world (empty-world) (fn [] (let [r (ref [])] (swap! r conj 1) (swap! r conj 2) @r))))</lun>
+<lun error>(first (in-world (empty-world) (fn [] @account)))</lun>
+<p class="note">Refs are numbered in order within their world, so the same program run in equal worlds makes equal refs. A ref's value lasts as long as its world does. To free a group of refs, make them inside an <code>in-world</code> and let that world go.</p>
+<h3 class="try">Try it</h3>
+<p>Make a ref holding an empty vector, and a function <code>(note! x)</code> that adds <code>x</code> to it. Call it three times, then use <code>(world)</code> and <code>restore!</code> to undo the last call.</p>
+<lun>(def notes (ref []))
+@notes</lun>
+</section>
+
+<section id="alone" tabindex="-1">
+<h2>12. Code run alone: <code>memoize</code> and <code>lazy</code></h2>
+<p class="lead"><code>(alone f)</code> runs <code>f</code> with nothing from outside in reach. Its result depends only on its input, so it is safe to cache.</p>
+<div class="idea"><strong>The idea</strong>
+<p>Caching a function's results is only correct if the function always gives the same answer for the same arguments, and does nothing else that matters. A cached call is skipped, and anything it would have done is skipped with it. <code>(alone f)</code> makes that guarantee hold. While <code>f</code> runs, no handler from outside can be reached: printing, the clock and any operation <code>f</code> does not handle itself all raise. <code>f</code> also gets a fresh, empty world, so it can use refs of its own, but it cannot see or change the program's refs. Variables are already safe, by the rule of chapter 4.</p></div>
+<lun>[(alone (fn [] (+ 1 2)))
+ (alone (fn [] (let [r (ref 0)] (swap! r inc) (swap! r inc))))
+ (try (alone (fn [] (println "hi"))) (catch e (e :message)))
+ (try (alone (fn [] @account)) (catch e (e :error)))]</lun>
+<p>That is what makes <code>memoize</code> and <code>lazy</code> safe. They run their code alone, so a cached answer is always the right answer:</p>
+<lun>(def fib (memoize (fn [n] (if (&lt; n 2) n (+ (fib (- n 1)) (fib (- n 2)))))))
+(fib 80)</lun>
+<p>A function that prints cannot be memoized, because a cached call would not print. Lunula refuses rather than quietly losing output:</p>
+<lun error>(def noisy-square (memoize (fn [x] (println "computing" x) (* x x))))
+(noisy-square 4)</lun>
+<p><code>lazy</code> delays an expression until something forces it, then remembers the value. Lazy values make infinite sequences possible: here, all the Fibonacci numbers and all the primes, of which we take ten each:</p>
+<lun>(defn fibs [a b] [a (lazy (fibs b (+ a b)))])
+(defn sieve [s]
+  [(nth s 0) (lazy (sieve (let [p (nth s 0)] (lfilter (fn [x] (&gt; (mod x p) 0)) (lrest s)))))])
+[(ltake 10 (fibs 0 1)) (ltake 10 (sieve (iterate inc 2)))]</lun>
+<h3 class="try">Try it</h3>
+<p>Memoize a function that counts the ways to climb <code>n</code> stairs taking 1 or 2 steps at a time, and compute it for 70.</p>
+<lun>(def ways (memoize (fn [n] (if (&lt; n 2) 1 (+ (ways (- n 1)) (ways (- n 2)))))))
+(ways 10)</lun>
+</section>
+
+<section id="tracing" tabindex="-1">
+<h2>13. Tracing: running code on unknowns</h2>
+<p class="lead">An unknown stands for a value you do not have yet. Running a function on unknowns records what it would compute.</p>
+<div class="idea"><strong>The idea</strong>
+<p>Arithmetic on an unknown cannot produce a number, so it asks <code>arith</code> (chapter 9), and a handler records an expression instead. Run a whole function this way and you get its computation written out as code, with the loops whose bounds are known unrolled. That code can be differentiated, simplified, or compiled.</p></div>
+<lun>(trace (fn [x] (loop [i 0 a 1] (if (&lt; i 3) (recur (+ i 1) (* a x)) a)))
+       (unknown 'x))</lun>
+<p><code>grad</code> differentiates a function by running it on dual numbers, which carry a value and a derivative together. It handles <code>arith</code>, so ordinary <code>+</code> and <code>*</code> carry derivatives along with no change to the function. <code>staged</code> traces a function into new code specialised for it: the branches stay, the bookkeeping goes.</p>
+<lun>(defn huber [x] (if (&lt; (abs x) 1) (* 0.5 x x) (- (abs x) 0.5)))
+[((grad huber) 0.5) ((grad huber) 3) ((grad (grad (fn [x] (* x x x)))) 2)
+ (staged (grad huber) 1)]</lun>
+<p><code>stage</code> evaluates that code, giving a function that computes the derivative with no tracing machinery left:</p>
+<lun>(def dhuber (stage (grad huber) 1))
+(map dhuber [-3 -0.5 0 0.5 3])</lun>
+<h3 class="try">Try it</h3>
+<p>Find the derivative of <code>(fn [x] (* x x x))</code> at 3. It should be 27.</p>
+<lun>((grad (fn [x] x)) 3)</lun>
+</section>
+
+<section id="identity" tabindex="-1">
+<h2>14. Identity comes from content</h2>
+<p class="lead">Two things are the same when they contain the same things, not when they live at the same address.</p>
+<div class="idea"><strong>The idea</strong>
+<p>Because values never change, there is no reason to care where a value is stored. Lunula compares everything by content, functions included. A function's content is its code plus the values it captured, so two functions written separately with the same code and equal captured values are equal, even with different parameter names. <code>digest</code> gives the SHA-256 hash of a value's canonical form. It is the same on every machine and every run, so it can name a value: in a cache, on disk or across a network.</p></div>
+<lun>[(= (fn [x] (+ x 1)) (fn [y] (+ y 1)))
+ (= (adder 1) (adder 1))
+ (= (adder 1) (adder 2))
+ (digest [1 2 3])]</lun>
+<p>Globals enter a function's digest by name, not by value, so redefining a helper does not change the digest of the functions that call it. Paused programs compare by content but have no digest, because they hold the state of a running program. Compiled C code is attached to functions by digest: that is how a compiled program finds its native code when it starts, and how a cache of built libraries stays valid.</p>
+</section>
+
+<section id="native" tabindex="-1">
+<h2>15. C is one declaration away, and hot code compiles to C</h2>
+<p class="note">These cells need a C compiler, so they cannot run in a browser. The outputs shown were produced by the <code>lunula</code> binary.</p>
+<div class="idea"><strong>The idea</strong>
+<p>A small language should not have to rewrite the world's libraries. <code>defc</code> takes C prototypes as text, parses them with a PEG (chapter 8), writes the glue code, compiles it with the system compiler and loads the result. Numbers, booleans, strings, numeric arrays and output pointers are converted; anything else is refused with a clear error. Functions declared <code>:pure</code> may be called from code run alone.</p></div>
+<lun native>(defc "-lm" :pure "double hypot(double x, double y);")
+(defc "int scale(const double* xs, int n, double k, double* out);"
+      "int scale(const double* xs, int n, double k, double* out) {
+         for (int i = 0; i &lt; n; i++) out[i] = k * xs[i];
+         return n; }")
+(println (hypot 3 4))
+(println (scale [1.0 2.0 3.0] 3 2.0 [0.0 0.0 0.0]))</lun>
+<p><code>native</code> compiles the functions in a form to C and loads them. Combined with <code>staged</code>, it is a just-in-time compiler for one specialisation. The compiled function is equal to the interpreted one, because they have the same content:</p>
+<lun native>(defn huber [x] (if (&lt; (abs x) 1) (* 0.5 x x) (- (abs x) 0.5)))
+(def fast (native (staged (grad huber) 1)))
+(println (map fast [-3 -0.5 0 0.5 3]) (= fast (stage (grad huber) 1)))</lun>
+<p><code>lunula -c program.lun out</code> builds a standalone executable. Each function becomes a C function with integers and doubles in unboxed locals. Anything the compiled code does not handle hands over to the interpreter at that exact instruction, so a program behaves the same either way. Whole-process times on one laptop:</p>
+<div class="tbl"><table>
+<thead><tr><th>Benchmark</th><th class="n">Interpreter</th><th class="n">Compiled</th></tr></thead>
+<tbody>
+<tr><td>fib 32, naive recursion</td><td class="n">57 ms</td><td class="n">38 ms</td></tr>
+<tr><td>sieve of primes</td><td class="n">143 ms</td><td class="n">74 ms</td></tr>
+<tr><td>binary trees</td><td class="n">250 ms</td><td class="n">142 ms</td></tr>
+<tr><td>static dispatch loop</td><td class="n">511 ms</td><td class="n">107 ms</td></tr>
+<tr><td>derivative of huber, per call</td><td class="n">59 ns staged</td><td class="n">44 ns native</td></tr>
+</tbody></table></div>
+<p class="note">For scale: the same fib 32 written in C with clang -O2 takes 6 ms.</p>
+</section>
+
+<section id="forms" tabindex="-1">
+<h2>16. Reference: the fifteen special forms</h2>
+<p class="lead">A special form is one the compiler handles itself, because it cannot be written as a function: it controls whether and when its parts run, or it creates names. Lunula has exactly fifteen. Everything else is a function or a macro written in Lunula.</p>
+<dl class="ref">
+<dt>(quote x) &nbsp;·&nbsp; 'x</dt>
+<dd><p>Gives <code>x</code> itself, unevaluated: a symbol stays a symbol and a list stays a list.</p>
+<p><code>'(+ 1 2)</code> ⇒ <code>(+ 1 2)</code>. <code>(quote moon)</code> ⇒ <code>moon</code>.</p>
+<p class="gotcha">Vectors and maps of plain data need no quote, but quote them if they contain symbols you do not want looked up.</p></dd>
+
+<dt>(quasiquote x) &nbsp;·&nbsp; `x, ~e, ~@e</dt>
+<dd><p>A template: like <code>quote</code>, but <code>~e</code> (unquote) inserts the value of <code>e</code> and <code>~@e</code> (unquote-splicing) inserts each item of <code>e</code>. A symbol ending in <code>#</code> becomes a fresh name, the same one throughout the template.</p>
+<p><code>`(1 ~@[2 3] ~(+ 2 2))</code> ⇒ <code>(1 2 3 4)</code>.</p>
+<p class="gotcha">Used mostly in macros (chapter 6). A local name made by a macro without <code>#</code> can capture the caller's name.</p></dd>
+
+<dt>(if test then else?)</dt>
+<dd><p>Runs <code>then</code> if <code>test</code> is true, otherwise <code>else</code>, or gives <code>nil</code> when there is no <code>else</code>. Only <code>nil</code> and <code>false</code> are false.</p>
+<p><code>(if (&gt; 2 1) :yes :no)</code> ⇒ <code>:yes</code>. <code>(if 0 :yes :no)</code> ⇒ <code>:yes</code>.</p>
+<p class="gotcha"><code>when</code>, <code>cond</code>, <code>and</code> and <code>or</code> are macros built on <code>if</code>.</p></dd>
+
+<dt>(do e1 e2 … en)</dt>
+<dd><p>Runs each expression in order and gives the value of the last one. <code>(do)</code> is <code>nil</code>.</p>
+<p><code>(do (println "a") 3)</code> prints <code>a</code> and gives 3.</p>
+<p class="gotcha">The bodies of <code>let</code>, <code>fn</code>, <code>loop</code>, <code>when</code> and <code>catch</code> already behave like <code>do</code>.</p></dd>
+
+<dt>(let [name value …] body…)</dt>
+<dd><p>Makes local variables, each visible to the pairs after it and to the body. A name can be a vector or map pattern (chapter 2). Local variables can be changed with <code>set!</code>.</p>
+<p><code>(let [a 1 b (+ a 1)] [a b])</code> ⇒ <code>[1 2]</code>.</p>
+<p class="gotcha">A map pattern is written <code>{:key name}</code>, with the key first.</p></dd>
+
+<dt>(fn name? [params…] body…)</dt>
+<dd><p>Makes a function. <code>&amp; rest</code> collects extra arguments into a vector. A parameter written <code>&amp;p</code> is in-out: the caller must pass a variable as <code>&amp;v</code>, and the function's assignments to <code>p</code> are copied back to it. An optional name lets the function call itself.</p>
+<p><code>((fn [a &amp; more] more) 1 2 3)</code> ⇒ <code>[2 3]</code>.</p>
+<p class="gotcha">A function copies the outer variables it names when it is made. Assigning one changes only the current call's copy, and an outer variable never changes. Use a ref (chapter 11) for state that lasts. <code>defn</code> is a macro for <code>(def name (fn …))</code>.</p></dd>
+
+<dt>(loop [name value …] body…) &nbsp;·&nbsp; (recur v…)</dt>
+<dd><p><code>loop</code> binds variables like <code>let</code>. <code>recur</code> in tail position jumps back to the nearest <code>loop</code> with new values, using no stack.</p>
+<p><code>(loop [i 0 s 0] (if (&lt; i 4) (recur (+ i 1) (+ s i)) s))</code> ⇒ 6.</p>
+<p class="gotcha"><code>recur</code> must be the last thing its loop does, and it targets only <code>loop</code>, not a function body. A plain recursive call is fine instead.</p></dd>
+
+<dt>(def name value)</dt>
+<dd><p>Defines or redefines a global. Gives <code>nil</code>.</p>
+<p><code>(def earth-radius 6371)</code>.</p>
+<p class="gotcha">Only at top level, and not in a handler clause that resumes <code>k</code>. Inside functions, use <code>let</code>. A global can be assigned with <code>set!</code> by top-level code only.</p></dd>
+
+<dt>(defmacro name [params…] body…)</dt>
+<dd><p>Defines a macro: a function from code to code, run when a call to it is compiled. Parameters can be patterns.</p>
+<p><code>(defmacro unless [t &amp; body] `(if ~t nil (do ~@body)))</code>.</p>
+<p class="gotcha">A macro must be defined before code that uses it is compiled, so define it in an earlier top-level form.</p></dd>
+
+<dt>(defop name [params…])</dt>
+<dd><p>Declares an operation: calling <code>(name args…)</code> pauses the program and asks the nearest handler for <code>name</code>. With no handler, it is an error.</p>
+<p><code>(defop ask [question])</code>.</p>
+<p class="gotcha">The number of arguments is checked at every call. Some operations (<code>write</code>, <code>now</code>, <code>read-file</code>) are answered by the host program when no handler is in reach.</p></dd>
+
+<dt>(set! place value)</dt>
+<dd><p>Makes a variable hold a new value. A place can be a local name, a path into it such as <code>((m :a) 0)</code>, or a global from top-level code. Gives the new value.</p>
+<p><code>(let [v [1 2]] (set! (v 0) 9) v)</code> ⇒ <code>[9 2]</code>.</p>
+<p class="gotcha">It never changes a value others hold, and never creates a name. Updates are in place when the value is not shared.</p></dd>
+
+<dt>&amp;v &nbsp;(in-out argument)</dt>
+<dd><p>Marks a variable passed to a parameter declared <code>&amp;p</code>. After the call, the variable holds whatever the function assigned to <code>p</code>.</p>
+<p><code>(let [s [1]] (push! &amp;s 2) s)</code> ⇒ <code>[1 2]</code>.</p>
+<p class="gotcha">Both ends must say <code>&amp;</code>, or it is an error. A function itself is never passed this way: functions never change.</p></dd>
+
+<dt>(handle body (op [params…] k? clause-body) …)</dt>
+<dd><p>Runs <code>body</code>. When it calls one of the listed operations, the matching clause runs with the arguments. If the clause names <code>k</code>, <code>k</code> is the rest of <code>body</code> as a function, and the clause's value is the value of the whole <code>handle</code>. Without <code>k</code>, the clause's value is the answer and the body carries on.</p>
+<p><code>(handle (+ 1 (ask :x)) (ask [q] k [(k 10) (k 20)]))</code> ⇒ <code>[11 21]</code>.</p>
+<p class="gotcha">The body and the clauses share the enclosing variables, because they are not functions. A body whose clause resumes <code>k</code> cannot assign outer variables, since the body may run more than once.</p></dd>
+
+<dt>(try body… (catch pattern handler…)… (finally cleanup…)?)</dt>
+<dd><p>Runs the body. If it raises a value that matches a <code>catch</code> pattern, that catch runs instead and gives the result. <code>finally</code> runs however the body ends.</p>
+<p><code>(try (raise :oops) (catch e [:caught e]))</code> ⇒ <code>[:caught :oops]</code>.</p>
+<p class="gotcha">A value no pattern matches keeps going up to the next <code>try</code>. Errors found while compiling a form, such as an undefined name, happen before its <code>try</code> starts.</p></dd>
+</dl>
+<h3>Not special, but known to the compiler</h3>
+<p><code>apply</code>, <code>update</code> and <code>alone</code> are ordinary functions that you can pass around. The compiler recognises direct calls to them and compiles them specially, for speed. They behave the same either way.</p>
+</section>
+
+<section id="syntax" tabindex="-1">
+<h2>17. Reference: reader syntax and running Lunula</h2>
+<div class="tbl"><table>
+<thead><tr><th>You write</th><th>It reads as</th></tr></thead>
+<tbody>
+<tr><td><code>; text</code></td><td>A comment, to the end of the line</td></tr>
+<tr><td><code>'x</code></td><td><code>(quote x)</code></td></tr>
+<tr><td><code>`x</code> <code>~x</code> <code>~@x</code></td><td><code>(quasiquote x)</code>, <code>(unquote x)</code>, <code>(unquote-splicing x)</code></td></tr>
+<tr><td><code>@r</code></td><td><code>(deref r)</code></td></tr>
+<tr><td><code>&amp;v</code></td><td>An in-out argument or parameter</td></tr>
+<tr><td><code>#(+ % 1)</code></td><td>A short function: <code>%</code> or <code>%1</code> is the first argument, <code>%2</code> the second, <code>%&amp;</code> the rest</td></tr>
+<tr><td><code>#{:a :b}</code></td><td>A set: a map from each member to <code>true</code></td></tr>
+<tr><td><code>#name value</code></td><td>A tagged value</td></tr>
+<tr><td><code>#"raw \n text"</code></td><td>A raw string: backslashes are kept as written</td></tr>
+<tr><td><code>##NaN</code> <code>##Inf</code></td><td>Special floating-point values (write minus infinity as <code>(- ##Inf)</code>)</td></tr>
+<tr><td><code>,</code></td><td>Whitespace, for readability</td></tr>
+</tbody></table></div>
+<h3>Running it</h3>
+<div class="tbl"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>lunula</code></td><td>Interactive prompt</td></tr>
+<tr><td><code>lunula file.lun</code></td><td>Run a program</td></tr>
+<tr><td><code>lunula -c file.lun</code></td><td>Print the C for a program's functions</td></tr>
+<tr><td><code>lunula -c file.lun out</code></td><td>Build a standalone executable</td></tr>
+<tr><td><code>make install</code></td><td>Install the binary, its C sources and the Neovim syntax files under <code>~/.local</code> (or <code>PREFIX</code>)</td></tr>
+<tr><td><code>LN_CC</code>, <code>LN_CFLAGS</code></td><td>Compiler and flags for <code>native</code>, <code>defc</code> and <code>-c</code></td></tr>
+<tr><td><code>LN_CACHE</code></td><td>Where built libraries are kept, keyed by the SHA-256 of their source (default <code>~/.cache/lunula</code>)</td></tr>
+</tbody></table></div>
+<p>The interpreter is one C file of about 1,700 lines plus a small header for embedding.</p>
+</section>
+</main>
+<footer><div class="wrap">Lunula tour. This page runs the interpreter in a Web Worker; a cell that runs longer than eight seconds is stopped and the session restarted.</div></footer>
+
+<script type="text/plain" id="engine">/*ENGINE*/</script>
+<script>
+{
+const status = document.getElementById('status');
+const cells = [...document.querySelectorAll('.cell')];
+const engineSrc = document.getElementById('engine').textContent;
+const workerSrc = engineSrc + `
+;let ev=null;const out=[];
+const ready=Lunula({print:s=>out.push(s),printErr:s=>out.push(s)}).then(m=>{ev=m.cwrap('lunula_eval','string',['string'])});
+onmessage=async e=>{await ready;out.length=0;let r,trap=false;try{r=ev(e.data.src)}catch(x){r='!'+String(x);trap=true}postMessage({id:e.data.id,out:out.slice(),r,trap})};`;
+const url = URL.createObjectURL(new Blob([workerSrc], {type: 'text/javascript'}));
+let worker = null, seq = 0, pending = null, history = [];
+const queue = [];
+const LIMIT = 8000;
+
+function esc(s) { return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]); }
+function show(o, res) {
+  const lines = res.out.map(s => `<span class="p">${esc(s)}</span>\n`).join('');
+  const r = res.r;
+  const last = r.startsWith('!') ? `<span class="e">${esc(r.slice(1))}</span>` : `<span class="v">${esc(r)}</span>`;
+  o.innerHTML = lines + last;
+}
+function start() {
+  worker = new Worker(url);
+  worker.onmessage = e => {
+    const job = pending; pending = null;
+    if (!job || job.id !== e.data.id) return;
+    clearTimeout(job.timer);
+    if (!e.data.r.startsWith('!') && !job.replay) history.push(job.src);
+    if (job.done) job.done(e.data);
+    if (e.data.trap) { worker.terminate(); const rest = queue.splice(0); start(); queue.push(...rest); }
+    pump();
+  };
+  worker.onerror = () => { status.textContent = 'The interpreter could not start in this browser.'; };
+  queue.unshift(...history.map(src => ({src, replay: true})));
+}
+function pump() {
+  if (pending || !queue.length) return;
+  const job = pending = queue.shift();
+  job.id = ++seq;
+  job.timer = setTimeout(() => {
+    worker.terminate(); pending = null;
+    if (job.done) job.done({out: [], r: '!stopped after ' + LIMIT / 1000 + ' s; the session was restarted with the cells that ran before it'});
+    const rest = queue.splice(0);
+    start(); queue.push(...rest); pump();
+  }, job.replay ? 60000 : LIMIT);
+  worker.postMessage({id: job.id, src: job.src});
+}
+function run(cell) {
+  if (cell.classList.contains('native')) return;
+  const o = cell.querySelector('output');
+  o.classList.add('busy');
+  queue.push({src: cell.querySelector('textarea').value, done: res => { o.classList.remove('busy'); show(o, res); }});
+  pump();
+}
+for (const cell of cells) {
+  const ta = cell.querySelector('textarea');
+  const b = cell.querySelector('button.run');
+  if (b) b.addEventListener('click', () => run(cell));
+  ta.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); run(cell); }
+  });
+}
+start();
+let first = true;
+queue.push({src: '1', done: () => { if (first) { first = false; status.textContent = 'The interpreter is the real one, compiled to WebAssembly and running in this page. Cells share one session; run them top to bottom after a change.'; } }});
+for (const cell of cells) run(cell);
+
+const links = [...document.querySelectorAll('.toc a')];
+const sync = () => { const cur = document.querySelector('.toc a.target-current') || (CSS.supports('selector(:target-current)') ? document.querySelector('.toc a:target-current') : null); for (const a of links) a.setAttribute('aria-current', a === cur ? 'true' : 'false'); };
+if (CSS.supports('scroll-target-group: auto')) {
+  sync(); document.addEventListener('scrollend', sync);
+} else {
+  const spy = new IntersectionObserver(entries => {
+    for (const en of entries) if (en.isIntersecting) {
+      for (const a of links) { const on = a.getAttribute('href') === '#' + en.target.id; a.classList.toggle('target-current', on); a.setAttribute('aria-current', on); if (on) a.parentElement.scrollTo({left: a.offsetLeft - 24, behavior: 'smooth'}); }
+    }
+  }, {rootMargin: '-45% 0px -50% 0px', threshold: 0});
+  for (const s of document.querySelectorAll('main section')) spy.observe(s);
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+(def data (map parse-int (filter (fn [s] (not= s "")) (split (first (split (read-file "/home/alemi/projects/clove/benchmarks/aoc/input/06.txt") "\n")) "\t"))))
+(defn max-index [b] (loop [i 0 bi 0 bv -1] (if (< i (count b)) (if (> (nth b i) bv) (recur (+ i 1) i (nth b i)) (recur (+ i 1) bi bv)) [bi bv])))
+(defn redistribute [banks] (let [[index blocks] (max-index banks) n (count banks)] (loop [b (assoc banks index 0) i (mod (inc index) n) k blocks] (if (zero? k) b (recur (assoc b i (inc (get b i))) (mod (inc i) n) (dec k))))))
+(defn first-repeat [banks] (loop [b banks seen {} c 0] (let [nb (redistribute b)] (if (contains? seen nb) [(inc c) (- c (get seen nb))] (recur nb (assoc seen nb c) (inc c))))))
+(println (first-repeat data))

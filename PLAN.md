@@ -1,0 +1,493 @@
+# Lunula: performance plan (draft 1; Revisions 4 and 3 below are current, 2026-12-02)
+
+Clojure's data on Scheme's kernel, with every mutable thing removed. Four rules:
+
+1. Everything you can hold is an immutable value; values cannot form cycles; RC replaces GC.
+2. If nobody else holds a value, an update happens in place. Promised by the spec.
+3. State, errors, generators, async, generics and I/O are one feature: a call whose
+   meaning comes from the surrounding code. The host is the outermost layer.
+4. Compile time is pure code run early. Macros are functions; functions are copied per argument type.
+
+Most of the speed here is decided in the spec. Sections are ordered by dependency:
+each one constrains those after it. Evidence labels: **[M]** measured here,
+**[D]** design argument, **[?]** open, needs an experiment.
+
+## Status (2026-12-02)
+
+**V0 works**: `lunula.c` (about 600 dense lines, 75 KB stripped), `make test`. Reader, macros, last-use
+compiler, register VM, refcounting, flat canonical collections. No handlers yet.
+
+Decided: `+` closed on built-ins, open on a miss; hash-order maps; no lazy seqs; integer
+overflow performs an operation that raises by default; C built with zig cc. Also ruled: code
+lists are vectors with a flag, so there is one sequence type; functions cannot be map keys
+(address hashes would make order irreproducible).
+
+Experiments (`experiments/`):
+
+| | Result | Verdict |
+|---|---|---|
+| E1 adaptive maps | unique updates 1.0-1.4x the plain flat table (8.9 vs 6.3 ns at 1K, 39.8 vs 28.5 at 1M); alias-each 147-771 ns from 1K to 1M; alias-once chain 1.0x to 1.35x of unaliased | pass, with **credits** replacing one-way thaw (below) |
+| E2 words | self-tag vs NaN-box, through memory: int 1.28 vs 2.96 ns, float 6.93 vs 4.66 ns. Freelist-boxed floats were 5.36, faster than self-tagged here; self-tagging is chosen for ints and for allocation-free float vectors | self-tagged, int61 |
+| E3 yield by writing out | generator 9.5 ns/item at every depth 4-22; check costs +11% over opaque calls, 2.0x over calls the C compiler can optimise (E3b) | **check gate missed** (<=10%). Overridden, conditional on the ruling in section 3 that arithmetic never yields, so fib-like code carries no checks; V3 must show it |
+| E4 RC cost | fib +4%, int-vector sum about +13% in a stripped-down VM; a bare heap field read with inc/dec and no dispatch is 0.31 -> 0.73 ns (2.3x), which native code must elide | pass (<=25%) |
+
+E1 credits: a unique update earns 1 credit; a shared update may copy flat by spending n, else
+it thaws the object to a trie; n unique updates on a trie turn it back to flat. Every O(n)
+step is prepaid, so both directions are amortised. This fixes the alias-once loss in section 5.
+E3: only frames created since the last resume are written out, so deep generators cost about 1.5 frames
+per item, not one per level; the section 4 worry is resolved.
+
+V0 gates, whole process: startup 0.6 ms (<=2, met). fib(32) 52 ms (<=120, stretch 70, met). 1M map
+updates 43 ms (<=50, met; one native call to `mod` and one closure call per step). **Alias held
+each step: failed in V0, fixed in Revision 2**, 1.55 s for 20K steps (about 77 us each) since V0 has no tries; that is V1's E1 port.
+Sieve 2M: 129 ms (LuaJIT -joff 53, Lua 5.1 111, Janet 123, bb 1628, clove 4016).
+
+Known V0 gaps: an error leaks whatever the live frames held (needs liveness maps, V1); REPL forms
+are never freed; inserting in hash order into a growing map can cluster (trie fallback, V1);
+1-arg `-` of 0.0 gives 0.0; loop inits cannot see earlier loop names; `gensym` is a counter, not
+yet a compile-time handler; closures do not move captures out (section 1 says they should); `update` is a
+special form with no function value and there is no `apply`; a global must be defined before code
+naming it compiles, so mutual recursion needs a prior `def`; `call()` is safe only while the VM is idle (fix before
+handlers or host callbacks); the 64-bit hash tie-break is untested (a mutant of it survives); numeric misses raise instead of performing; no embedding header.
+
+Testing: `tests/fuzz.py` compares random programs with babashka on release and ASan builds and
+checks that live-object counts balance. `tests/maps.py` checks large maps against a Python dict and that
+order depends only on contents. Count drift on capture-free functions, invisible to both, has its own test. Seven deliberate compiler/runtime mutations were each
+caught by seed 1; an unmutated control passed.
+
+## Revision 2 (2026-12-02): the author's feedback
+
+Where this conflicts with older text below, this wins.
+
+**Rule 1, values.** Added host-held top-level state: `(defstate name init)`, `(state name)`,
+`(set-state! name v)`, `(update-state! name f args...)`. The name is a slot owned by the host
+and is not a value, so it cannot be stored, captured or put in a cycle. Updates are transactional:
+the old value stays until f returns, so an error leaves state unchanged. Cost: the value is shared while f
+runs, so big values go through an overlay instead of in place. Re-entry is an error, as is use inside a macro.
+Trees (40 x depth 16): 209 ms interpreted; SBCL native 61, LuaJIT 299, -joff 355, Janet 749, bb 745, Lua 5.1 2182.
+Parity with native collectors needs native code; OCaml and compiled Chez were not available to compare.
+
+**Rule 2, one owner.** Now bounded for shared values too. Over 64 elements, a write to a shared
+value makes an *overlay*: the flat base, kept as it is, plus a persistent tree of changes (pages
+of 32 for vectors, entries for maps). **Writes to a shared value are amortised O(log n)**; the first write after sharing no longer pauses. Sole
+ownership of the base folds the changes back in; n writes to one overlay pay for a new
+flat copy (a single O(n) step, prepaid). Two keys with one 64-bit hash also force a flat copy. This replaces E1's thaw-and-credits design in section 5, which paused for O(n) on
+first share. Costs: a base is kept alive by its overlays; whole-value operations (printing, hashing,
+`entries`, `reduce` over a shared version) flatten once, O(n), the same order as the walk.
+
+1M updates, one alias held each step: map 267 ms (gate 400, was 77 us a step), vector of 100K 228 ms.
+Alias taken once and then 1M unique updates: 20.7 ms against 21.4 never aliased.
+
+`(recur (pop s) (peek s))` copied on every step (1,000 for 1,000). Arguments are now evaluated
+in three groups: everything else in source order, then *pure writers*, then plain locals. The copies are gone. **The
+order of errors among arguments is unspecified**; effects keep source order. Not covered: a writer
+containing a call, as in `[(conj s (f x)) (peek s)]`.
+
+**Rule 3, ask the stack.** Narrowed to state, errors, generators, async and I/O, with `finally`.
+**Generic functions are split off**: `+` cannot be rebound and I/O cannot take methods, so treating
+them as handler operations bought nothing. Generics become a separate table keyed on a type tag, filled while a
+module loads and then sealed; the built-in miss path consults it. This reverses the "open on a miss through
+handlers" half of decision 1. Arithmetic can now only return or raise, which is a cleaner basis for dropping
+yield checks (E3) than the old ruling.
+
+**Rule 4, early run time.** Evaluating a small expression tree takes 358 ms per million against 22.5 for its
+hand-specialised residual, 28x net of loop overhead (`bench/static.lun`). So V2 starts with a
+`^static` parameter (evaluate what depends on it at compile time, unfold, memoise on the argument's
+value) and not with argument types. Gate: the specialiser gets within 1.5x of the hand residual.
+
+**Small model, big optimiser.** The 100 KB binary and 748-line file exclude the optimiser. Lua's source is
+the yardstick for the runtime only; budget the optimiser separately and expect the whole to be larger.
+
+**AoC ports** (`aoc/`, 12 programs, all agree with babashka):
+- Speed against bb, whole process: 2015d06 52 vs 130 ms; 2015d18 97 vs 348; 2017d05 1.25 vs 6.5 s; 2017d06 8 vs 88 ms.
+- Destructuring, `for`, set literals, `apply`, `split`, `parse-int` were needed by nearly all; added.
+- Early exit from `reduce` is missed; that is the first job for abortive handlers.
+- Memo atoms became maps in a fold, and a token atom became `[value rest]` returns. The second is clumsy; state handlers should fix it.
+- Mutual recursion needs a dummy `def`. Worth fixing: resolve globals at link time.
+- Infinite sequences (`cycle`, `iterate`) all became loops without trouble.
+- **Pipelines: eager vectors, not bare functions.** A lazy pipeline that is just a function cannot be printed,
+  counted, compared or hashed, and reruns its work on every use. `map` and `filter` return vectors; the
+  optimiser fuses them. `range` should become a compact value. Generators stay for on-demand work.
+
+Next: (1) reentrant `call()` and cleanup of live frames on error; (2) abortive, tail-resumptive and
+general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
+
+Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
+Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
+
+## Revision 6 (2026-12-02): native code, content identity, C interop, the tour
+
+Built: a bytecode-to-C emitter, `native`, `lunula -c`, `digest`, `defc`, a WebAssembly build and a live tour (docs/).
+
+1. **Native code.** One C function per proto. Ints and doubles live in unboxed C locals; blocks are versioned on the kinds of
+   their registers (at most 4 versions per edge, past 80 the function falls back to one generic version). Anything the emitter does
+   not handle leaves to the interpreter at that instruction (`leave`), so compiled and interpreted runs agree; `tests/native.py`
+   checks that on generated programs, `tests/native.lun` holds the corners. Functions with try/handle frames or in-out parameters
+   stay interpreted. Measured, whole process: fib 32 57 -> 38 ms (C -O2: 6), sieve 143 -> 74, trees 250 -> 142, static 511 -> 107;
+   vec-alias got no faster (249 -> 265). Derivative of huber: staged 59 ns, `(native (staged ...))` 44 ns.
+2. **Identity is content.** `digest` = SHA-256 of canonical bytecode and constants; functions and paused programs compare and hash
+   by it plus what they capture. Globals enter by name. Paused programs have no digest. Native code attaches to protos by digest;
+   built libraries are cached by the SHA-256 of their C text, compiler and flags (`LN_CACHE`).
+3. **C interop.** `defc` (a macro, not a form) parses prototypes with a PEG and writes wrappers; numbers, bools, strings, numeric
+   arrays and out-pointers map; structs by value and callbacks are refused. A prototype and its definition may both appear.
+   `-c` programs link defc code statically and need no compiler at run time.
+4. **WebAssembly.** `web/repl.c` + `make web/lunula.js` (emscripten; `LN_NOCC` stubs out the compiler, `LN_DEEP`/`LN_PEGDEEP` cap
+   recursion for the browser stack). `docs/build.py` runs every tour cell, bakes the outputs in and inlines the engine.
+5. Fixed on the way: a heap bug writing `gl[gslot(x)]` across a realloc; interpreter state left stale when `try` caught an error from
+   `eval`; analysis arenas and C source buffers leaked when `eval`, `native` or `defc` raised (now freed); PEG recursion depth now
+   bounded separately. Mutation check of the emitter: of 11 mutants, 9 fail the tests (2 of them, `mod` sign and a dropped `dec`,
+   only since tests/native.lun), a wrong tail-call kind only hangs until the timeout, and the `min`/`max` NaN guard turned out
+   redundant (the plain ternary already agrees with the interpreter).
+6. **Open.** Sets are maps to `true`, so `#{}` is `{}` and `conj` on a set raises: decide whether sets get a type. `tests/run.sh`
+   runs ASan with leak detection off; protos (code) are never freed, by design, so they show at exit.
+
+## Revision 5 (2026-12-02): variables change, values don't
+
+Built, in this order: assignment (`set!`, `while`, in-out `&x`), equality of functions and paused programs, code run alone, tracing.
+
+1. **Variables.** Every local is assignable; a `fn` copies what it mentions; a `fn` that assigns a captured variable is itself a value
+   that changes when called through its variable, so copying it forks it. `with`, `@` and `swap!` are gone. `try`/`handle` bodies act on
+   the enclosing variables, except a body whose clause resumes `k`. Calling a changing function any other way raises `:changes`.
+2. **Keys.** Two functions are equal when they are the same compiled code holding equal values; two paused programs when every frame is.
+   Dead locals and captures do not count. Re-evaluated source, and the copies `lunula -O` makes, are different code.
+   Reads of globals are not part of identity.
+3. **Alone.** `(alone f)` calls f where no outer handler, host operation, outside variable or `def` can be reached.
+   `memoize` and `lazy` keep only what was computed alone. A value is not kept if the cache gained a holder meanwhile, so no cycles.
+   Changing a global empties every cache.
+4. **Tracing.** Arithmetic and comparison on a non-number ask `(arith op args)`; a test of an `unknown` asks `(branch c)`.
+   `trace`, `stage` and `grad` are prelude functions. Handlers see the compiler's forms: `(- x 5)` is `+ -5`, `>` is `<` swapped.
+   A loop on an unknown test does not end; it raises `:depth`.
+
+5. **PEGs.** `peg-match`, `peg-find`, `peg-find-all`, `peg-replace(-all)`; patterns are data in Janet's vocabulary. Matching is pure;
+   functions in `(/ p f)` run as ordinary code once the match has succeeded, so they may ask. No `cmt`, positions are bytes, no regex.
+6. **Tagged data and literals.** `#name form` makes a tagged value (`tagged`, `tag`, `untag`, `match` patterns); `#"..."` is a string
+   without escapes; a map or tag inside a quote is data, not code.
+7. **Contracts.** `(check shape v)`: shapes are data, maps are open, `[:=> [in…] out]` wraps a function and blames caller or function.
+8. **Special forms are capped at 15**: quote quasiquote if do let fn loop recur def defmacro defop set! & handle try. A new one has to
+   replace an old one. `alone`, `lazy`, `grad`, `check`, `while` and the rest are functions or prelude macros.
+
+Cost against before this revision: fib, trees and sieve 1-4% slower, map 1%; a generator step 20 frames deep about 7% slower (open).
+Not built from the brief: self-hosting, serialisation, parallel map, whole-program flow analysis to C, open double-dispatch generics.
+
+## Revision 4 (2026-12-02): embedding, cheaper questions, user functions copied
+
+- **Embedding**: `lunula.h` + `lunula.c` built with `-DLN_LIB`. The host answers ops, calls in, is called back, and raises. Only
+  `ln_` names are exported; the header compiles as C++. One VM per process. Pausing is done in Lunula (a handler that returns `k`), so the API needs no
+  coroutine calls. A clause that abandons frames containing a host function reports status 2 to it and carries on when it
+  returns. `tests/embed.c` runs under ASan and checks live objects for callbacks, aborts, errors and pauses.
+- **Plain answers** (a dedicated instruction, and one frame that is both return address and mask): 17-18 ns to 9-10, against 6.4-7.1 for a call. Gate (2x) met.
+- **Later definitions** in the same source can be named early, so mutual recursion needs no dummy `def`. A name never defined is still a compile error.
+  Definitions made by a macro are not seen early. Reading the whole source first also means a syntax error now stops it before anything runs.
+- **`lunula -O file`** copies your own functions (plain parameters, up to 80 nodes, not recursive, each literal used at most
+  twice) where they are called with a function literal. Such a function cannot be redefined afterwards, which is why it is a flag.
+  A fold over 3M ints with a literal: 40 to 30 ms, whole process.
+- Compared with the build before Revision 3: map updates 1.02x, overlay vectors 1.05x, sieve 0.98x and 1.12x in separate runs (layout noise), trees 1.05x, fib equal.
+- Open: compiled forms are never freed, so a host that evaluates *source* repeatedly grows (a one-line pipeline: 640 bytes plus about 19 small objects each time). Calling functions does not.
+
+## Revision 3 (2026-12-02): frames, questions, the rest
+
+Where this conflicts with anything below, this wins. `tests/notes.lun` holds the author's examples as written; all pass.
+
+**Built.** `with`, `defstate`, `@n`, `swap!`, `reset!`; `defop`, `handle`; `raise`, `try`, `catch`, `finally`; `k` (many uses);
+`match`; `owned`; `#()`; vectors as functions; variadic `update`; `println`, `read-file`, `now` as ops the host answers;
+library loops copied into call sites, and fused. Removed: `state`, `set-state!`, `update-state!`, `error`, `slurp`, `{:keys}`.
+
+**Rulings**
+- *A `with` name is a place, not a value.* Closures hold the frame's number, so no cycle can form. Used after the frame has gone: `{:error :gone}`.
+- *`swap!` moves the value out*, in `with` and `defstate` alike, so it is in place. Arguments are evaluated first. If f raises, the place is empty and reading it raises `{:error :empty}` until `reset!`.
+- *`k` includes its handler* (deep). Frames between question and handler are copied by each call of `k`; those outside are shared.
+- *A clause runs where its handler is*: its questions and raises go outward and skip the paused frames. Closures from the paused code still reach their own `with` names.
+- *A clause that names `k` but never uses it* throws the paused frames away at once, running `finally` (from Koka). No capture happens, so it is the cheap early exit. A `k` that is merely dropped runs nothing.
+- `finally` runs on return, on raise and on such a clause; with two resumes it runs twice.
+- *Errors are values.* Built-in ones are `{:error kind :message text}`.
+- *`owned`* checks the outer object only. Constants (a literal string, a quoted list) are held by the program, so it raises on them.
+- *Compile time has no host*: an op with no handler raises inside a macro.
+- *Fusion*: `reduce` over `map`/`filter`/`remove`/`range` becomes one loop when every stage, and the fold, can do no more than raise a built-in error. Which of several failing stages reports is unspecified; whether anything raises is not. A stage that calls an op, a local function or a user function is left alone.
+- Copied library functions (reduce map filter remove into keep mapcat sum range) cannot be redefined after first use. Redefining other globals works as before.
+
+**How it works**
+- *Ownership maps.* For each function, a forward pass over its bytecode derives which registers hold a reference before each
+  instruction, on first need. Unwinding and capture read it, so the fast path pays nothing for error cleanup. The ASan build
+  derives it for every function and aborts if paths disagree, a reference is overwritten, or one is left at exit. It caught a real inliner bug.
+- `handle` and `try` are compiled as their own function taking the locals they mention as arguments, so last uses still move and bodies still update in place.
+- Markers sit on the frame stack, linked. Looking up an op walks markers, not frames. `k` is a heap copy of frames and registers with relative positions; a sole-held `k` is moved back, a shared one copied.
+- Natives must leave each argument valid, or set it to nil, when they raise.
+
+**Measured** (ns, per step, `bench/effects.lun`, noisy machine)
+
+| | ns | gate |
+|---|---|---|
+| function call | 6-7 | |
+| op with a plain answer | 17-18 | 2x a call: **missed**, 2.4-2.9x |
+| `swap!` in its own function / through a closure (call included) | 5 / 17-19 | |
+| `try`, nothing raised | 10-11 | |
+| raise + catch | 31-32 | 5x a call: met |
+| `handle` + abort clause | 49-50 | |
+| generator step | 50-55 | 10x a call: met |
+| same, 20 frames deep | 300-330 | grows with depth; section 4's write-only-what-is-new is not built |
+| 8 queens by choose/fail | 3.1 ms | |
+
+Sum of odd squares below 1M as a pipeline: 100 ms before, about 25 ms now, the same as a hand-written loop.
+Cost to older code, A/B: map updates 1.11x slower (58.5 vs 52.8 ms, over the 50 ms gate on a slower day), overlay vectors 1.07x, fib and trees within 2.5%.
+
+**Tests.** `tests/effects.py` compares random effect programs with a machine whose stack is an immutable list (about half
+run to completion). `tests/inline.py` compares pipelines with babashka, with names shadowed on purpose. Both run on both
+builds and check for leaks or order. Planted bugs: 17 in effects, 5 real ones in the inliner. Two first escaped (relocating a mask inside a
+resumed rest; a parameter hiding a library name) and now have tests; one is equivalent (an abort always meets its handler before a lower catch).
+
+**Other languages.** Koka: frames hold `var`, copied per resumption (same); plain answers run in place (same); `finally` on
+non-resuming clauses (adopted); reuse of a matched block for a same-size constructor (wanted, with the specialiser); declaring an op always-plain (`linear`),
+which would let fusion cross it (wanted). Effekt: state between handler and question backtracks, outside is shared (same); it tracks
+escape in types where we raise `:gone`. Herd: same value model, so a check on rule 1. Prism: the outside world is a recorded trace of operations;
+since all our I/O is ops, replay is a handler (worth shipping as a library), and checked code has a content hash, which suits caching specialised copies.
+Janet: one fiber mechanism with signal masks; its embedding story, a single C file and header, is the model for ours.
+
+**Not done** (see Revision 4 for what since was). `^static`; native code; sealed generics; shapes;
+a `discard` for a `k` decided against at run time; a raise at a paused question;
+macros remain unhygienic; `match` has no guards. An arity error through a global leaks a count on that function.
+
+## 1. Ownership: making rule 2 a promise
+
+"Nobody else holds it" needs a definition as syntactic as "tail position":
+
+- A variable holds its value until its **last use** on the current path, not until scope exit.
+- Arguments pass **owned**. Reading primitives (`get`, `count`, `nth`) borrow.
+- A value is held by live variables, live values that contain it, and suspended frames.
+- An update whose operand is at its last use and has count 1 reuses the storage.
+
+The bytecode compiler does last-use analysis from the first commit, and native code must
+produce the same holds. An optimiser may remove a hold, never add one.
+
+Where uniqueness silently dies, and the proposed ruling:
+
+| Place | Ruling |
+|---|---|
+| Nested update: `(assoc m :k (conj (get m :k) x))` | `get` leaves `m` holding the child, so it copies. `update` / `update-in` are primitives that **move the child out**, run f, and put it back. |
+| State handler `get` then `put` | Handler still holds the state during f, so it copies. Clauses instead receive state owned and return the next state: `(update [s f] (next (f s) nil))`, as a multi-value, not a pair. |
+| f throws while a child is moved out | The container is unreachable from f. Error path drops it. If anyone else held it, it was copied first, so nobody sees a hole. |
+| Closure called more than once | A captured variable is held by the closure. Calling a unique closure at its last use moves captures out. |
+| `def`, REPL `*1` | Holds. Expected; documented. |
+| Destructure and rebuild | Dropping the unique parent transfers its children rather than inc/dec'ing them. Record rebuilds reuse the block. |
+| f yields inside `update`, and is resumed twice | The copied frame holds a container with a hole, now shared. Holes are a tagged empty that copy and drop understand, and the put-back **re-checks uniqueness**. |
+| Continuation resumed twice | Copies the frames, incrementing what they hold. Not unique, so updates copy. Correct with no special case. |
+
+Debug aid to ship early: `(reuse-report f)` and an assert form that fails when an update copied.
+Without a way to see it, the promise cannot be relied on. [D]
+
+## 2. Closing the cycle leaks in rule 1
+
+- **Recursive closures**: a `letrec` group is one environment plus code pointers; a member
+  receives the group environment when called and never captures itself. Passing a member
+  as a value makes a (code, env) pair pointing one way.
+- **Lazy seqs**: the memo write is mutation and can tie knots. Drop them. Sequences are
+  reducers/transducers; on-demand ones are generators (rule 3).
+- **Globals**: slots in a table owned by the VM, not values. Code refers to slots by index.
+- **Continuations**: `(resume k k)` looks like a cycle. The argument is a second hold, so k is
+  shared, so its frames are copied; the copy points at the original. No cycle. [D]
+  The proof obligation for the spec is "every store into an existing object goes
+  through a uniqueness check, and nothing unique can be reachable from what is stored".
+One exception: swapping an object's representation for one with the same children (§5).
+It adds no edges, so it adds no cycles.
+
+Memory management: non-atomic counts, one heap per VM; parallelism is several VMs that
+move or copy values between them. Small ints, floats, bools, nil, keywords are uncounted.
+Module constants are immortal. Freeing is iterative through a queue, so dropping a long
+list cannot overflow the stack; a bounded quota per allocation avoids pauses but makes
+memory release non-prompt. Host handles release promptly either way.
+
+## 3. Resolving rule 3 against rule 4
+
+The hardest conflict. If `+` takes meaning from surrounding code, argument types cannot
+specialise `(+ a b)`; every specialisation is keyed on handlers too.
+
+Per-`+` cost in compiled code, dependent chain [M]:
+
+| Reading | ns |
+|---|---|
+| specialised to int, overflow checked | 0.44 |
+| closed, tag + overflow check | 0.45 |
+| open, handler guarded inline | 0.67 |
+| open, indirect through handler | 1.34 |
+| (tail-resumptive state operation) | 1.12 |
+
+Proposal: **closed on built-in types, open on the miss**. `(+ 1 2)` always means addition.
+When no built-in case applies, `+` performs an operation that handlers see. The miss branch
+exists anyway, so this costs nothing over closed. Duals, matrices and symbolic values still
+work; redefining int addition does not.
+
+**Ruling:** the operations performed by a numeric miss or overflow accept only tail-resumptive
+or abortive handlers, never capturing ones; installing a capturing handler for them is an error.
+Otherwise every function doing arithmetic could yield and section 4's checks could never be removed.
+
+Operations users declare are open. A specialisation key is then
+`(code, argument types, shapes of handlers it uses)`. Effect inference finds which
+operations a function can reach, so most keys carry no handler part. Cap copies per
+function and widen to the generic version past the cap, or code size runs away.
+Function identity is part of "type": `(reduce f ...)` must specialise on f.
+
+### Handlers
+
+Classified when defined:
+- **tail-resumptive** (state, reader, logging, generics): a plain call; nothing captured.
+- **abortive** (errors): unwind and drop.
+- **general** (generators, async, multi-shot): capture.
+
+Lookup is O(1) through a per-operation evidence slot restored on exit.
+
+## 4. Frames: one mechanism for three jobs
+
+C frames cannot be captured portably, yet emitting C is the cheapest route to native code.
+Resolution [D]:
+
+- The interpreter keeps frames in heap segments, with tagged slots. Moved-from slots are
+  cleared so copy and drop see exactly the live references.
+- Native functions run on the C stack. Those that can reach a general operation check a flag
+  after each such call. On yield, each native frame **writes itself out as an interpreter
+  frame** at that bytecode pc and returns. Resumption continues in the interpreter (later, at
+  a compiled resume entry).
+- Writing out uses one live map per call site. The same map serves **capture, deoptimisation
+  (redefinition) and debugging**. Unboxed values are boxed only on that path.
+- A uniquely held continuation resumes in place; a shared one copies. Rule 2 again.
+
+Cost to verify: the post-call check, and generator throughput when each yield unwinds native
+frames. Deep generators pay per frame on each yield. [?] E3 decides.
+
+**Host frames.** A host C function may call back into Lunula, which then performs a general
+operation handled outside it. That C frame cannot be written out. Ruling: callbacks are a
+**barrier** (a general operation crossing one is an error; tail-resumptive and abortive
+ones pass, with abort reported to the host as a status). Host functions that need to suspend
+use a second API with an explicit continuation function. Async hosts should normally *be*
+handlers, not callbacks.
+
+Cleanup needs a ruling: an abort runs `finally` clauses while unwinding. *Dropping* a captured
+continuation should not run user code, or any decrement could perform effects. Resources in
+abandoned continuations are released by the host handle's own count.
+
+## 5. Data representation
+
+Nanoseconds per `(assoc m k (inc (get m k)))` [M]:
+
+| n | flat, unique | trie, unique | trie, shared each step | flat, shared each step |
+|---|---|---|---|---|
+| 16 | 7.3 | 7.4 | 30.5 | 30.7 |
+| 64 | 6.4 | 10.9 | 97.9 | 32.3 |
+| 1,000 | 6.3 | 13.5 | 114 | 494 |
+| 100,000 | 10.2 | 38.5 | 288 | 108,703 |
+| 1,000,000 | 28.5 | 140 | 635 | 18.8 ms |
+
+Vectors, unique: flat 0.4 / 0.7 / 3.1 against trie 4.4 / 6.7 / 21.7 (1K / 32K / 1M).
+
+Flat is up to 5x faster for large unique maps and about 7-11x for vectors, with a ruinous
+shared case. Proposal, **thaw to trie** [?]:
+
+- Small (about 64 or fewer): always flat; copy when shared.
+- Large: flat while unique. The first update to a *shared* flat converts **that object's
+  storage** to a trie, once. Both versions then share structure.
+- Replacing storage in an object is invisible. One-way conversion means it is O(n) once per
+  flat build, charged to the n insertions that built it. So amortised O(log n), never
+  O(n) repeatedly. (Holding the original and forking it repeatedly is the case that breaks
+  naive copy-on-write; here the original was converted too.) Worst case is one O(n) pause.
+- Immortal values (constants, the mapped prelude) cannot be rewritten. Build them as tries
+  when large, or keep a side table from constant to thawed storage.
+- **Known loss:** `(def m big)` then a long unique chain from `m`. The first update thaws, and
+  the chain runs at trie speed (2-5x slower by the table), where one O(n) copy would have
+  stayed flat. Possible fix: copy flat on the first shared write, thaw on a later one, at the
+  cost of one bit of history per object. E1 must test it.
+- Cost: one indirection, and shrinking tables so capacity tracks count.
+
+**Order must not depend on representation**, or sharing becomes observable and rule 2 breaks
+semantics. Use hash order for both: the trie consumes hash bits from the top, the flat table
+is linear-probed by top bits and kept sorted by hash. Equal 64-bit hashes need a tie-break
+independent of history. Known hazard: inserting in hash order into a smaller table clusters
+quadratically, so `into` must presize. Alternative: insertion order, as clove does
+with stamps, which costs the trie.
+
+**Shapes**: small keyword maps are a shape pointer plus values. Because order is canonical,
+a shape depends only on the key *set*, not on insertion history, so there are fewer shapes
+than JavaScript-style transitions make. `(:x p)` is a shape check and a load.
+
+**Word layout** [?]: low-bit-tagged ints (about 62 bit) against NaN-boxing (about 50-bit ints,
+free doubles). NaN-boxing makes a vector of doubles flat; tagged ints match the `+` numbers
+above. E2 decides. Integer overflow performs an operation or promotes: a spec decision.
+
+## 6. Execution tiers
+
+One IR; each tier optional.
+
+0. **Register bytecode interpreter.** Also runs macros and the specialiser.
+   Tail-call dispatch through `musttail` + `preserve_none`, with a `switch` fallback.
+   Here: clang 18.1.3 ignores `preserve_none`; gcc 13.3 rejects both; `zig cc` (clang 22)
+   compiled both without complaint [M]. So zig cc is the reference compiler and the `switch`
+   build must stay correct and tested.
+1. **Specialiser**, pure code over the IR: types, shapes, handler shapes, function identity;
+   inlining; RC elision (borrow inference, drop specialisation, reuse tokens). Pure, so
+   results cache by content hash. Macros get `fresh` names from a compile-time handler.
+   Step budget, since macros need not terminate.
+2. **Emit C**, ahead of time, for distribution. clove's `jit.clj` README reports fib(32)
+   about 0.7 s to 12 ms this way. Once a program is frozen, calls through globals are direct.
+3. **In-process JIT**, copy-and-patch from tier-0 stencils, only if tier 1 bytecode misses the
+   gates. Stencils need clang on the build machine only.
+
+Redefinition at the REPL changes a slot owned by the host layer and invalidates dependents.
+
+## 7. Targets and baselines
+
+Whole process, 5 runs on a Ryzen 7 6800H, startup included [M]:
+
+| | fib(32) ms | 1M map increments ms | startup ms |
+|---|---|---|---|
+| LuaJIT | 18 | 4* | 1.1 |
+| LuaJIT `-joff` | 70 | 17* | - |
+| Lua 5.1 | 171 | 36* | 1.3 |
+| Janet (mutable table) | 219 | 69 | 3.4 |
+| babashka | 447 | 354 | 7.1 |
+| clove | 486 | 913 | 9.5 |
+| SBCL | 35 | - | 4.8 |
+| Julia | 177 | 244 | 135 |
+| Guile (uncompiled) | 780 | - | 7.8 |
+
+\* Lua's 0..10006 keys may land in the table's array part. Not a fair hash comparison;
+add string and scattered keys. Julia is mostly startup.
+
+| Gate | Interpreter | Native |
+|---|---|---|
+| fib(32) | <= 120 ms, stretch 70 | <= 20 ms |
+| 1M map increments, immutable code | <= 50 ms | <= 20 ms |
+| same, alias held each step | <= 400 ms | <= 300 ms |
+| same, alias taken once, then 1M unique updates | <= 1.5x unaliased plus one copy | same |
+| specialise one 50-op function (no cc) | <= 1 ms | |
+| state op, tail-resumptive | <= 2x a function call | <= 2 ns |
+| generator step | <= 10x a call | <= 50 ns |
+| raise + catch | <= 5x a call | <= 50 ns |
+| multi-shot nqueens | measure, then set | |
+| startup / stripped binary | <= 2 ms / <= 1 MB | |
+
+Also track **RC operations per iteration** and **copies on unique paths** as CI counters:
+deterministic, where timings are noisy. Startup <= 2 ms means the prelude ships as
+precompiled bytecode (clove's 8 ms is reading and evaluating its prelude).
+
+## 8. Order of work
+
+| Step | Deliverable | Continue only if |
+|---|---|---|
+| E1 | Thaw-to-trie prototype in C, canonical order | within 1.5x flat when unique; no repeated O(n) case; alias-once chain within 1.5x of unaliased |
+| E2 | Word layouts on mixed int/float/collection loops | a clear winner, else tagged ints |
+| E3 | Yield-by-writing-out, hand-written C | checks <= 10% on fib; generator gate met |
+| E4 | fib interpreter with RC and last-use moves | RC <= 25% over the same VM without it |
+| S | `spec/`: holds, effects, numbers, as executable cases | author signs off |
+| V0 | Reader, compiler, interpreter, flat data, RC | every `spec/holds.md` case passes |
+| V1 | Handlers (three classes), shapes, big collections | interpreter gates |
+| V2 | Specialiser, RC elision | `reduce`/`update` run with zero RC ops on ints |
+| V3 | C emission, embedding API, single binary | native gates |
+
+E3 and E4 are the kill criteria. If E4 fails, the design is right and the interpreter must be
+thinner; if E3 fails, general effects stay interpreter-only.
+
+## Caveats
+
+- Collection numbers are int keys and unboxed values, so no child counting, no generic hash
+  or equality, and reads done separately from writes. Ratios, not predictions.
+- The `+` loop is one perfectly predicted site; real guards miss.
+- No RC, interpreter or continuation cost has been measured yet. E2-E4 are there for that.
+- Perceus, evidence passing, copy-and-patch, and block versioning are prior art from memory
+  and search summaries. Their published speedups were not checked and are not used.

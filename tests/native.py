@@ -1,0 +1,54 @@
+# Compiled code against the interpreter: numeric programs with mixed kinds, overflow, errors, vectors, closures, effects and tracing.
+import os,random,subprocess,sys,tempfile
+root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));seed=int(sys.argv[1]);N=int(sys.argv[2]);R=random.Random(seed)
+nv=[0]
+def fresh():nv[0]+=1;return f'v{nv[0]}'
+NUM=['0','1','2','3','-1','7','0.5','-2.25','1e300','1e-300','576460752303423487','-576460752303423488','100000007','1.0']
+def num(d,vs):
+    c=R.random()
+    if d<=0 or c<.2:return R.choice(vs) if vs and R.random()<.7 else R.choice(NUM[:8] if R.random()<.8 else NUM)
+    if c<.48:return f'({R.choice("+-**")} {num(d-1,vs)} {num(d-1,vs)})'.replace('**','*')
+    if c<.58:return f'({R.choice(["quot","rem","mod","/","min","max"])} {num(d-1,vs)} {num(d-1,vs)})'
+    if c<.61:return f'(sqrt {num(d-1,vs)})'
+    if c<.71:return f'(if {test(d-1,vs)} {num(d-1,vs)} {num(d-1,vs)})'
+    if c<.77:
+        v=fresh();return f'(let [{v} {num(d-1,vs)}] {num(d-1,vs+[v])})'
+    if c<.80 and vs:
+        v=R.choice([x for x in vs if x[0]!='i'] or vs);return f'(do (set! {v} {num(d-1,vs)}) {num(d-1,vs)})'
+    if c<.87:
+        i,a='i'+fresh(),fresh();return f'(loop [{i} {R.choice(["0","0.0","0"])} {a} {num(d-1,vs)}] (if (< {i} {R.randint(2,6)}) (recur (+ {i} {R.choice(["1","1","0.5","1.0"])}) {num(d-1,vs+[i,a])}) {a}))'
+    if c<.90:return f'(h{R.randint(0,3)} {num(d-1,vs)})'
+    if c<.93:return f'(nth [{num(d-2,vs)} {num(d-2,vs)} {num(d-2,vs)}] {R.choice(["0","1","2","3",num(d-2,vs)])})'
+    if c<.95:
+        v=fresh();return f'(let [{v} (fn [q] (+ q {num(d-2,vs)}))] ({v} {num(d-1,vs)}))'
+    if c<.965:return f'(count (conj [{num(d-2,vs)}] {num(d-2,vs)}))'
+    if c<.98:return f'(ask {num(d-1,vs)})'
+    return f'(get {{:a {num(d-2,vs)}}} {R.choice([":a",":b"])})'
+def test(d,vs):
+    c=R.random()
+    if c<.75 or d<=0:return f'({R.choice(["<","<=",">",">=","=","<"])} {num(d-1,vs)} {num(d-1,vs)})'
+    if c<.85:return f'(not {test(d-1,vs)})'
+    return f'({R.choice(["and","or"])} {test(d-1,vs)} {test(d-1,vs)})'
+src=['(defop ask [x])','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (h0 (- x 7)))))','(defn h1 [x] (loop [i 0 s x] (if (< i 3) (recur (+ i 1) (* s 0.5)) s)))','(defn h2 [x] (let [c 0] (while (< c 4) (set! c (+ c 1)) (set! x (+ x c))) x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))']
+for j in range(N):
+    b=num(R.randint(3,6),['a','b'])
+    if len(b)>900:b='(+ a b)'
+    src.append(f'(defn p{j} [a b] {b})')
+    args=[R.choice(NUM+['[1]',':k','nil','"s"']) for _ in range(4)]
+    for x,y in ((args[0],args[1]),(args[2],args[3]),('3','2.5'),('2','5')):
+        src.append(f'(println {j} (try (handle (p{j} {x} {y}) (ask [q] (* q 2))) (catch e (str "raised " (pr-str e)))))')
+    src.append(f'(println {j} (try (handle (p{j} 1 2) (ask [q] k [(k 1) (k 0.5)])) (catch e (str "raised " (pr-str e)))))')
+    src.append(f'(println {j} (try (handle (p{j} 3 [1]) (ask [q] q) (arith [op args] k (do (if (< (count args) 2) (raise :one) nil) (k (if (contains? #{{(quote <) (quote <=) (quote =)}} op) false 4))))) (catch e (str "raised " (pr-str e)))))')
+src.append('(println (let [f (fn [] (do '+' '.join(f'(try (handle (p{j} 3 2.5) (ask [q] k (k q))) (catch e 0)) (try (p{j} 1e300 [1]) (catch e 0))' for j in range(min(N,25)))+' nil))] (do (f) (f) (let [a (%live)] (do (f) (f) (- (%live) a))))))')
+if os.environ.get("SRC"):open(os.environ["SRC"],"w").write("\n".join(src));sys.exit()
+with tempfile.TemporaryDirectory() as d:
+    f=d+'/p.lun';open(f,'w').write('\n'.join(src))
+    a=subprocess.run([root+'/lunula-asan',f],capture_output=True,text=True,timeout=200,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+    b=subprocess.run([root+'/tests/native',f],capture_output=True,text=True,timeout=200,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+    if a.stdout!=b.stdout or a.returncode!=b.returncode or not a.stdout.endswith('0\n'):
+        for x,y in zip(a.stdout.split('\n'),b.stdout.split('\n')):
+            if x!=y:
+                print('seed',seed,'MISMATCH',x,'| native',y);k=x.split()[0];print([l for l in src if l.startswith(f'(defn p{k} ')]);break
+        else:print('seed',seed,a.returncode,b.returncode,a.stderr[-600:],b.stderr[:1500],a.stdout[-60:],b.stdout[-60:])
+        sys.exit(1)
+    r=a.stdout.count('raised');print('native seed',seed,N,'programs ok;',r,'raised')

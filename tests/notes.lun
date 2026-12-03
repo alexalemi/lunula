@@ -1,0 +1,43 @@
+; The examples from the design notes, as written there.
+(def fails 0)
+(defmacro is [expr want] `(let [g# (pr-str ~expr) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (def fails (+ fails 1))))))
+(is (let [heaps [3 4 5]]
+  (set! heaps (update heaps 1 - 2))
+  (set! heaps (update heaps 0 - 3))
+  heaps) [0 2 5])
+(is (let [n 0]
+  (let [next-id (fn [] (set! n (inc n)))]
+     [(next-id) (next-id) (next-id)])) [1 1 1])
+(def n 0) (set! n (inc n)) (is n 1)
+(defop pick [player heaps])
+(defn turn [player heaps]
+  (let [[i n] (pick player heaps)]
+    (update heaps i - n)))
+(is (handle (turn :ann [3 4 5])
+  (pick [player heaps] [1 2])) [3 2 5])
+(defn greet [] (println "hello") :done)
+(is (let [lines []]
+  (handle (greet)
+    (write [text] (set! lines (conj lines text))))
+  lines) ["hello\n"])
+(defn take-stones [heaps [i n]]
+  (if (<= 1 n (heaps i))
+    (update heaps i - n)
+    (raise {:illegal n})))
+(is (take-stones [3 4 5] [0 2]) [1 4 5])
+(is (try (take-stones [3 4 5] [0 9])
+  (catch {:illegal n} (str "You cannot take " n))) "You cannot take 9")
+(defop ask [])
+(def the-rest
+  (handle (+ 1 (* 2 (ask)))
+    (ask [] k k)))
+(is (the-rest 10) 21) (is (the-rest 20) 41) (is (the-rest 10) 21)
+(is (handle (+ 1 (* 2 (ask))) (ask [] 10)) 21)
+(is (handle [(* 10 (ask))]
+  (ask [] k (concat (k 1) (k 2)))) [10 20])
+(defmacro unless [condition action]
+  (list 'if condition nil action))
+(is (unless true (raise :boom)) nil)
+(is (map #(* % %) [1 2 3]) [1 4 9])
+(is (match [1 {:a 2}] [x {:a 3}] :no [x {:a y}] (+ x y)) 3)
+(if (= fails 0) (println "notes: ok") (raise (str fails " failures")))

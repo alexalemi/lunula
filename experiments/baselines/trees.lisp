@@ -1,0 +1,5 @@
+(declaim (optimize speed (safety 1)))
+(defun mk (d) (declare (fixnum d)) (if (= d 0) (cons nil nil) (cons (mk (- d 1)) (mk (- d 1)))))
+(defun chk (tr) (if (null (car tr)) 1 (+ 1 (the fixnum (chk (car tr))) (the fixnum (chk (cdr tr))))))
+(compile 'mk)(compile 'chk)
+(print (let ((s 0)) (dotimes (i 40 s) (incf s (chk (mk 16))))))

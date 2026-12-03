@@ -1,0 +1,8 @@
+;; a tiny stack library
+(defn empty-stack [] [])
+(defn push [s x] (conj s x))
+(defn top [s] (s (- (count s) 1)))
+(defn size [s] (count s))
+(defmacro with-stack [name & body] `(let [~name (empty-stack)] ~@body))
+(def pushes (ref 0))
+(defn push! [s x] (swap! pushes inc) (push s x))

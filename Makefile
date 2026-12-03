@@ -1,0 +1,30 @@
+CC = zig cc
+CFLAGS = -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -Wall -Wextra -Wno-misleading-indentation
+lunula: lunula.c lunula.h lunula_rt.h
+	$(CC) $(CFLAGS) -s -o $@ lunula.c -lm
+lunula-asan: lunula.c lunula.h lunula_rt.h
+	clang -std=gnu11 -DLN_VERIFY -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -o $@ lunula.c -lm
+embed-test: lunula.c lunula.h tests/embed.c
+	clang -std=gnu11 -DLN_VERIFY -DLN_LIB -DLN_SWITCH -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ tests/embed.c lunula.c -lm
+test: lunula lunula-asan lunula-aot.o embed-test
+	./tests/run.sh
+.PHONY: test
+lunula-aot.o: lunula.c lunula.h lunula_rt.h
+	clang -std=gnu11 -DLN_VERIFY -DLN_AOT -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -c -o $@ lunula.c
+web/lunula.js: web/repl.c lunula.c lunula.h lunula_rt.h
+	emcc -O2 -std=gnu11 -w -D_GNU_SOURCE -sMODULARIZE -sEXPORT_NAME=Lunula -sSINGLE_FILE -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=67108864 -sTOTAL_STACK=4194304 -sEXPORTED_RUNTIME_METHODS=cwrap -sENVIRONMENT=web,worker,node -o $@ web/repl.c
+docs/tutorial.html: docs/tutorial.src.html docs/build.py web/lunula.js lunula
+	python3 docs/build.py
+# make install [PREFIX=~/.local]: the binary in bin/, the sources `lunula -c` builds against in share/lunula/,
+# and the Neovim files in share/nvim/site/ (on Neovim's runtime path by default when PREFIX is ~/.local)
+PREFIX ?= $(HOME)/.local
+install: lunula
+	install -d $(PREFIX)/bin $(PREFIX)/share/lunula
+	install -m 755 lunula $(PREFIX)/bin/lunula
+	install -m 644 lunula.c lunula.h lunula_rt.h $(PREFIX)/share/lunula/
+	for f in $$(cd editors/nvim && find . -type f); do install -D -m 644 editors/nvim/$$f $(PREFIX)/share/nvim/site/$$f; done
+uninstall:
+	rm -f $(PREFIX)/bin/lunula
+	rm -rf $(PREFIX)/share/lunula
+	cd editors/nvim && for f in $$(find . -type f); do rm -f $(PREFIX)/share/nvim/site/$$f; done
+.PHONY: install uninstall

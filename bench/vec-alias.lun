@@ -1,0 +1,2 @@
+(defn go [n] (loop [i 0 v (range 100000) old nil] (if (< i n) (recur (+ i 1) (assoc v (mod (* i 7919) 100000) i) v) (count v))))
+(println (go 1000000))

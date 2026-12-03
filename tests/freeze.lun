@@ -1,0 +1,40 @@
+; freeze turns any value into bytes; thaw turns them back, here or in another process.
+(def fails 0)
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (set! fails (+ fails 1))))))
+(defn kind [f] (try (f) (catch {:error k} k)))
+(defn times [f n] (loop [i 0] (if (< i n) (do (f i) (recur (+ i 1))) nil)))
+(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (set! fails (+ fails 1))))))))))
+(defn rt [x] (thaw (freeze x)))
+(defn same [x] (let [y (rt x)] (and (= x y) (= (pr-str x) (pr-str y)))))
+(defop yield [x]) (defop flip [])
+; data
+(is (map same [1 -7 0 2.5 -0.0 1e300 ##NaN ##Inf "" "héllo\n" :k :a/b 'sym nil true false [] [1 [2 [3]]] '(1 2) {} {:a 1 "b" [2]} #{1 2 3} #point [1 2] (into [] (range 300)) (into {} (map (fn [i] [i (* i i)]) (range 200)))])
+  (map (fn [x] true) (range 25)))
+(is (= ##NaN (rt ##NaN)) true) (is (rt "a\u0000b") "a\u0000b")
+; shared parts stay shared
+(is (let [v (into [] (range 500)) one (count (freeze [v])) three (count (freeze [v v v]))] (< (- three one) 10)) true)
+; functions are their code plus the values they copied
+(is (let [n 10 f (fn [x] (+ x n))] [((rt f) 5) (= f (rt f)) (= (digest f) (digest (rt f)))]) [15 true true])
+(defn fact [n] (if (< n 2) 1 (* n (fact (- n 1))))) (is ((rt fact) 15) 1307674368000)
+(is ((rt (fn [xs] (map (fn [x] (* x x)) xs))) [1 2 3]) [1 4 9]) (is (let [loopy (fn go [n] (if (= n 0) :done (go (- n 1))))] ((rt loopy) 1000)) :done)
+(is ((rt (fn [& xs] (count xs))) 1 2 3) 3) (is ((rt conj) [1] 2) [1 2]) (is (let [g (rt (fn [x] (try (raise :no) (catch e [x e]))))] (g 1)) [1 :no])
+(is (let [f (rt (fn [] (handle (+ 1 (flip)) (flip [] k [(k 1) (k 10)]))))] (f)) [2 11])
+(is (force (rt (lazy (+ 1 2)))) 3) (is (let [m (memoize (fn [x] (* x 2)))] (m 4) ((rt m) 4)) 8)
+; a paused program, resumed later
+(defn gen [] (loop [i 0] (if (< i 5) (do (yield (* i i)) (recur (+ i 1))) :done)))
+(defn drain [p] (if (vector? p) (into [(p 0)] (drain ((p 1) nil))) [p]))
+(def paused (handle (gen) (yield [x] k [x k])))
+(is (drain (rt paused)) [0 1 4 9 16 :done]) (is (drain paused) [0 1 4 9 16 :done]) (is (= paused (rt paused)) true)
+(is (let [p (handle (let [x 1] (set! x (+ x (yield x))) (yield x) x) (yield [v] k [v k])) q (rt p)] [(first ((q 1) 5)) (first ((q 1) 7)) (first ((p 1) 5))]) [6 8 6])
+; a paused program that holds a handler of its own: its labels are new on thaw
+(is (let [p (handle (handle (let [n 0] (set! n (+ n (yield 1))) (+ n (flip))) (flip [] k (k 100))) (yield [v] k [v k])) q (rt p)] [((q 1) 5) ((p 1) 5)]) [105 105])
+; refs and worlds
+(is (let [r (ref 1) w (rt (world))] (reset! r 99) (restore! w) @r) 1)
+(is (let [[r w] (in-world (empty-world) (fn [] (ref [1 2])))] (first (in-world (rt w) (fn [] @r)))) [1 2])
+; errors
+(is (kind (fn [] (thaw "nope"))) :invalid) (is (kind (fn [] (thaw 5))) :type)
+(is (let [b (freeze [1 2 3])] (map (fn [n] (kind (fn [] (thaw (subs b 0 n))))) [0 3 4 8 (- (count b) 1)])) [:invalid :invalid :invalid :invalid :invalid])
+; nothing is left behind
+(noleak (rt [1 {:a [2 "x"]} #{3}])) (noleak ((rt (let [n [1]] (fn [x] (conj n x)))) 2)) (noleak (drain (rt paused))) (noleak (kind (fn [] (thaw "LNF1garbagegarbage"))))
+(noleak (rt (world)))
+(if (= fails 0) (println "freeze: ok") (raise (str fails " failures")))

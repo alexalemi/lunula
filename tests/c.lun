@@ -1,0 +1,45 @@
+; C: declared, defined, and called
+(def fails 0)
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (set! fails (+ fails 1))))))
+(defn kind [f] (try (f) (catch {:error k} k)))
+(defc :pure "-lm" "double hypot(double x, double y); double ldexp(double, int);" "/* a comment (x); */ int abs(int); // another(y);")
+(is (hypot 3 4) 5.0) (is (hypot 3.0 4) 5.0) (is (ldexp 1.5 4) 24.0) (is (abs -7) 7) (is (map abs [-1 2 -3]) [1 2 3]) (is (kind (fn [] (hypot "a" 1))) :invalid) (is (try (hypot 1 "a") (catch {:message m} m)) "hypot: argument 2 should be a number") (is (kind (fn [] (hypot 1))) :arity) (is (kind (fn [] (abs 4294967296))) :invalid) (is (kind (fn [] (abs 1.5))) :invalid)
+(is ((memoize (fn [x] (hypot x 4))) 3) 5.0)
+(defc "
+#include <string.h>
+#include <ctype.h>
+#define TWICE(x) ((x)+(x))
+typedef struct { double x, y; } point;
+static const char *greeting(const char *who, unsigned n) { static char b[100]; b[0] = 0; while (n-- > 0) { strcat(b, \"hi \"); strcat(b, who); if (n) strcat(b, \"; \"); } return b; }
+int twice(int x) { return TWICE(x); }
+/* upcase in place: the caller's string does not change */
+char *upcase(char *s) { static char out[64]; for (int i = 0; s[i]; i++) s[i] = toupper((unsigned char)s[i]); strncpy(out, s, 63); return out; }
+void scale(double *xs, int n, double k) { for (int i = 0; i < n; i++) xs[i] *= k; }
+double total(const double xs[], size_t n) { double s = 0; for (size_t i = 0; i < n; i++) { s += xs[i]; } return s; }
+int bump(long *xs, int n) { for (int i = 0; i < n; i++) xs[i]++; return n; }
+bool is_big(long x) { return x > 100; }
+point *point_new(double x, double y) { point *p = malloc(sizeof *p); p->x = x; p->y = y; return p; }
+double point_x(point *p) { return p->x; }
+void point_free(point *p) { free(p); }
+const char *nothing(void) { return NULL; }
+static int count_ = 0; int counted(void) { return ++count_; }
+unsigned char byte(unsigned char b) { return b + 1; }")
+(is (greeting "bob" 2) "hi bob; hi bob") (is (twice 21) 42) (is (let [s "abc" u (upcase s)] [s u]) ["abc" "ABC"]) (is (let [v [1 2 3] w (scale v 3 0.5)] [v w]) [[1 2 3] [0.5 1.0 1.5]]) (is (total (map inc (range 4)) 4) 10.0) (is (bump [1 2] 2) [2 [2 3]]) (is [(is_big 101) (is_big 1)] [true false]) (is (nothing) nil)
+(is (let [p (point_new 1.5 2)] (let [x (point_x p)] (do (point_free p) x))) 1.5) (is [(counted) (counted)] [1 2]) (is (kind (fn [] (alone counted))) :unhandled) (is (byte 7) 8) (is (kind (fn [] (byte 256))) :invalid) (is (kind (fn [] (byte -1))) :invalid) (is (kind (fn [] (total [1 :a] 2))) :invalid) (is (kind (fn [] (greeting 5 1))) :invalid)
+(is (kind (fn [] (eval '(defc "struct s { int x; }; struct s by_value(struct s x);")))) :c) (is (kind (fn [] (eval '(defc "int broken(int x) { return y; }")))) :invalid)
+(is (let [f (fn [i] [(greeting "x" 1) (upcase "abc") (scale [1 2] 2 3) (try (hypot (str i) 1) (catch e 0)) (try (total [1 (str i)] 1) (catch e 0))])] (f 0) (f 0) (let [a (%live)] (loop [i 0] (if (< i 20) (do (f i) (recur (+ i 1))) nil)) (- (%live) a))) 0)
+(defc "int twice_(int x);" "int twice_(int x) { return 2*x; }") (is (twice_ 21) 42)
+; native compiles functions in place
+(def nan (- ##Inf ##Inf))
+(defn poly [x] (loop [i 0 a 0] (if (< i 5) (recur (+ i 1) (+ (* a x) i)) a)))
+(defn mm [a b] (let [a (* a 1.0) b (* b 1.0)] [(min a b) (max a b) (< a b) (= a b)]))
+(defn picky [x] (if (> x 10) (raise :big) (* x x)))
+(def npoly (native poly)) (def nmm (native mm)) (def npicky (native picky))
+(is (= (map poly [0 1 2 -3 2.5 1000000]) (map npoly [0 1 2 -3 2.5 1000000])) true)
+(is (kind (fn [] (npoly 3000000000))) (kind (fn [] (poly 3000000000))))
+(is (str (nmm 1 2) (nmm nan 1) (nmm 1 nan) (nmm 2.5 -1)) (str (mm 1 2) (mm nan 1) (mm 1 nan) (mm 2.5 -1)))
+(is (str (nmm nan 1)) "[##NaN ##NaN false false]")
+(is [(try (npicky 11) (catch e e)) (npicky 3) (try (npicky 12) (catch e e)) (npicky 4)] [:big 9 :big 16])
+(is [(= npoly poly) (= (hash npoly) (hash poly)) (= nmm mm)] [true true true])
+(is (let [a (do (npoly 2) (nmm 1 2) (%live))] (loop [i 0] (if (< i 200) (do (npoly 2.5) (nmm i 1.5) (try (npicky 20) (catch e e)) (recur (+ i 1))) nil)) (- (%live) a)) 0)
+(if (= fails 0) (println "c: ok") (raise (str fails " failures")))

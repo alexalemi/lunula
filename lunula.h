@@ -1,0 +1,59 @@
+/* Lunula: embedding API. Compile lunula.c with -DLN_LIB and link it in. One VM per process, used from one thread.
+
+   Ownership: a function that returns a ln_value gives you a reference; ln_unref it when done.
+   ln_vector, ln_push, ln_set, ln_raise and ln_call take over the references passed to them as elements, keys,
+   values or arguments (ln_push and ln_set also take the collection). Everything else borrows.
+
+   The program reaches you through ops. An op no handler on the stack answers is answered by your function.
+   To pause a script instead and resume it later, start it under a handler and keep k:
+       (defn start [] (handle (main) (frame [dt] k [:paused k])))
+   then ln_call the k, as often as you like. A script cannot pause across a function of yours that is still running. */
+#ifndef LUNULA_H
+#define LUNULA_H
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef uint64_t ln_value;
+typedef enum{LN_NIL,LN_BOOL,LN_INT,LN_FLOAT,LN_KEYWORD,LN_SYMBOL,LN_STRING,LN_VECTOR,LN_MAP,LN_FUNCTION}ln_type;
+typedef ln_value(*ln_host)(void*data,const ln_value*args,int n);   /* args borrowed; returns a reference; may ln_raise */
+#define LN_NIL_VALUE ((ln_value)6)
+
+bool ln_open(void);
+int ln_eval(const char*src,size_t len,ln_value*out);              /* 0 ok, 1 error; out may be NULL */
+/* 0 ok, 1 error, 2 abandoned: a handler below your function took over; clean up and return, and the VM carries on unwinding.
+   At most 64 arguments. */
+int ln_call(ln_value f,const ln_value*args,int n,ln_value*out);
+ln_value ln_global(const char*name);                              /* nil when undefined */
+void ln_defop(const char*name,int params,ln_host fn,void*data);   /* also replaces write, now and read-file; call before loading code that uses it */
+void ln_raise(ln_value v);                                        /* only inside an ln_host; does not return (longjmp) */
+const char*ln_error_text(void);
+ln_value ln_error(void);
+
+ln_value ln_ref(ln_value v);
+void ln_unref(ln_value v);
+ln_type ln_typeof(ln_value v);
+ln_value ln_int(int64_t x);          /* 61 bits; nil when too big */
+ln_value ln_float(double x);
+ln_value ln_bool(bool x);
+ln_value ln_string(const char*s,size_t n);
+ln_value ln_keyword(const char*s);
+ln_value ln_vector(const ln_value*items,int n);
+ln_value ln_map(void);
+int64_t ln_as_int(ln_value v);
+double ln_as_float(ln_value v);
+bool ln_truthy(ln_value v);
+const char*ln_as_string(ln_value v,size_t*n);   /* strings, keywords, symbols; NULL otherwise */
+size_t ln_count(ln_value v);
+ln_value ln_nth(ln_value v,size_t i);
+ln_value ln_get(ln_value m,ln_value k);         /* keys: anything but collections */
+ln_value ln_push(ln_value v,ln_value x);
+ln_value ln_set(ln_value m,ln_value k,ln_value x);
+char*ln_print(ln_value v);                      /* free() it */
+size_t ln_live(void);                           /* live objects, for leak checks */
+#ifdef __cplusplus
+}
+#endif
+#endif

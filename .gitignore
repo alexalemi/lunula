@@ -1,0 +1,10 @@
+# built
+/lunula
+/lunula-asan
+/lunula-aot.o
+/embed-test
+/web/lunula.js
+__pycache__/
+# made by tools while working
+*.tested
+.nrepl-port

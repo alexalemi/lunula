@@ -1,0 +1,8 @@
+; (a*x + b) * (x - c) + x, interpreted from a tree against the residual a specialiser should produce
+(def expr [:add [:mul [:add [:mul [:k 3] [:x]] [:k 7]] [:sub [:x] [:k 2]]] [:x]])
+(defn ev [e x] (let [op (nth e 0)] (if (= op :k) (nth e 1) (if (= op :x) x (let [a (ev (nth e 1) x) b (ev (nth e 2) x)] (if (= op :add) (+ a b) (if (= op :sub) (- a b) (* a b))))))))
+(defn res [x] (+ (* (+ (* 3 x) 7) (- x 2)) x))
+(defn run1 [n] (loop [i 0 s 0] (if (< i n) (recur (+ i 1) (+ s (ev expr (mod i 100)))) s)))
+(defn run2 [n] (loop [i 0 s 0] (if (< i n) (recur (+ i 1) (+ s (res (mod i 100)))) s)))
+(defn run0 [n] (loop [i 0 s 0] (if (< i n) (recur (+ i 1) (+ s (mod i 100))) s)))
+(let [a (%clock) x (run1 1000000) b (%clock) y (run2 1000000) c (%clock) z (run0 1000000) d (%clock)] (println (= x y) "interpreted" (- b a) "residual" (- c b) "loop overhead" (- d c)))

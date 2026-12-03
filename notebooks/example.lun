@@ -1,0 +1,62 @@
+;; # Moons, a Lunula notebook
+;;
+;; A notebook is an ordinary `.lun` file. Lines that start with `;;` are **prose**, written in markdown;
+;; every top-level form is a *cell*. Cells run in order in one session, so later cells see earlier names.
+;; Build it with `python3 tools/notebook.py notebooks/example.lun -o example.html`, or watch it with `--serve`.
+
+(def moons [{:name "Moon" :planet "Earth" :radius-km 1737.4}
+            {:name "Io" :planet "Jupiter" :radius-km 1821.6}
+            {:name "Titan" :planet "Saturn" :radius-km 2574.7}
+            {:name "Triton" :planet "Neptune" :radius-km 1353.4}])
+
+;; ## Tables
+;;
+;; A vector of maps with the same keys shows as a table:
+
+moons
+
+;; Ordinary values print as Lunula:
+
+(map (fn [m] (m :name)) (filter (fn [m] (> (m :radius-km) 1500)) moons))
+
+; a single-; comment like this one is not shown
+;; ## Printing and errors
+;;
+;; What a cell prints appears above its value. An error stays in its cell; later cells still run.
+
+(do (println "measuring" (count moons) "moons") (reduce + 0 (map (fn [m] (m :radius-km)) moons)))
+
+(+ 1 :two)
+
+;; ## Refs
+;;
+;; A ref is a cell in the world, the one value that holds the program's shared state:
+
+(def visits (ref 0))
+
+(do (swap! visits inc) (swap! visits inc) @visits)
+
+;; ## A paused program
+;;
+;; `yield` stops the generator and hands the rest of it to the handler as `k`, a value we can keep:
+
+(defop yield [x])
+
+(def paused (handle (loop [i 0] (if (< i 3) (do (yield (* i 10)) (recur (+ i 1))) :done))
+              (yield [x] k [x k])))
+
+(defn drain [p] (if (vector? p) (into [(p 0)] (drain ((p 1) nil))) [p]))
+
+(drain paused)
+
+;; ## HTML
+;;
+;; A value tagged `#html` is shown as HTML. The notebook trusts its own code.
+
+;; @hide-code
+#html "<p style='font-size:1.4em'>&#127765; <strong>full moon</strong></p>"
+
+;; A cell can hide its result, too:
+
+;; @hide-result
+(def secret 42)

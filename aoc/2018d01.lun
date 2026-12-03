@@ -1,0 +1,4 @@
+; (reduce ... (reduced s) (cycle changes)) in Clojure: no early exit and no infinite seq here, so a loop
+(def changes [6 -4 3 -8 4])
+(defn first-twice [cs] (loop [i 0 seen #{0} s 0] (let [s (+ s (nth cs (mod i (count cs))))] (if (seen s) s (recur (+ i 1) (assoc seen s true) s)))))
+(println "twice" (first-twice changes))

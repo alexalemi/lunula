@@ -1,0 +1,11 @@
+// The whole language for a page: one function, source in, printed value out. What the program prints goes to stdout.
+#define LN_NOCC
+#define LN_LIB
+#define LN_SWITCH
+#define LN_DEEP 150000
+#define LN_PEGDEEP 1000
+#include "../lunula.c"
+#include <emscripten.h>
+static Buf out;
+EMSCRIPTEN_KEEPALIVE const char*lunula_eval(const char*src){cstack=(char*)__builtin_frame_address(0);if(!stk)boot();out.n=0;bput(&out,"",0);V o=NIL;
+ if(eval_src(src,strlen(src),&o)){bs(&out,"!");bs(&out,errshow());}else{pr(&out,o,true);dec(o);}fflush(stdout);return out.s;}

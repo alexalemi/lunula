@@ -1,0 +1,8 @@
+#!/bin/sh
+# Compile a program to C, build it with the checked runtime, run it.
+cd "$(dirname "$0")/.." || exit 1
+d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+f="-DLN_VERIFY -DLN_SWITCH -fsanitize=address,undefined -fno-sanitize-recover=undefined"
+./lunula -c "$1" > "$d/p.c" || exit 1
+clang -std=gnu11 -O0 -w $f -o "$d/p" "$d/p.c" lunula-aot.o -lm || exit 1
+timeout 100 "$d/p"
