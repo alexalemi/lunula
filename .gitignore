@@ -8,3 +8,5 @@ __pycache__/
 # made by tools while working
 *.tested
 .nrepl-port
+/std.h
+/stdgen

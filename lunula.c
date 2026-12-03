@@ -19,6 +19,11 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include "lunula.h"
+#if __has_include("std.h")
+#include "std.h"   // lib/std/*.lun, compiled in: (import "std/NAME")
+#else
+static const struct{const char*name;const char*src;unsigned long n;}stdlibs[]={{0,0,0}};
+#endif
 typedef uint64_t u64; typedef int64_t i64; typedef uint32_t u32; typedef uint8_t u8; typedef u64 V;
 #define UN(x) __builtin_expect(!!(x),0)
 #define LIKELY(x) __builtin_expect(!!(x),1)
@@ -378,11 +383,12 @@ static V rd(Rd*r){DEEP();ws(r);if(r->p>=r->e)err("line %d: unexpected end of inp
 
 // ───── Globals
 // std: the prelude's own definition; src: its source, when calls to it are copied in place
-typedef struct{V sym,v;bool macro,closed,inlined,std,declared,user;V src;}Glob;static Glob*gl;static u32 ngl,cgl;static int*symglob;static u32 csymglob;
-static int gfind(V s){u32 i=s>>3;return i<csymglob?symglob[i]-1:-1;}
+typedef struct{V sym,v;bool macro,closed,inlined,std,declared,user;V src,lazy;}Glob;/* lazy: a prelude defn not compiled yet */static V*bootv;static u32 nboot;static Glob*gl;static u32 ngl,cgl;static int*symglob;static u32 csymglob;
+static void force(int g);
+static int gfind(V s){u32 i=s>>3;int g=i<csymglob?symglob[i]-1:-1;if(g>=0&&UN(gl[g].lazy!=NIL))force(g);return g;}
 static int gslot(V s){int g=gfind(s);if(g>=0)return g;u32 i=s>>3;
  if(i>=csymglob){u32 c=i*2+256;symglob=realloc(symglob,c*sizeof(int));memset(symglob+csymglob,0,(c-csymglob)*sizeof(int));csymglob=c;}
- if(ngl==cgl){cgl=cgl?cgl*2:256;gl=realloc(gl,cgl*sizeof*gl);}gl[ngl]=(Glob){s,HOLE,false,false,false,false,false,false,NIL};symglob[i]=ngl+1;return ngl++;}
+ if(ngl==cgl){cgl=cgl?cgl*2:256;gl=realloc(gl,cgl*sizeof*gl);}gl[ngl]=(Glob){s,HOLE,false,false,false,false,false,false,NIL,NIL};symglob[i]=ngl+1;return ngl++;}
 
 // ───── Compiler: analysis
 // a b c registers/flags, k immediate. X macros keep opcode, name and table in step.
@@ -1352,8 +1358,11 @@ static char ldir[1024]=".";static V imported=0;
 static V renm(V x,V names){DEEP();if(ISSYM(x)){V y=mget(names,vhash(x),x);if(y!=TOMB)return y;return x;}
  if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}x=flat(x);Vec*v=VEC(x);if(v->o.flag==1&&v->o.n&&v->d[0]==s_quote){inc(x);return x;}
  Vec*w=mkvec(v->o.n);w->o.flag=v->o.flag;for(u32 i=0;i<v->o.n;i++)w->d[i]=renm(v->d[i],names);return PTR(w);}
-NAT(f_import){ND;if(!IS(a[0],T_STR))err("import takes a path");const char*p=STR(a[0])->s;char full[2048];if(*p=='/')snprintf(full,sizeof full,"%s",p);else snprintf(full,sizeof full,"%s/%s",ldir,p);
- FILE*f=fopen(full,"rb");if(!f)err("import: cannot open %.900s",full);Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);
+NAT(f_import){ND;if(!IS(a[0],T_STR))err("import takes a path");const char*p=STR(a[0])->s;char full[2048];if(*p=='/')snprintf(full,sizeof full,"%s",p);else snprintf(full,sizeof full,"%s/%s",ldir,p);Buf b={0};bput(&b,"",0);
+ if(!strncmp(p,"std/",4)){const char*nm_=p+4;size_t nl=strlen(nm_);if(nl>4&&!strcmp(nm_+nl-4,".lun"))nl-=4;int i=0;for(;stdlibs[i].name;i++)if(strlen(stdlibs[i].name)==nl&&!strncmp(stdlibs[i].name,nm_,nl))break;
+  if(!stdlibs[i].name){free(b.s);Buf q={0};bput(&q,"",0);for(int j=0;stdlibs[j].name;j++){bs(&q," std/");bs(&q,stdlibs[j].name);}static char m[1024];snprintf(m,sizeof m,"%s",q.s?q.s:"");free(q.s);err("import: there is no %.100s in the standard library; it has:%s",p,m);}
+  snprintf(full,sizeof full,"%s",p);bput(&b,stdlibs[i].src,stdlibs[i].n);}
+ else{FILE*f=fopen(full,"rb");if(!f)err("import: cannot open %.900s",full);char t[4096];size_t n;while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);}
  u8 d[32];sha256((const u8*)b.s,b.n,d);char hex[65];for(int i=0;i<32;i++)snprintf(hex+2*i,3,"%02x",d[i]);
  if(IS(a[2],T_STR)&&strcmp(STR(a[2])->s,hex)){free(b.s);err("import: %.300s is not the version you pinned: its sha256 is %s",full,hex);}
  char al[256];if(ISSYM(a[1]))snprintf(al,sizeof al,"%s",nm(a[1]));else{const char*bn=strrchr(full,'/');bn=bn?bn+1:full;snprintf(al,sizeof al,"%s",bn);char*dot=strrchr(al,'.');if(dot)*dot=0;}
@@ -1394,6 +1403,8 @@ NAT(h_rename){ND;const char*p=sarg(a[0],"rename"),*q=sarg(a[1],"rename");if(rena
 NAT(h_readline){ND;(void)a;Buf b={0};int c;bput(&b,"",0);while((c=getchar())!=EOF&&c!='\n'){char x=(char)c;bput(&b,&x,1);}if(c==EOF&&!b.n){free(b.s);return NIL;}V r=mkstr(b.s,b.n);free(b.s);return r;}
 NAT(h_readstdin){ND;(void)a;Buf b={0};char x[4096];size_t n;bput(&b,"",0);while((n=fread(x,1,sizeof x,stdin)))bput(&b,x,n);V r=mkstr(b.s,b.n);free(b.s);return r;}
 NAT(h_writeerr){ND;fwrite(sarg(a[0],"write-err"),1,OBJ(a[0])->n,stderr);dec(a[0]);return NIL;}
+NAT(h_tty){ND;int fd=ISINT(a[0])?(int)IVAL(a[0]):1;return BOOL(isatty(fd));}
+NAT(h_selfexe){ND;(void)a;char d[4096];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)return NIL;d[k]=0;return mkstr(d,(size_t)k);}
 NAT(h_sleep){ND;if(!ISINT(a[0])&&!ISFLO(a[0]))err("sleep: takes milliseconds");double ms=ISINT(a[0])?(double)IVAL(a[0]):fval(a[0]);dec(a[0]);struct timespec t={(time_t)(ms/1000),(long)(fmod(ms,1000)*1e6)};nanosleep(&t,0);return NIL;}
 NAT(h_random){ND;(void)a;static bool seeded;static u64 st;if(!seeded){struct timespec t;clock_gettime(CLOCK_REALTIME,&t);st=mix((u64)t.tv_nsec^(u64)t.tv_sec<<20^(u64)getpid());seeded=true;}
  st+=0x9e3779b97f4a7c15ull;u64 z=st;z=(z^(z>>30))*0xbf58476d1ce4e5b9ull;z=(z^(z>>27))*0x94d049bb133111ebull;z^=z>>31;return flo((double)(z>>11)*(1.0/9007199254740992.0));}
@@ -1569,7 +1580,7 @@ static V thaw(const u8*p,size_t n){Tz*z=calloc(1,sizeof*z);if(n<20||memcmp(p,"LN
  pend=0;for(u32 i=0;i<z->n;i++)if(ISPTR(z->t[i]))dec(z->t[i]);free(z->t);free(z);return v;}
 // A program image: the globals the program defined or changed since boot, and its world. Ops go first, by name and arity,
 // so the values that use them can find them when thawed.
-static V*bootv;static u32 nboot;
+
 static bool userglob(u32 g){return gl[g].v&&gl[g].v!=HOLE&&(g>=nboot||gl[g].v!=bootv[g])&&!gl[g].closed;}
 NAT(f_uglobals){ND;(void)a;V r=PTR(mkvec(0));for(u32 g=0;g<ngl;g++)if(userglob(g)&&!IS(gl[g].v,T_OP)){Vec*e=mkvec(3);e->d[0]=gl[g].sym;e->d[1]=BOOL(gl[g].macro);inc(gl[g].v);e->d[2]=gl[g].v;r=vpush(r,PTR(e));}return r;}
 NAT(f_uops){ND;(void)a;V r=PTR(mkvec(0));for(u32 g=0;g<ngl;g++)if(userglob(g)&&IS(gl[g].v,T_OP)){Vec*e=mkvec(2);e->d[0]=gl[g].sym;e->d[1]=INT(((Ques*)OBJ(gl[g].v))->np);r=vpush(r,PTR(e));}return r;}
@@ -1986,6 +1997,11 @@ static V eval_native(V form){bool on=natmode;struct Nl mine={0},*up=nl;nl=&mine;
 static bool simpledef(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||!OBJ(x)->n)return false;V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_defmacro||h==s_defop)return true;if(h!=s_def||OBJ(x)->n!=3)return false;V y=VEC(x)->d[2];if(!IS(y,T_VEC))return !ISSYM(y);return isfn(y)||(OBJ(y)->n&&VEC(y)->d[0]==s_quote);}
 static V eval(V form){Arena*sa=arena;Fc*sc=curf;int sd=ndont;arena=0;curf=0;Fc f={0};Node*b=an(&f,form,true);Proto*p=compile_fn(&f,b,0,0,NIL,0);curf=sc;ndont=sd;
  while(arena){Arena*a=arena;arena=a->next;free(a);}arena=sa;if(defsonly&&!simpledef(form))return NIL;return call(p->self,0,0);}
+// The prelude's functions compile when something first names them (gfind), which keeps startup short.
+static bool lazyboot;
+static void force(int g){V form=gl[g].lazy;gl[g].lazy=NIL;bool ob=booting,od=defsonly;booting=true;defsonly=false;V r=eval(form);dec(r);booting=ob;defsonly=od;if((u32)g<nboot)bootv[g]=gl[g].v;}
+static bool lazydef(V x){if(!lazyboot||!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<4)return false;V h=VEC(x)->d[0],m=VEC(x)->d[1];if(!ISSYM(h)||(strcmp(nm(h),"defn")&&strcmp(nm(h),"defmacro"))||!ISSYM(m))return false;
+ u32 i=m>>3;int g=i<csymglob?symglob[i]-1:-1;if(g<0)g=gslot(m);if(gl[g].v!=HOLE||gl[g].lazy!=NIL)return false;inc(x);gl[g].lazy=immortal(x);gl[g].declared=true;return true;}
 // Evaluate every form in src. Returns 0 on success; *out gets the last value (owned).
 // ───── Errors people read: the message, where, the line, and a hint
 static const char*esrc,*esrc_e;static int eline,eoff,edepth;static char err_full[2048];
@@ -1996,7 +2012,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
  if(u){const char*w=u+11;char best[3][64];int nb=0,bd=3;size_t wl=strcspn(w," \n");char word[64];snprintf(word,sizeof word,"%.*s",(int)(wl<63?wl:63),w);
   static const char*alias[][2]={{"vec","(into [] xs)"},{"cons","(into [x] xs), or conj to add at the end"},{"seq","a collection is already its own sequence: map, filter and reduce take it"},{"atom","(ref v): refs are the shared state, and @r, reset! and swap! work on them"},{"defun","defn"},{"lambda","fn"},{"setq","set!"},{"progn","do"},{"begin","do"},{"println!","println"}};
   for(u32 i=0;i<sizeof alias/sizeof*alias;i++)if(!strcmp(alias[i][0],word)){bs(b,"\n  hint: there is no ");bs(b,word);bs(b,"; use ");bs(b,alias[i][1]);return;}
-  for(u32 g=0;g<ngl;g++){if(gl[g].v==HOLE||!gl[g].v)continue;const char*c=nm(gl[g].sym);if(*c=='%')continue;if(strlen(word)<3||strlen(c)<3)continue;int d=edist(word,c);int lim=strlen(word)<5?1:2;if(d>lim||d==0)continue;
+  for(u32 g=0;g<ngl;g++){if((gl[g].v==HOLE&&gl[g].lazy==NIL)||!gl[g].v)continue;const char*c=nm(gl[g].sym);if(*c=='%')continue;if(strlen(word)<3||strlen(c)<3)continue;int d=edist(word,c);int lim=strlen(word)<5?1:2;if(d>lim||d==0)continue;
    if(d<bd){bd=d;nb=0;}if(d==bd&&nb<3)snprintf(best[nb++],64,"%s",c);}
   if(nb){bs(b,"\n  hint: did you mean ");for(int i=0;i<nb;i++){if(i)bs(b,i==nb-1?" or ":", ");bs(b,best[i]);}bs(b,"?");}
   else bs(b,"\n  hint: nothing has that name here. def it (at top level) before code that runs uses it, or bind it with let");return;}
@@ -2020,7 +2036,7 @@ static int eval_src(const char*src,size_t n,V*out){jmp_buf jb,*old=err_jb;V last
  if(setjmp(jb)){err_jb=old;draining=false;in_macro=0;rd_pct=0;arena=afree(sa);curf=0;dec(fsv);dec(lastv);ndont=0;nlbl=lbl_moved=0;errtext();free(lines);if(--edepth>0){esrc=osrc;esrc_e=osrc_e;eline=oline;}return 1;}err_jb=&jb;
  V fs=PTR(mkvec(0));fsv=fs;for(;;){ws(&r);if(r.p>=r.e)break;eline=r.line;{int*l2=realloc(lines,sizeof(int)*(nlines+1));l2[nlines]=r.line;lines=l2;nlines=nlines+1;}fs=vpush(fs,rd(&r));fsv=fs;}
  V sd=SYM("defn");for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->n>2){V h=VEC(x)->d[0],m=VEC(x)->d[1];if(ISSYM(m)&&(h==sd||h==s_def||h==s_defop)){int g=gslot(m);gl[g].declared=true;}}}  // later definitions in this source can be named early
- for(u32 i=0;i<OBJ(fs)->n;i++){eline=lines[i];V y=eval(VEC(fs)->d[i]);dec(last);last=y;lastv=y;}
+ for(u32 i=0;i<OBJ(fs)->n;i++){eline=lines[i];if(lazydef(VEC(fs)->d[i]))continue;V y=eval(VEC(fs)->d[i]);dec(last);last=y;lastv=y;}
  fsv=lastv=NIL;free(lines);dec(fs);err_jb=old;*out=last;esrc=osrc;esrc_e=osrc_e;eline=oline;edepth--;return 0;}
 #ifdef LN_AOT
 extern const struct LnAot ln_aot;
@@ -2037,9 +2053,9 @@ static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;stk=malloc(8ull*NSTK);f
  for(int i=0;nats[i].s;i++){Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=nats[i].f;t->name=nats[i].s;t->lo=nats[i].lo;t->hi=nats[i].hi;t->fl=natflags(nats[i].s);int g=gslot(SYM(nats[i].s));gl[g].v=immortal(PTR(t));gl[g].closed=true;}
  for(u32 i=0;i<sizeof pegname/sizeof*pegname;i++)pegop[SYM(pegname[i].s)>>3]=pegname[i].op;aret_k[0]=(V)(uintptr_t)&aret_proto;abr_k[0]=(V)(uintptr_t)&abr_proto;sy_add=SYM("+");sy_sub=SYM("-");sy_mul=SYM("*");sy_lt=SYM("<");sy_le=SYM("<=");sy_eq=SYM("=");
  for(int i=0;i<2;i++){V s=SYM(i?"branch":"arith");int g=gslot(s);*(i?&op_branch:&op_arith)=g;Ques*q=(Ques*)mk(sizeof(Ques),T_OP,g,0);q->sym=s;q->np=i?1:2;q->host=0;q->uhost=0;gl[g].v=immortal(PTR(q));gl[g].closed=true;}
- static const struct{const char*s;Nat f;int n;}hosts[]={{"write",h_write,1},{"now",h_now,0},{"read-file",h_slurp,1},{"write-file",h_spit,2},{"append-file",h_append,2},{"exit",h_exit,1},{"getenv",h_getenv,1},{"env",h_env,0},{"cwd",h_cwd,0},{"stat",h_stat,1},{"list-dir",h_listdir,1},{"mkdir",h_mkdir,1},{"rm",h_rm,1},{"rename",h_rename,2},{"read-line",h_readline,0},{"read-stdin",h_readstdin,0},{"write-err",h_writeerr,1},{"sleep",h_sleep,1},{"random",h_random,0},{"sh",h_sh,2}};
+ static const struct{const char*s;Nat f;int n;}hosts[]={{"write",h_write,1},{"now",h_now,0},{"read-file",h_slurp,1},{"write-file",h_spit,2},{"append-file",h_append,2},{"exit",h_exit,1},{"getenv",h_getenv,1},{"env",h_env,0},{"cwd",h_cwd,0},{"stat",h_stat,1},{"list-dir",h_listdir,1},{"mkdir",h_mkdir,1},{"rm",h_rm,1},{"rename",h_rename,2},{"read-line",h_readline,0},{"read-stdin",h_readstdin,0},{"write-err",h_writeerr,1},{"sleep",h_sleep,1},{"tty?",h_tty,1},{"%self-exe",h_selfexe,0},{"random",h_random,0},{"sh",h_sh,2}};
  for(u32 i=0;i<sizeof hosts/sizeof*hosts;i++){int g=gslot(SYM(hosts[i].s));Ques*q=(Ques*)mk(sizeof(Ques),T_OP,g,0);q->sym=SYM(hosts[i].s);q->np=hosts[i].n;q->host=hosts[i].f;q->uhost=0;gl[g].v=immortal(PTR(q));gl[g].closed=true;}
- booting=true;V o;int pe=eval_src(prelude,sizeof prelude-1,&o);booting=false;if(pe){fprintf(stderr,"prelude: %s\n",err_msg);exit(1);}{int g=gfind(SYM("%ask-get"));if(g>=0&&IS(gl[g].v,T_OP))op_wget=(int)OBJ(gl[g].v)->n;}gslot(SYM("%argv"));gslot(SYM("%http-serve"));nboot=ngl;bootv=malloc(8ull*(ngl+1));for(u32 i=0;i<ngl;i++)bootv[i]=gl[i].v;}
+ booting=true;lazyboot=!getenv("LN_EAGER");V o;struct timespec bt0,bt1;clock_gettime(CLOCK_MONOTONIC,&bt0);int pe=eval_src(prelude,sizeof prelude-1,&o);clock_gettime(CLOCK_MONOTONIC,&bt1);if(getenv("LN_BOOTT"))fprintf(stderr,"prelude %.2f ms\n",(bt1.tv_sec-bt0.tv_sec)*1e3+(bt1.tv_nsec-bt0.tv_nsec)/1e6);booting=false;lazyboot=false;if(pe){fprintf(stderr,"prelude: %s\n",err_msg);exit(1);}{int g=gfind(SYM("%ask-get"));if(g>=0&&IS(gl[g].v,T_OP))op_wget=(int)OBJ(gl[g].v)->n;}gslot(SYM("%argv"));gslot(SYM("%http-serve"));nboot=ngl;bootv=malloc(8ull*(ngl+1));for(u32 i=0;i<ngl;i++)bootv[i]=gl[i].v;}
 // ───── Embedding: see lunula.h
 static void enter(char*base){if(!cur.fs)cstack=base;}
 bool ln_open(void){if(!stk){char b;cstack=&b;boot();}return true;}
@@ -2111,8 +2127,8 @@ static void nrepl_msg(FILE*o,V m){const char*op=mstr(m,"op");if(!op)op="";static
  else if(!strcmp(op,"eval")){const char*c=mstr(m,"code");nrepl_eval(o,m,c?c:"");}
  else if(!strcmp(op,"load-file")){const char*c=mstr(m,"file");nrepl_eval(o,m,c?c:"");}
  else if(!strcmp(op,"completions")||!strcmp(op,"complete")){const char*p=mstr(m,"prefix");if(!p)p=mstr(m,"symbol");if(!p)p="";size_t pl=strlen(p);Buf b={0};bs(&b,"l");int k=0;
-  for(u32 g=0;g<ngl&&k<200;g++){if(!gl[g].v||gl[g].v==HOLE)continue;const char*n=nm(gl[g].sym);if(*n=='%'&&*p!='%')continue;if(strncmp(n,p,pl))continue;V v=gl[g].v;
-   const char*ty=gl[g].macro?"macro":IS(v,T_FN)||IS(v,T_NATIVE)?"function":IS(v,T_OP)?"function":"var";bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,n);bstr0(&b,"type");bstr0(&b,ty);bs(&b,"e");k++;}
+  for(u32 g=0;g<ngl&&k<200;g++){if(!gl[g].v||(gl[g].v==HOLE&&gl[g].lazy==NIL))continue;const char*n=nm(gl[g].sym);if(*n=='%'&&*p!='%')continue;if(strncmp(n,p,pl))continue;V v=gl[g].v;
+   const char*ty=gl[g].lazy!=NIL?(!strcmp(nm(VEC(gl[g].lazy)->d[0]),"defmacro")?"macro":"function"):gl[g].macro?"macro":IS(v,T_FN)||IS(v,T_NATIVE)?"function":IS(v,T_OP)?"function":"var";bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,n);bstr0(&b,"type");bstr0(&b,ty);bs(&b,"e");k++;}
   static const char*forms[]={"quote","if","let","fn","loop","recur","def","defmacro","defop","set!","handle",0};for(int i=0;forms[i];i++)if(!strncmp(forms[i],p,pl)){bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,forms[i]);bstr0(&b,"type");bstr0(&b,"special-form");bs(&b,"e");}
   bs(&b,"e");reply(o,m,0,0,"completions",b.s,"done",0);free(b.s);}
  else if(!strcmp(op,"info")||!strcmp(op,"lookup")){const char*s=mstr(m,"sym");if(!s)s=mstr(m,"symbol");if(!s){reply(o,m,0,0,0,0,"done","no-info");return;}V y=SYM(s);int g=gfind(y);
@@ -2171,6 +2187,7 @@ static const char usage[]=
 "  lunula --nrepl [PORT]        an nREPL server on 127.0.0.1 (Conjure, CIDER, Calva); writes .nrepl-port\n"
 "  lunula --notebook FILE.lun [-o OUT.html | --serve [PORT]]\n"
 "                               a notebook: ;; prose and code cells as a page, or served live\n"
+"  lunula --test [PATH ...]     run the tests in files or directories (default: tests/); exit 1 if any fail\n"
 "  lunula --sha256 FILE         the hash to pin a library with (import \"FILE\" :sha256 \"...\")\n"
 "  lunula --help                this\n\n"
 "environment:\n"
@@ -2184,6 +2201,8 @@ int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #else
  {Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=f_http;t->name="%http-serve";t->lo=2;t->hi=2;t->fl=4;int g=gslot(SYM("%http-serve"));gl[g].v=immortal(PTR(t));gl[g].closed=true;}
  {V av=PTR(mkvec(0));for(int i=1;i<c;i++)av=vpush(av,mkstr(v[i],strlen(v[i])));int g=gslot(SYM("%argv"));gl[g].v=immortal(av);}
+ if(c>1&&!strcmp(v[1],"--test")){ // the test runner is the standard library's test module
+  static const char run[]="(import \"std/test\" :as test) (test/main %argv)";if(eval_src(run,sizeof run-1,&o)){fprintf(stderr,"%s\n",errshow());return 1;}return 0;}
  if(c>1&&!strcmp(v[1],"--notebook")){ // tools/notebook.lun next to the binary (a checkout) or in ../share/lunula (installed)
   char d[700];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)k=0;d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[800];
   snprintf(t,sizeof t,"%s/tools/notebook.lun",d);if(access(t,R_OK))snprintf(t,sizeof t,"%s/../share/lunula/notebook.lun",d);

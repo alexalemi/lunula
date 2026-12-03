@@ -1,17 +1,20 @@
 CC = zig cc
 CFLAGS = -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -Wall -Wextra -Wno-misleading-indentation
-lunula: lunula.c lunula.h lunula_rt.h
+STD = $(wildcard lib/std/*.lun)
+std.h: tools/stdgen.c $(STD)
+	$(CC) -O1 -o stdgen tools/stdgen.c && ./stdgen $(STD) > $@.tmp && mv $@.tmp $@ && rm -f stdgen
+lunula: lunula.c lunula.h lunula_rt.h std.h
 	$(CC) $(CFLAGS) -s -o $@ lunula.c -lm
-lunula-asan: lunula.c lunula.h lunula_rt.h
+lunula-asan: lunula.c lunula.h lunula_rt.h std.h
 	clang -std=gnu11 -DLN_VERIFY -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -o $@ lunula.c -lm
-embed-test: lunula.c lunula.h tests/embed.c
+embed-test: lunula.c lunula.h tests/embed.c std.h
 	clang -std=gnu11 -DLN_VERIFY -DLN_LIB -DLN_SWITCH -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ tests/embed.c lunula.c -lm
 test: lunula lunula-asan lunula-aot.o embed-test
 	./tests/run.sh
 .PHONY: test
-lunula-aot.o: lunula.c lunula.h lunula_rt.h
+lunula-aot.o: lunula.c lunula.h lunula_rt.h std.h
 	clang -std=gnu11 -DLN_VERIFY -DLN_AOT -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -c -o $@ lunula.c
-web/lunula.js: web/repl.c lunula.c lunula.h lunula_rt.h
+web/lunula.js: web/repl.c lunula.c lunula.h lunula_rt.h std.h
 	emcc -O2 -std=gnu11 -w -D_GNU_SOURCE -sMODULARIZE -sEXPORT_NAME=Lunula -sSINGLE_FILE -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=67108864 -sTOTAL_STACK=4194304 -sEXPORTED_RUNTIME_METHODS=cwrap -sENVIRONMENT=web,worker,node -o $@ web/repl.c
 docs/tutorial.html: docs/tutorial.src.html docs/build.py web/lunula.js lunula
 	python3 docs/build.py
@@ -21,7 +24,7 @@ PREFIX ?= $(HOME)/.local
 install: lunula
 	install -d $(PREFIX)/bin $(PREFIX)/share/lunula
 	install -m 755 lunula $(PREFIX)/bin/lunula
-	install -m 644 lunula.c lunula.h lunula_rt.h tools/notebook.lun tools/notebook-page.html $(PREFIX)/share/lunula/
+	install -m 644 lunula.c lunula.h lunula_rt.h std.h tools/notebook.lun tools/notebook-page.html $(PREFIX)/share/lunula/
 	if [ -f web/lunula.js ]; then install -m 644 web/lunula.js $(PREFIX)/share/lunula/lunula.js; fi
 	for f in $$(cd editors/nvim && find . -type f); do install -D -m 644 editors/nvim/$$f $(PREFIX)/share/nvim/site/$$f; done
 uninstall:
