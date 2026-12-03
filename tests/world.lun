@@ -34,7 +34,7 @@
 (is (handle (swap! (ref 1) + [2]) (arith [op a] :asked)) :asked)
 ; nothing is left behind
 ; refs live as long as their world: a scoped world is the unit of reclamation
-(is (let [a (%live)] (times (fn [i] (ref [i])) 10) (- (%live) a)) 10)
+(is (let [a (%live)] (times (fn [i] (ref [i])) 10) (<= (- (%live) a) 1)) true)   ; a dropped ref's cell goes at the next ref made
 (noleak (in-world (world) (fn [] (let [r (ref [(+ 1 1)])] (swap! r conj 1) (reset! r [2]) @r)))) (noleak (in-world (world) (fn [] (try (swap! (ref [1]) nth 9) (catch e 0))))) (noleak (in-world (world) (fn [] (swap! (ref [1]) conj 2))))
 (noleak (handle (first (in-world (world) (fn [] (let [r (ref [1])] (swap! r conj (if (flip) 1 2)) @r)))) (flip [] k [(k true) (k false)])))
 (noleak (let [w (world) r (ref [1 2])] (swap! r conj 3) (restore! w) 0)) (noleak (try (reset! 5 [1]) (catch e 0))) (noleak (try (reset! (first (in-world (empty-world) (fn [] (ref 1)))) [1]) (catch e 0))) (noleak (try (swap! 5 conj [1]) (catch e 0)))

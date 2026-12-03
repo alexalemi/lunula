@@ -134,6 +134,11 @@ static Obj**dead;static size_t ndead,cdead;static bool draining;
 static inline void inc(V v){if(ISPTR(v))OBJ(v)->rc++;}
 NI static void freeobj(Obj*o);
 static inline void dec(V v){if(ISPTR(v)&&UN(--OBJ(v)->rc==0))freeobj(OBJ(v));}
+/* refs of the global world: the one object `ref` made for cell n (not counted), and the cells whose ref was freed,
+   dropped from the world at the next ref made (never during a free) */
+static V s_ref;static Obj**rweak;static i64 nrweak;static i64*rgone;static int ngone,cgone;
+static void refgone(Obj*o){V x=((Cache*)o)->v;if(!IS(x,T_VEC)||OBJ(x)->n!=2||!ISINT(VEC(x)->d[1]))return;i64 n=IVAL(VEC(x)->d[1]);
+ if(n<0||n>=nrweak||rweak[n]!=o)return;rweak[n]=0;if(ngone==cgone){cgone=cgone?cgone*2:64;rgone=realloc(rgone,cgone*sizeof*rgone);}rgone[ngone++]=IVAL(VEC(x)->d[0])<<32|n;}
 static void freeobj(Obj*o){
  if(ndead==cdead){cdead=cdead?cdead*2:256;dead=realloc(dead,cdead*sizeof*dead);}
  dead[ndead++]=o;if(draining)return;draining=true;
@@ -141,7 +146,7 @@ static void freeobj(Obj*o){
   switch(o->type){case T_VEC:for(u32 i=0;i<o->n;i++)dec(((Vec*)o)->d[i]);break;
    case T_FN:for(u32 i=0;i<o->n;i++)dec(((Fn*)o)->cap[i]);break;
    case T_CONT:for(u32 i=0;i<o->n;i++)dec(((Cont*)o)->d[i]);break;
-   case T_CACHE:case T_TAGD:dec(((Cache*)o)->f);dec(((Cache*)o)->v);break;case T_EXPR:dec(((Expr*)o)->form);break;
+ case T_CACHE:case T_TAGD:if(o->type==T_TAGD&&((Cache*)o)->f==s_ref&&nrweak)refgone(o);dec(((Cache*)o)->f);dec(((Cache*)o)->v);break;case T_EXPR:dec(((Expr*)o)->form);break;
    case T_OVEC:case T_OMAP:dec(((Ov*)o)->base);dec(((Ov*)o)->root);break;
    case T_NODE:{Nd*d=(Nd*)o;u32 D=3*PC(o->n),C=PC(o->cap);for(u32 i=0;i<D;i+=3){dec(d->s[i+1]);dec(d->s[i+2]);}for(u32 i=0;i<C;i++)dec(d->s[D+i]);break;}
    case T_MAP:{Map*m=(Map*)o;u64 S=mslots(m->lg,m->lg?0:o->n);for(u64 i=0;i<S;i++)if(m->e[i].h){dec(m->e[i].k);dec(m->e[i].v);}}}
@@ -1366,7 +1371,7 @@ NAT(f_clock){(void)a;ND;impure("%clock");struct timespec t;clock_gettime(CLOCK_M
 // Outside any in-world the program's world lives in gworld; inside one, a handler holds it, so a search that resumes k
 // twice forks it like any other variable. Snapshots keep their stamp; a new empty world takes a new one, so a ref
 // never reads a cell of a world it was not made in.
-static V gworld,s_world,s_ref;static int op_wget=-1;static i64 wstamps;
+static V gworld,s_world;static int op_wget=-1;static i64 wstamps;
 static V mkworld(i64 st,i64 n,V cells){Vec*v=mkvec(3);v->d[0]=INT(st);v->d[1]=INT(n);v->d[2]=cells;return mktag(s_world,PTR(v));}
 static bool isworld(V w){if(!IS(w,T_TAGD)||CACHE(w)->f!=s_world)return false;V x=CACHE(w)->v;return IS(x,T_VEC)&&OBJ(x)->n==3&&ISINT(VEC(x)->d[0])&&ISINT(VEC(x)->d[1])&&ISM(VEC(x)->d[2]);}
 static V wopen(V w,i64*st,i64*n){if(!isworld(w))err("not a world");V x=CACHE(w)->v;*st=IVAL(VEC(x)->d[0]);*n=IVAL(VEC(x)->d[1]);V c=VEC(x)->d[2];inc(c);dec(w);return c;} // owned cells
@@ -1381,7 +1386,11 @@ NAT(f_wset){ND;V w=wset(a[0],a[1],a[2]);dec(a[1]);return w;}
 NAT(f_wnew){ND;V r,w=wnew(a[0],a[1],&r);Vec*v=mkvec(2);v->d[0]=w;v->d[1]=r;return PTR(v);}
 NAT(f_gget){ND;V x=wget(gworld,a[0]);dec(a[0]);return x;}
 NAT(f_gset){ND;refkey(a[0],gworld,"reset!");inc(a[1]);gworld=wset(gworld,a[0],a[1]);dec(a[0]);return a[1];}
-NAT(f_gnew){ND;V r;gworld=wnew(gworld,a[0],&r);return r;}
+NAT(f_gnew){ND;V r;
+ if(ngone){i64 st,n;V c=wopen(gworld,&st,&n);for(int i=0;i<ngone;i++)if(rgone[i]>>32==st)c=mrem(c,INT(rgone[i]&0xffffffff));ngone=0;gworld=mkworld(st,n,c);}
+ gworld=wnew(gworld,a[0],&r);i64 k=IVAL(VEC(CACHE(r)->v)->d[1]);
+ if(k>=0&&k<(1ll<<31)){if(k>=nrweak){i64 m=nrweak?nrweak:64;while(m<=k)m*=2;rweak=realloc(rweak,m*sizeof*rweak);memset(rweak+nrweak,0,(m-nrweak)*sizeof*rweak);nrweak=m;}rweak[k]=OBJ(r);}
+ return r;}
 NAT(f_gsnap){ND;(void)a;inc(gworld);return gworld;}
 NAT(f_gput){ND;if(!isworld(a[0]))err("restore!: not a world");dec(gworld);gworld=a[0];return NIL;}
 NAT(f_wcheck){ND;if(!isworld(a[0]))err("in-world: not a world");return a[0];}
