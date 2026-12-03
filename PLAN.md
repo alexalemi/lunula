@@ -115,6 +115,31 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 12 (2026-12-03, branch kernel): one kernel: run, raise, and a host that answers
+
+Approved by the user (2026-12-03), to be built in this order, each step a green commit:
+
+1. **run is sound.** A run's question goes straight to its run's frame (no passing through inner runs). A new run's
+   depth is one more than the deepest run around it (the count could collide: a paused run resumed with fewer runs
+   around it, which then started a run, took its own outer question). The depth lives in the run's handler frame
+   (`aux`, set by `%mark-run`); freezing keeps it, while plain handler ids are written canonically.
+2. **Three outcomes.** `(r done ask failed)`: `(failed e)` when the program stopped with an error; `failed` may be left
+   out, and then the error is raised where r was called (it passes on). `failed` gets only e: to recover, go back to an
+   earlier r (every question gave one) and answer differently.
+3. **Errors.** Failures you plan for are questions (a parser takes a `fail` question). `raise` and bugs (dividing by
+   zero) stop the program. `try` is a macro over run: `(try body (catch e x))` is
+   `((run (fn [_] body)) identity nil (fn [e] x))`. No `finally`: nothing is hidden that needs cleaning up, and the host
+   cleans up what it lent when its run ends. Dropping k is dropping a value.
+4. **Speed (rule 3).** Measure, then make the common loops answer in place (no capture), with a switch to turn the
+   shortcut off and a fuzzer comparing the two.
+5. **The host is a run.** `main` (a file's top level) gets one question, `io`: `(io :print "hi")`, `(io :read path)`.
+   Only code holding io can print or touch files; a function's arguments show what it can do; anything without a
+   question is pure. The host is `((run main) exit answer-io report)`.
+6. **Removed:** user `defop`/`handle` (internal as `%`), refs and the world, `alone`, purity checks, `finally`. Also
+   going, as they were built on user handlers: `+` asking `arith`, `branch`, unknown values; host ops in lunula.h become
+   io questions; `with-out-str`, `--test`, `--judge` and std functions are redone over io.
+7. Docs rewritten last.
+
 ## Revision 11 (2026-12-03, branch kernel): three rules and a kernel over `run` (prototype)
 
 The user's rules (restated 2026-12-03):

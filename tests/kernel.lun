@@ -49,4 +49,7 @@
 (is (kn/yields (fn [y] (kn/try* (fn [throw] (try (throw 1) (finally (y :cleaned)))) identity))) [:cleaned])
 ; an answer is only a value: a tagged one is passed back as it is
 (is ((run (fn [q] (q))) nil (fn [k] ((k (tagged (quote %raise-out) 1)) identity nil))) (tagged (quote %raise-out) 1))
+; a paused run resumed with fewer runs around it, which then starts a run: the new run takes a depth no run around it has
+(def r1 ((run (fn [outer] (run (fn [y] (y :a) (kn/answer (run (fn [inner] (y :b))) identity) :end)))) identity nil))
+(is (r1 nil (fn [k a] ((k nil) (fn [v] [:done v]) (fn [k2 b] [:asked b])))) [:asked :b])
 (println "kernel: ok")
