@@ -130,4 +130,9 @@
 (is (handle (let [n (+ 0 (ask)) n (inc n)] n) (ask [] k [(k 10) (k 20)])) [11 21])
 (is (handle (let [v (conj [] (ask)) v (conj v (ask))] v) (ask [] k (into [(k 1)] [(k 2)]))) [[[1 1] [1 2]] [[2 1] [2 2]]])
 (def saved (handle (let [a (ask) b (+ a (ask))] [a b]) (ask [] k k))) (is ((saved 1) 5) [1 6]) (is ((saved 1) 5) [1 6]) (is ((saved 2) 5) [2 7])
+; an abort whose finally performs an op: resuming that op's k finishes the finally, then the abort goes on to the same
+; handler (found by identity, not by distance, since the resumed frames sit at a different depth); gone if it returned
+(is (handle (handle (try (ask) (finally (tell 0))) (tell [x] k (handle (k 0) (ask [] 1)))) (ask [] k 6)) 6)
+(def gone-k (handle (handle (try (ask) (finally (tell 0))) (tell [x] k k)) (ask [] k 6)))
+(is (try (gone-k 0) (catch e (e :error))) :gone)
 (if (= fails 0) (println "effects: ok") (raise (str fails " failures")))
