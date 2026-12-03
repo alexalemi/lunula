@@ -27,7 +27,7 @@ src=['(defop flip []) (defop ask [q])','(defn h0 [x] (if (flip) (mod (+ x 1) 4) 
 '(defn table [f] (alone (fn [] (let [seen (ref {})] (handle {(try (f) (catch z 9)) 1} (flip [] k (if (contains? @seen k) (@seen k) (let [v (plus (k true) (k false))] (swap! seen assoc k v) v))))))))',
 '(defn pairs [f] (alone (fn [] (let [ks (ref [])] (handle {(try (f) (catch z 9)) 1} (flip [] k (do (swap! ks conj k) (plus (k true) (k false))))) (if (> (count @ks) 40) nil (doseq2 @ks))))))'
 ]
-src.insert(2,'(defn doseq2 [ks] (let [rs (map (fn [k] (handle [(k true) (k false)] (flip [] true))) ks)] ((fn again [i] (if (< i (count ks)) (do ((fn again2 [j] (if (< j i) (do (if (= (ks i) (ks j)) (if (and (= (rs i) (rs j)) (= (hash (ks i)) (hash (ks j)))) nil (println "UNSOUND" i j)) nil) (again2 (+ j 1))) nil)) 0) (again (+ i 1))) nil)) 0))))')
+src.insert(2,'(defn doseq2 [ks] (let [rs (map (fn [k] (handle [(k true) (k false)] (flip [] true))) ks)] ((fn again [i] (if (< i (count ks)) (do ((fn again2 [j] (if (< j i) (do (if (= (ks i) (ks j)) (if (and (= (rs i) (rs j)) (= (hash (ks i)) (hash (ks j)))) nil (println "UNSOUND" i j)) nil) (again2 (+ j 1))) nil)) 0) (again (+ i 1))) nil)) 0)))')
 n=0
 for _ in range(N):
     b=e(R.randint(3,5),['a'])

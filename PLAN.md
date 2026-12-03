@@ -143,6 +143,22 @@ and gives the same shape. It is a prelude macro over a catch-all handler clause 
   raise+catch 39 vs 355; generator step 70 vs 243; 8 queens 2.6 ms vs 14 ms. Rule 3 therefore needs the compiler to
   recognise these loops (answer in place without capturing; abort without capturing).
 
+**Phase 2 (done): one way to repeat.** `loop` and `recur` are :syntax errors whose hint shows the idiom
+`((fn again [i acc] ... (again (+ i 1) acc2)) 0 [])`. Special forms: `quote if let fn def defmacro defop handle`.
+- A named fn whose body mentions its name is analysed as a loop over its parameters, and a call to its own name in tail
+  position (unshadowed, same count) becomes a jump. A `defn`'s name now means the function itself inside its body (rule
+  1: redefining the global later does not change an old function's recursion); special-form names (apply, update...)
+  are left alone, since the prelude's `apply` calls the special form.
+- `((fn name [params] body) args)` whose name is only called in tail position compiles to a plain loop with no closure:
+  tried, and undone if the name is used any other way (a stack of names per function; the loop is matched by its form,
+  so a loop in an argument cannot take the slot). Not inside a body the optimiser copied in (`f->depth`), where literals
+  are analysed in other scopes. Speed: equal to the old loop (24 vs 24 ns per entry in a small inner loop, was 59 with a
+  closure); bench/compare loop, sieve, map, trees within noise of main.
+- Internally the prelude keeps `%loop`/`%recur` (the compiler's loop node; `%fn-arities` uses it per arity); user code,
+  std, tools, tests, benches, aoc, fuzzers and docs were converted (a converter rewrote `(loop ...)` forms).
+- Fixed on the way (pre-existing on main): compiled code entered mid-function (a loop head) skipped the stack checks, so
+  deep non-tail recursion inside a loop wrote past the frame stack in `tests/native`; such entries now check and raise.
+
 **Open: finally.** A candidate that needs no VM magic: abandoning is explicit. A loop that will not resume k answers it
 with an abandon token; a question's call site turns that token into an `%abandon` question, which every loop between
 propagates (a finally loop runs its cleanup on the way); a plain clause that raises resumes k with a raise token so the

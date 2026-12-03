@@ -70,14 +70,18 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - No lazy sequences: `map`, `filter`, `for` and friends return vectors. `map`/`mapv`/`mapcat` take several
   collections. Strings and maps work as collections (characters as one-character strings; `[k v]` entries).
 - `reduce` always takes an initial value. Multi-arity `fn`/`defn` work: the compiler rewrites them (`%fn-arities` in
-  the prelude) into one variadic fn that dispatches on the count, with each arity in a `loop` so `recur` stays in it.
+  the prelude) into one variadic fn that dispatches on the count; a call to its own name goes through the dispatch.
   `def` takes a symbol only (no destructuring).
 - Strings are bytes: `count`, `nth`, `get`, `subs` index bytes; `(vec s)` splits into UTF-8 characters.
   String functions are `str/...`.
+- There is no `loop`/`recur` (a :syntax error with a hint). Repeat with a named fn calling itself:
+  `((fn again [i acc] (if (< i n) (again (+ i 1) (conj acc i)) acc)) 0 [])`. A self call in tail position is a jump
+  (no closure when the name is only tail-called); a `defn`'s name in its body is the function itself, not the global.
 - Values never change, and names never change: no `set!`, no `&x` in-out parameters (both are :syntax errors with a hint).
-  Rebind with `let`, carry values through `loop`/`recur`, update with `assoc`/`update` (in place when unshared). Shared
-  state is `ref`/`swap!`/`@`; global-world refs are reclaimed when dropped, but a ref reachable from a deep handler's
-  continuations is a cycle: give such searches `(alone (fn [] ...))`. The prelude alone may use `%set!` (in-world).
+  Rebind with `let`, carry values as arguments of a function calling itself, update with `assoc`/`update` (in place
+  when unshared). Shared state is `ref`/`swap!`/`@`; global-world refs are reclaimed when dropped, but a ref reachable
+  from a deep handler's continuations is a cycle: give such searches `(alone (fn [] ...))`. The prelude alone may use
+  `%set!` (in-world).
 - Effects: `defop` and `handle`; a handler clause either answers plainly or takes `k` to resume. Errors are values
   raised with `raise` and caught with `try`/`catch`.
 - Maps print in hash order, not insertion order.

@@ -6,8 +6,8 @@ the surface, which is Clojure's, and three decisions underneath it:
 
 1. **Values never change.** There are no pairs to `set-car!`, no `vector-set!`, no
    hash tables to mutate.
-2. **Names never change.** There is no `set!`: `let` binds a name, `loop`/`recur`
-   rebinds the loop's names, and shared, changing state lives in a `ref`.
+2. **Names never change.** There is no `set!`: `let` binds a name, a procedure
+   calling itself passes new values as arguments, and shared, changing state lives in a `ref`.
 3. **Effect handlers replace `call/cc`.** Continuations are delimited by `handle`, and
    you can resume them once, many times or never.
 
@@ -26,6 +26,8 @@ Every `lunula` block here runs, and `tests/guides.sh` checks the values shown af
 | `(define (f x) ...)` | `(defn f [x] ...)` | |
 | `(let ((a 1) (b 2)) ...)` | `(let [a 1 b 2] ...)` | Always sequential, like `let*`. |
 | `(begin a b)` | `(do a b)` | |
+| `(let loop ((i 0)) ...)` | `((fn again [i] ...) 0)` | Named `let` is a named `fn` applied at once. |
+| `(do ((i 0 (+ i 1))) ...)` | `((fn again [i] ...) 0)`, or `dotimes` | |
 | `#(1 2 3)` | `[1 2 3]` | Vectors are the everyday sequence. |
 | `'((a . 1) (b . 2))` | `{:a 1 :b 2}` | Maps, keyed by any value. |
 | `'a` used as a label | `:a` | Keywords evaluate to themselves. |
@@ -129,10 +131,10 @@ Values cannot form cycles, which is what lets reference counting replace a traci
 collector (and lets the runtime update in place, below). There is no circular list to
 build and no `eq?` question to ask.
 
-## No assignment: `let`, `loop`, `ref`
+## No assignment: `let`, arguments, `ref`
 
 There is no `set!`. A name keeps the value it was bound to; for a new value, bind a
-new name with `let`, or carry it through `loop`/`recur`:
+new name with `let`, or pass it to a procedure calling itself:
 
 ```lunula
 (let [x 1] (set! x 2))                 ;; raises :syntax
@@ -151,7 +153,7 @@ counter.
 
 ```lunula
 (let [c (%copies)
-      v (loop [v [] i 0] (if (< i 100000) (recur (conj v i) (inc i)) v))]
+      v ((fn again [v i] (if (< i 100000) (again (conj v i) (inc i)) v)) [] 0)]
   [(count v) (- (%copies) c)])        ;; => [100000 0]
 ```
 
@@ -182,7 +184,7 @@ total                          ;; => 1
 (defn setup [] (def x 1))      ;; raises :invalid
 ```
 
-## Tail calls, and why `loop`/`recur` still exist
+## Tail calls, and named `let`
 
 Calls in tail position run in constant space, including mutual recursion between
 globals. A global can be named before it is defined, so no forward declaration is
@@ -197,25 +199,29 @@ needed:
 Non-tail recursion is fine to a depth of about a hundred thousand frames; past that it
 raises `:depth` rather than crashing.
 
-So why `loop` and `recur`, which Scheme does without? `loop` is where a changing value
-lives: `recur` rebinds the loop's names and jumps back, with no call and no closure in
-between. It is the named `let` of Scheme, written as a form rather than a procedure.
-`recur` jumps back to the nearest `loop` and must be in tail position; it does not
-target a `fn`.
+As in Scheme, a procedure calling itself is the way to repeat; there is no `loop` or
+`recur` (both raise `:syntax`). A named `let` is a named `fn` applied at once to the
+starting values. A call to its own name in tail position compiles to a jump, and when the
+name is used only that way, no closure is made: the whole form is a plain jump. The
+arguments are evaluated outside the `fn`, as in a named `let`. Inside a `defn`, the name
+means the procedure itself, not the global, so redefining the global later does not
+change what the old procedure calls.
 
 ```lunula
 ;; Scheme: (let loop ((i 0) (acc '())) (if (< i 5) (loop (+ i 1) (cons (* i i) acc)) acc))
-(loop [i 0 acc []]
-  (if (< i 5) (recur (+ i 1) (conj acc (* i i))) acc))   ;; => [0 1 4 9 16]
+((fn again [i acc]
+   (if (< i 5) (again (+ i 1) (conj acc (* i i))) acc))
+ 0 [])                                                   ;; => [0 1 4 9 16]
 
-(loop [i 0 hits 0]
-  (if (< i 10)
-    (recur (+ i 1) (if (odd? i) (+ hits 1) hits))
-    hits))                                                 ;; => 5
+((fn again [i hits]
+   (if (< i 10)
+     (again (+ i 1) (if (odd? i) (+ hits 1) hits))
+     hits))
+ 0 0)                                                    ;; => 5
 ```
 
-For a local recursive procedure, give the `fn` a name. There is no `letrec`; local
-mutually recursive procedures are written as top-level `defn`s.
+The same named `fn` serves for a local recursive procedure that is not a loop. There is
+no `letrec`; local mutually recursive procedures are written as top-level `defn`s.
 
 ```lunula
 ((fn fact [n] (if (< n 2) 1 (* n (fact (- n 1))))) 15)    ;; => 1307674368000
@@ -459,7 +465,7 @@ three times slower. Lunula starts fastest, which matters for scripts.
 ## Where to go next
 
 - Tour §3–4 (names and functions), §9–10 (effects, paused programs), §11 (refs and the
-  world), §19 (the ten special forms, and why `let` and `loop` are among them).
+  world), §19 (the eight special forms, and why `let` is among them).
 - `spec/holds.md`: when an update is in place.
 - `PLAN.md`: the design decisions, newest revision first.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,

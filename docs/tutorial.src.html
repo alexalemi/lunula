@@ -188,24 +188,26 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(let [c (%copies) v [1 2 3] w v
       v (assoc v 0 9)]
   [:shared-copies (- (%copies) c) v w])</lun>
-<h3>Values that change over time: <code>loop</code> and <code>recur</code></h3>
-<p>A loop is how a value changes over time. <code>loop</code> binds names like <code>let</code>, and <code>recur</code> jumps back to the start with new values for them. The jump takes no stack, so a loop can run forever in constant space. Each <code>assoc</code> below changes the vector in place, because the loop holds the only reference to it:</p>
+<h3>Values that change over time: a function that calls itself</h3>
+<p>A loop is how a value changes over time, and Lunula has one way to write it: a function that calls itself with the new values as its arguments. <code>(fn again [i v] …)</code> is a function named <code>again</code> (chapter 4), and writing it first in a call, followed by the starting values, runs it at once. When the call to itself is the last thing the function does, it is a jump back to the start, not a call, so it takes no stack and a loop can run forever in constant space. Each <code>assoc</code> below changes the vector in place, because the loop holds the only reference to it:</p>
 <lun>(let [c (%copies)
-      v (loop [i 0 v (into [] (range 1000))]
-          (if (&lt; i 1000) (recur (+ i 1) (assoc v i (* i i))) v))]
+      v ((fn again [i v]
+           (if (&lt; i 1000) (again (+ i 1) (assoc v i (* i i))) v))
+         0 (into [] (range 1000)))]
   [:copies (- (%copies) c) (v 999)])</lun>
-<lun>(defn fib-iter [n]
-  (loop [n n a 0 b 1]
-    (if (> n 0) (recur (- n 1) b (+ a b)) a)))
-(fib-iter 50)</lun>
-<p><code>recur</code> must be the last thing the loop does. It is a jump, not a call, so nothing can be waiting for its result:</p>
-<lun error>(loop [i 0] (if (&lt; i 3) (+ 1 (recur (+ i 1))) i))</lun>
+<p>A <code>defn</code> can call itself the same way:</p>
+<lun>(defn fib-iter [n a b]
+  (if (> n 0) (fib-iter (- n 1) b (+ a b)) a))
+(fib-iter 50 0 1)</lun>
+<p>There is no <code>loop</code> or <code>recur</code>, as Clojure has. Using them is an error that shows what to write instead:</p>
+<lun error>(loop [i 0] (if (&lt; i 3) (recur (+ i 1)) i))</lun>
 <p>Most loops over a collection are better written with <code>reduce</code>, <code>map</code> or <code>filter</code>, which say what the loop is for:</p>
 <lun>[(reduce + 0 (map (fn [x] (* x x)) (range 4))) (filter odd? (range 10))]</lun>
 <h3 class="try">Try it</h3>
 <p>Write a loop that doubles <code>x</code>, starting at 1, until it is over 1000.</p>
-<lun>(loop [x 1]
-  x)</lun>
+<lun>((fn again [x]
+   x)
+ 1)</lun>
 </section>
 
 <section id="functions" tabindex="-1">
@@ -223,10 +225,13 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
   ([w] (area w w))
   ([w h] (* w h)))
 [(area 3) (area 3 4)]</lun>
-<p>Ordinary recursion is fine, to depths of about a hundred thousand calls. A <code>fn</code> can be given a name so that it can call itself:</p>
+<p>A <code>fn</code> can be given a name so that it can call itself. A call to itself that is not the last thing it does, like the one inside <code>*</code> below, is ordinary recursion: it waits for the result and uses stack, which is fine to depths of about a hundred thousand calls:</p>
 <lun>((fn fact [n] (if (&lt; n 2) 1 (* n (fact (- n 1))))) 15)</lun>
+<p>A call in the last position needs no stack, however deep it goes. Inside a <code>defn</code>, the name means the function itself, so a later <code>defn</code> of the same name does not change what the old one calls:</p>
+<lun>(defn count-down [n] (if (= n 0) :done (count-down (- n 1))))
+(count-down 3000000)</lun>
 <h3 class="try">Try it</h3>
-<p>Write <code>(defn sum-squares [n] …)</code> using <code>loop</code>/<code>recur</code>, so that <code>(sum-squares 3)</code> is 0 + 1 + 4 + 9 = 14. Then write it again with <code>reduce</code> and <code>range</code>.</p>
+<p>Write <code>(defn sum-squares [n] …)</code> with a function that calls itself, so that <code>(sum-squares 3)</code> is 0 + 1 + 4 + 9 = 14. Then write it again with <code>reduce</code> and <code>range</code>.</p>
 <lun>(defn sum-squares [n]
   0)
 (sum-squares 3)</lun>
@@ -336,8 +341,9 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
            "a=1,b=22,c=333")</lun>
 <p>Because a grammar is data, a backquote template can put real functions into it. <code>(/ p f)</code> passes what <code>p</code> captured to <code>f</code>. Here is a four-function calculator:</p>
 <lun>(defn fold [a &amp; xs]
-  (loop [a a i 0]
-    (if (&lt; i (count xs)) (recur ((xs i) a (xs (+ i 1))) (+ i 2)) a)))
+  ((fn again [a i]
+     (if (&lt; i (count xs)) (again ((xs i) a (xs (+ i 1))) (+ i 2)) a))
+   a 0))
 (def calc
   `{:main (* :ws :sum -1) :ws (any :s)
     :sum  (/ (* :prod (any (* (/ (&lt;- (set "+-")) {"+" ~+ "-" ~-}) :ws :prod))) ~fold)
@@ -373,7 +379,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>Note that "after the note" was never printed: the first handler did not call <code>k</code>. Here is a generator. The producer just yields values; the handler decides what to do with each one, then resumes the producer:</p>
 <lun>(defop yield [x])
 (defn count-to [n]
-  (loop [i 1] (when (&lt;= i n) (yield i) (recur (+ i 1)))))
+  ((fn again [i] (when (&lt;= i n) (yield i) (again (+ i 1)))) 1))
 (let [squares (ref [])]
   (handle (count-to 5)
     (yield [x] (swap! squares conj (* x x))))
@@ -417,11 +423,12 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>That gives dynamic programming for free. The walk below takes random steps right or up across a grid and fails if it overshoots. The handler counts the paths by trying both directions at each step, and it keeps a table keyed by <code>k</code>, so it never explores the same future twice:</p>
 <lun>(defop fail [])
 (defn walk [n]
-  (loop [x 0 y 0]
-    (cond (and (= x n) (= y n)) 1
-          (or (&gt; x n) (&gt; y n)) (fail)
-          (flip) (recur (+ x 1) y)
-          :else (recur x (+ y 1)))))
+  ((fn again [x y]
+     (cond (and (= x n) (= y n)) 1
+           (or (&gt; x n) (&gt; y n)) (fail)
+           (flip) (again (+ x 1) y)
+           :else (again x (+ y 1))))
+   0 0))
 (defn paths [n]
   (alone (fn []
     (let [seen (ref {})]
@@ -436,10 +443,11 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(defop choose [turn n])
 (defn moves [heaps] (for [i (range (count heaps)) n (range (heaps i))] (assoc heaps i n)))
 (defn nim [heaps]
-  (loop [turn 1 ms (moves heaps)]
-    (if (&gt; (count ms) 0)
-      (recur (- turn) (moves (ms (choose turn (count ms)))))
-      (- turn))))
+  ((fn again [turn ms]
+     (if (&gt; (count ms) 0)
+       (again (- turn) (moves (ms (choose turn (count ms)))))
+       (- turn)))
+   1 (moves heaps)))
 (defn solve [game]
   (alone (fn []
     (let [seen (ref {}) asked (ref 0)]
@@ -537,7 +545,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead">An unknown stands for a value you do not have yet. Running a function on unknowns records what it would compute.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Arithmetic on an unknown cannot produce a number, so it asks <code>arith</code> (chapter 9), and a handler records an expression instead. Run a whole function this way and you get its computation written out as code, with the loops whose bounds are known unrolled. That code can be differentiated, simplified, or compiled.</p></div>
-<lun>(trace (fn [x] (loop [i 0 a 1] (if (&lt; i 3) (recur (+ i 1) (* a x)) a)))
+<lun>(trace (fn [x] ((fn again [i a] (if (&lt; i 3) (again (+ i 1) (* a x)) a)) 0 1))
        (unknown 'x))</lun>
 <p><code>grad</code> differentiates a function by running it on dual numbers, which carry a value and a derivative together. It handles <code>arith</code>, so ordinary <code>+</code> and <code>*</code> carry derivatives along with no change to the function. <code>staged</code> traces a function into new code specialised for it: the branches stay, the bookkeeping goes.</p>
 <lun>(defn huber [x] (if (&lt; (abs x) 1) (* 0.5 x x) (- (abs x) 0.5)))
@@ -705,10 +713,10 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 </section>
 
 <section id="forms" tabindex="-1">
-<h2>19. Reference: the ten special forms</h2>
-<p class="lead">A special form is one the compiler handles itself, because it cannot be written as a function: it controls whether and when its parts run, or it creates names. Lunula has exactly ten. Everything else is a function or a macro written in Lunula.</p>
-<div class="idea"><strong>Why <code>let</code> and <code>loop</code> are still special</strong>
-<p>Since names never change, <code>(let [x v] body)</code> means exactly <code>((fn [x] body) v)</code>, and a <code>loop</code> means a named function calling itself in tail position. They are built in so that the compiler can give them registers and a jump directly, and so that an error in one points at the <code>let</code> you wrote.</p></div>
+<h2>19. Reference: the eight special forms</h2>
+<p class="lead">A special form is one the compiler handles itself, because it cannot be written as a function: it controls whether and when its parts run, or it creates names. Lunula has exactly eight. Everything else is a function or a macro written in Lunula.</p>
+<div class="idea"><strong>Why <code>let</code> is still special, and there is no loop</strong>
+<p>Since names never change, <code>(let [x v] body)</code> means exactly <code>((fn [x] body) v)</code>. It is built in so that the compiler can give its names registers directly, and so that an error in one points at the <code>let</code> you wrote. A loop needs no form of its own: it is a named function calling itself in tail position, and the compiler turns that call into a jump. When an immediately applied <code>fn</code> calls its name only in tail position, as in <code>((fn again [i] …) 0)</code>, no closure is made at all, so it runs as fast as a built-in loop would.</p></div>
 <dl class="ref">
 <dt>(quote x) &nbsp;·&nbsp; 'x</dt>
 <dd><p>Gives <code>x</code> itself, unevaluated: a symbol stays a symbol and a list stays a list.</p>
@@ -726,14 +734,9 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="gotcha">A map pattern is written <code>{:key name}</code>, with the key first. <code>(let [] …)</code> makes no scope at all, which is why <code>do</code> can be a macro for it: a <code>def</code> inside a top-level <code>do</code> is still at top level.</p></dd>
 
 <dt>(fn name? [params…] body…)</dt>
-<dd><p>Makes a function. <code>&amp; rest</code> collects extra arguments into a vector. An optional name lets the function call itself. Several arities are written <code>(fn ([x] …) ([x y] …))</code>.</p>
-<p><code>((fn [a &amp; more] more) 1 2 3)</code> ⇒ <code>[2 3]</code>.</p>
-<p class="gotcha">A function keeps the values of the outer names it uses. Use a ref (chapter 11) for state that lasts between calls. <code>defn</code> is a macro for <code>(def name (fn …))</code>.</p></dd>
-
-<dt>(loop [name value …] body…) &nbsp;·&nbsp; (recur v…)</dt>
-<dd><p><code>loop</code> binds names like <code>let</code>. <code>recur</code> in tail position jumps back to the nearest <code>loop</code> with new values for them, using no stack.</p>
-<p><code>(loop [i 0 s 0] (if (&lt; i 4) (recur (+ i 1) (+ s i)) s))</code> ⇒ 6.</p>
-<p class="gotcha"><code>recur</code> must be the last thing its loop does, and it targets only <code>loop</code>, not a function body. A plain recursive call is fine instead.</p></dd>
+<dd><p>Makes a function. <code>&amp; rest</code> collects extra arguments into a vector. An optional name lets the function call itself; a call to itself in tail position is a jump and uses no stack, which is how Lunula repeats. Several arities are written <code>(fn ([x] …) ([x y] …))</code>; a call to its own name then picks the arity again.</p>
+<p><code>((fn [a &amp; more] more) 1 2 3)</code> ⇒ <code>[2 3]</code>. <code>((fn again [i s] (if (&lt; i 4) (again (+ i 1) (+ s i)) s)) 0 0)</code> ⇒ 6.</p>
+<p class="gotcha">A function keeps the values of the outer names it uses. Use a ref (chapter 11) for state that lasts between calls. <code>defn</code> is a macro for <code>(def name (fn …))</code>; inside its body, the name means the function itself, not the global. There is no <code>loop</code> or <code>recur</code>: both are <code>:syntax</code> errors.</p></dd>
 
 <dt>(def name value)</dt>
 <dd><p>Defines or redefines a global. Gives <code>nil</code>.</p>
@@ -759,7 +762,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="gotcha"><code>raise</code> clauses catch errors from the body only, not from other clauses.</p></dd>
 </dl>
 <h3>The macros the compiler is built on</h3>
-<p>These look like special forms in other Lisps. In Lunula they are macros over the twelve, so <code>macroexpand-1</code> shows what they mean:</p>
+<p>These look like special forms in other Lisps. In Lunula they are macros over the eight, so <code>macroexpand-1</code> shows what they mean:</p>
 <div class="tbl"><table>
 <thead><tr><th>Macro</th><th>Meaning</th><th>Expands to</th></tr></thead>
 <tbody>

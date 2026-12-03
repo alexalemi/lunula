@@ -21,7 +21,7 @@ int main(void){ln_open();ln_defop("write",1,h_write,out);ln_defop("twice",2,h_tw
  OK(is("(try (twice (fn [x] (twice (fn [y] (if (> y 1) (raise :deep) (+ y 1))) x)) 1) (catch e e))",":deep"));
  OK(is("(try (apply twice [(fn [x] (try (apply twice [(fn [y] (raise [y]))  [x]]) (catch e e))) [[1]]]) (catch e e))","[[[[[[1]]]]]]"));
  ln_value bad_;OK(ln_eval("(+ 1 :a)",8,&bad_)==1);OK(strstr(ln_error_text(),"not a number"));OK(ln_eval("(foo",4,&bad_)==1);
- ln_unref(ev("(defop frame [x]) (defn main [] (loop [i 0] (recur (+ i (frame i))))) (defn start [] (handle (main) (frame [x] k [x k])))"));
+ ln_unref(ev("(defop frame [x]) (defn main [] ((fn again [i] (again (+ i (frame i)))) 0)) (defn start [] (handle (main) (frame [x] k [x k])))"));
  ln_value st=ln_global("start"),r;OK(!ln_call(st,0,0,&r));size_t live=0;
  for(int i=0;i<200;i++){if(i==10)live=ln_live();ln_value k=ln_nth(r,1);OK(ln_as_int((ln_nth(r,0)))==i*2);ln_unref(r);ln_value a=ln_int(2);OK(!ln_call(k,&a,1,&r));ln_unref(k);}
  OK(ln_live()==live);ln_unref(r);

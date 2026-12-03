@@ -9,8 +9,8 @@ arrays or buffers. In their place:
 
 - Maps, vectors and sets are immutable, and an update to one that nothing else holds
   happens **in place**, so they serve where you would reach for `@{}` and `@[]`.
-- **Names never change.** There is no `var` and no `set`: `let` binds, `loop`/`recur`
-  rebinds the loop's names, and shared, changing state lives in refs.
+- **Names never change.** There is no `var` and no `set`: `let` binds, a function
+  calling itself passes new values as arguments, and shared, changing state lives in refs.
 - **Effect handlers** replace fibers: one mechanism for errors, generators, early exit
   and backtracking, with continuations that can be resumed more than once.
 
@@ -31,7 +31,7 @@ Lunula's reader follows Clojure rather than Janet, which matters most for quasiq
 | `(fn [x &opt y] ...)` | `(fn [x & [y]] ...)` | `&opt` is a :syntax error |
 | `(fn [& args] ...)` | `(fn [& args] ...)` | `args` is a vector |
 | `(defn f "doc" [x] ...)` | the same | `(doc f)` shows it |
-| `(var x 1)`, `(set x 2)` | `(let [x 1 x (+ x 1)] ...)`, `loop`/`recur`, or a `ref` | No assignment |
+| `(var x 1)`, `(set x 2)` | `(let [x 1 x (+ x 1)] ...)`, a function calling itself, or a `ref` | No assignment |
 | `(++ x)`, `(+= x 2)` | `(inc x)`, `(+ x 2)` as a new binding; `(swap! r + 2)` on a ref | |
 | `#` comment | `;` comment | `#` starts tags, sets and `#(...)` short functions |
 
@@ -90,13 +90,13 @@ still sees it. That is the difference from a Janet table shared between two name
 The cost is what you would pay for a table. Values are reference counted; when nothing
 else holds a value, `conj`, `assoc` and `update` change its storage in place. A shared
 value is copied on its first update (for large values, through an overlay that makes it
-amortised O(log n)), and then the new value owns its copy. So a `loop` that carries a
-map through `recur` builds it without copying. `spec/holds.md` gives the rules, and
+amortised O(log n)), and then the new value owns its copy. So a function that calls
+itself with the map as an argument builds it without copying. `spec/holds.md` gives the rules, and
 `%copies` counts copies:
 
 ```lunula
 (let [c (%copies)
-      m (loop [m {} i 0] (if (< i 10000) (recur (assoc m i (* i i)) (inc i)) m))]
+      m ((fn again [m i] (if (< i 10000) (again (assoc m i (* i i)) (inc i)) m)) {} 0)]
   [(count m) (- (%copies) c)])             ;; => [10000 0]
 ```
 
@@ -123,12 +123,13 @@ closure captures the variable itself, so it sees later `set`s and can make its o
 
 In Lunula, `def` is for globals only, at top level; a second `def` of a name replaces
 it. Locals are made by `let`, and no name is ever assigned: there is no `set!`. A value
-that changes as a loop runs is carried by `loop`/`recur` or `reduce`; a closure sees the
-values its names had when it was made, which never change.
+that changes as a loop runs is an argument of a function calling itself, or is carried
+by `reduce`; a closure sees the values its names had when it was made, which never
+change.
 
 ```lunula
 (let [x 1] (set! x 2))                     ;; raises :syntax
-(loop [i 0 n 0] (if (< i 4) (recur (inc i) (+ n i)) n))   ;; => 6
+((fn again [i n] (if (< i 4) (again (inc i) (+ n i)) n)) 0 0)   ;; => 6
 (reduce + 0 [1 2 3])                       ;; => 6
 ```
 
@@ -153,14 +154,17 @@ everything they need (tour §4, §14, §15). A function that would update a call
 
 ## Loops and sequence functions
 
-There is no `loop` with `:in`/`:range` verbs, no `each` and no `seq` macro. `loop` is
-Clojure's: bindings, then `recur` in tail position. The everyday forms:
+There is no `loop` (using it raises `:syntax`), no `each` and no `seq` macro. To repeat,
+a function calls itself by name; a call to itself in tail position is a jump and uses no
+stack. In place of a bare `loop`, apply a named `fn` to the starting values at once, as in
+`((fn again [i n] ...) 0 0)` above. The everyday forms:
 
 | Janet | Lunula |
 |---|---|
 | `(each x xs ...)` | `(doseq [x xs] ...)` |
 | `(for i 0 n ...)` | `(dotimes [i n] ...)` |
 | `(loop [x :in xs :when (odd? x)] ...)` | `(doseq [x xs :when (odd? x)] ...)` |
+| `(while (< i n) ... (++ i))` | `((fn again [i] (when (< i n) ... (again (inc i)))) 0)`; `while` exists, but its condition can only change through a ref |
 | `(seq [x :in xs :when (odd? x)] (* x x))` | `(for [x xs :when (odd? x)] (* x x))` |
 | `(map f xs ys)` | the same; it stops at the shortest |
 | `(reduce f init xs)` | `(reduce f init xs)` |

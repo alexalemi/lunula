@@ -19,12 +19,12 @@ means "may copy"; "in place" is a promise. Cases 1-5 are tested in `tests/core.l
 | 5 | A user function receives its arguments owned. `(p v)` before a later use of v: the caller keeps a hold, so a write inside `p` copies; afterwards v is unique again. `(g v)` at v's last use: moved. | promise as stated |
 | 6 | Fusing case 4 into case 3 | may |
 | 7 | One resume of a uniquely held continuation, frame later conjs its vector | in place |
-| 8 | Vector in handler state, `get`, conj, `put` | copies (carry it through `loop`/`recur` instead) |
+| 8 | Vector in handler state, `get`, conj, `put` | copies (carry it as an argument of a function calling itself instead) |
 | 9 | Same, handler inlined | may be in place |
 | 10 | `(update m :k f)` where f yields and k is resumed twice | first put-back copies; the last holder's is in place |
-| 11 | `(recur (pop s) (peek s))`, `[(conj v 1) (count v)]` | in place: pure writers run after their siblings |
+| 11 | `(again (pop s) (peek s))` (a self call), `[(conj v 1) (count v)]` | in place: pure writers run after their siblings |
 | 12 | A write to a shared value of n > 64 elements | amortised O(log n); sharing alone never triggers an O(n) copy |
-| 13 | `(recur (f x …))` or `(let [x (f x …)] …)` at `x`'s last use | in place: the value is moved into `f` |
+| 13 | `(again (f x …))` (a self call) or `(let [x (f x …)] …)` at `x`'s last use | in place: the value is moved into `f` |
 | 14 | `try`, `handle` bodies using a local for the last time | in place; a local the `catch` also uses is held until then |
 | 15 | `(owned v)` | v if its outer object has one holder, else raises `:shared`. Holds are fixed by these rules wherever `owned` can see them, so a compiler may not change its answer |
 

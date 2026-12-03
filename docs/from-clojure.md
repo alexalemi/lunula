@@ -116,8 +116,9 @@ entries. There is no `sorted-map` or `sorted-set`.
 
 ## Functions: arities, eager `reduce`
 
-`fn` and `defn` take one parameter vector or several arities, as in Clojure; `recur` in an
-arity loops within it. A call to a multi-arity function picks the arity by count, which costs a few nanoseconds. There are
+`fn` and `defn` take one parameter vector or several arities, as in Clojure. A call to a
+multi-arity function picks the arity by count, which costs a few nanoseconds; an arity that
+calls the function's own name goes through that choice again. There are
 no `:pre`/`:post` maps (a map in that position is just an expression in the body).
 `defn` takes a docstring, which `doc` shows. Optional arguments can also come from destructuring the rest:
 
@@ -148,8 +149,30 @@ so neither is `declare`.
 (ev? 1000001)                               ;; => false
 ```
 
-`loop`/`recur` matter more than in Clojure: with no assignment, `recur` (or `reduce`)
-is how a value changes as a loop runs.
+## No `loop`/`recur`: a function that calls itself
+
+There is no `loop` and no `recur`; both raise `:syntax`, with a hint. A function that
+calls itself by name is the one way to repeat. A call to itself in tail position is
+compiled to a jump, so it uses no stack, as `recur` does. In place of `loop`, apply a
+named `fn` to the initial values at once:
+
+```lunula
+((fn again [i acc] (if (< i 10) (again (+ i 1) (+ acc i)) acc)) 0 0)   ;; => 45
+(defn count-down [n] (if (= n 0) :done (count-down (- n 1))))
+(count-down 3000000)                        ;; => :done
+(let [i 5] ((fn again [i j] [i j]) 1 i))    ;; => [1 5]
+(loop [i 0] (if (< i 3) (recur (inc i)) i)) ;; raises :syntax
+```
+
+When the name is called only in tail position, as here, the compiler makes no closure: the
+form compiles to a plain jump, as Clojure's `loop` does. Unlike `loop`'s bindings, the arguments are evaluated in the
+outer scope, like any call, so a later one cannot use an earlier one. Inside a `defn`, its
+name means the function itself, not the global, so redefining the global later does not
+change what the old function calls. A call to itself that is not in tail position, as in
+`fib`, is ordinary recursion and uses the stack.
+
+This matters more than in Clojure: with no assignment, a function calling itself with new
+arguments (or `reduce`) is how a value changes as a loop runs.
 
 ## Destructuring is smaller
 
@@ -170,11 +193,11 @@ which is the opposite of Clojure's `{name :key}`; `{n :name}` is refused.
 
 `match` (tour §7) does deeper structural matching, with literals and tags.
 
-## No atoms: names, `loop` and refs
+## No atoms: names, self calls and refs
 
 A name keeps the value it was bound to; there is no `set!`. A value that changes as a
-loop runs is carried by `loop`/`recur` or `reduce`, and a nested change is `assoc-in`
-or `update-in`:
+loop runs is an argument of a function calling itself, or is carried by `reduce`, and a
+nested change is `assoc-in` or `update-in`:
 
 ```lunula
 (let [x 1] (set! x 2))                       ;; raises :syntax
@@ -183,13 +206,13 @@ or `update-in`:
   [w v])                       ;; => [[99 2 3] [1 2 3]]
 ```
 
-When nothing else holds the value, the update happens in place, so `loop`/`recur` with
+When nothing else holds the value, the update happens in place, so a function calling itself with
 `assoc` or `conj` is the idiom for building a vector or map, and it is as fast as a
 transient:
 
 ```lunula
 (let [c (%copies)
-      m (loop [m {} i 0] (if (< i 10000) (recur (assoc m i (* i i)) (inc i)) m))]
+      m ((fn again [m i] (if (< i 10000) (again (assoc m i (* i i)) (inc i)) m)) {} 0)]
   [(count m) (m 99) (- (%copies) c)])        ;; => [10000 9801 0]
 ```
 
@@ -389,7 +412,7 @@ in place; a write to a shared value copies once (amortised O(log n) for large va
 through an overlay). So persistent-collection code and transient-style code are the same
 code. What holds a value: live names that will still be used, containers, captured
 closures, paused continuations, and globals. A global's value is shared, so a loop that
-appends to a vector should carry it in `loop`/`recur` and `def` the result once.
+appends to a vector should carry it as an argument and `def` the result once.
 
 ```lunula
 (let [v [1 2 3] c (%copies) w (conj v 4)]
@@ -442,6 +465,7 @@ Each row was checked against the binary.
 | `seq`, `next`, `cons`, `lazy-seq`, `doall`, `dorun`, `realized?`, `cycle`, `repeatedly` | missing: collections are their own sequences, all eager. `(into [x] xs)` for `cons` |
 | `(range)`, `(range a b)`, `(range a b step)` | the finite ones, as vectors |
 | `(reduce f coll)` | init required: `(reduce f init coll)` |
+| `loop`, `recur` | raise `:syntax`: `((fn again [i acc] ... (again (inc i) acc2)) 0 [])`, a jump when in tail position |
 | `reduced`, `trampoline`, `letfn`, `declare`, `defonce`, `comment` | missing; early exit via an effect, tail calls are proper, globals can be named before definition |
 | `(partition n step coll)`, `partition-all` | only `(partition n coll)`, which drops a short tail |
 | `(nth coll i not-found)` | the same |
@@ -449,7 +473,7 @@ Each row was checked against the binary.
 | `subvec` | `(slice v start end?)` |
 | `take-last`, `drop-last`, `split-at`, `split-with`, `reductions` | missing |
 | `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `ref`, `swap!`, `reset!`, `@`; `world`/`restore!` |
-| `set!`, `vswap!` | no assignment: `let`, `loop`/`recur`, or a `ref` |
+| `set!`, `vswap!` | no assignment: `let`, a function calling itself, or a `ref` |
 | `transient`, `persistent!`, `conj!` | not needed: unique values update in place |
 | `ns`, `require`, `namespace`, `defn-` | `import` with `:as` prefix |
 | `defrecord`, `deftype`, `defprotocol`, `defmulti`, `reify` | tagged values, `match`, maps of functions |
@@ -473,6 +497,9 @@ Each row was checked against the binary.
 | `not-any?`, `not-every?`, `when-some`, `if-some`, `key`, `val`, `update-keys`, `update-vals`, `doto`, `run!`, `binding`, `with-redefs` | missing; `doseq` for `run!`, `(not (some f xs))`, `(into {} (map ...))` over entries, handlers for `binding`/`with-redefs` |
 
 <!-- check
+(loop [i 0] i)                  ;; raises :syntax
+(recur 1)                       ;; raises :syntax
+((fn again [i acc] (if (< i 3) (again (inc i) (conj acc i)) acc)) 0 [])  ;; => [0 1 2]
 (seq [1])                       ;; raises :undefined
 (next [1])                      ;; raises :undefined
 (cons 1 [2])                    ;; raises :undefined
@@ -599,7 +626,7 @@ transients (map, sieve). For scripts and short processes, startup dominates.
 ## Where to go next
 
 - Tour §3–4 (names and functions), §9–12 (effects, paused programs, refs,
-  `alone`/`memoize`/`lazy`), §15 (freezing), §17 (libraries), §19 (the ten special
+  `alone`/`memoize`/`lazy`), §15 (freezing), §17 (libraries), §19 (the eight special
   forms).
 - `spec/holds.md` for in-place updates, and `PLAN.md` for the decisions behind them.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,

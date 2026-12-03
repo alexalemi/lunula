@@ -10,8 +10,8 @@ the benchmarks below. The differences you will feel are:
   everyone holding it. You make a new value, and when nothing else holds the old one,
   Lunula does the update in place, so it costs the same as `append`.
 - **Names never change.** There is no assignment: no `x = x + 1`, `nonlocal` or
-  `global`. `let` binds a name, a loop carries changing values through `loop`/`recur`,
-  and shared, changing state lives in a `ref`.
+  `global`. `let` binds a name, a loop is a function that calls itself with the
+  changing values as arguments, and shared, changing state lives in a `ref`.
 - **One mechanism, effect handlers,** covers exceptions, generators and `with`.
 
 This guide is for someone who writes Python every day. It shows the Lunula way to do
@@ -88,7 +88,7 @@ are true, so test emptiness with `empty?`:
 `def` makes a global; `let` makes local names. There is no assignment: a name keeps
 the value it was bound to. Instead of `x = x + 1`, bind a new name (it can be the same
 name, shadowing the old one), and instead of a loop that updates variables, use
-`reduce` or `loop`/`recur`, which rebinds the loop's names each time round:
+`reduce`, or a function that calls itself with the new values as its arguments:
 
 ```lunula
 (def limit 10)
@@ -98,16 +98,22 @@ name, shadowing the old one), and instead of a loop that updates variables, use
 ```
 
 Values themselves never change. `conj` returns a new vector with one more item, and
-`assoc` a new map with one more key. So "append to a list in a loop" is: carry the
-vector through the loop, and `recur` with the longer one.
+`assoc` a new map with one more key. So "append to a list in a loop" is: a function
+that takes the vector as an argument and calls itself with the longer one. Write it as
+a named `fn` applied at once to the starting values; `again` is just its name:
 
 ```lunula
-(loop [items [] x 0]
-  (if (< x 5)
-    (recur (conj items (* x x)) (inc x))
-    items))                            ;; => [0 1 4 9 16]
+((fn again [items x]
+   (if (< x 5)
+     (again (conj items (* x x)) (inc x))
+     items))
+ [] 0)                                 ;; => [0 1 4 9 16]
 (for [x (range 5)] (* x x))            ;; => [0 1 4 9 16]
 ```
+
+A call to itself in tail position (the last thing the function does) is a jump, not a
+call, so this uses no stack however many times it repeats. A self call that is not in
+tail position, as in `fib`, is ordinary recursion.
 
 This is the idiom, and it is **O(1) amortised**, like `list.append`. Values are reference
 counted: when the loop's `items` is the only thing holding the vector, `conj` adds to it
@@ -116,7 +122,7 @@ You can watch it with the `%copies` counter (tour §3):
 
 ```lunula
 (let [c (%copies)
-      v (loop [v [] i 0] (if (< i 100000) (recur (conj v i) (inc i)) v))]
+      v ((fn again [v i] (if (< i 100000) (again (conj v i) (inc i)) v)) [] 0)]
   [(count v) (- (%copies) c)])        ;; => [100000 0]
 
 (let [a [1 2 3]
@@ -135,7 +141,7 @@ The second example is the bug Python programmers know, `b = a; a.append(4)` chan
 ```
 
 Keep hot loops on local names. A global's value is held by the global itself, so
-updating it goes through a slower path; build the value in a `loop` and `def` it once.
+updating it goes through a slower path; build the value in a local loop and `def` it once.
 A global is changed only by a top-level `def` of the same name.
 
 ## State shared between calls: refs
@@ -176,7 +182,7 @@ Default and keyword arguments come from destructuring the rest arguments; there 
 | `xs[0]`, `xs[-1]` | `(xs 0)` or `(nth xs 0)`, `(last xs)` |
 | `xs[1:3]`, `xs[1:]` | `(slice xs 1 3)`, `(slice xs 1)` (no negative indexes) |
 | `xs + ys` | `(concat xs ys)` or `(into xs ys)` |
-| `xs.append(x)` | `(conj xs x)`, carried in a `loop` |
+| `xs.append(x)` | `(conj xs x)`, carried as an argument of a function calling itself |
 | `xs.pop()` | `(peek xs)` and `(pop xs)` |
 | `xs[i] = v` | `(assoc xs i v)` |
 | `x in xs` | `(some #{x} xs)` (not `contains?`, which tests an index) |
@@ -244,6 +250,8 @@ list comprehension, with `:when` for the condition and `:let` for a local:
 | `[(x, y) for x in a for y in b]` | `(for [x a y b] [x y])` |
 | `{k: f(v) for k, v in d.items()}` | `(into {} (for [[k v] d] [k (f v)]))` |
 | `{f(x) for x in xs}` | `(set (map f xs))` |
+| `while i < n: ...; i += 1` | `((fn again [i] (when (< i n) ... (again (inc i)))) 0)` |
+| `for i in range(n): ...` (for effect) | `(dotimes [i n] ...)` or `(doseq [x xs] ...)` |
 | `functools.reduce(f, xs, init)` | `(reduce f init xs)` (the initial value is required) |
 
 ```lunula
@@ -375,7 +383,7 @@ what each yielded value means (tour §9). The producer is plain code:
 ```lunula
 (defop yield [x])
 (defn evens-below [n]
-  (loop [i 0] (when (< i n) (yield i) (recur (+ i 2)))))
+  ((fn again [i] (when (< i n) (yield i) (again (+ i 2)))) 0))
 
 (let [seen (ref [])]
   (handle (evens-below 10)
@@ -389,7 +397,7 @@ stops it, like `break`; returning it lets someone else resume later:
 
 ```lunula
 (defop yield [x])
-(defn evens [] (loop [i 0] (yield i) (recur (+ i 2))))   ; infinite
+(defn evens [] ((fn again [i] (yield i) (again (+ i 2))) 0))   ; infinite
 (let [taken (ref [])]
   (handle (evens)
     (yield [x] k (if (< (count @taken) 3)
@@ -537,8 +545,8 @@ compiles a program to a native executable through C, is a little faster than PyP
 
 What makes Lunula code fast or slow:
 
-- Updates to values nothing else holds are in place. Carry accumulators through
-  `loop`/`recur` or `reduce`, not refs or globals.
+- Updates to values nothing else holds are in place. Carry accumulators as
+  arguments of a function calling itself, or through `reduce`, not refs or globals.
 - A value shared by two names, or held by a global, is copied (or for big values,
   overlaid) on its first update. `spec/holds.md` gives the exact rules.
 - `(native f)` compiles one hot function to C in process, if a C compiler is installed
