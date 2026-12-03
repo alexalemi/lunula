@@ -1,6 +1,6 @@
 # Lunula notebooks
 
-A notebook is an ordinary `.lun` file. `tools/notebook.py` shows it as a page of prose and live cells, in the same look as the tour. It needs only Python 3 and node, and it uses the WebAssembly build (`web/lunula.js`, made by `make web/lunula.js`).
+A notebook is an ordinary `.lun` file. `tools/notebook.py` shows it as a page of prose and live cells, in the same look as the tour (`docs/tutorial.html`, whose chapter 16 introduces notebooks alongside the other tools). It needs only Python 3 and node, and it uses the WebAssembly build (`web/lunula.js`, made by `make web/lunula.js`).
 
 ```
 python3 tools/notebook.py notes.lun -o notes.html    # one self-contained page

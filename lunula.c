@@ -323,10 +323,10 @@ static void pr(Buf*b,V v,bool q){char t[64];DEEP();v=flat(v);
 
 // ───── Errors are values: {:error kind :message text}
 static V kw(const char*s){return (V)((u64)intern(s,strlen(s))<<3|3);}
-static V errmap(const char*f,const char*msg){static const char*t[][2]={{"bytes","invalid"},{"you pinned","invalid"},{"integer overflow","overflow"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not in this world","ref"},{"not a ref","type"},{"not a world","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
+static V errmap(const char*f,const char*msg){static const char*t[][2]={{"bytes","invalid"},{"cannot resume","invalid"},{"you pinned","invalid"},{"integer overflow","overflow"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not in this world","ref"},{"not a ref","type"},{"not a world","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
  const char*k="invalid";for(u32 i=0;i<sizeof t/sizeof*t;i++)if(strstr(f,t[i][0])){k=t[i][1];break;}
  Map*m=mknew(0,4);m=mput(m,kw("error"),kw(k));m=mput(m,kw("message"),mkstr(msg,strlen(msg)));return PTR(m);}
-static V err_last=NIL;static void errtext(void){V v=err_val;err_val=NIL;inc(v);dec(err_last);err_last=v;if(IS(v,T_MAP)){Map*m=MAP(v);V e=mget(v,vhash(kw("error")),kw("error")),t=mget(v,vhash(kw("message")),kw("message"));if(e!=TOMB&&t!=TOMB&&m->o.n==2&&IS(t,T_STR)){snprintf(err_msg,sizeof err_msg,"%s",STR(t)->s);dec(v);return;}}
+static V err_last=NIL;static void errtext(void){V v=err_val;err_val=NIL;inc(v);dec(err_last);err_last=v;if(IS(v,T_MAP)){Map*m=MAP(v);V e=mget(v,vhash(kw("error")),kw("error")),t=mget(v,vhash(kw("message")),kw("message"));(void)m;(void)e;if(t!=TOMB&&IS(t,T_STR)){snprintf(err_msg,sizeof err_msg,"%s",STR(t)->s);dec(v);return;}}
  Buf b={0};bput(&b,"",0);pr(&b,v,false);snprintf(err_msg,sizeof err_msg,"%s",b.s);free(b.s);dec(v);}
 
 // ───── Reader
@@ -1771,7 +1771,7 @@ static V eval(V form){Arena*sa=arena;Fc*sc=curf;int sd=ndont;arena=0;curf=0;Fc f
  while(arena){Arena*a=arena;arena=a->next;free(a);}arena=sa;if(defsonly&&!simpledef(form))return NIL;return call(p->self,0,0);}
 // Evaluate every form in src. Returns 0 on success; *out gets the last value (owned).
 // ───── Errors people read: the message, where, the line, and a hint
-static const char*esrc,*esrc_e;static int eline,eoff;static char err_full[2048];
+static const char*esrc,*esrc_e;static int eline,eoff,edepth;static char err_full[2048];
 static int edist(const char*a,const char*b){int n=(int)strlen(a),m=(int)strlen(b);if(n>30||m>30)return 99;int d[32][32];for(int i=0;i<=n;i++)d[i][0]=i;for(int j=0;j<=m;j++)d[0][j]=j;
  for(int i=1;i<=n;i++)for(int j=1;j<=m;j++){int c=d[i-1][j-1]+(a[i-1]!=b[j-1]);if(d[i-1][j]+1<c)c=d[i-1][j]+1;if(d[i][j-1]+1<c)c=d[i][j-1]+1;if(i>1&&j>1&&a[i-1]==b[j-2]&&a[i-2]==b[j-1]&&d[i-2][j-2]+1<c)c=d[i-2][j-2]+1;d[i][j]=c;}return d[n][m];}
 static const char*ekind(void){if(IS(err_last,T_MAP)){V e=mget(err_last,vhash(kw("error")),kw("error"));if(ISKW(e))return nm(e);}return "error";}
@@ -1779,7 +1779,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
  if(u){const char*w=u+11;char best[3][64];int nb=0,bd=3;size_t wl=strcspn(w," \n");char word[64];snprintf(word,sizeof word,"%.*s",(int)(wl<63?wl:63),w);
   static const char*alias[][2]={{"vec","(into [] xs)"},{"cons","(into [x] xs), or conj to add at the end"},{"seq","a collection is already its own sequence: map, filter and reduce take it"},{"atom","(ref v): refs are the shared state, and @r, reset! and swap! work on them"},{"defun","defn"},{"lambda","fn"},{"setq","set!"},{"progn","do"},{"begin","do"},{"println!","println"}};
   for(u32 i=0;i<sizeof alias/sizeof*alias;i++)if(!strcmp(alias[i][0],word)){bs(b,"\n  hint: there is no ");bs(b,word);bs(b,"; use ");bs(b,alias[i][1]);return;}
-  for(u32 g=0;g<ngl;g++){if(gl[g].v==HOLE||!gl[g].v)continue;const char*c=nm(gl[g].sym);if(*c=='%')continue;int d=edist(word,c);int lim=strlen(word)<4?1:2;if(d>lim||d==0)continue;
+  for(u32 g=0;g<ngl;g++){if(gl[g].v==HOLE||!gl[g].v)continue;const char*c=nm(gl[g].sym);if(*c=='%')continue;if(strlen(word)<3||strlen(c)<3)continue;int d=edist(word,c);int lim=strlen(word)<5?1:2;if(d>lim||d==0)continue;
    if(d<bd){bd=d;nb=0;}if(d==bd&&nb<3)snprintf(best[nb++],64,"%s",c);}
   if(nb){bs(b,"\n  hint: did you mean ");for(int i=0;i<nb;i++){if(i)bs(b,i==nb-1?" or ":", ");bs(b,best[i]);}bs(b,"?");}
   else bs(b,"\n  hint: nothing has that name here. def it (at top level) before code that runs uses it, or bind it with let");return;}
@@ -1799,12 +1799,12 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
 static const char*errshow(void){Buf b={0};bs(&b,"error: ");bs(&b,err_msg);bs(&b," [:");bs(&b,ekind());bs(&b,"]");
  if(esrc&&eline>0){const char*p=esrc;for(int l=1;l<eline&&p<esrc_e;p++)if(*p=='\n')l++;const char*q=p;while(q<esrc_e&&*q!='\n')q++;char t[32];snprintf(t,32,"\n %4d | ",eline+eoff);bs(&b,t);bput(&b,p,(size_t)(q-p)>160?160:(size_t)(q-p));}
  hint(&b);snprintf(err_full,sizeof err_full,"%s",b.s);free(b.s);return err_full;}
-static int eval_src(const char*src,size_t n,V*out){jmp_buf jb,*old=err_jb;V last=NIL;Rd r={src,src+n,1};const char*osrc=esrc,*osrc_e=esrc_e;int oline=eline;esrc=src;esrc_e=src+n;eline=0;int*volatile lines=0;volatile u32 nlines=0;
- if(setjmp(jb)){err_jb=old;draining=false;in_macro=0;rd_pct=0;arena=0;curf=0;ndont=0;nlbl=lbl_moved=0;errtext();free(lines);if(osrc){esrc=osrc;esrc_e=osrc_e;eline=oline;}return 1;}err_jb=&jb;
+static int eval_src(const char*src,size_t n,V*out){jmp_buf jb,*old=err_jb;V last=NIL;Rd r={src,src+n,1};const char*osrc=esrc,*osrc_e=esrc_e;int oline=eline;edepth++;esrc=src;esrc_e=src+n;eline=0;int*volatile lines=0;volatile u32 nlines=0;
+ if(setjmp(jb)){err_jb=old;draining=false;in_macro=0;rd_pct=0;arena=0;curf=0;ndont=0;nlbl=lbl_moved=0;errtext();free(lines);if(--edepth>0){esrc=osrc;esrc_e=osrc_e;eline=oline;}return 1;}err_jb=&jb;
  V fs=PTR(mkvec(0));for(;;){ws(&r);if(r.p>=r.e)break;eline=r.line;{int*l2=realloc(lines,sizeof(int)*(nlines+1));l2[nlines]=r.line;lines=l2;nlines=nlines+1;}fs=vpush(fs,rd(&r));}
  V sd=SYM("defn");for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->n>2){V h=VEC(x)->d[0],m=VEC(x)->d[1];if(ISSYM(m)&&(h==sd||h==s_def||h==s_defop)){int g=gslot(m);gl[g].declared=true;}}}  // later definitions in this source can be named early
  for(u32 i=0;i<OBJ(fs)->n;i++){eline=lines[i];V y=eval(VEC(fs)->d[i]);dec(last);last=y;}
- free(lines);dec(fs);err_jb=old;*out=last;esrc=osrc;esrc_e=osrc_e;eline=oline;return 0;}
+ free(lines);dec(fs);err_jb=old;*out=last;esrc=osrc;esrc_e=osrc_e;eline=oline;edepth--;return 0;}
 #ifdef LN_AOT
 extern const struct LnAot ln_aot;
 #else
@@ -1917,14 +1917,14 @@ static int judge(const char*path,bool accept){FILE*f=fopen(path,"rb");if(!f){per
  judging=true;jsrc=b.s;V o=NIL;int bad=eval_src(b.s,b.n,&o);judging=false;jsrc=0;if(bad)fprintf(stderr,"%s\n(the tests before this ran; the rest did not)\n",errshow());else dec(o);
  qsort(jt,(size_t)njt,sizeof(Jt),jcmp);Buf w={0};bput(&w,"",0);size_t at=0,last=0;int changed=0,pass=0,fail=0,fill=0,skip=0;
  for(int i=0;i<njt;i++){Jt*x=&jt[i];if(x->a<last)continue;last=x->z;if(!x->ran){skip++;continue;}if(x->ok){pass++;continue;}changed++;if(x->has)fail++;else fill++;
-  int line=x->line;if(x->has){fprintf(stderr,"line %d: %.*s\n  was  %.*s\n  now  %s\n",line,(int)(x->ea-x->a)>70?70:(int)(x->ea-x->a),b.s+x->a,(int)(x->ez-x->ea),b.s+x->ea,x->got);
+  int line=x->line;if(x->has){fprintf(stderr,"line %d: %.*s...)\n  was  %.*s\n  now  %s\n",line,(int)(x->ea-x->a)>70?70:(int)(x->ea-x->a),b.s+x->a,(int)(x->ez-x->ea),b.s+x->ea,x->got);
    bput(&w,b.s+at,x->ea-at);bs(&w,x->got);at=x->ez;}
   else{fprintf(stderr,"line %d: %.*s\n  now  %s\n",line,(int)(x->z-x->a)>70?70:(int)(x->z-x->a),b.s+x->a,x->got);bput(&w,b.s+at,x->z-1-at);bs(&w," ");bs(&w,x->got);at=x->z-1;}}
  bput(&w,b.s+at,b.n-at);
  fprintf(stderr,"%d passed, %d changed, %d to fill in%s%s\n",pass,fail,fill,skip?", some did not run":"",bad?", stopped by an error":"");
  if(changed){char q[1024];snprintf(q,sizeof q,accept?"%s":"%s.tested",path);FILE*g=fopen(q,"wb");if(!g){perror(q);return 2;}fwrite(w.s,1,w.n,g);fclose(g);fprintf(stderr,accept?"wrote %s\n":"wrote %s: look it over, then run again with --accept to keep it\n",q);}
  else if(!accept){char q[1024];snprintf(q,sizeof q,"%s.tested",path);remove(q);}
- free(w.s);free(b.s);return bad?2:changed?1:0;}
+ free(w.s);free(b.s);return bad?2:changed&&!accept?1:0;}
 #endif
 int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT
