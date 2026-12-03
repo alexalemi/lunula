@@ -29,3 +29,13 @@ means "may copy"; "in place" is a promise. Cases 1-5 are tested in `tests/core.l
 | 15 | `(owned v)` | v if its outer object has one holder, else raises `:shared`. Holds are fixed by these rules wherever `owned` can see them, so a compiler may not change its answer |
 
 Consequence of 11: which of several failing arguments reports its error is unspecified. Effects stay in source order.
+
+## Rulings for refs and captures (Revision 7)
+
+| # | Program | Verdict |
+|---|---|---|
+| 16 | `(swap! r conj x)`, `(swap! r assoc k v)`, any `swap!` with a built-in function | in place when the world holds the cell's value alone; if the built-in raises, the cell keeps its old value |
+| 17 | `(swap! r f)` with a function of yours | read, call, reset!: `f` gets a value the cell also holds, so a write inside `f` copies |
+| 18 | `(let [w (world)] (swap! r conj 1) ...)` | copies the changed path once: the snapshot `w` holds the old world |
+| 19 | A fn made with captured `v`, then `v` used again outside | the fn holds v: writes on either side copy; a fn holds what it copied for as long as it lives |
+| 20 | `(freeze v)` then `(thaw b)` | a new value; shared parts of `v` are shared in the result, so the first write to one of them copies |

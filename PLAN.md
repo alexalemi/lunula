@@ -1,4 +1,4 @@
-# Lunula: performance plan (draft 1; Revisions 4 and 3 below are current, 2026-12-02)
+# Lunula: performance plan (draft 1; the revisions below are current, newest first, 2026-12-02)
 
 Clojure's data on Scheme's kernel, with every mutable thing removed. Four rules:
 
@@ -114,6 +114,48 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
+
+## Revision 7 (2026-12-02): one rule for variables, the world, freezing, fewer forms, tools, libraries
+
+1. **One rule for variables.** A fn copies what it names when it is made; assigning a captured variable changes only that call's
+   copy, loaded at entry and never written back. A function never changes: `(&f ...)` on a function is a compile error. Gone:
+   the `self` call path, `CALLV`/`SCAP`/`RETU`/`CAPT`, `Proto.upd`, the `:changes` error and the top-level rewrite. Still shared:
+   `let`, `loop`, and the bodies and clauses of `handle` (they are not fns). The one exception left: a handle whose clause resumes k
+   cannot have its body assign outer variables. In-out `&x` parameters stay. No interpreter regression [M].
+2. **Refs live in one value, the world.** `#world [stamp next {n value}]`, `#ref [stamp n]`. `ref`, `@r`/`deref`, `reset!`, `swap!`,
+   `(world)`, `(restore! w)`, `(in-world w f)` -> `[result world]`, `(empty-world)`. With no `in-world` in reach the world is a C
+   global (fast path: one `findop` probe); inside one, a handler holds it in a variable, so a search that resumes k twice forks it.
+   A new empty world takes a new stamp, so a ref never reads a cell of a world it was not made in (`:ref` error). `alone` runs its
+   function in a fresh world: memoized and lazy code can use private refs. `swap!` with a built-in updates the cell in place and
+   puts the old value back if it raises. Cells are never reclaimed: a scoped world is the unit of reclamation. Measured: `@r` ~27 ns,
+   `swap! inc` ~120 ns, `(swap! v conj i)` ~160 ns with no copies, `set!` on a local ~5 ns. Paused-program equality ignores the
+   global world.
+3. **Freeze and thaw.** Any value to bytes and back: data, functions (bytecode + names of globals + the values they copied:
+   capture by value is what makes this whole), lazy/memo cells, worlds, and paused programs (frames as proto + offset; handler labels
+   renewed). Shared parts stay shared. Thawed code whose digest matches live code is that code (so thawing again costs nothing).
+   `(image)`/`(restore-image b)` carry the program's own globals and ops and its world; `write-file` joins `read-file` as a host op.
+   Bytes carry a checksum; thaw checks structure (bounds, kinds, jumps, immediates) but bytes are code: thaw only what you trust.
+   Fuzzed: 6,400 mutated images under ASan, no crash in thaw.
+4. **Special forms 15 -> 12**: quote if let fn loop recur def defmacro defop set! & handle. `quasiquote` and `do` are macros (a
+   `let` with no bindings is not a scope, so defs in a top-level do stay top level); `try` is a macro over `handle`, which takes
+   `(raise [pattern] answer)` clauses (catch only: they cannot resume) and one `(finally ...)`. Run time unchanged [M]; startup
+   2.7 -> 3.3 ms (more prelude). **Kept on purpose:** `let` is not `((fn [x] body) v)` and `loop` is not a named fn, because a fn
+   copies the variables it names and let/loop bodies share them: the variable rule is exactly the difference. Dropping loop/recur
+   would mean loops could no longer assign outer variables (state goes through loop variables), plus a self-tail-call-to-jump pass.
+   That is a language decision, left open.
+5. **Tools.** Errors print the message and kind, the source line, and a hint (did-you-mean by edit distance, common names from
+   other Lisps, advice for unhandled ops, nil arithmetic, depth, the variable rule). `lunula --nrepl [port]`: bencode nREPL
+   (clone, describe, eval, load-file, completions, info, lookup, interrupt, ls-sessions, close), writes .nrepl-port, answers the
+   Clojure probes Conjure sends; editors/nvim registers the lunula filetype with Conjure's Clojure client and has it start the
+   server. `(test expr expected)` and `lunula --judge file [--accept]` fill in and correct expected values (`file.tested`);
+   :LunulaJudge / :LunulaJudgeAccept. `tools/notebook.py`: clerk-like notebooks from .lun files, static pages with a live engine,
+   and `--serve` with reload. `macroexpand-1`, `macroexpand`, `doc`. `make install` (PREFIX, default ~/.local).
+6. **Libraries.** `(import "lib.lun" :as m :sha256 "...")`: a file runs once per (content, prefix); its top-level names get the
+   prefix `m/` (also inside quasiquote, not inside quote); paths are relative to the importing file; `:sha256` pins content
+   (`lunula --sha256 file`). No registry and no version solving: two versions are two contents under two prefixes. Next: fetching
+   by URL as a host op (so embedders decide), a lock file written by a tool, and private names.
+7. **Open.** loop/recur (above). `{:keys [a b]}` binds nil silently; `##-Inf` prints but does not read; `#fn` does not print
+   readably; sets are maps; maps print in hash order. Execution of damaged thawed code can still crash.
 
 ## Revision 6 (2026-12-02): native code, content identity, C interop, the tour
 
