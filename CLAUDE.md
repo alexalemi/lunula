@@ -93,7 +93,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   `getenv`, `list-dir`... ask it for you. A file's top level has no `*io*`; `-e`, `-` (stdin), the REPL and `ln_eval`
   do. `(with-out-str body...)` gives what body printed. Test suites print in `main`.
 - Maps print in hash order, not insertion order.
-- Overflow raises; `+` on non-numbers asks the `arith` op.
+- Overflow raises; arithmetic on what is not a number raises a `:type` error.
 
 ## House rules
 

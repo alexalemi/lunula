@@ -38,7 +38,7 @@ for j in range(N):
     for x,y in ((args[0],args[1]),(args[2],args[3]),('3','2.5'),('2','5')):
         src.append(f'(println {j} (try (handle (p{j} {x} {y}) (ask [q] (* q 2))) (catch e (str "raised " (pr-str e)))))')
     src.append(f'(println {j} (try (handle (p{j} 1 2) (ask [q] k [(k 1) (k 0.5)])) (catch e (str "raised " (pr-str e)))))')
-    src.append(f'(println {j} (try (handle (p{j} 3 [1]) (ask [q] q) (arith [op args] k (do (if (< (count args) 2) (raise :one) nil) (k (if (contains? #{{(quote <) (quote <=) (quote =)}} op) false 4))))) (catch e (str "raised " (pr-str e)))))')
+    src.append(f'(println {j} (try (handle (p{j} 3 [1]) (ask [q] q)) (catch e (str "raised " (pr-str e)))))')
 src.append('(println (let [f (fn [] (do '+' '.join(f'(try (handle (p{j} 3 2.5) (ask [q] k (k q))) (catch e 0)) (try (p{j} 1e300 [1]) (catch e 0))' for j in range(min(N,25)))+' nil))] (do (f) (f) (let [a (%live)] (do (f) (f) (- (%live) a))))))')
 src=[l for l in src if not l.startswith('(println')]+['(defn main []']+[l.replace('(println ','(println ') for l in src if l.startswith('(println')]+[')']
 if os.environ.get("SRC"):open(os.environ["SRC"],"w").write("\n".join(src));sys.exit()

@@ -1,4 +1,4 @@
-# Random branching programs: a handler that tables on the paused program must give what plain search gives, and tracing must agree with running.
+# Random branching programs: a handler that tables on the paused program must give what plain search gives.
 import os,random,subprocess,sys
 seed=int(sys.argv[1]);N=int(sys.argv[2]);R=random.Random(seed)
 NT=[0]

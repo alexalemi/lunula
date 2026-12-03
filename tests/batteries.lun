@@ -41,9 +41,9 @@
 (is [(count (byte 200)) (count (byte 0))] [1 1])
 (is [(map + [1 2 3] [10 20]) (map vector [1 2] "ab" [:x :y :z]) (mapv + [1] [2] [3]) (mapcat (fn [a b] [a b]) [1 2] [3 4]) (map + [] [1])] [[11 22] [[1 "a" :x] [2 "b" :y]] [6] [1 3 2 4] []])
 (is [(= 0.0 -0.0) (if (= nil nil) 1 2) (let [x [1]] (if (= x nil) 1 2))] [true 1 2])
-;; a loop tested at its recur, answered by a handler; frozen code with NTHI and nil tests
-(defn %lh [lim] (handle ((fn again [i n] (if (< i lim) (again (+ i 1) (+ n 1)) n)) 0 0) (arith [op a] k (k (< (a 0) ((a 1) 0))))))
-(is [(%lh [3]) (%lh 4)] [3 4])
+;; a loop tested at its recur; frozen code with NTHI and nil tests
+(defn %lh [lim] ((fn again [i n] (if (< i lim) (again (+ i 1) (+ n 1)) n)) 0 0))
+(is [(%lh 3) (%lh 4)] [3 4])
 (defn %lg [v] (let [n (count v)] ((fn again [i s] (if (< i n) (again (+ i 1) (let [x (nth v i)] (if (= x nil) s (+ s (nth x 0))))) s)) 0 0)))
 (is [((thaw (freeze %lg)) [[1] nil [2]]) (%lg [[1] nil [2]])] [3 3])
 (is [(get "abc" 1) (get "abc" 9) (get "abc" 9 "?") (get "abc" :x) (get-in {:s "hi"} [:s 0])] ["b" nil "?" nil "h"])

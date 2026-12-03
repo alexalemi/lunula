@@ -32,7 +32,7 @@
 ; swap! with a built-in updates in place, and keeps the old value if it raises
 (copies 0 (let [r (ref [(+ 1 1)])] (times (fn [i] (swap! r conj i)) 200) (count @r)))
 (is (let [r (ref [1 2])] [(kind (fn [] (swap! r nth 5))) @r]) [:range [1 2]]) (is (let [r (ref [1 2])] [(try (swap! r (fn [x] (raise :no))) (catch e e)) @r]) [:no [1 2]])
-(is (handle (swap! (ref 1) + [2]) (arith [op a] :asked)) :asked)
+(is (try (swap! (ref 1) + [2]) (catch e (e :error))) :type)
 ; nothing is left behind
 ; refs live as long as their world: a scoped world is the unit of reclamation
 (is (let [a (%live)] (times (fn [i] (ref [i])) 10) (<= (- (%live) a) 1)) true)   ; a dropped ref's cell goes at the next ref made
