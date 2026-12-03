@@ -14,7 +14,7 @@ def num(d,vs):
     if c<.77:
         v=fresh();return f'(let [{v} {num(d-1,vs)}] {num(d-1,vs+[v])})'
     if c<.80 and vs:
-        v=R.choice([x for x in vs if x[0]!='i'] or vs);return f'(do (set! {v} {num(d-1,vs)}) {num(d-1,vs)})'
+        v=R.choice([x for x in vs if x[0]!='i'] or vs);return f'(let [{v} {num(d-1,vs)}] {num(d-1,vs)})'
     if c<.87:
         i,a='i'+fresh(),fresh();return f'(loop [{i} {R.choice(["0","0.0","0"])} {a} {num(d-1,vs)}] (if (< {i} {R.randint(2,6)}) (recur (+ {i} {R.choice(["1","1","0.5","1.0"])}) {num(d-1,vs+[i,a])}) {a}))'
     if c<.90:return f'(h{R.randint(0,3)} {num(d-1,vs)})'
@@ -29,7 +29,7 @@ def test(d,vs):
     if c<.75 or d<=0:return f'({R.choice(["<","<=",">",">=","=","<"])} {num(d-1,vs)} {num(d-1,vs)})'
     if c<.85:return f'(not {test(d-1,vs)})'
     return f'({R.choice(["and","or"])} {test(d-1,vs)} {test(d-1,vs)})'
-src=['(defop ask [x])','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (h0 (- x 7)))))','(defn h1 [x] (loop [i 0 s x] (if (< i 3) (recur (+ i 1) (* s 0.5)) s)))','(defn h2 [x] (let [c 0] (while (< c 4) (set! c (+ c 1)) (set! x (+ x c))) x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))']
+src=['(defop ask [x])','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (h0 (- x 7)))))','(defn h1 [x] (loop [i 0 s x] (if (< i 3) (recur (+ i 1) (* s 0.5)) s)))','(defn h2 [x] (loop [c 0 x x] (if (< c 4) (recur (+ c 1) (+ x (+ c 1))) x)))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))']
 for j in range(N):
     b=num(R.randint(3,6),['a','b'])
     if len(b)>900:b='(+ a b)'

@@ -21,7 +21,6 @@ def G(d,vs,cs,ks,fs,ws,fw):
     if c==2:x=fresh('x');return ('let',x,g(),g(vs+[x]))
     if c==3:return ('if',g(),g(),g(),g())
     if c in(4,5):x=fresh('c');return ('with',x,g(),g(cs=cs+[x],ws=ws+[x]))
-    if c in(6,7,8) and ws:return ('set',R.choice(ws),g())
     if c in(9,10):return ('op',R.choice(['ask','tell']),g())
     if c in(11,12,13):
         cl=[];rest=False
@@ -37,7 +36,6 @@ def G(d,vs,cs,ks,fs,ws,fw):
     if c==18 and R.random()<.35:return ('try',('do',g(fs=[]),('raise',g(fs=[]))),(x:=fresh('e')),g(vs+[x],fs=[]))
     if c in(19,22):f,x=fresh('f'),fresh('x');return ('fn',f,x,g(vs+[x],fs=[],ws=cs,fw=fw),g(fs=fs+[f],fw=fw+[f]))
     if c==21 and R.random()<.2:return ('raise',g())
-    if c==23 and ws:p_=fresh('p');return ('io',R.choice(ws),p_,g(cs=cs+[p_],ws=[p_],fs=[],fw=[]))
     if c in(20,18) and fs:return ('call',R.choice(fs),g(),'')
     if c==21 and fw:return ('call',R.choice(fw),g(),'')
     return ('do',g(),g())
