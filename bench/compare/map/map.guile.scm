@@ -1,0 +1,7 @@
+(define (go n)
+  (let ((m (make-hash-table)))
+    (do ((i 0 (+ i 1))) ((= i n) m)
+      (let ((k (modulo (* i 7919) 100003))) (hashv-set! m k (+ 1 (hashv-ref m k 0)))))))
+(let ((m (go 5000000)))
+  (display (hash-count (const #t) m)) (display " ") (display (hashv-ref m 0)) (display " ")
+  (display (hashv-ref m 99999)) (newline))

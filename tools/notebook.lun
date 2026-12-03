@@ -172,7 +172,8 @@
 ;; ───── The page
 
 (def %nb-here (or (try (eval '(%here)) (catch e nil)) "tools"))
-(defn %nb-exists? [p] (not (nil? (%mtime p))))
+(defn %nb-mtime [p] (let [st (stat p)] (if st (st :mtime) nil)))
+(defn %nb-exists? [p] (not (nil? (%nb-mtime p))))
 (defn %nb-find [paths] (first (filter %nb-exists? paths)))
 (defn %nb-template [] (read-file (or (%nb-find [(str %nb-here "/notebook-page.html")]) (raise {:error :io :message (str "notebook-page.html is not in " %nb-here)}))))
 (defn %nb-engine [] (let [p (%nb-find [(str %nb-here "/../web/lunula.js") (str %nb-here "/lunula.js")])] (if p (read-file p) nil)))
@@ -223,18 +224,18 @@
   (mapcat (fn [nm] (let [p (str dir "/" nm)]
                      (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) nm) [p]
                        (try (%nb-lun-files p) (catch e [])))))
-          (%ls dir)))
+          (list-dir dir)))
 (defn %nb-newest [target]
   (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) target) target
-    (let [fs (%nb-lun-files target)] (if (empty? fs) nil (last (sort-by %mtime fs))))))
+    (let [fs (%nb-lun-files target)] (if (empty? fs) nil (last (sort-by %nb-mtime fs))))))
 
 (def %nb-state (ref {:key nil :version "0" :html "<!DOCTYPE html><meta charset=\"utf-8\"><p>No .lun file yet.</p>"}))
 (defn %nb-refresh [target]
   (let [p (%nb-newest target)]
     (if p
-      (let [key [p (%mtime p)]]
+      (let [key [p (%nb-mtime p)]]
         (if (= key (@%nb-state :key)) nil
-          (let [v (str (%clock) "-" (pr-str (%mtime p)))
+          (let [v (str (%clock) "-" (pr-str (%nb-mtime p)))
                 h (try (%nb-page-in-place p (read-file p) v) (catch e (str "<!DOCTYPE html><meta charset=\"utf-8\"><title>error</title><pre>" (%nb-esc (%nb-error-text e)) "</pre><script>{const v=" (pr-str v) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>")))]
             (reset! %nb-state {:key key :version v :html h})
             (println "built" p))))
@@ -264,7 +265,7 @@
       :else
       (let [o (%nb-arg args "-o")
             out (if (%nb-str? o) o (str (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) target) (subs target 0 (- (count target) 4)) target) ".html"))]
-        (if (nil? (%mtime target)) (raise {:error :io :message (str target ": no such file")}) nil)
+        (if (nil? (%nb-mtime target)) (raise {:error :io :message (str target ": no such file")}) nil)
         (write-file out (%nb-page-in-place target (read-file target) nil))
         (println "wrote" out)))))
 

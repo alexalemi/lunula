@@ -3,6 +3,9 @@
    Ownership: a function that returns a ln_value gives you a reference; ln_unref it when done.
    ln_vector, ln_push, ln_set, ln_raise and ln_call take over the references passed to them as elements, keys,
    values or arguments (ln_push and ln_set also take the collection). Everything else borrows.
+   When they refuse an input (ln_push on a non-vector, ln_set with a collection key, ln_call with more than 64
+   arguments) they still release what they took and hand back the collection unchanged (ln_call returns 1).
+   Out of memory, or an error inside a helper called outside ln_eval/ln_call, ends the process.
 
    The program reaches you through ops. An op no handler on the stack answers is answered by your function.
    To pause a script instead and resume it later, start it under a handler and keep k:

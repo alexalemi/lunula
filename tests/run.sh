@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname "$0")/.."
 export ASAN_OPTIONS=detect_leaks=0
-for b in ./lunula ./lunula-asan; do $b tests/core.lun; $b tests/notes.lun; $b tests/effects.lun; $b tests/vars.lun; for t in ideas peg data world freeze import; do $b tests/$t.lun; $b -O tests/$t.lun; done; $b -O tests/vars.lun; $b -O tests/core.lun; $b -O tests/effects.lun; done
+for b in ./lunula ./lunula-asan; do $b tests/core.lun; $b tests/notes.lun; $b tests/effects.lun; $b tests/vars.lun; for t in ideas peg data world freeze import batteries; do $b tests/$t.lun; $b -O tests/$t.lun; done; $b -O tests/vars.lun; $b -O tests/core.lun; $b -O tests/effects.lun; done
 ./embed-test
 ./tests/image.sh; ./tests/image.sh ./lunula-asan; ./tests/nrepl.sh; ./tests/judge.sh; ./tests/notebook.sh
 ./lunula --help | grep -q -- '--notebook' && ./lunula -h | grep -q 'environment:' && echo 'help: ok' || { echo 'help: FAIL'; exit 1; }

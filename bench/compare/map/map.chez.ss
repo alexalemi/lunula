@@ -1,0 +1,7 @@
+(define (go n)
+  (let ((m (make-eqv-hashtable)))
+    (do ((i 0 (+ i 1))) ((= i n) m)
+      (hashtable-update! m (modulo (* i 7919) 100003) (lambda (x) (+ x 1)) 0))))
+(let ((m (go 5000000)))
+  (display (hashtable-size m)) (display " ") (display (hashtable-ref m 0 #f)) (display " ")
+  (display (hashtable-ref m 99999 #f)) (newline))

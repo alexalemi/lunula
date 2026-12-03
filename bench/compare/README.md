@@ -1,0 +1,65 @@
+# Lunula against other languages
+
+Five small programs written once per language, with the same algorithm and size. Each prints a checksum, and `run.sh` checks it against C's output before timing.
+
+| program | what it does | checksum |
+|---|---|---|
+| `empty` | prints 0: startup cost | `0` |
+| `fib` | naive `fib(35)` | `9227465` |
+| `loop` | 3e7 steps of `x = (75x+74) mod 65537`, summed: a tight integer loop | `983026687428` |
+| `trees` | 40 times: build a complete binary tree of depth 16, then count its nodes (allocation) | `5242840` |
+| `map` | 5e6 increments into an int to int hash map of 100003 keys | `100003 50 50` |
+| `sieve` | Eratosthenes to 1e7, count the primes | `664579` |
+
+## Results
+
+Wall time in ms for the whole process, best of 5 (best of 3 for runs over 3 s), with the multiple of C in brackets. Every number includes startup, which is the `empty` column, except `clojure-warm`. That row times `(run)` inside one JVM after 3 warmup calls, best of 10.
+
+Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lunula was a snapshot of the build current that day.
+
+| ms (x C) | empty | fib | loop | trees | map | sieve |
+|---|---|---|---|---|---|---|
+| C (gcc -O2) | 0.5 | 16 | 89 | 91 | 24 | 21 |
+| lunula | 3.4 | 239 (15x) | 552 (6.2x) | 271 (3.0x) | 278 (12x) | 799 (37x) |
+| lunula -O | 3.2 | 246 (15x) | 568 (6.4x) | 269 (3.0x) | 272 (11x) | 744 (35x) |
+| lunula -c | 3.9 | 159 (9.8x) | 119 (1.3x) | 148 (1.6x) | 184 (7.7x) | 418 (20x) |
+| Chez Scheme | 58 | 130 (8.0x) | 218 (2.5x) | 94 (1.0x) | 120 (5.0x) | 249 (12x) |
+| Racket CS | 94 | 154 (9.4x) | 253 (2.8x) | 141 (1.5x) | 466 (19x) | 336 (16x) |
+| Guile | 8.8 | 269 (16x) | 404 (4.5x) | 191 (2.1x) | 336 (14x) | 274 (13x) |
+| Janet | 3.3 | 1022 (63x) | 518 (5.8x) | 787 (8.7x) | 334 (14x) | 916 (43x) |
+| CPython | 17 | 1150 (71x) | 2052 (23x) | 652 (7.2x) | 527 (22x) | 527 (25x) |
+| PyPy | 46 | 130 (8.0x) | 131 (1.5x) | 170 (1.9x) | 220 (9.2x) | 275 (13x) |
+| babashka | 8.7 | 1968 (121x) | 3517 (40x) | 916 (10x) | 1428 (60x) | 2843 (133x) |
+| Clojure JVM, whole process | 636 | 648 (40x) | 722 (8.1x) | 722 (8.0x) | 1164 (49x) | 2421 (113x) |
+| Clojure JVM, warm, in process | 0 | 40 (2.4x) | 109 (1.2x) | 60 (0.7x) | 543 (23x) | 1380 (64x) |
+
+Persistent variants (`*-persistent.clj`, the same shape as the Lunula programs):
+
+| | map | sieve |
+|---|---|---|
+| babashka | 2654 | 10860 |
+| Clojure, warm | 1534 | 3705 |
+
+Versions:
+- gcc 13.3.0. `lunula -c` compiles with clang 18.1.3, its default (`LN_CC`).
+- Chez Scheme 9.5.8 (`scheme --script`), Racket 8.10 CS (`raco make` first), Guile 3.0.9 (compile cache warm).
+- Janet 1.41.3-dev, CPython 3.12.3, PyPy 7.3.15 (Python 3.9).
+- babashka 1.13.230, Clojure 1.12.3 on OpenJDK 21.
+
+## What each language uses
+
+- **Lunula:** persistent vectors and maps, updated in place when nothing else holds them. Its `map` uses `(assoc m k (+ 1 (get m k 0)))`; the same program with `(update m k (fnil inc 0))` takes 2.5 times as long. `-O` makes no difference here, since these programs never call one function with arguments of different kinds.
+- **Clojure and babashka:** the headline `map` and `sieve` rows use transients, which are what `frequencies` and `into` use. The persistent versions are in the table above. Clojure has `^long` hints on `fib` and `mk`; bb ignores them. A `boolean-array` sieve would run near C speed on the JVM; it was not used because it is not the persistent-collection idiom.
+- **Scheme, Python, Janet, C:** mutable hash tables and vectors, their normal idiom. Janet numbers are doubles; every value here stays below 2^53.
+- **Trees:** Lunula and Clojure use 2-element vectors, Scheme uses pairs, Python and Janet use tuples, and C uses `malloc`/`free`. The JVM's warm run beats C here because its allocator bumps a pointer and frees young garbage for nothing.
+- **Scheme implementations:** `scheme` on this machine is Chez, the fastest Scheme here. CHICKEN 5 was dropped because it has no hash tables without the srfi-69 egg, which is not installed. Gambit was not tried.
+- **Python sieve:** it marks with an explicit inner loop, the same algorithm as the others. Slice assignment (`v[i*i::i] = ...`) would be much faster in CPython.
+
+## Rerun
+
+```sh
+bench/compare/run.sh                 # all programs; or: bench/compare/run.sh fib map
+LUNULA=/path/to/lunula OUT=/tmp/x RUNS=10 SKIP_JVM=1 bench/compare/run.sh
+```
+
+It needs hyperfine, gcc and each language on `PATH`. Results go to `$OUT/results.tsv` (default `/tmp/lunula-compare`), and hyperfine's raw JSON goes to `$OUT/json/`. Racket writes `compiled/` directories next to the `.rkt` files; `.gitignore` excludes them.

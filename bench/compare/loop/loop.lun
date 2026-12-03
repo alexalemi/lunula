@@ -1,0 +1,2 @@
+(defn run [n] (loop [i 0 x 1 s 0] (if (< i n) (let [y (mod (+ (* x 75) 74) 65537)] (recur (+ i 1) y (+ s y))) s)))
+(println (run 30000000))

@@ -1,0 +1,2 @@
+(defn go [n] (loop [i 0 m {}] (if (< i n) (let [k (mod (* i 7919) 100003)] (recur (+ i 1) (assoc m k (+ 1 (get m k 0))))) m)))
+(let [m (go 5000000)] (println (count m) (get m 0) (get m 99999)))

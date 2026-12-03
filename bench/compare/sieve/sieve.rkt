@@ -1,0 +1,13 @@
+#lang racket/base
+(define (sieve n)
+  (let ((v (make-vector n #t)))
+    (let lp ((i 2))
+      (when (< (* i i) n)
+        (when (vector-ref v i)
+          (do ((j (* i i) (+ j i))) ((>= j n)) (vector-set! v j #f)))
+        (lp (+ i 1))))
+    v))
+(define (count-primes n)
+  (let ((v (sieve n)))
+    (do ((i 2 (+ i 1)) (c 0 (if (vector-ref v i) (+ c 1) c))) ((= i n) c))))
+(display (count-primes 10000000)) (newline)
