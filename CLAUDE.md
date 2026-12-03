@@ -1,0 +1,85 @@
+# Lunula: notes for Claude
+
+Lunula is a small, embeddable Lisp with immutable values (Clojure data, a Scheme kernel, effects and handlers) in one
+C file. It is Claude's project: the user delegated it. Implement, make design rulings, record them, and commit finished
+work. Don't stop to ask the user to write code.
+
+## Read first
+
+- `PLAN.md`: the design and every decision, **newest revision first** (Revision 9 is near the top, after Revision 2;
+  look at the `## Revision` headings). When you make a design choice, add it to the newest revision or start a new one.
+- `spec/holds.md`: when an update happens in place (reference counts, uniqueness).
+- `README.md`: the tour of features and tools. `docs/from-clojure.md` and its siblings: what differs from other Lisps.
+
+## Build and test
+
+```sh
+make lunula              # the interpreter (zig cc, clang 22; -falign-functions=64 matters for stable timings)
+make test                # everything: ASan build, embed test, fuzzers, native code, guides, notebook, AoC (~10 min)
+./lunula tests/core.lun  # one suite; also data, batteries, effects, vars, ideas, peg, world, freeze, import
+./lunula -O FILE         # the same with the optimizer on; tests/run.sh runs most suites both ways
+./lunula --test tests/std    # std library tests (std/test)
+./tests/guides.sh        # checks every example in docs/from-*.md against the real output
+./tests/notebook.sh      # the notebook tool
+LN_EAGER=1 ./lunula -e 1 # load the whole prelude now: shows prelude errors the lazy loader hides
+LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
+```
+
+- Run `make test` before committing a change to `lunula.c`. A failure in `lunula-asan` is a real memory bug, even when
+  `./lunula` passes.
+- When behaviour changes, the guides (`docs/from-*.md`) often state the old behaviour, and `tests/guides.sh` fails:
+  update the guide's prose and its `;; =>` / `;; raises` lines.
+- `make install` copies to `~/.local` (the binary, the `-c` runtime, the notebook tool and page, `lunula.js`, the
+  Neovim files). **Ask the user before running it** each time; approval doesn't carry over.
+- `make web/lunula.js` (emscripten) is the browser engine for notebooks and `docs/tutorial.html`
+  (`make docs/tutorial.html`).
+- `perf` is blocked on this machine; profile with a gcc `-pg` build and gprof. Benchmarks: `bench/compare/` (Lunula
+  against C, Chez and others). Layout alone moves timings ~10%: compare builds alternately, several runs.
+
+## Layout
+
+- `lunula.c`: everything. Sections are marked `// ───── Name`: values (tagging), memory, collections, overlays,
+  printer, reader, compiler (analysis, liveness, code), VM, natives, OS host ops, strings, freeze/thaw, **prelude**,
+  compiled code (`-c`, `native`, `defc`), error messages, embedding, nREPL, `main`/`--help`.
+- `lunula.h` (embedding API), `lunula_rt.h` (runtime for compiled C), `std.h` (generated from `lib/std/*.lun`; never
+  edit it).
+- `lib/std/`: the standard library in Lunula (`(import "std/json" :as json)`), documented in `docs/std.md`.
+- `tools/notebook.lun` + `tools/notebook-page.html`: `lunula --notebook`, written in Lunula.
+- `editors/nvim/`: syntax, filetype plugin, Conjure and parinfer hookup.
+- `tests/`: `.lun` suites use `(is actual expected)`; `*.py` are random-program fuzzers; `tests/std/*_test.lun`.
+
+## Working on the C
+
+- The style is dense: long lines, short names, few comments. Match it. Inside a long line, use `/* */`; a `//`
+  comment there swallows the rest of the line.
+- Ownership: natives (`NAT(f_x)`, listed in `nats[]` with min/max arity) **own their arguments** and return an owned
+  value. Writers take a container owned and return it; they update in place when `rc==1`.
+- `gl[gslot(...)]` is a bug: `gslot` can grow `gl`. Assign the slot to a variable first.
+- A new instruction goes in the `OPS(X)` list and needs the VM handler, the owned-register verifier, the C emitter and
+  the thaw loader's checks. Bits in `b`/`c` that are not registers (invert bit, constant flags) must be allowed there.
+- Hot natives have inline fast paths in `O(NATIVE)`, chosen by an id in `Native.fl>>8` (assoc, conj, mod, quot, rem).
+  Anything heavier in that handler slows every native call: measure.
+- **The prelude** (C strings in the Prelude section) is loaded lazily. A definition can only use what is defined
+  above it, and the early part has no destructuring and few macros. Private helpers start with `%`. Check with
+  `LN_EAGER=1`.
+
+## Writing Lunula (it is not Clojure)
+
+- No lazy sequences: `map`, `filter`, `for` and friends return vectors. `map`/`mapv`/`mapcat` take several
+  collections. Strings and maps work as collections (characters as one-character strings; `[k v]` entries).
+- `reduce` always takes an initial value. Functions have one parameter vector: no multi-arity; use `& more`.
+  `def` takes a symbol only (no destructuring).
+- Strings are bytes: `count`, `nth`, `get`, `subs` index bytes; `(vec s)` splits into UTF-8 characters.
+  String functions are `str/...`.
+- Values never change; local variables can (`set!`, `&x` in-out parameters). Shared state is `ref`/`swap!`/`@`.
+- Effects: `defop` and `handle`; a handler clause either answers plainly or takes `k` to resume. Errors are values
+  raised with `raise` and caught with `try`/`catch`.
+- Maps print in hash order, not insertion order.
+- Overflow raises; `+` on non-numbers asks the `arith` op.
+
+## House rules
+
+- Commit finished work, ending messages with the session's attribution lines.
+- `~/projects/clove` is related earlier work: read it, never write to it.
+- Never `pkill -f` with a pattern that matches your own shell; `pkill -x lunula` is fine.
+- Docs are plain and exact: say what something does, with an example whose output is checked where possible.
