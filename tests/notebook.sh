@@ -28,6 +28,11 @@ want '; kept'
 want '<span class="v">2</span>'
 want '<span class="p">hi</span>'
 want '<span class="v">[1]</span>'
+# relative paths are next to the notebook, built from anywhere; the files read go into the page for re-runs
+mkdir -p "$d/rel/sub"; printf 'hello' > "$d/rel/sub/data.txt"; printf ';; # R\n(slurp "sub/data.txt")\n' > "$d/rel/r.lun"
+(cd / && "$OLDPWD/lunula" --notebook "$d/rel/r.lun" -o "$d/r.html" >/dev/null); f="$d/r.html"
+want '<span class="v">&quot;hello&quot;</span>'
+if [ -f web/lunula.js ]; then want '(write-file &quot;sub/data.txt&quot; &quot;hello&quot;)'; want '(mkdir &quot;sub&quot;)'; fi
 # live: a directory, switching to the file saved last
 mkdir "$d/nb"; cp "$d/p.lun" "$d/nb/"
 port=$((20000 + $$ % 20000))

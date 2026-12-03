@@ -119,6 +119,7 @@ main h2{margin-top:40px}
 @@RELOAD@@
 <!--LIVE-->
 <script type="text/plain" id="engine">@@ENGINE@@</script>
+<textarea hidden id="nb-files" aria-hidden="true">@@FILES@@</textarea>
 <script>
 {
 const status = document.getElementById('status');
@@ -131,6 +132,7 @@ onmessage=async e=>{await ready;out.length=0;let r,trap=false;try{r=ev(e.data.sr
 const url = URL.createObjectURL(new Blob([workerSrc], {type: 'text/javascript'}));
 let worker = null, seq = 0, pending = null, history = [];
 const queue = [];
+const files = document.getElementById('nb-files').value; // the files the cells read when the page was built, written into the interpreter's memory first
 const LIMIT = 8000;
 const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 
@@ -200,6 +202,7 @@ function start() {
   };
   worker.onerror = () => { status.textContent = 'The interpreter could not start in this browser.'; };
   queue.unshift(...history.map(src => ({src, replay: true})));
+  if (files) queue.unshift({src: files, replay: true});
 }
 function pump() {
   if (pending || !queue.length) return;

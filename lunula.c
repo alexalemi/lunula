@@ -769,18 +769,21 @@ static int cjump(Fc*f,Node*t){ // emit a jump taken when t is false; returns its
  int sv=f->top,r=push(f);gen(f,t,r,false);f->top=sv;return emit(f,OP_JF,r,0,0,0);}
 static void ret(Fc*f,int r,bool tail){if(tail)emit(f,OP_RET,r,0,0,0);}
 static bool noval(Node*n){return n->k==N_SET?n->op==1:n->k==N_LET?noval(n->a[1]):n->k==N_DO&&n->n?noval(n->a[n->n-1]):false;}
-typedef struct{int head;int top;bool tail;int nb;}Lp;
+typedef struct{int head;int top;bool tail;int nb;Node*test,*ifn;int bstart;}Lp;
+static Lp*lp_pending; // a loop whose body is (if test ...): recur can test at the bottom and jump straight into the body
+static bool testok(Node*t){if(t->k!=N_PRIM||t->op<P_LT||t->op>P_EQ)return false;for(int i=0;i<2;i++){Node*x=t->a[i];if(!(x->k==N_CONST||(plain(x)&&!x->last)))return false;}return true;}
 static void gen(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_CONST:if(!ISPTR(n->v)&&n->v<(1ull<<31))emit(f,OP_LOADV,dst,0,0,(i64)n->v);else emit(f,OP_LOADK,dst,0,0,kadd(f,n->v));break;
  case N_LOCAL:{int r=f->reg[n->id];if(boxed(n)){if(n->cell->home==f)emit(f,OP_CELL,dst,n->cell->reg,n->op==4,kadd(f,n->v));else{int q=push(f);emit(f,n->last?OP_MOV:OP_COPY,q,r,0,0);emit(f,OP_RCELL,dst,q,n->op==4,kadd(f,n->v));}break;}if(tail&&n->last){ret(f,r,true);return;}if(r!=dst||!n->last)emit(f,n->last?OP_MOV:OP_COPY,dst,r,0,0);break;}
  case N_CAP:if(boxed(n)&&n->id>=0){int q=push(f);emit(f,OP_CAP,q,0,0,n->id);emit(f,OP_RCELL,dst,q,n->op==4,kadd(f,n->v));break;}emit(f,OP_CAP,dst,0,0,n->id);break;
  case N_GLOBAL:emit(f,OP_GET_G,dst,0,0,n->id);break;
- case N_IF:{int j=cjump(f,n->a[0]);drops(f,&n->d0);gen(f,n->a[1],dst,tail);int e=tail||n->a[1]->k==N_RECUR?-1:emit(f,OP_JMP,0,0,0,0);patch(f,j);drops(f,&n->d1);gen(f,n->a[2],dst,tail);if(e>=0)patch(f,e);return;}
+ case N_IF:{int j=cjump(f,n->a[0]);if(lp_pending&&lp_pending->ifn==n){lp_pending->bstart=f->n;lp_pending=0;}drops(f,&n->d0);gen(f,n->a[1],dst,tail);int e=tail||n->a[1]->k==N_RECUR?-1:emit(f,OP_JMP,0,0,0,0);patch(f,j);drops(f,&n->d1);gen(f,n->a[2],dst,tail);if(e>=0)patch(f,e);return;}
  case N_LET:{if(n->cell&&n->cell->cap){int c=push(f);gen(f,n->a[0],c,false);f->top=c;push(f);int cc=c;n->cell->reg=cc;int l=push(f);f->reg[n->id]=l;emit(f,OP_WITH,l,cc,0,0);if(f->nbx==64)err("too many nested variables");f->bx[f->nbx++]=cc;if(n->dropv)emit(f,OP_DROP,l,0,0,0);gen(f,n->a[1],dst,false);unbox(f);emit(f,OP_DROP,cc,0,0,0);break;}int r=push(f);f->reg[n->id]=r;gen(f,n->a[0],r,false);if(n->dropv)emit(f,OP_DROP,r,0,0,0);gen(f,n->a[1],dst,tail);f->top=sv;return;}
  case N_DO:for(int i=0;i<n->n;i++){bool l=i+1==n->n;if(l)gen(f,n->a[i],dst,tail);else{int r=push(f);gen(f,n->a[i],r,false);if(!noval(n->a[i]))emit(f,OP_DROP,r,0,0,0);f->top=sv;}}return;
  case N_LOOP:{int m=n->n-1;int b=f->top;for(int i=0;i<m;i++)push(f);for(int i=0;i<m;i++){f->reg[n->id+i]=b+i;gen(f,n->a[i],b+i,false);}
   int nb0=f->nbx;bool anyb=false;for(int i=0;i<m;i++){Cell*c=((Cell**)n->ids)[i];if(c->cap){anyb=true;c->reg=b+i;int l=push(f);f->reg[n->id+i]=l;emit(f,OP_WITH,l,b+i,0,0);if(f->nbx==64)err("too many nested variables");f->bx[f->nbx++]=b+i;}}bool t0=tail;if(anyb)tail=false;
-  int hd=f->n;if(natmode&&!booting)emit(f,OP_ENTER,0,0,0,hd);Lp*l=anew(sizeof*l);*l=(Lp){hd,f->top,tail,f->nbx};n->p=(Proto*)l;drops(f,&n->d0);gen(f,n->a[m],dst,tail);if(anyb){while(f->nbx>nb0){int c=f->bx[f->nbx-1];unbox(f);emit(f,OP_DROP,c,0,0,0);}f->top=sv;ret(f,dst,t0);return;}f->top=sv;return;}
+  int hd=f->n;if(natmode&&!booting)emit(f,OP_ENTER,0,0,0,hd);Lp*l=anew(sizeof*l);*l=(Lp){hd,f->top,tail,f->nbx,0,0,-1};n->p=(Proto*)l;drops(f,&n->d0);
+  {Node*bd=n->a[m];if(f->n==hd&&!anyb&&bd->k==N_IF&&testok(bd->a[0])){l->test=bd->a[0];l->ifn=bd;lp_pending=l;}}gen(f,n->a[m],dst,tail);if(anyb){while(f->nbx>nb0){int c=f->bx[f->nbx-1];unbox(f);emit(f,OP_DROP,c,0,0,0);}f->top=sv;ret(f,dst,t0);return;}f->top=sv;return;}
  case N_RECUR:{Lp*l=(Lp*)n->loop->p;int lid=n->loop->id,b=f->top;int tmp[256],st0[256],en[256];
   bool st=strict(n->a,n->n);for(int p=0;p<3;p++)for(int i=0;i<n->n;i++){Node*a=n->a[i];if(st?p!=0:ordr(a)!=p)continue;if(!st&&p==2&&plain(a)&&a->id==lid+i&&a->last){tmp[i]=-1;continue;}tmp[i]=push(f);st0[i]=f->n;gen(f,a,tmp[i],false);en[i]=f->n;}
   if(f->nbx==l->nb)for(int i=0;i<n->n;i++)if(tmp[i]>=0&&!((Cell**)n->loop->ids)[i]->cap){ // write the loop variable directly when nothing after reads it: no move
@@ -789,6 +792,7 @@ static void gen(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
    if(ok){f->code[e-1].a=(u8)T;tmp[i]=-1;}}
   for(int j=f->nbx-1;j>=l->nb;j--){emit(f,OP_POPH,0,0,0,0);emit(f,OP_DROP,f->bx[j],0,0,0);}
   for(int i=0;i<n->n;i++)if(tmp[i]>=0){Cell*c=((Cell**)n->loop->ids)[i];if(c->cap)emit(f,OP_DROP,c->reg,0,0,0);emit(f,OP_MOV,c->cap?c->reg:f->reg[lid+i],tmp[i],0,0);}
+  if(l->test&&l->bstart>=0){int t=cjump(f,l->test);Ins*q=&f->code[t];if(q->op>=OP_JNLT&&q->op<=OP_JNEQ)q->c|=4;else q->b|=4;q->k=l->bstart-t;} // test here: true goes straight back into the body
   int j=emit(f,OP_JMP,0,0,0,0);f->code[j].k=l->head-j;f->top=b;return;}
  case N_PRIM:{Opd o[2]={{0,0},{0,0}};int op=n->op;
   if(op==P_NTH&&imm(n->a[1])&&IVAL(n->a[1]->v)>=0){o[0]=operand1(f,n->a[0]);emit(f,OP_NTHI,dst,o[0].r,o[0].own,(int)IVAL(n->a[1]->v));break;}
@@ -1072,15 +1076,15 @@ O(ADDI){V a=B;i64 x;if(UN((a&7)||__builtin_add_overflow((i64)a,(i64)INT(ip->k),&
 O(LT){V a=B,b=C;if(UN((a|b)&7)&&odd2(a,b)){SV;ask2(sy_lt,a,b,ip->k,ip+1,false);LD;NEXT;}A=BOOL(UN((a|b)&7)?({SV;lt_d(a,b,ip->k);}):(i64)a<(i64)b);}ip++;NEXT;END
 O(LE){V a=B,b=C;if(UN((a|b)&7)&&odd2(a,b)){SV;ask2(sy_le,a,b,ip->k,ip+1,false);LD;NEXT;}A=BOOL(UN((a|b)&7)?({SV;le_d(a,b,ip->k);}):(i64)a<=(i64)b);}ip++;NEXT;END
 O(EQ){V a=B,b=C;if(UN((a|b)&7)&&odde(a,b)){SV;ask2(sy_eq,a,b,ip->k,ip+1,false);LD;NEXT;}A=BOOL(UN((a|b)&7)?({SV;EQFAST(a,b,ip->k);}):a==b);}ip++;NEXT;END
-O(JNLT){V a=A,b=B;if(UN((a|b)&7)&&odd2(a,b)){SV;ask2(sy_lt,a,b,ip->c,ip+1,true);LD;NEXT;}bool t=UN((a|b)&7)?({SV;lt_d(a,b,ip->c);}):(i64)a<(i64)b;ip+=t?1:ip->k;}NEXT;END
-O(JNLE){V a=A,b=B;if(UN((a|b)&7)&&odd2(a,b)){SV;ask2(sy_le,a,b,ip->c,ip+1,true);LD;NEXT;}bool t=UN((a|b)&7)?({SV;le_d(a,b,ip->c);}):(i64)a<=(i64)b;ip+=t?1:ip->k;}NEXT;END
-O(JNEQ){V a=A,b=B;if(UN((a|b)&7)&&odde(a,b)){SV;ask2(sy_eq,a,b,ip->c,ip+1,true);LD;NEXT;}bool t=UN((a|b)&7)?({SV;EQFAST(a,b,ip->c);}):a==b;ip+=t?1:ip->k;}NEXT;END
-#define CMPI(nm_,fast,slow,sym,x,y,fl,odd) O(nm_){V a=A,k=INT(ip[1].k);if(UN(a&7)&&odd(a,a)){SV;ask2(sym,x,y,fl,ip+2,true);LD;NEXT;}bool t=UN(a&7)?({SV;(slow);}):((i64)a fast (i64)k);ip+=t?2:ip->k;}NEXT;END
-CMPI(JNLTI,<,lt_d(a,k,ip->b),sy_lt,a,k,ip->b,odd2)
-CMPI(JNLEI,<=,le_d(a,k,ip->b),sy_le,a,k,ip->b,odd2)
-CMPI(JNGTI,>,lt_d(k,a,ip->b<<1),sy_lt,k,a,ip->b<<1,odd2)
-CMPI(JNGEI,>=,le_d(k,a,ip->b<<1),sy_le,k,a,ip->b<<1,odd2)
-O(JNEQI){V a=A,k=ip->b&2?(V)(i64)ip[1].k:INT(ip[1].k);if(UN(a&7)&&odde(a,a)){SV;ask2(sy_eq,a,k,ip->b&1,ip+2,true);LD;NEXT;}bool t=UN((a|k)&7)?({SV;EQFAST(a,k,ip->b&1);}):a==k;ip+=t?2:ip->k;}NEXT;END /* b: 1 a is owned, 2 k is nil, true or false rather than an integer */
+O(JNLT){V a=A,b=B;if(UN((a|b)&7)&&odd2(a,b)){SV;ask2(sy_lt,a,b,ip->c&3,ip+1,true);LD;NEXT;}bool t=UN((a|b)&7)?({SV;lt_d(a,b,ip->c&3);}):(i64)a<(i64)b;ip+=t^(ip->c>>2)?1:ip->k;}NEXT;END
+O(JNLE){V a=A,b=B;if(UN((a|b)&7)&&odd2(a,b)){SV;ask2(sy_le,a,b,ip->c&3,ip+1,true);LD;NEXT;}bool t=UN((a|b)&7)?({SV;le_d(a,b,ip->c&3);}):(i64)a<=(i64)b;ip+=t^(ip->c>>2)?1:ip->k;}NEXT;END
+O(JNEQ){V a=A,b=B;if(UN((a|b)&7)&&odde(a,b)){SV;ask2(sy_eq,a,b,ip->c&3,ip+1,true);LD;NEXT;}bool t=UN((a|b)&7)?({SV;EQFAST(a,b,ip->c&3);}):a==b;ip+=t^(ip->c>>2)?1:ip->k;}NEXT;END
+#define CMPI(nm_,fast,slow,sym,x,y,fl,odd) O(nm_){V a=A,k=INT(ip[1].k);if(UN(a&7)&&odd(a,a)){SV;ask2(sym,x,y,fl,ip+2,true);LD;NEXT;}bool t=UN(a&7)?({SV;(slow);}):((i64)a fast (i64)k);ip+=t^(ip->b>>2)?2:ip->k;}NEXT;END
+CMPI(JNLTI,<,lt_d(a,k,ip->b&1),sy_lt,a,k,ip->b&1,odd2)
+CMPI(JNLEI,<=,le_d(a,k,ip->b&1),sy_le,a,k,ip->b&1,odd2)
+CMPI(JNGTI,>,lt_d(k,a,(ip->b&1)<<1),sy_lt,k,a,(ip->b&1)<<1,odd2)
+CMPI(JNGEI,>=,le_d(k,a,(ip->b&1)<<1),sy_le,k,a,(ip->b&1)<<1,odd2)
+O(JNEQI){V a=A,k=ip->b&2?(V)(i64)ip[1].k:INT(ip[1].k);if(UN(a&7)&&odde(a,a)){SV;ask2(sy_eq,a,k,ip->b&1,ip+2,true);LD;NEXT;}bool t=UN((a|k)&7)?({SV;EQFAST(a,k,ip->b&1);}):a==k;ip+=t^(ip->b>>2)?2:ip->k;}NEXT;END /* b: 1 a is owned, 2 k is nil, true or false rather than an integer, 4 jump when equal */
 O(NTH){V v=B,i=C,x;if(IS(v,T_VEC)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n){x=VEC(v)->d[IVAL(i)];inc(x);}else{SV;x=nthv(v,i);}if(ip->k&1)dec(v);if(UN(ip->k&2))dec(i);A=x;}ip++;NEXT;END
 O(NTHI){V v=B,x;u32 i=(u32)ip->k;if(LIKELY(IS(v,T_VEC)&&i<OBJ(v)->n)){x=VEC(v)->d[i];inc(x);}else{SV;x=nthv(v,INT(i));}if(ip->c)dec(v);A=x;}ip++;NEXT;END /* nth with a constant index */
 O(GET){SV;V m=B,k=C,x=getv(m,k,NIL);if(ip->k&1)dec(m);if(ip->k&2)dec(k);A=x;}ip++;NEXT;END
@@ -1134,7 +1138,7 @@ O(POPH)fs--;mtop=fs->prev;ip++;NEXT;END
 O(UNM){mtop=fs->prev;fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;}NEXT;END
 O(ARET){V v=r[0];fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;r[ip[-1].a]=v;}NEXT;END
 O(ABR){V v=r[0];if(UN(IS(v,T_EXPR))){SV;r[0]=NIL;if(!findop(op_branch)){r[0]=v;err("no handler for branch: the test is not known yet");}askop(r,fs,true,op_branch,v,NIL,1);LD;NEXT;}
- bool t=!FALSY(v);dec(v);fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;if(!t){const Ins*j=ip[-1].op==OP_HALT?ip-2:ip-1;ip=j+j->k;}}NEXT;END
+ bool t=!FALSY(v);dec(v);fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;{const Ins*j=ip[-1].op==OP_HALT?ip-2:ip-1;if(j->op>=OP_JNLT&&j->op<=OP_JNEQ)t^=j->c>>2;else if(j->op>=OP_JNLTI&&j->op<=OP_JNEQI)t^=j->b>>2;if(!t)ip=j+j->k;}}NEXT;END
 O(RERAISE){V v=A;i64 e=IVAL(r[ip->a+1]);A=NIL;SV;i64 rel=e>>1;throwx(v,rel?(fs-frs)-rel:NOFLOOR,e&1);}NEXT;END
 O(APPLY){V*q=r+ip->a;int n=ip->c;SV;V x=q[n]=flatown(q[n]);if(x!=NIL&&!IS(x,T_VEC))err("apply: last argument must be a vector");int m=x==NIL?0:(int)OBJ(x)->n;if(n-1+m>200)err("apply: too many arguments");for(int i=0;i<m;i++){V y=VEC(x)->d[i];inc(y);q[n+i]=y;}if(!m)q[n]=NIL;dec(x);xq=q+n+1;xn=m-1;n+=m-1;V f=q[0];
  Proto*p;if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);if(!p){xn=0;ip++;NEXT;}if(UN(p==SPECIAL)){perform(q,n,false);xn=0;LD;NEXT;}}else p=FN(f)->p;
@@ -1983,13 +1987,13 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
   case OP_ADDI:{char u=c.t[b];if(!u){if(!e->budget){elearn(e,pc,b,&c);return;}EM("{V x=r[%d];i64 z;if(ISINT(x)){if(UN(__builtin_add_overflow((i64)x,%lldll,&z)))",b,(long long)q->k*8);eexit(e,pc,c);EM("r[%d]=(V)z;}else if(ISFLO(x))r[%d]=R.arith_d(0,x,(V)%lldll,%d);else",a,a,(long long)q->k*8,cc);eexit(e,pc,c);EM("}");c.t[a]=0;break;}
    if(u=='I'){EM("{i64 x;if(UN(__builtin_add_overflow(i%d,%lldll,&x)))",b,(long long)q->k*8);eexit(e,pc,c);EM("i%d=x;}",a);}else EM("f%d=f%d+%d.0;",a,b,q->k);if(cc)c.t[b]=0;c.t[a]=(u8)u;break;}
   case OP_LT:case OP_LE:case OP_EQ:if(!etest(e,pc,&c,q->op-OP_LT,b,cc,0,q->k))return;if(q->k&1)c.t[b]=0;if(q->k&2)c.t[cc]=0;EM("r[%d]=BOOL(t);",a);c.t[a]=0;break;
-  case OP_JNLT:case OP_JNLE:case OP_JNEQ:if(!etest(e,pc,&c,q->op-OP_JNLT,a,b,0,cc))return;if(cc&1)c.t[a]=0;if(cc&2)c.t[b]=0;EM("if(!t){");ego(e,pc+q->k,c,true);break;
+  case OP_JNLT:case OP_JNLE:case OP_JNEQ:if(!etest(e,pc,&c,q->op-OP_JNLT,a,b,0,cc&3))return;if(cc&1)c.t[a]=0;if(cc&2)c.t[b]=0;EM(cc&4?"if(t){":"if(!t){");ego(e,pc+q->k,c,true);break;
   case OP_JNLTI:case OP_JNLEI:case OP_JNEQI:{int kd=q->op==OP_JNLTI?0:q->op==OP_JNLEI?1:2;i64 k=q[1].k;
-   if(kd<2&&c.t[a]=='F')EM("t=f%d%s%lld.0;",a,cc2[kd],(long long)k);else if(!etest(e,pc,&c,kd,a,-1,k,b))return;if(b&1)c.t[a]=0;EM("if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
+   if(kd<2&&c.t[a]=='F')EM("t=f%d%s%lld.0;",a,cc2[kd],(long long)k);else if(!etest(e,pc,&c,kd,a,-1,k,b&3))return;if(b&1)c.t[a]=0;EM(b&4?"if(t){":"if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
   case OP_JNGTI:case OP_JNGEI:{i64 k=q[1].k;const char*o=q->op==OP_JNGTI?">":">=";
    if(c.t[a]=='F')EM("t=f%d%s%lld.0;",a,o,(long long)k);else if(c.t[a]=='I')EM("t=i%d%s%lldll;",a,o,(long long)k*8);else if(!e->budget){elearn(e,pc,a,&c);return;}
-   else{EM("{V x=r[%d];if(ISINT(x))t=(i64)x%s%lldll;else if(ISFLO(x))t=R.%s((V)%lldll,x,%d);else",a,o,(long long)k*8,q->op==OP_JNGTI?"lt_d":"le_d",(long long)k*8,b<<1);eexit(e,pc,c);EM("}");}
-   if(b)c.t[a]=0;EM("if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
+   else{EM("{V x=r[%d];if(ISINT(x))t=(i64)x%s%lldll;else if(ISFLO(x))t=R.%s((V)%lldll,x,%d);else",a,o,(long long)k*8,q->op==OP_JNGTI?"lt_d":"le_d",(long long)k*8,(b&1)<<1);eexit(e,pc,c);EM("}");}
+   if(b&1)c.t[a]=0;EM(b&4?"if(t){":"if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
   case OP_NTH:{if(c.t[b]||c.t[cc]=='F'){eexit(e,pc,c);EM("\n");return;}if(!c.t[cc]){EM("if(UN(!ISINT(r[%d])))",cc);eexit(e,pc,c);}
    EM("{V v=r[%d],x;i64 j=(i64)%s>>3;if(ISVEC(v)&&(u64)j<((Obj*)(v-2))->n){x=((V*)(v-2))[2+j];inc(x);}else{",b,evl(&c,cc,t1));esee(e,pc,&c);EM("x=R.nthv(v,(V)(j*8));}");if(q->k&1)EM("dec(v);");EM("r[%d]=x;}",a);if(q->k&2)c.t[cc]=0;c.t[a]=0;break;}
   case OP_NTHI:{if(c.t[b]){eexit(e,pc,c);EM("\n");return;}
@@ -2129,7 +2133,7 @@ static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;stk=malloc(8ull*NSTK);f
  for(int i=0;i<2;i++){V s=SYM(i?"branch":"arith");int g=gslot(s);*(i?&op_branch:&op_arith)=g;Ques*q=(Ques*)mk(sizeof(Ques),T_OP,g,0);q->sym=s;q->np=i?1:2;q->host=0;q->uhost=0;gl[g].v=immortal(PTR(q));gl[g].closed=true;}
  static const struct{const char*s;Nat f;int n;}hosts[]={{"write",h_write,1},{"now",h_now,0},{"read-file",h_slurp,1},{"write-file",h_spit,2},{"append-file",h_append,2},{"exit",h_exit,1},{"getenv",h_getenv,1},{"env",h_env,0},{"cwd",h_cwd,0},{"stat",h_stat,1},{"lstat",h_lstat,1},{"list-dir",h_listdir,1},{"mkdir",h_mkdir,1},{"rm",h_rm,1},{"rename",h_rename,2},{"read-line",h_readline,0},{"read-stdin",h_readstdin,0},{"write-err",h_writeerr,1},{"sleep",h_sleep,1},{"tty?",h_tty,1},{"%self-exe",h_selfexe,0},{"random",h_random,0},{"sh",h_sh,2}};
  for(u32 i=0;i<sizeof hosts/sizeof*hosts;i++){int g=gslot(SYM(hosts[i].s));Ques*q=(Ques*)mk(sizeof(Ques),T_OP,g,0);q->sym=SYM(hosts[i].s);q->np=hosts[i].n;q->host=hosts[i].f;q->uhost=0;gl[g].v=immortal(PTR(q));gl[g].closed=true;}
- booting=true;lazyboot=!getenv("LN_EAGER");V o;struct timespec bt0,bt1;clock_gettime(CLOCK_MONOTONIC,&bt0);int pe=eval_src(prelude,sizeof prelude-1,&o);clock_gettime(CLOCK_MONOTONIC,&bt1);if(getenv("LN_BOOTT"))fprintf(stderr,"prelude %.2f ms\n",(bt1.tv_sec-bt0.tv_sec)*1e3+(bt1.tv_nsec-bt0.tv_nsec)/1e6);booting=false;lazyboot=false;if(pe){fprintf(stderr,"prelude: %s\n",errshow());exit(1);}{int g=gfind(SYM("%ask-get"));if(g>=0&&IS(gl[g].v,T_OP))op_wget=(int)OBJ(gl[g].v)->n;}gslot(SYM("%argv"));gslot(SYM("*command-line-args*"));gslot(SYM("%http-serve"));nboot=ngl;bootv=malloc(8ull*(ngl+1));for(u32 i=0;i<ngl;i++)bootv[i]=gl[i].v;}
+ booting=true;lazyboot=!getenv("LN_EAGER");V o;struct timespec bt0,bt1;clock_gettime(CLOCK_MONOTONIC,&bt0);int pe=eval_src(prelude,sizeof prelude-1,&o);clock_gettime(CLOCK_MONOTONIC,&bt1);if(getenv("LN_BOOTT"))fprintf(stderr,"prelude %.2f ms\n",(bt1.tv_sec-bt0.tv_sec)*1e3+(bt1.tv_nsec-bt0.tv_nsec)/1e6);booting=false;lazyboot=false;if(pe){fprintf(stderr,"prelude: %s\n",errshow());exit(1);}{int g=gfind(SYM("%ask-get"));if(g>=0&&IS(gl[g].v,T_OP))op_wget=(int)OBJ(gl[g].v)->n;}gslot(SYM("%argv"));gslot(SYM("*command-line-args*"));gslot(SYM("%http-serve"));gslot(SYM("%chdir"));nboot=ngl;bootv=malloc(8ull*(ngl+1));for(u32 i=0;i<ngl;i++)bootv[i]=gl[i].v;}
 // ───── Embedding: see lunula.h
 static void enter(char*base){if(!cur.fs)cstack=base;}
 bool ln_open(void){if(!stk){char b;cstack=&b;boot();}return true;}
@@ -2227,6 +2231,8 @@ static V http_read(int c){Buf b={0};char x[8192];ssize_t n;const char*end=0;
  if(clen<0||clen>64<<20)clen=0;while(b.n<hl+(size_t)clen){n=read(c,x,sizeof x);if(n<=0)break;bput(&b,x,(size_t)n);}size_t bl=b.n>hl?b.n-hl:0;if(bl>(size_t)clen)bl=(size_t)clen;
  V r=PTR(mknew(0,4));r=mset(r,kw("method"),kw(meth));r=mset(r,kw("target"),mkstr(tgt,strlen(tgt)));r=mset(r,kw("headers"),hs);r=mset(r,kw("body"),mkstr(b.s+hl,bl));free(b.s);return r;}
 // (%http-serve port handler): serve 127.0.0.1:port forever; (handler request-map) answers [status content-type-or-headers-map body]. For the notebook and std/http.
+// (%chdir dir): change the process's directory, for the notebook; answers the one it was in. Command line only.
+NAT(f_chdir){ND;if(!IS(a[0],T_STR))err("%%chdir: takes a directory");char old[4096];if(!getcwd(old,sizeof old))old[0]=0;if(chdir(STR(a[0])->s))err("%%chdir: %.200s: %s",STR(a[0])->s,strerror(errno));dec(a[0]);return mkstr(old,strlen(old));}
 NAT(f_http){ND;serving=true;if(!ISINT(a[0]))err("%%http-serve: takes a port and a handler");int port=(int)IVAL(a[0]);V h=a[1];
  int s=socket(AF_INET,SOCK_STREAM,0);int one=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&one,sizeof one);struct sockaddr_in ad={0};ad.sin_family=AF_INET;ad.sin_addr.s_addr=htonl(INADDR_LOOPBACK);ad.sin_port=htons((uint16_t)port);
  if(bind(s,(struct sockaddr*)&ad,sizeof ad)||listen(s,16)){close(s);err("%%http-serve: cannot listen on port %d",port);}signal(SIGPIPE,SIG_IGN);
@@ -2284,6 +2290,7 @@ int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
  (void)c;(void)v;natmode=true;optimise=ln_aot.optimised;natload(&ln_aot);if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fprintf(stderr,"error: %s\n",err_msg);return 1;}return 0;
 #else
  {Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=f_http;t->name="%http-serve";t->lo=2;t->hi=2;t->fl=4;int g=gslot(SYM("%http-serve"));gl[g].v=immortal(PTR(t));gl[g].closed=true;}
+ {Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=f_chdir;t->name="%chdir";t->lo=1;t->hi=1;t->fl=4;int g=gslot(SYM("%chdir"));gl[g].v=immortal(PTR(t));gl[g].closed=true;}
  {V av=PTR(mkvec(0));for(int i=1;i<c;i++)av=vpush(av,mkstr(v[i],strlen(v[i])));int g=gslot(SYM("%argv"));gl[g].v=immortal(av);}
  {int from=c; /* *command-line-args*: what follows the script (lunula FILE ..., -O FILE ..., -e CODE ...) */
   if(c>1&&(!strcmp(v[1],"-e")||!strcmp(v[1],"-O")))from=3;else if(c>1&&v[1][0]!='-')from=2;

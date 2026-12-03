@@ -141,9 +141,28 @@
 
 ;; ───── Cells: run in this program, show what they printed and their value
 
+;; A cell runs in the notebook's directory, so relative paths mean what they do next to the file. The files it reads
+;; are kept (up to 8 MB in all) and written into the page's interpreter, so a cell re-run in the browser finds them.
+(def %nb-files (ref []))
+(defn %nb-keep [p x]
+  (if (and (string? x) (not (some (fn [e] (= (e 0) p)) @%nb-files))
+           (< (reduce + (count x) (map (fn [e] (count (e 1))) @%nb-files)) 8000000))
+    (swap! %nb-files conj [p x])
+    nil))
+(defn %nb-parents [p]
+  (let [parts (split p "/") n (- (count parts) 1)]
+    (loop [i 1 acc []] (if (<= i n) (recur (+ i 1) (let [d (str/join "/" (slice parts 0 i))] (if (= d "") acc (conj acc d)))) acc))))
+(defn %nb-files-src []
+  (str/join "\n" (mapcat (fn [[p x]] (conj (mapv (fn [d] (str "(try (mkdir " (pr-str d) ") (catch e nil))")) (%nb-parents p))
+                                           (str "(write-file " (pr-str p) " " (pr-str x) ")")))
+                          @%nb-files)))
 (defn %nb-run [forms]
   (%out-begin)
-  (let [r (try [true (reduce (fn [_ f] (eval f)) nil forms)] (catch e [false e]))]
+  (let [old (%chdir (%here))
+        r (try [true (handle (reduce (fn [_ f] (eval f)) nil forms)
+                       (read-file [p] (let [x (read-file p)] (%nb-keep p x) x)))]
+               (catch e [false e]))]
+    (%chdir old)
     [(%out-end) r]))
 
 (defn %nb-error-text [e]
@@ -183,6 +202,7 @@
 (defn %nb-page-in-place [path text version] (let [old (%here (%nb-dir path)) r (try [true (%nb-page path text version)] (catch e [false e]))] (%here old) (if (r 0) (r 1) (raise (r 1)))))
 
 (defn %nb-page [path text version]
+  (reset! %nb-files [])
   (let [eng (%nb-engine)
         blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
         title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (split (b 1) "\n")))) blocks)
@@ -216,6 +236,7 @@
         (%nb-fill "BODY" (%nb-join body "\n"))
         (%nb-fill "FOOTER" (str "Made with lunula --notebook from " (%nb-esc (%nb-base path)) "."
                                 (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so its cells cannot be re-run here.</span>")))
+        (%nb-fill "FILES" (if eng (%nb-esc (%nb-files-src)) ""))
         (%nb-fill "RELOAD" reload))))
 
 ;; ───── Live mode: rebuilt when the file (or the newest .lun under a directory) changes, checked on each request

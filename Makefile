@@ -1,5 +1,5 @@
 CC = zig cc
-CFLAGS = -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -Wall -Wextra -Wno-misleading-indentation
+CFLAGS = -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -falign-functions=64 -Wall -Wextra -Wno-misleading-indentation
 STD = $(wildcard lib/std/*.lun)
 std.h: tools/stdgen.c $(STD)
 	$(CC) -O1 -o stdgen tools/stdgen.c && ./stdgen $(STD) > $@.tmp && mv $@.tmp $@ && rm -f stdgen
