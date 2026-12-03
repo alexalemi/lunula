@@ -13,3 +13,14 @@ if ok and vim.fn.exists(":ConjureEvalBuf") ~= 2 then
   pcall(require, "conjure.main")
   if vim.fn.exists(":ConjureEvalBuf") ~= 2 then mapping["on-filetype"]() end
 end
+
+-- Parinfer (gpanders/nvim-parinfer, if installed) keeps parentheses in step with indentation. It starts itself only for the
+-- filetypes in g:parinfer_filetypes, so start it here when Lunula is not listed there. `vim.g.lunula_parinfer = false`
+-- leaves it off; :ParinferToggle switches it per buffer.
+if vim.g.lunula_parinfer ~= false and vim.fn.exists(":ParinferOn") == 2 and vim.b.parinfer_enabled == nil then
+  local fts = vim.g.parinfer_filetypes
+  if type(fts) ~= "table" or not vim.tbl_contains(fts, "lunula") then
+    vim.b.parinfer_comment_chars = { ";" }
+    pcall(vim.fn["parinfer#init"])
+  end
+end

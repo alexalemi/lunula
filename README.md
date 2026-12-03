@@ -44,6 +44,7 @@ lunula --help        # every command and environment variable
 **Neovim:**
 - `make install` puts syntax highlighting, filetype settings and the Conjure hookup in `~/.local/share/nvim/site`.
 - With [Conjure](https://github.com/Olical/conjure) installed, `.lun` buffers evaluate through `lunula --nrepl`. Conjure starts the server when there is no `.nrepl-port`.
+- With [nvim-parinfer](https://github.com/gpanders/nvim-parinfer) installed, parinfer is on in `.lun` buffers (`vim.g.lunula_parinfer = false` turns that off; `:ParinferToggle` per buffer).
 - `:LunulaJudge` shows what a file's tests would change, and `:LunulaJudgeAccept` writes it.
 
 ## Standard library
