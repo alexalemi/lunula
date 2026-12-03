@@ -16,5 +16,5 @@ want='(test (+ 1 2) 3)
 [ "$(cat "$d/t.lun.tested")" = "$want" ] || { echo "judge: got"; cat "$d/t.lun.tested"; exit 1; }
 ./lunula --judge "$d/t.lun" --accept 2>/dev/null || true
 ./lunula --judge "$d/t.lun" 2>/dev/null || { echo "judge: accepted file should pass"; exit 1; }
-[ "$(./lunula -e '(test (+ 1 1) 2) (test (+ 1 1) 3) (test-summary)' 2>&1 | tail -2 | head -1)" = "1 passed, 1 failed" ] || { echo "judge: plain run summary"; exit 1; }
+[ "$(./lunula -e '(test (+ 1 1) 2) (test (+ 1 1) 3) :not-reached' 2>&1 | head -1)" = "error: test failed: (+ 1 1)" ] || { echo "judge: a plain run stops at a failing test"; exit 1; }
 echo "judge: ok"

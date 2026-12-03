@@ -16,64 +16,75 @@
 ;; too. To run a file's tests with plain `lunula file.lun`, give it (defn main [] (t/run-tests)); under the
 ;; runner run-tests does nothing, as the runner runs them.
 
-;; ───── Shared state
-;; Each `import` of this file under another prefix is a separate copy, so the state lives in one global with a
-;; name the import does not rename (it is only ever named in quoted code): every copy finds the same ref.
+;; ───── What the file defines, and what a run keeps
+;; Each `import` of this file under another prefix is a separate copy, so what deftest and use-fixtures define lives
+;; in globals with names the import does not rename (they are only ever named in quoted code): every copy finds them.
+;; deftest adds to %std-test-tests by defining it again, at the file's top level.
+(defn %registry [] (try (eval '%std-test-tests) (catch e [])))
+(defn %fixtures [kind] (or ((try (eval '%std-test-fixtures) (catch e {})) kind) []))
+(defn %child? [] (try (eval '%std-test-child) (catch e false)))
 
-(def %fresh {:tests [] :current nil :ctx [] :top {:pass 0 :fails []} :snaps [] :each [] :once []
-             :child false :form nil :expanding nil :index 0})
-(def %st (or (try (eval '%std-test-state) (catch e nil))
-             (do (eval (list 'def '%std-test-state (list 'ref %fresh))) (eval '%std-test-state))))
+;; While tests run, what they find is a state, *test-run*: {:pass n :fails [...] :ctx [...]}, passed for you to every
+;; function that asserts, from the run that the runner (or run-tests) starts.
 
 ;; ───── Defining tests
 
 ;; (deftest name body...) defines name as a function of no arguments and registers it to run. The runner calls it by
-;; name, giving it the *names* it needs: *io* is the runner's, which keeps what the test prints.
+;; name, giving it the *names* it needs: *io* is the runner's, which keeps what the test prints, and *test-run*.
 (defn %taken? [name]
-  (and (not (some (fn [t] (= (t :name) name)) (@%st :tests)))
+  (and (not (some (fn [t] (= (t :name) name)) (%registry)))
        (try (eval name) true (catch e false))))
+;; numbers the (is ...) and (are ...) forms of a test in the order they are written, so a failure can be found in
+;; the source: (t/is x) becomes (t/%is-at [name k] x). Gives [forms k].
+(defn %number [name x k]
+  (cond
+    (and (= (type x) :list) (not (empty? x)) (symbol? (first x)) (not= (first x) 'quote))
+    (let [h (str (first x)) i (str/last-index-of h "/") pre (if i (subs h 0 (+ i 1)) "") base (if i (subs h (+ i 1)) h)
+          at (cond (= base "is") (symbol (str pre "%is-at")) (= base "are") (symbol (str pre "%are-at")) :else nil)
+          k (if at (+ k 1) k)
+          [args k] (%number-all name (vec (rest x)) k)]
+      [(apply list (if at (into [at [name k]] args) (into [(first x)] args))) k])
+    (= (type x) :list) (let [[ys k] (%number-all name (vec x) k)] [(apply list ys) k])
+    (vector? x) (%number-all name x k)
+    :else [x k]))
+(defn %number-all [name xs k]
+  (reduce (fn [[out k] x] (let [[y k] (%number name x k)] [(conj out y) k])) [[] k] xs))
 (defmacro deftest [name & body]
   (if (%taken? name)
     (raise {:error :invalid :message (str "deftest: " name " is already defined; a test would replace it, so name the test something else")})
     nil)
-  (swap! %st assoc :expanding name :index 0)
-  `(do (def ~name (fn [] ~@body nil)) (%register (quote ~name))))
+  `(do (def ~name (fn [] ~@(first (%number-all name (vec body) 0)) nil))
+       (def ~'%std-test-tests (%register (quote ~name)))))
 
-(defn %register [name]
-  (let [form (@%st :form)]
-    (swap! %st update :tests (fn [ts] (conj (vec (remove (fn [t] (= (t :name) name)) ts))
-                                            {:name name :line (when form (form :line)) :span (when form [(form :start) (form :end)])})))
-    name))
+(defn %register [name] (conj (vec (remove (fn [t] (= (t :name) name)) (%registry))) {:name name}))
 
 ;; (testing "what" body...) names the context of the assertions inside it.
 (defmacro testing [what & body]
   `(do (%push-ctx ~what) (%protect (do ~@body) (finally (%pop-ctx)))))
-(defn %push-ctx [s] (swap! %st update :ctx conj s) nil)
-(defn %pop-ctx [] (swap! %st update :ctx pop) nil)
+(defn %push-ctx [s] (swap! *test-run* update :ctx conj s) nil)
+(defn %pop-ctx [] (swap! *test-run* update :ctx pop) nil)
 
 ;; (use-fixtures :each f...) or (use-fixtures :once f...): each f takes a function to run, and runs it once, between
 ;; its own setup and teardown. :each wraps every test, :once the file's tests as a whole. A fixture named by a defn
 ;; is called by name and given the *names* it needs (*io* is the runner's), so it may print or start a server.
 (defmacro use-fixtures [kind & fs] `(%use-fixtures ~kind ~@(map (fn [f] (if (symbol? f) (list 'quote f) f)) fs)))
+(defmacro use-fixtures [kind & fs] `(def ~'%std-test-fixtures (%use-fixtures ~kind ~@(map (fn [f] (if (symbol? f) (list 'quote f) f)) fs))))
 (defn %use-fixtures [kind & fs]
   (if (or (= kind :each) (= kind :once)) nil (raise {:error :invalid :message "use-fixtures: the kind is :each or :once"}))
-  (if (every? (fn [f] (or (symbol? f) (fn? f))) fs) nil (raise {:error :invalid :message "use-fixtures: each fixture is a function of run"}))
-  (swap! %st assoc kind (vec fs))
-  nil)
-;; calls f, a function or the name of one, giving a named one the *names* it needs: io for *io*
-(defn %call [f io & args]
+  (if (every? (fn [f] (or (symbol? f) (fn? f))) fs) nil (raise {:error :invalid :message "use-fixtures: each fixture is a function of run, or the name of one"}))
+  (assoc (try (eval '%std-test-fixtures) (catch e {})) kind (vec fs)))
+;; calls f, a function or the name of one, giving a named one the *names* it needs from env, {'*io* io ...}
+(defn %call [f env & args]
   (if (symbol? f)
-    (apply (%global-raw f) (concat (map (fn [k] (if (= k '*io*) io (raise {:error :invalid :message (str f " needs " k ": the runner gives only *io*; bind it inside, with (with [" k " ...] ...)")})))
+    (apply (%global-raw f) (concat (map (fn [k] (if (contains? env k) (env k) (raise {:error :invalid :message (str f " needs " k ": the runner gives only " (str/join ", " (keys env)) "; bind it inside, with (with [" k " ...] ...)")})))
                                         (or (%implicits f) []))
                                    args))
     (apply f args)))
-(defn %wrap [io fs thunk] (reduce (fn [run f] (fn [] (%call f io run))) thunk (reverse fs)))
+(defn %wrap [env fs thunk] (reduce (fn [run f] (fn [] (%call f env run))) thunk (reverse fs)))
 
 ;; ───── Assertions
 
 (def %special '#{quote if let fn loop recur def defmacro defop handle})
-(defn %where [] (let [s @%st] [(s :expanding) (s :index)]))
-(defn %next-index [] (swap! %st update :index inc) (%where))
 
 (defn %is-code [form msg where]
   (let [head (and (= (type form) :list) (not (empty? form)) (first form))]
@@ -87,7 +98,8 @@
 ;; (is form) or (is form "message"): passes when form is true. For (= a b), (< a b) and other calls the failure
 ;; shows each argument's value; (is (raises? kind body...)) passes when body raises an error whose :error is kind
 ;; (a keyword), whose message contains kind (a string), or any error (kind nil).
-(defmacro is [form & [msg]] (%is-code form msg (%next-index)))
+(defmacro is [form & [msg]] (%is-code form msg nil))
+(defmacro %is-at [where form & [msg]] (%is-code form msg where))
 
 ;; (are [x y] (= x (inc y)) 2 1 3 2): the template once per group of arguments.
 (defn %subst [x m]
@@ -97,8 +109,9 @@
     (vector? x) (mapv (fn [y] (%subst y m)) x)
     (map? x) (into {} (map (fn [[k v]] [(%subst k m) (%subst v m)]) x))
     :else x))
-(defmacro are [names template & args]
-  (let [where (%next-index) n (count names)]
+(defmacro are [names template & args] `(%are-at nil ~names ~template ~@args))
+(defmacro %are-at [where names template & args]
+  (let [n (count names)]
     (if (or (= n 0) (not= 0 (rem (count args) n))) (raise {:error :invalid :message "are: the arguments do not fill the names evenly"}) nil)
     `(do ~@(map (fn [row] (%is-code (%subst template (zipmap names row)) nil where)) (partition n args)) nil)))
 
@@ -130,11 +143,10 @@
     :else (conj out (str "at " (pr-str path) ": expected " (%show a) ", actual " (%show b)))))
 
 (defn %report [r]
-  (let [s @%st cur (s :current) bucket (if cur :current :top)]
+  (let [s @*test-run*]
     (if (= (r :type) :pass)
-      (swap! %st update-in [bucket :pass] inc)
-      (let [r (assoc r :ctx (s :ctx) :line (if cur nil (when (s :form) ((s :form) :line))))]
-        (swap! %st update-in [bucket :fails] (fn [fs] (conj fs r)))))
+      (swap! *test-run* update :pass inc)
+      (swap! *test-run* update :fails conj (assoc r :ctx (s :ctx) :line (s :line))))
     (= (r :type) :pass)))
 
 (defn %err-text [e]
@@ -182,25 +194,23 @@
 
 ;; A test runs under output-of, which keeps what it prints and passes every other question to the runner's *io*.
 (defn %run-one [t]
-  (swap! %st assoc :current {:pass 0 :fails []} :ctx [] :error nil)
   (let [t0 (*io* :clock)
-        out (output-of *io*
-              (fn [o] (try ((%wrap o (@%st :each) (fn [] (%call (t :name) o))))
-                        (catch e (swap! %st assoc :error {:type :error :message (%err-text e) :form nil :where nil :ctx (@%st :ctx)})))))
-        r (@%st :error)
-        cur (@%st :current)
-        fails (if r (conj (cur :fails) r) (cur :fails))]
-    (swap! %st assoc :current nil :ctx [] :error nil)
-    {:name (str (t :name)) :line (t :line) :span (t :span) :pass (cur :pass) :fails fails :ms (- (*io* :clock) t0) :out out}))
+        r (with-state [*test-run* {:pass 0 :fails [] :ctx []}]
+            (let [out (output-of *io*
+                        (fn [o] (try ((%wrap {'*io* o '*test-run* *test-run*} (%fixtures :each) (fn [] (%call (t :name) {'*io* o '*test-run* *test-run*}))))
+                                  (catch e (swap! *test-run* assoc :error {:type :error :message (%err-text e) :form nil :where nil :ctx (@*test-run* :ctx)})))))]
+              (assoc @*test-run* :out out)))
+        fails (if (r :error) (conj (r :fails) (r :error)) (r :fails))]
+    {:name (str (t :name)) :line (t :line) :span (t :span) :pass (r :pass) :fails fails :ms (- (*io* :clock) t0) :out (r :out)}))
 
 (defn %matches? [filt t] (or (nil? filt) (str/includes? (str (t :name)) filt)))
-(defn %run-all [filt]
-  (let [ts (filter (fn [t] (%matches? filt t)) (@%st :tests))
-        once (@%st :once) acc (ref [])]
-    (try ((%wrap *io* once (fn [] (doseq [t ts] (swap! acc conj (%run-one t))))))
-      (catch e (swap! acc conj {:name "(fixtures)" :line nil :pass 0 :ms 0 :out ""
-                                :fails [{:type :error :message (%err-text e)}]})))
-    @acc))
+(defn %run-all [filt locs]
+  (let [ts (map (fn [t] (merge t (locs (t :name)))) (filter (fn [t] (%matches? filt t)) (%registry)))]
+    (with-state [acc []]
+      (try ((%wrap {'*io* *io*} (%fixtures :once) (fn [] (doseq [t ts] (swap! acc conj (%run-one t))))))
+        (catch e (swap! acc conj {:name "(fixtures)" :line nil :pass 0 :ms 0 :out ""
+                                  :fails [{:type :error :message (%err-text e)}]})))
+      @acc)))
 
 ;; Where an assertion is: the deftest's source, its k-th (is ...) or (are ...) form (the k the macro counted).
 (def %heads-peg
@@ -235,40 +245,48 @@
 (def %marker "\n;;=lunula-test-results=\n")
 
 (defn %snap-run [form thunk has want id]
-  (let [g (%test-got thunk) w (pr-str want) ok (and has (= g w)) f (@%st :form)]
-    (swap! %st update :snaps conj {:ok ok :has has :form (pr-str form) :got g :want w :line (when f (f :line))})
+  (let [g (%test-got thunk) w (pr-str want) ok (and has (= g w))]
+    (swap! *test-run* update :snaps conj {:ok ok :has has :form (pr-str form) :got g :want w :line (@*test-run* :line)})
     nil))
 
+;; A form of the file runs as a function of *test-run*, so an assertion at top level counts; one that cannot (a
+;; def, a deftest) is evaluated as it is.
+(defn %load-form [f]
+  (let [c (try [true (eval (list 'fn ['*test-run*] (f :form)))] (catch e [false e]))]
+    (if (c 0) (try ((c 1) *test-run*) nil (catch e e)) (try (eval (f :form)) nil (catch e e)))))
+
 (defn %child [path filt]
-  (swap! %st assoc :child true)
-  (eval (list 'def '%test-run %snap-run))
-  (let [src (try (read-file path) (catch e nil))
-        dir (let [i (str/last-index-of path "/")] (if i (if (= i 0) "/" (subs path 0 i)) "."))
-        ;; the first form that raised (a file's top level has no io, so loading prints nothing)
-        load-error
-        (if (nil? src) {:message (str "cannot read " path)}
-          (let [[forms bad] (try [(read-forms src) nil] (catch e [[] {:message (%err-text e)}]))
-                old (%here dir)
-                err ((fn again [fs]
-                      (if (empty? fs) bad
-                        (let [f (first fs)]
-                          (swap! %st assoc :form f)
-                          (let [r (try (eval (f :form)) nil (catch e e))]
-                            (if r {:message (%err-text r) :line (f :line)} (again (rest fs))))))) forms)]
-            (%here old)
-            (swap! %st assoc :form nil)
-            err))]
-    (let [results (if load-error [] (%run-all (if (= filt "") nil filt)))
-          results (mapv (fn [r] (assoc (dissoc r :span) :fails (mapv (fn [f] (if (f :line) f (let [at (%assert-at src r (f :where)) src-form (at :source)]
-                                                                (assoc f :line (at :line)
-                                                                       :form (cond (nil? src-form) (f :form)
-                                                                                   (and (f :form) (peg-match '(* "(" (opt (* (some (if-not (set " /") 1)) "/")) "are" :s) src-form))
-                                                                                   (str src-form "\n  this row: " (f :form))
-                                                                                   :else src-form))))) (r :fails))))
-                        results)
-          top @%st]
-      (print %marker)
-      (prn {:file path :tests results :top (top :top) :snaps (top :snaps) :load-error load-error}))))
+  (eval '(def %std-test-child true))
+  (with-state [*test-run* {:pass 0 :fails [] :ctx [] :snaps [] :line nil :locs {}}]
+    (eval (list 'def '%test-run %snap-run))
+    (let [src (try (read-file path) (catch e nil))
+          dir (let [i (str/last-index-of path "/")] (if i (if (= i 0) "/" (subs path 0 i)) "."))
+          ;; the first form that raised (what a test prints is kept; a file's top level prints nothing)
+          load-error
+          (if (nil? src) {:message (str "cannot read " path)}
+            (let [[forms bad] (try [(read-forms src) nil] (catch e [[] {:message (%err-text e)}]))
+                  old (%here dir)
+                  err ((fn again [fs]
+                        (if (empty? fs) bad
+                          (let [f (first fs) n (count (%registry))]
+                            (swap! *test-run* assoc :line (f :line))
+                            (let [r (%load-form f)]
+                              (doseq [t (drop n (%registry))]
+                                (swap! *test-run* update :locs assoc (t :name) {:line (f :line) :span [(f :start) (f :end)]}))
+                              (if r {:message (%err-text r) :line (f :line)} (again (rest fs))))))) forms)]
+              (%here old)
+              err))
+          top @*test-run*]
+      (let [results (if load-error [] (%run-all (if (= filt "") nil filt) (top :locs)))
+            results (mapv (fn [r] (assoc (dissoc r :span) :fails (mapv (fn [f] (if (f :line) f (let [at (%assert-at src r (f :where)) src-form (at :source)]
+                                                                  (assoc f :line (at :line)
+                                                                         :form (cond (nil? src-form) (f :form)
+                                                                                     (and (f :form) (peg-match '(* "(" (opt (* (some (if-not (set " /") 1)) "/")) "are" :s) src-form))
+                                                                                     (str src-form "\n  this row: " (f :form))
+                                                                                     :else src-form))))) (r :fails))))
+                          results)]
+        (print %marker)
+        (prn {:file path :tests results :top {:pass (top :pass) :fails (top :fails)} :snaps (top :snaps) :load-error load-error})))))
 
 ;; ───── The parent: find files, run each, report
 
@@ -407,8 +425,8 @@ each file in its own process, and exits 1 if any test fails.
 ;; (run-tests): run this file's tests here and print the report, as (defn main [] (t/run-tests)) does.
 ;; Under `lunula --test` it does nothing. Answers {:pass :fail :error} counts of assertions. Options: {:filter TEXT}.
 (defn run-tests [& [opts]]
-  (if (@%st :child) nil
-    (let [results (%run-all (when opts (opts :filter)))
+  (if (%child?) nil
+    (let [results (%run-all (when opts (opts :filter)) {})
           file {:file (or (when opts (opts :file)) "") :tests results :snaps [] :ms (reduce + 0 (map (fn [r] (r :ms)) results))}
           color (tty? 1)]
       (%print-file file {:verbose true :color color})
