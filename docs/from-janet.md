@@ -175,7 +175,7 @@ Clojure's: bindings, then `recur` in tail position. The everyday forms:
 | `(for i 0 n ...)` | `(dotimes [i n] ...)` |
 | `(loop [x :in xs :when (odd? x)] ...)` | `(doseq [x xs :when (odd? x)] ...)` |
 | `(seq [x :in xs :when (odd? x)] (* x x))` | `(for [x xs :when (odd? x)] (* x x))` |
-| `(map f xs ys)` | `(map-indexed (fn [i x] (f x (ys i))) xs)`: `map` takes one collection |
+| `(map f xs ys)` | the same; it stops at the shortest |
 | `(reduce f init xs)` | `(reduce f init xs)` |
 | `(filter pred xs)`, `(range a b)` | the same; `range` returns a vector |
 | `(string/split "," s)`, `(string/join parts ",")` | `(str/split s ",")`, `(str/join "," parts)`: arguments swap |
@@ -197,7 +197,7 @@ Clojure's: bindings, then `recur` in tail position. The everyday forms:
 (str/index-of "abc" "b")                            ;; => 1
 (str/replace "aXa" "a" "b")                         ;; => "bXb"
 (range 1 3)                                         ;; => [1 2]
-(map + [1] [2])                                     ;; raises :arity
+(map + [1] [2])                                     ;; => [3]
 -->
 
 Everything is eager: `map` and `filter` return vectors. For lazy streams there are

@@ -830,7 +830,7 @@ static void gen(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
   int at[256];at[0]=m;at[1]=k;at[2]=cb;for(int i=0;i<x;i++)at[3+i]=nc+1+i;
   bool st=strict(n->a,n->n);for(int p=0;p<3;p++)for(int i=0;i<n->n;i++)if(st?p==0:ordr(n->a[i])==p)gen(f,n->a[i],at[i],false);
   emit(f,OP_TAKE,nc,m,k,0);emit(f,OP_CALL,cb,0,1+x,0);if(f->max<cb+x+4)f->max=cb+x+4;(void)b;
-  emit(f,OP_NATIVE,dst,m,3,kadd(f,gl[gslot(SYM("assoc"))].v));break;}
+  emit(f,OP_NATIVE,dst,m,3,({int g_=gslot(SYM("assoc"));kadd(f,gl[g_].v);}));break;}
  }
  f->top=sv;ret(f,dst,tail);}
 // What code is, apart from where it came from: the SHA-256 of its instructions with names and constants written out.
@@ -946,7 +946,7 @@ static int ncmp(V a,V b){if(ISINT(a)&&ISINT(b))return (i64)a<(i64)b?-1:a!=b;
 NI static bool lt_d(V a,V b,int fl){int c=ncmp(a,b);if(fl&1)dec(a);if(fl&2)dec(b);return c==-1;}
 NI static bool le_d(V a,V b,int fl){int c=ncmp(a,b);if(fl&1)dec(a);if(fl&2)dec(b);return c==-1||c==0;}
 NI static bool eq_d(V a,V b,int fl){bool c=veq(a,b);if(fl&1)dec(a);if(fl&2)dec(b);return c;}
-#define IDEQ(v) (TAG(v)==0||TAG(v)==3||(v)<HOLE) /* int, keyword, nil, false, true: equal only to itself */
+#define IDEQ(v) (TAG(v)==0||TAG(v)==3||(TAG(v)==6&&(v)<HOLE)) /* int, keyword, nil, false, true: equal only to itself */
 #define EQFAST(a,b,fl) ((IDEQ(a)||IDEQ(b))?({bool c_=(a)==(b);if((fl)&1)dec(a);if((fl)&2)dec(b);c_;}):eq_d(a,b,fl))
 static V getv(V m,V k,V d){ // borrowed; result owned
  if(ISM(m)){V r=mget(m,vhash(k),k);if(r==TOMB)r=d;inc(r);return r;}
@@ -1087,7 +1087,7 @@ CMPI(JNGEI,>=,le_d(k,a,(ip->b&1)<<1),sy_le,k,a,(ip->b&1)<<1,odd2)
 O(JNEQI){V a=A,k=ip->b&2?(V)(i64)ip[1].k:INT(ip[1].k);if(UN(a&7)&&odde(a,a)){SV;ask2(sy_eq,a,k,ip->b&1,ip+2,true);LD;NEXT;}bool t=UN((a|k)&7)?({SV;EQFAST(a,k,ip->b&1);}):a==k;ip+=t^(ip->b>>2)?2:ip->k;}NEXT;END /* b: 1 a is owned, 2 k is nil, true or false rather than an integer, 4 jump when equal */
 O(NTH){V v=B,i=C,x;if(IS(v,T_VEC)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n){x=VEC(v)->d[IVAL(i)];inc(x);}else{SV;x=nthv(v,i);}if(ip->k&1)dec(v);if(UN(ip->k&2))dec(i);A=x;}ip++;NEXT;END
 O(NTHI){V v=B,x;u32 i=(u32)ip->k;if(LIKELY(IS(v,T_VEC)&&i<OBJ(v)->n)){x=VEC(v)->d[i];inc(x);}else{SV;x=nthv(v,INT(i));}if(ip->c)dec(v);A=x;}ip++;NEXT;END /* nth with a constant index */
-O(GET){SV;V m=B,k=C,x=getv(m,k,NIL);if(ip->k&1)dec(m);if(ip->k&2)dec(k);A=x;}ip++;NEXT;END
+O(GET){V m=B,k=C,x;if(LIKELY(IS(m,T_VEC)&&ISINT(k)&&(u64)IVAL(k)<OBJ(m)->n)){x=VEC(m)->d[IVAL(k)];inc(x);}else{SV;x=getv(m,k,NIL);}if(ip->k&1)dec(m);if(ip->k&2)dec(k);A=x;}ip++;NEXT;END
 O(COUNT){SV;V v=B;i64 c=countv(v);if(ip->k)dec(v);A=INT(c);}ip++;NEXT;END
 O(CALL){V*q=r+ip->a;V f=q[0];int n=ip->c;Proto*p;
  if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);if(!p){ip++;NEXT;}if(UN(p==SPECIAL)){perform(q,n,false);LD;NEXT;}}else p=FN(f)->p;
@@ -1115,7 +1115,7 @@ O(NATIVE){Native*t=(Native*)OBJ(K[ip->k]);V*q=r+ip->b;
   case 1:if(ip->c==3){V v=q[0],i=q[1];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=q[2];dec(o);A=v;ip++;NEXT;}
 }break; /* assoc: the vector is ours, set the slot */
   case 2:if(ip->c==2){V v=q[0];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&OBJ(v)->n<OBJ(v)->cap)){VEC(v)->d[OBJ(v)->n++]=q[1];A=v;ip++;NEXT;}}break; /* conj: room at the end */
-  case 3:case 4:case 5:{V x=q[0],y=q[1];if(LIKELY(ISINT(x)&&ISINT(y)&&IVAL(y)!=0)){i64 a=IVAL(x),b=IVAL(y),m=a%b;if((t->fl>>8)==3)m=m&&(m<0)!=(b<0)?m+b:m;else if((t->fl>>8)==4){i64 d=a/b;if(UN(d>INTMAX61||d<INTMIN61))break;m=d;}A=INT(m);ip++;NEXT;}}break; /* mod quot rem on integers */
+  case 3:case 4:case 5:{V x=q[0],y=q[1];if(LIKELY(ip->c==2&&ISINT(x)&&ISINT(y)&&IVAL(y)!=0)){i64 a=IVAL(x),b=IVAL(y),m=a%b;if((t->fl>>8)==3)m=m&&(m<0)!=(b<0)?m+b:m;else if((t->fl>>8)==4){i64 d=a/b;if(UN(d>INTMAX61||d<INTMIN61))break;m=d;}A=INT(m);ip++;NEXT;}}break; /* mod quot rem on integers */
  }
  SV;if(UN(t->fl&24)&&wants(t,r+ip->b,ip->c)){Vec*x=mkvec(ip->c);memcpy(x->d,r+ip->b,8ull*ip->c);V*q=above();Frame*f2=fs;*f2++=(Frame){ip+1,r,(Proto*)K,0,0};askop(q,f2,false,op_arith,SYM(t->name),PTR(x),2);LD;NEXT;}A=ncall(t,r+ip->b,ip->c);}ip++;NEXT;END
 O(TAKE){SV;V m=B,k=C,x=NIL;
@@ -1435,7 +1435,7 @@ NAT(f_import){ND;if(!IS(a[0],T_STR))err("import takes a path");const char*p=STR(
  Rd r={b.s,b.s+b.n,1};V fs=PTR(mkvec(0));for(;;){ws(&r);if(r.p>=r.e)break;fs=vpush(fs,rd(&r));}
  V names=PTR(mknew(0,4));static const char*defs[]={"def","defn","defmacro","defop","defc","native",0};
  for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<2||!ISSYM(VEC(x)->d[0])||!ISSYM(VEC(x)->d[1]))continue;bool isd=false;for(int j=0;defs[j];j++)if(VEC(x)->d[0]==SYM(defs[j]))isd=true;if(!isd)continue;
-  char q[512];snprintf(q,sizeof q,"%s/%s",al,nm(VEC(x)->d[1]));names=mset(names,VEC(x)->d[1],SYM(q));V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_def||h==s_defop)gl[gslot(SYM(q))].declared=true;} /* later definitions can be named early, as in a file */
+  char q[512];snprintf(q,sizeof q,"%s/%s",al,nm(VEC(x)->d[1]));names=mset(names,VEC(x)->d[1],SYM(q));V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_def||h==s_defop){int g_=gslot(SYM(q));gl[g_].declared=true;}} /* later definitions can be named early, as in a file */
  char sv[1024];memcpy(sv,ldir,sizeof sv);{char*sl=strrchr(full,'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-full),full);}
  for(u32 i=0;i<OBJ(fs)->n;i++){V y=immortal(renm(VEC(fs)->d[i],names));V o=eval(y);dec(o);}
  memcpy(ldir,sv,sizeof sv);dec(fs);dec(names);free(b.s);imported=mset(imported,k,TRUE);dec(a[0]);dec(a[1]);dec(a[2]);return SYM(al);}
@@ -1680,7 +1680,8 @@ static const char prelude[]=
 "(defmacro cond->> [x & cs] (let [g (gensym)] `(let [~g ~x ~@(into [] (mapcat (fn [[t f]] [g `(if ~t (->> ~g ~f) ~g)]) (partition 2 cs)))] ~g)))\n"
 "(defn not= [a b] (not (= a b))) (defn pos? [x] (> x 0)) (defn neg? [x] (< x 0))\n"
 "(defn reduce [f init coll] (let [v (entries coll) n (count v)] (loop [i 0 acc init] (if (< i n) (recur (+ i 1) (f acc (nth v i))) acc))))\n"
-"(defn map [%f %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (conj %acc (%f %x)))) %acc))))\n"
+"(defn %map-many [%f %cs] (let [%vs (reduce (fn [%a %c] (conj %a (entries %c))) [] %cs) %n (reduce (fn [%a %v] (min %a (count %v))) (count (nth %vs 0)) %vs)] (loop [%i 0 %acc []] (if (< %i %n) (recur (+ %i 1) (conj %acc (apply %f (reduce (fn [%a %v] (conj %a (nth %v %i))) [] %vs)))) %acc))))\n"
+"(defn map [%f %coll & %more] (if (empty? %more) (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (conj %acc (%f %x)))) %acc))) (%map-many %f (into [%coll] %more))))\n"
 "(defn filter [%p %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (if (%p %x) (conj %acc %x) %acc))) %acc))))\n"
 "(defn into [%to %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc %to] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (conj %acc %x))) %acc))))\n"
 "(defn range [n & more] (if (empty? more) (loop [i 0 v []] (if (< i n) (recur (+ i 1) (conj v i)) v)) (let [a n b (first more) st (if (> (count more) 1) (nth more 1) 1)] (if (= st 0) (raise {:error :value :message \"range: a step of 0 never ends\"}) (loop [i a v []] (if (if (> st 0) (< i b) (> i b)) (recur (+ i st) (conj v i)) v))))))\n"
@@ -1691,7 +1692,8 @@ static const char prelude[]=
 "(defn set [coll] (into (hash-set) coll)) (defn remove [%p %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (if (%p %x) %acc (conj %acc %x)))) %acc))))\n"
 "(defn some [p coll] (let [v (entries coll) n (count v)] (loop [i 0] (if (< i n) (let [r (p (nth v i))] (if r r (recur (+ i 1)))) nil))))\n"
 "(defn every? [p coll] (let [v (entries coll) n (count v)] (loop [i 0] (if (< i n) (if (p (nth v i)) (recur (+ i 1)) false) true))))\n"
-"(defn mapcat [%f %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (into %acc (%f %x)))) %acc)))) (defn keep [%f %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (let [%y (%f %x)] (if (nil? %y) %acc (conj %acc %y))))) %acc))))\n"
+"(defn mapcat [%f %coll & %more] (if (empty? %more) (%mapcat1 %f %coll) (reduce into [] (%map-many %f (into [%coll] %more)))))\n"
+"(defn %mapcat1 [%f %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (into %acc (%f %x)))) %acc)))) (defn keep [%f %coll] (let [%v (entries %coll) %n (count %v)] (loop [%i 0 %acc []] (if (< %i %n) (let [%x (nth %v %i)] (recur (+ %i 1) (let [%y (%f %x)] (if (nil? %y) %acc (conj %acc %y))))) %acc))))\n"
 "(defn take [n v] (slice v 0 (min n (count v)))) (defn drop [n v] (slice v (min n (count v)))) (defn repeat [n x] (loop [i 0 v []] (if (< i n) (recur (+ i 1) (conj v x)) v)))\n"
 "(defn reverse [v] (loop [i (- (count v) 1) o []] (if (< i 0) o (recur (- i 1) (conj o (nth v i))))))\n"
 "; sort and sort-by take an optional comparator, as in Clojure: it answers a number (negative: a goes first, like compare) or a\n"
@@ -1788,7 +1790,7 @@ static const char prelude[]=
 "(defn some? [x] (not (nil? x))) (defn not-empty [c] (if (empty? c) nil c))\n"
 "(defn empty [c] (cond (set? c) #{} (map? c) {} (string? c) \"\" :else []))\n"
 ";; sequences (eager: every result is a vector)\n"
-"(defn vec [c] (into [] c)) (defn mapv [f c] (map f c)) (defn filterv [p c] (filter p c))\n"
+"(defn vec [c] (into [] c)) (defn mapv [f c & more] (if (empty? more) (map f c) (%map-many f (into [c] more)))) (defn filterv [p c] (filter p c))\n"
 "(defn butlast [c] (let [v (vec c)] (if (empty? v) v (pop v)))) (defn ffirst [c] (first (first c)))\n"
 "(defn nthrest [c n] (drop n c))\n"
 "(defn take-while [p c] (let [v (entries c) n (count v)] (loop [i 0] (if (and (< i n) (p (nth v i))) (recur (+ i 1)) (slice v 0 i)))))\n"
@@ -2283,7 +2285,8 @@ static const char usage[]=
 "environment:\n"
 "  LN_CACHE    where native code built by native, defc and -c is kept (default ~/.cache/lunula)\n"
 "  LN_CC       the C compiler for native code (default clang, else cc)\n"
-"  LN_HOME     where lunula.c lives, for -c (default: next to the binary, or ../share/lunula)\n\n"
+"  LN_HOME     where lunula.c lives, for -c (default: next to the binary, or ../share/lunula)\n"
+"  LN_DIS=1    list the bytecode of each function as it is compiled, on stderr\n\n"
 "In code: (doc name) says what a global is; the tour is docs/tutorial.html.\n";
 int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT

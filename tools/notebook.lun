@@ -199,7 +199,7 @@
 (defn %nb-base [path] (last (split path "/")))
 (defn %nb-dir [path] (let [b (%nb-base path) n (- (count path) (count b))] (if (= n 0) "." (if (= n 1) "/" (subs path 0 (- n 1))))))
 ;; a notebook's imports are relative to the notebook, as a program's are to its file
-(defn %nb-page-in-place [path text version] (let [old (%here (%nb-dir path)) r (try [true (%nb-page path text version)] (catch e [false e]))] (%here old) (if (r 0) (r 1) (raise (r 1)))))
+(defn %nb-page-in-place [path text version] (let [d (%nb-dir path) old (%here (if (str/starts-with? d "/") d (str (cwd) "/" d))) r (try [true (%nb-page path text version)] (catch e [false e]))] (%here old) (if (r 0) (r 1) (raise (r 1)))))
 
 (defn %nb-page [path text version]
   (reset! %nb-files [])

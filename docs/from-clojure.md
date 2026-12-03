@@ -128,7 +128,7 @@ and no `:pre`/`:post` maps (a map in that position is just an expression in the 
 (f 1)                                       ;; => 1
 ```
 
-`reduce` always takes an initial value, and `map` takes one collection. Calls in tail
+`reduce` always takes an initial value. `map`, `mapv` and `mapcat` take several collections, as in Clojure. Calls in tail
 position do not grow the stack (including mutual recursion), so `trampoline` and
 `letfn` are not needed and do not exist. Globals can be used before they are defined,
 so neither is `declare`.
@@ -136,7 +136,7 @@ so neither is `declare`.
 ```lunula
 (reduce + 0 [1 2 3])                        ;; => 6
 (reduce + [1 2 3])                          ;; raises :arity
-(map + [1 2] [10 20])                       ;; raises :arity
+(map + [1 2] [10 20])                       ;; => [11 22]
 (map-indexed (fn [i x] (+ x ([10 20] i))) [1 2])  ;; => [11 22]
 
 (defn ev? [n] (if (= n 0) true (od? (- n 1))))
@@ -449,7 +449,6 @@ Each row was checked against the binary.
 | `(range)`, `(range a b)`, `(range a b step)` | the finite ones, as vectors |
 | `(reduce f coll)` | init required: `(reduce f init coll)` |
 | `reduced`, `trampoline`, `letfn`, `declare`, `defonce`, `comment` | missing; early exit via an effect, tail calls are proper, globals can be named before definition |
-| `(map f a b)`, `(mapv f a b)` | one collection only |
 | `(partition n step coll)`, `partition-all` | only `(partition n coll)`, which drops a short tail |
 | `(nth coll i not-found)` | the same |
 | `(pr-str a b)` | one argument |
@@ -495,7 +494,7 @@ Each row was checked against the binary.
 (declare 1)                     ;; raises :undefined
 (defonce 1 1)                   ;; raises :undefined
 (comment 1)                     ;; raises :undefined
-(mapv + [1] [2])                ;; raises :arity
+(mapv + [1] [2])                ;; => [3]
 (partition 2 1 [1 2 3])         ;; raises :arity
 (partition-all 2 [1 2 3])       ;; raises :undefined
 (partition 2 [1 2 3])           ;; => [[1 2]]

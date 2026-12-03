@@ -102,7 +102,7 @@ Note that `conj` adds at the **end**, of a list as of a vector; there is no chea
 | `(assq k alist)` / `(cdr (assq ...))` | `(get m k)` or `(m k)` |
 | `(memv x xs)` | `(some #{x} xs)` |
 | `(for-each f xs)` | `(doseq [x xs] (f x))` |
-| `(map f xs ys)` | `(map-indexed (fn [i x] (f x (ys i))) xs)`: `map` takes one collection |
+| `(map f xs ys)` | the same; it stops at the shortest |
 | `(apply f 1 xs)` | `(apply f 1 xs)` |
 | `(reverse xs)` | `(reverse xs)` |
 | `(vector-set! v i x)` | `(set! (v i) x)` on a local (below) |

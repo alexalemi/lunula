@@ -115,6 +115,31 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 9 (2026-12-03): a faster interpreter
+
+The user asked for more speed after the comparison table. Measured with bench/compare (ms, interpreter; before -> after):
+fib 215 -> 229 (noise: calls were already lean), loop 440 -> 265, trees 220 -> 191, map 240 -> 218, sieve 620 -> 440;
+-c sieve 418 -> 230. reduce 9 -> 6 ns per element, map 29 -> 17, filter 39 -> 20, (map str v) 143 -> 45.
+
+1. **Hot natives have fast paths inside NATIVE**, chosen by an id in `fl>>8` (assoc, conj, mod, quot, rem): assoc and
+   conj on a vector nothing else holds change it in place; integer mod/quot/rem compute inline. Anything else takes the
+   call. The C emitter inlines the vector paths too. Map paths were tried and dropped: inlining mput slowed every native.
+2. **recur writes loop variables directly** when no later instruction reads the variable, instead of temp + MOV.
+3. **Fewer instructions:** NTHI (nth with a constant index, the shape destructuring makes); JNEQI against nil, true and
+   false (b bit 2); `=` with nil, a boolean, a keyword or an integer is identity, with no call.
+4. **Loops test at the bottom.** Compare-and-jump instructions have an invert bit (c bit 4 for JNLT/JNLE/JNEQ, b bit 4
+   for the immediate forms; ABR honours it when an ask answers the test). When a loop's body is `(if test ...)` on plain
+   variables or constants, each recur emits the test inverted, jumping into the body, then a JMP to the head for the
+   exit: one dispatch fewer per iteration.
+5. **The prelude's sequence functions loop directly** (map filter remove keep into mapcat sum frequencies) instead of
+   reduce with a closure. map, mapv and mapcat take several collections.
+6. Functions are 64-byte aligned (-falign-functions=64): layout alone moved the sieve by 10% between builds.
+7. LN_DIS=1 lists bytecode. perf is not allowed on this machine; gprof works with gcc -pg.
+
+Next: a GET fast path for vectors; per-call overhead in -c output (the `at` save before every call); hash-map inserts
+are bound by cache misses (keys hash to random slots), which a different int hash cannot fix while maps keep their
+sorted-by-hash layout.
+
 ## Revision 8 (2026-12-02): batteries, sets, startup
 
 The user asked for a batteries-included language (babashka, clove and Janet's spork as references) with better
@@ -134,9 +159,7 @@ tooling, a real set type, Clojure's comparator and threading forms, and speed co
 5. **Startup: the prelude compiles on first use.** A top-level defn/defmacro in the prelude is kept as a form and
    compiled when gfind first resolves its name. Startup 4.7 -> 1.2 ms (the prelude itself 3.5 -> 0.5 ms); run time
    unchanged [M]. LN_EAGER=1 loads eagerly.
-6. **Speed against other languages** is in bench/compare/README.md. Lunula's worst case is `assoc` on vectors
-   (sieve: 37x C, slower than CPython): every assoc is a native call (~18 ns). Next: an assoc opcode with a
-   unique-vector fast path, like NTH.
+6. **Speed against other languages** is in bench/compare/README.md. (The assoc fast path is in Revision 9.)
 7. **External review fixes**: immortal() could wrap its 32-bit count; conj/hash-map argument slots on error;
    eval_src leaks on error; thaw now checks operands b, c and call windows; sort's scratch buffer; nREPL bencode
    integers; clojure.core/ stripping inside strings; embedding API releases refused inputs. Open from the review:

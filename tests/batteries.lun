@@ -58,4 +58,11 @@
 (is [(stat (str ld "/nope")) (lstat (str ld "/nope"))] [nil nil])
 (is ((lstat ld) :type) :dir)
 (rm ld)
+(is [(map + [1 2 3] [10 20]) (map vector [1 2] "ab" [:x :y :z]) (mapv + [1] [2] [3]) (mapcat (fn [a b] [a b]) [1 2] [3 4]) (map + [] [1])] [[11 22] [[1 "a" :x] [2 "b" :y]] [6] [1 3 2 4] []])
+(is [(= 0.0 -0.0) (if (= nil nil) 1 2) (let [x [1]] (if (= x nil) 1 2))] [true 1 2])
+;; a loop tested at its recur, answered by a handler; frozen code with NTHI and nil tests
+(defn %lh [lim] (handle (loop [i 0 n 0] (if (< i lim) (recur (+ i 1) (+ n 1)) n)) (arith [op a] k (k (< (a 0) ((a 1) 0))))))
+(is [(%lh [3]) (%lh 4)] [3 4])
+(defn %lg [v] (let [n (count v)] (loop [i 0 s 0] (if (< i n) (recur (+ i 1) (let [x (nth v i)] (if (= x nil) s (+ s (nth x 0))))) s))))
+(is [((thaw (freeze %lg)) [[1] nil [2]]) (%lg [[1] nil [2]])] [3 3])
 (if (= fails 0) (println "batteries: ok") (raise (str fails " failures")))
