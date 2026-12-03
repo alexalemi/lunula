@@ -67,7 +67,8 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 
 - No lazy sequences: `map`, `filter`, `for` and friends return vectors. `map`/`mapv`/`mapcat` take several
   collections. Strings and maps work as collections (characters as one-character strings; `[k v]` entries).
-- `reduce` always takes an initial value. Functions have one parameter vector: no multi-arity; use `& more`.
+- `reduce` always takes an initial value. Multi-arity `fn`/`defn` work: the compiler rewrites them (`%fn-arities` in
+  the prelude) into one variadic fn that dispatches on the count, with each arity in a `loop` so `recur` stays in it.
   `def` takes a symbol only (no destructuring).
 - Strings are bytes: `count`, `nth`, `get`, `subs` index bytes; `(vec s)` splits into UTF-8 characters.
   String functions are `str/...`.

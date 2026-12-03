@@ -481,6 +481,9 @@ static bool patterned(Vec*b,u32 step){for(u32 i=0;i<b->o.n;i+=step)if(!ISSYM(b->
 static V bodylet(V x,u32 from,V binds){V l=list(2,s_let,binds);for(u32 i=from;i<OBJ(x)->n;i++){inc(VEC(x)->d[i]);l=vpush(l,VEC(x)->d[i]);}return l;}
 static bool isinout(V x){return IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->n==2&&VEC(x)->d[0]==s_inout;}
 static Node*fnform(Fc*f,V x,u32 i,V name,bool thru){Vec*v=VEC(x);if(i<v->o.n&&ISSYM(v->d[i]))name=v->d[i++];
+ if(i<v->o.n&&IS(v->d[i],T_VEC)&&OBJ(v->d[i])->flag==1){ /* ([params] body...) ...: one fn that picks the arity by count (%fn-arities) */
+  V cs=PTR(mkvec(0));for(u32 j=i;j<v->o.n;j++){inc(v->d[j]);cs=vpush(cs,v->d[j]);}V args[2];if(name!=NIL)inc(name);args[0]=name;args[1]=cs;
+  int g=gfind(SYM("%fn-arities"));V fv=gl[g].v;in_macro++;V e=call(fv,args,2);in_macro--;immortal(e);if(!IS(e,T_VEC)||OBJ(e)->flag!=1)err("fn: bad arities");return fnform(f,e,1,name,thru);}
  if(i>=v->o.n||!IS(v->d[i],T_VEC))err("fn needs a parameter vector");Vec*ps=VEC(v->d[i]);
  bool pat=false;for(u32 j=0;j<ps->o.n;j++)if(!ISSYM(ps->d[j])&&!isinout(ps->d[j]))pat=true;
  if(pat){V np=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){V q=ps->d[j];if(ISSYM(q)||isinout(q)){inc(q);np=vpush(np,q);continue;}char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);np=vpush(np,s);bs_=destruct(q,s,bs_);}
@@ -1662,7 +1665,7 @@ static const struct{const char*s;Nat f;int lo,hi;}nats[]={{"conj",f_conj,1,-1},{
 // ───── Prelude
 static const char prelude[]=
 "(defmacro quasiquote [x] (%qq x)) (defmacro do [& body] (%concat-list (quote (let [])) body)) (defmacro try [& forms] (%try-form forms))\n"
-"(defmacro defn [name & more] (let [d (get more 0)] (if (= (type d) :string) `(do (def ~name (fn ~@(slice more 1))) (%set-doc (quote ~name) ~d)) `(def ~name (fn ~@more)))))\n"
+"(defmacro defn [name & more] (let [d (get more 0) b (if (= (type d) :string) (slice more 1) more) f (if (= (type (get b 0)) :list) `(fn ~name ~@b) `(fn ~@b))] (if (= (type d) :string) `(do (def ~name ~f) (%set-doc (quote ~name) ~d)) `(def ~name ~f))))\n"
 "(defmacro while [c & body] `(loop [] (if ~c (do ~@body (recur)) nil)))\n"
 "(defmacro when [c & body] `(if ~c (do ~@body)))\n"
 "(defn first [v] (get v 0)) (defn rest [v] (if (= 0 (count v)) v (slice v 1)))\n"
@@ -1882,6 +1885,7 @@ static const char prelude[]=
 "(defn %c-source [text fs pure] (str \"#include <math.h>\\n#include <stdlib.h>\\n#include <stdio.h>\\n#line 1 \\\"defc\\\"\\n\" text \"\\n\" (apply str (map (fn [f] (%c-wrap f pure)) fs)) \"Rt*ln_rt=&R;const struct LnFn ln_fns[]={\" (apply str (map (fn [f] (str \"{\\\"\" (f :name) \"\\\",w_\" (f :name) \",\" (count (f :params)) \"},\")) fs)) \"{0,0,0}};\\n\"))\n"
 "(defmacro defc [& xs] (let [pure (contains? (set xs) :pure) ss (filter (fn [x] (= :string (type x))) xs) flags (filter (fn [x] (= \"-\" (subs x 0 1))) ss) text (apply str (map (fn [x] (str x \"\\n\")) (filter (fn [x] (not= \"-\" (subs x 0 1))) ss))) fs (%c-parse text) g (gensym)]\n"
 " (concat (list 'do (list 'def g (list '%cload (%c-source text fs pure) (apply str (map (fn [x] (str x \" \")) flags))))) (map (fn [i] (list 'def (symbol ((fs i) :name)) (list 'nth g i))) (range (count fs))))))\n"
+"(defn %fn-arities [name cs] (let [arm (fn [c] (if (= (type c) :list) nil (raise {:error :syntax :message \"fn: each arity is ([params] body ...)\"})) (let [ps (nth c 0) body (slice c 1) _ (if (= (type ps) :vector) nil (raise {:error :syntax :message \"fn: an arity starts with its parameter vector\"})) k (loop [i 0] (if (< i (count ps)) (if (= (str (nth ps i)) \"&\") i (recur (+ i 1))) -1)) fixed (if (< k 0) (count ps) k) bs (loop [i 0 b []] (if (< i fixed) (recur (+ i 1) (conj (conj b (nth ps i)) (list (quote %fa) i))) b)) bs (if (< k 0) bs (conj (conj bs (nth ps (+ k 1))) (list (quote slice) (quote %fa) fixed)))] [(if (< k 0) (list (quote =) (quote %fn) fixed) (list (quote >=) (quote %fn) fixed)) (concat (list (quote loop) bs) body) (>= k 0)])) arms (map arm cs) arms (into (filter (fn [a] (not (a 2))) arms) (filter (fn [a] (a 2)) arms)) _ (if (or (not (= (count (set (map (fn [a] (a 0)) arms))) (count arms))) (> (count (filter (fn [a] (a 2)) arms)) 1)) (raise {:error :syntax :message \"fn: two arities take the same number of arguments\"}) nil) tail (list (quote raise) (list (quote hash-map) :error :arity :message (list (quote str) (if name (str name) \"fn\") \": no arity takes \" (quote %fn) \" argument\" (list (quote if) (list (quote =) (quote %fn) 1) \"\" \"s\")))) disp (reduce (fn [acc a] (list (quote if) (a 0) (a 1) acc)) tail (reverse arms))] (concat (list (quote fn)) (if name [name] []) (list [(quote &) (quote %fa)] (list (quote let) [(quote %fn) (list (quote count) (quote %fa))] disp)))))\n"
 "(defmacro lazy [& body] `(%lazy (fn [] ~@body)))\n"
 "(defn force [t] (if (%chas t) (%cget t) (let [f (%cfn t) n (%crefs t) x (alone f)] (do (%cput t n x) (if (%chas t) (%cget t) x)))))\n"
 "(defn memoize [f] (let [m (%memo f)] (fn [& args] (if (%chas m args) (%cget m args) (let [n (%crefs m) x (alone (fn [] (apply f args)))] (do (%cput m n x args) x))))))\n"

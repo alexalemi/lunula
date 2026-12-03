@@ -66,4 +66,12 @@
 (defn %lg [v] (let [n (count v)] (loop [i 0 s 0] (if (< i n) (recur (+ i 1) (let [x (nth v i)] (if (= x nil) s (+ s (nth x 0))))) s))))
 (is [((thaw (freeze %lg)) [[1] nil [2]]) (%lg [[1] nil [2]])] [3 3])
 (is [(get "abc" 1) (get "abc" 9) (get "abc" 9 "?") (get "abc" :x) (get-in {:s "hi"} [:s 0])] ["b" nil "?" nil "h"])
+;; multi-arity fn and defn
+(defn %ar ([w] (%ar w w)) ([w h] (* w h)))
+(defn %tot ([] 0) ([x & more] (+ x (apply %tot more))))
+(defn %cn ([n] (%cn n 0)) ([n acc] (if (= n 0) acc (recur (- n 1) (+ acc 1)))))
+(defn %pt ([[x y]] (+ x y)) ([a b] [a b]))
+(is [(%ar 3) (%ar 3 4) (%tot) (%tot 1 2 3) (%cn 10000) (%pt [1 2]) (%pt 1 2) ((fn s ([] (s 1)) ([x] [x])) ) ((thaw (freeze %ar)) 5)] [9 12 0 6 10000 3 [1 2] [1] 25])
+(is (try (%ar 1 2 3) (catch e (e :message))) "%ar: no arity takes 3 arguments")
+(is (try (eval '(fn ([x] x) ([y] y))) (catch e (e :error))) :syntax)
 (if (= fails 0) (println "batteries: ok") (raise (str fails " failures")))

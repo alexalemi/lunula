@@ -114,11 +114,13 @@ entries. There is no `sorted-map` or `sorted-set`.
 (sort {:b 1 :a 2})                           ;; => [[:a 2] [:b 1]]
 ```
 
-## Functions: one arity, eager `reduce`
+## Functions: arities, eager `reduce`
 
-`fn` and `defn` take exactly one parameter vector. There are no multi-arity functions
-and no `:pre`/`:post` maps (a map in that position is just an expression in the body).
-`defn` takes a docstring, which `doc` shows. Optional arguments come from destructuring the rest:
+`fn` and `defn` take one parameter vector or several arities, as in Clojure; `recur` in an
+arity loops within it. A call to a multi-arity function collects its arguments into a vector and
+picks the arity by count, so it costs a little more than a call to a single-arity one. There are
+no `:pre`/`:post` maps (a map in that position is just an expression in the body).
+`defn` takes a docstring, which `doc` shows. Optional arguments can also come from destructuring the rest:
 
 ```lunula
 (defn greet [name & [greeting]]
@@ -126,6 +128,9 @@ and no `:pre`/`:post` maps (a map in that position is just an expression in the 
 [(greet "Ada") (greet "Ada" "Hi")]          ;; => ["Hello, Ada" "Hi, Ada"]
 (defn f "a docstring" [x] x)
 (f 1)                                       ;; => 1
+(defn area ([w] (area w w)) ([w h] (* w h)))
+[(area 3) (area 3 4)]                       ;; => [9 12]
+(area 1 2 3)                                ;; raises :arity
 ```
 
 `reduce` always takes an initial value. `map`, `mapv` and `mapcat` take several collections, as in Clojure. Calls in tail
