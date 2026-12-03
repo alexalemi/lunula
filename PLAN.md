@@ -146,7 +146,10 @@ nested update with `update` matched the place form (52 vs 50 ms for 800k). The r
    `(handle (handle (try (ask 0) (finally (tell 0))) (tell [x] k (handle (k 0) (ask [x] 1)))) (ask [x] k 6))` gave 1,
    not 6). Each `handle` frame now carries a fresh id in its aux (copies made by resuming a k keep it, as the oracle in
    tests/effects.py does); the finally keeps the target's id and RERAISE finds that handler on the stack. If it has
-   returned, the abort raises `:gone`. Errors (not aborts) still use the relative floor. Effects seeds 3-47 pass.
+   returned, the abort raises `:gone`. Errors (not aborts) still use the relative floor. Effects seeds 3-47 pass. Known limit: ids restart in each process, so a thawed k
+   whose finally is mid-abort to a handler outside it could match an unrelated live handler instead of raising :gone.
+   Also: `apply` now spreads any number of arguments into natives and rest parameters (it stopped at 200, which broke
+   `(apply str ...)` in the notebook tool on cells with many tokens).
 6. **Done after:** the in-out call path is gone (`CALLIO`, `Proto.io`, `Node.out`, their verifier, emitter and freeze
    cases; the `&x` reader form stays so that `&x` still gets its :syntax hint). Bytecode for ordinary functions is
    unchanged. `tests/run.sh` now fails when a backgrounded fuzzer fails (a bare `wait` returned 0, which hid native-code
