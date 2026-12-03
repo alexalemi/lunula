@@ -167,8 +167,24 @@ Approved by the user (2026-12-03), to be built in this order, each step a green 
    - Found on the way: compiled code (`-c`) refers to symbols by intern order, so boot must intern the same names in
      every build (http-serve and chdir are interned in the AOT runtime too, with no answer). Nothing checked it: a
      mismatch silently turned `{:a 4}` into `{:init 4}`.
-   - Left for later: `%clock` (benchmarks), `gensym` and `import` still reach outside without asking; bench/*.lun print
-     at top level (run them with `lunula - < bench/x.lun`).
+   - A library has no io: `import` compiles a file with io out of scope even from the REPL, `-e` or a notebook cell, so
+     its code takes io from its caller. `-` (stdin) does give any file io: it is the REPL, typed from a file.
+   - io cannot be frozen (freeze refuses it): a thawed program is handed io again by whoever resumes it. A frozen
+     function that named io in the REPL thaws to an error, as io is no global.
+   - An error from the host (a missing file) is raised inside the program, where a `try` around the question sees it.
+     `output-of io f` does the same for what it passes on (answers are `[ok value]`, unpacked in the program), so f
+     behaves alike under the host's io and under output-of's. `answer`'s function is the answerer's own code: an error
+     there goes to whoever called answer (tests/kernel.lun checks both).
+   - Outcomes for the rest of `eff[]`: `owned` reveals sharing (against rule 3) and goes private in step 6; `gensym`
+     stays (macros, at expansion); `import`, `native`, `defc` and `eval` are loading code, the host's business, as are
+     `%here` and `%argv` (constants of the program); `%clock` stays private for benchmarks, which use `(io :clock)` when
+     they can; `%out-begin`/`%out-end` are the host capturing its own `:write` (notebook, nREPL); the rest are internal
+     to the prelude, the world and freeze, and go or stay with them in step 6.
+   - std library (lib/std, tests/std): every function that needs the outside takes io first (fs, process, http, json's
+     read-file/write-file, time's now/since, test's main and run-tests); pure ones do not. `(deftest name [io] ...)`
+     gets the runner's io, `:io` marks a fixture as `(f io run)`, and a test's output is captured with `output-of`.
+     `fs/relativize` is pure and refuses to mix an absolute and a relative path.
+   - Benchmarks and bench/compare print from main.
 6. **Removed:** user `defop`/`handle` (internal as `%`), refs and the world, `alone`, purity checks, `finally`. Also
    going, as they were built on user handlers: `+` asking `arith`, `branch`, unknown values; host ops in lunula.h become
    io questions; `with-out-str`, `--test`, `--judge` and std functions are redone over io.

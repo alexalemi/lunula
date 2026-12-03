@@ -51,4 +51,9 @@
 ; a paused run resumed with fewer runs around it, which then starts a run: the new run takes a depth no run around it has
 (def r1 ((run (fn [outer] (run (fn [y] (y :a) (answer (run (fn [inner] (y :b))) identity) :end)))) identity nil))
 (is (r1 nil (fn [k a] ((k nil) (fn [v] [:done v]) (fn [k2 b] [:asked b])))) [:asked :b])
-(defn main [io] (println io "kernel: ok"))
+; an io that stands in for the host raises the host's errors inside the program, as the host's own io does
+(defn main [io]
+  (is [(try (slurp io "/nonexistent") (catch e (e :error)))
+       (output-of io (fn [o] (print o (try (slurp o "/nonexistent") (catch e (e :error))))))
+       (output-of (fn [o] (print o (try (o :getenv "HOME") (catch e (e :error))))))] [:io ":io" ":io"])
+  (println io "kernel: ok"))

@@ -1520,7 +1520,8 @@ NAT(f_import){ND;if(!IS(a[0],T_STR))err("import takes a path");const char*p=STR(
  for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<2||!ISSYM(VEC(x)->d[0])||!ISSYM(VEC(x)->d[1]))continue;bool isd=false;for(int j=0;defs[j];j++)if(VEC(x)->d[0]==SYM(defs[j]))isd=true;if(!isd)continue;
   char q[512];snprintf(q,sizeof q,"%s/%s",al,nm(VEC(x)->d[1]));names=mset(names,VEC(x)->d[1],SYM(q));V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_def||h==s_defop){int g_=gslot(SYM(q));gl[g_].declared=true;}} /* later definitions can be named early, as in a file */
  char sv[1024];memcpy(sv,ldir,sizeof sv);{char*sl=strrchr(full,'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-full),full);}
- for(u32 i=0;i<OBJ(fs)->n;i++){V y=immortal(renm(VEC(fs)->d[i],names));V o=eval(y);dec(o);}
+ {bool ov=io_vis;io_vis=false;jmp_buf jb,*oj=err_jb;if(setjmp(jb)){err_jb=oj;io_vis=ov;memcpy(ldir,sv,sizeof sv);longjmp(*err_jb,1);}err_jb=&jb; /* a library has no io: its code takes io from its caller */
+  for(u32 i=0;i<OBJ(fs)->n;i++){V y=immortal(renm(VEC(fs)->d[i],names));V o=eval(y);dec(o);}err_jb=oj;io_vis=ov;}
  memcpy(ldir,sv,sizeof sv);dec(fs);dec(names);free(b.s);imported=mset(imported,k,TRUE);dec(a[0]);dec(a[1]);dec(a[2]);return SYM(al);}
 // for the notebook: what code prints, cell by cell; where each top-level form is in a text; files' times
 static Buf*outstack[16];static int nout;
@@ -1660,7 +1661,7 @@ static void fzv(Fz*z,V v){DEEP();
   case T_VEC:wb(z,'V');wu(z,o->flag);wu(z,o->n);for(u32 i=0;i<o->n;i++)fzv(z,VEC(v)->d[i]);break;
   case T_MAP:{if(o->flag==1){wb(z,'Z');wu(z,o->n);u64 j=0;for(u32 i=0;i<o->n;i++)fzv(z,MAP(v)->e[vnth(v,&j)].k);break;}wb(z,'M');wu(z,o->n);u64 j=0;for(u32 i=0;i<o->n;i++){Ent*e=&MAP(v)->e[vnth(v,&j)];fzv(z,e->k);fzv(z,e->v);}break;}
   case T_FN:wb(z,'C');fzp(z,FN(v)->p);wu(z,o->n);for(u32 i=0;i<o->n;i++)fzv(z,FN(v)->cap[i]);break;
-  case T_NATIVE:wb(z,'N');wname(z,((Native*)o)->name);break;
+  case T_NATIVE:if(v==host_io)err("freeze: io cannot be frozen. It is the host's; a thawed program is handed io again by the code that resumes it");wb(z,'N');wname(z,((Native*)o)->name);break;
   case T_OP:wb(z,'O');wname(z,nm(((Ques*)o)->sym));break;
   case T_TAGD:wb(z,'T');fzv(z,CACHE(v)->f);fzv(z,CACHE(v)->v);break;
   case T_CACHE:wb(z,'c');wu(z,o->flag);fzv(z,CACHE(v)->f);fzv(z,CACHE(v)->v);break;
@@ -1972,10 +1973,11 @@ static const char prelude[]=
 "    (handle (do (%mark-run L) (%run-done (f q)))\n"
 "      (raise [e] (fn ([done ask] (raise e)) ([done ask failed] (failed e))))\n"
 "      (%question [i args] k (fn ([done ask] (apply ask k args)) ([done ask failed] (apply ask k args)))))))\n"
-"(defn %out-step [acc args] (if (= (nth args 0) :write) [nil (str acc (nth args 1))] (raise {:error :io :message (str \"output-of: nothing answers \" (pr-str (nth args 0)) \" here; give output-of an io to pass it to: (output-of io f)\")})))\n"
-"(defn output-of \"(output-of f) calls (f io) with an io that keeps what is written (:write), and gives it as a string.\n(output-of io f) passes every other question on to io.\" ([f] (%output-of %out-step f))\n"
-"  ([io f] (%output-of (fn [acc args] (if (= (nth args 0) :write) [nil (str acc (nth args 1))] [(apply io args) acc])) f)))\n"
-"(defn %output-of [g f] ((fn step [r acc] (r (fn [_] acc) (fn [k & args] (let [a (g acc args) acc2 (nth a 1) x (k (%in-place (nth a 0) g acc2)) d (%done-in-place x)] (if d (nth d 1) (step x acc2)))))) (run f) \"\"))\n"
+"(defn %out-step [acc args] (if (= (nth args 0) :write) [[true nil] (str acc (nth args 1))] [[false {:error :io :message (str \"output-of: nothing answers \" (pr-str (nth args 0)) \" here; give output-of an io to pass it to: (output-of io f)\")}] acc]))\n"
+"(defn output-of \"(output-of f) calls (f io) with an io that keeps what is written (:write), and gives it as a string.\n(output-of io f) passes every other question on to io; its errors are raised in f, as io's own are.\" ([f] (%output-of %out-step f))\n"
+"  ([io f] (%output-of (fn [acc args] (if (= (nth args 0) :write) [[true nil] (str acc (nth args 1))] [(try [true (apply io args)] (catch e [false e])) acc])) f)))\n"
+"(defn %output-of [g f] ((fn step [r acc] (r (fn [_] acc) (fn [k & args] (let [a (g acc args) acc2 (nth a 1) x (k (%in-place (nth a 0) g acc2)) d (%done-in-place x)] (if d (nth d 1) (step x acc2))))))\n"
+"  (run (fn [q] (f (fn [& args] (let [r (apply q args)] (if (nth r 0) (nth r 1) (raise (nth r 1)))))))) \"\"))\n"
 "(defn answer \"(answer r f) answers every question of r with (f args...), and gives the value.\" [r f]\n"
 "  ((fn step [r] (r identity (fn [k & args] (let [x (k (%in-place-each (apply f args) f)) d (%done-in-place x)] (if d (nth d 0) (step x)))))) r))\n"
 "(defn %state-step [s args] (if (empty? args) [s s] [nil (nth args 0)]))\n"

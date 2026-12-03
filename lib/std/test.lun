@@ -183,15 +183,12 @@
 
 ;; A test runs under output-of, which keeps what it writes. An error the outer io raises would escape output-of, so
 ;; the io given to it answers [ok value] and the test's io raises the error again, inside the test.
-(defn %catching [io] (fn [& args] (try [true (apply io args)] (catch e [false e]))))
-(defn %raising [io] (fn [& args] (let [r (apply io args)] (cond (= (first args) :write) r (r 0) (r 1) :else (raise (r 1))))))
 (defn %run-one [io t]
   (swap! %st assoc :current {:pass 0 :fails []} :ctx [] :error nil)
   (let [t0 (io :clock)
-        out (output-of (%catching io)
-              (fn [o] (let [o (%raising o)]
-                        (try ((%wrap o (@%st :each) (fn [] (if (t :io) ((t :fn) o) ((t :fn))))))
-                          (catch e (swap! %st assoc :error {:type :error :message (%err-text e) :form nil :where nil :ctx (@%st :ctx)}))))))
+        out (output-of io
+              (fn [o] (try ((%wrap o (@%st :each) (fn [] (if (t :io) ((t :fn) o) ((t :fn))))))
+                        (catch e (swap! %st assoc :error {:type :error :message (%err-text e) :form nil :where nil :ctx (@%st :ctx)})))))
         r (@%st :error)
         cur (@%st :current)
         fails (if r (conj (cur :fails) r) (cur :fails))]
