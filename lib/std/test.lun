@@ -60,7 +60,9 @@
 
 ;; (testing "what" body...) names the context of the assertions inside it.
 (defmacro testing [what & body]
-  `(do (%push-ctx ~what) (%protect (do ~@body) (finally (%pop-ctx)))))
+  `(let [_# (%push-ctx ~what) r# (try [true (do ~@body)] (catch e# [false e#]))]
+     (%pop-ctx)
+     (if (r# 0) (r# 1) (raise (r# 1)))))
 (defn %push-ctx [s] (swap! *test-run* update :ctx conj s) nil)
 (defn %pop-ctx [] (swap! *test-run* update :ctx pop) nil)
 

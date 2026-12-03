@@ -224,7 +224,10 @@
 ;; (with-temp-dir [d] body...) or (with-temp-dir [d {:prefix "x-"}] body...): d is a new directory, deleted
 ;; with all it holds when body ends
 (defmacro with-temp-dir [[name & [opts]] & body]
-  `(let [~name (create-temp-dir ~opts)] (%protect (do ~@body) (finally (delete-tree ~name)))))
+  `(let [~name (create-temp-dir ~opts)
+         r# (try [true (do ~@body)] (catch e# [false e#]))]
+     (delete-tree ~name)
+     (if (r# 0) (r# 1) (raise (r# 1)))))
 
 ;; ───── Programs
 

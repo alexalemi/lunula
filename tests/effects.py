@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Random programs over frames, ops, raise/try/finally and the rest. The oracle is a machine whose
+"""Random programs over frames, ops, raise/try and the rest. The oracle is a machine whose
 continuation is an immutable linked list, so resuming twice cannot go wrong by construction."""
 import random,subprocess,sys,os,tempfile
 sys.setrecursionlimit(100000)
@@ -32,7 +32,7 @@ def G(d,vs,cs,ks,fs,ws,fw):
         return ('handle',g(fs=[],ws=[],fw=[]) if rest else g(fs=[]),cl)
     if c in(14,15) and ks:return ('k',R.choice(ks),g())
     if c==16:x=fresh('e');return ('try',g(fs=[]),x,g(vs+[x],fs=[]))
-    if c==17:return ('fin',g(fs=[]),g(fs=[]))
+    if c==17:x=fresh('e');return ('try',g(fs=[]),x,g(vs+[x],fs=[]))
     if c==18 and R.random()<.35:return ('try',('do',g(fs=[]),('raise',g(fs=[]))),(x:=fresh('e')),g(vs+[x],fs=[]))
     if c in(19,22):f,x=fresh('f'),fresh('x');return ('fn',f,x,g(vs+[x],fs=[],ws=cs,fw=fw),g(fs=fs+[f],fw=fw+[f]))
     if c==21 and R.random()<.2:return ('raise',g())

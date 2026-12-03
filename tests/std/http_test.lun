@@ -68,8 +68,9 @@
           (if (and (< i 100) (not= 0 ((sh ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
             (do (sleep 30) (again (+ i 1)))
             nil)) 0)
-        (%protect (run {'*server* {:port port :base (str "http://127.0.0.1:" port)}})
-          (finally (sh ["kill" pid] nil) (fs/delete-tree dir)))))))
+        (let [r (try [true (run {'*server* {:port port :base (str "http://127.0.0.1:" port)}})] (catch e [false e]))]
+          (sh ["kill" pid] nil) (fs/delete-tree dir)
+          (if (r 0) (r 1) (raise (r 1))))))))
 (t/use-fixtures :once start-server)
 
 (t/deftest client
