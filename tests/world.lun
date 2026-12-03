@@ -1,10 +1,10 @@
 ; Refs: shared state lives in one immutable value, the world.
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (set! fails (+ fails 1))))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn kind [f] (try (f) (catch {:error k} k)))
 (defn times [f n] (loop [i 0] (if (< i n) (do (f i) (recur (+ i 1))) nil)))
-(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (set! fails (+ fails 1))))))))))
-(defmacro copies [want expr] `(let [c0# (%copies) r# ~expr n# (- (%copies) c0#)] (if (= n# ~want) nil (do (println "FAIL copies" (quote ~expr) "got" n# "want" ~want) (set! fails (+ fails 1))))))
+(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (println "LEAK" d# (quote ~expr)) (raise {:error :test :message "a test failed: see FAIL above"})))))))))
+(defmacro copies [want expr] `(let [c0# (%copies) r# ~expr n# (- (%copies) c0#)] (if (= n# ~want) nil (do (println "FAIL copies" (quote ~expr) "got" n# "want" ~want) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defop flip []) (defop ask [])
 ; a counter is a fn holding a ref
 (defn make-counter [] (let [n (ref 0)] (fn [] (swap! n inc))))

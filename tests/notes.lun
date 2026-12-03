@@ -1,14 +1,14 @@
 ; The examples from the design notes, as written there.
 (def fails 0)
 (defmacro is [expr want] `(let [g# (pr-str ~expr) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (def fails (+ fails 1))))))
-(is (let [heaps [3 4 5]]
-  (set! heaps (update heaps 1 - 2))
-  (set! heaps (update heaps 0 - 3))
+(is (let [heaps [3 4 5]
+          heaps (update heaps 1 - 2)
+          heaps (update heaps 0 - 3)]
   heaps) [0 2 5])
-(is (let [n 0]
-  (let [next-id (fn [] (set! n (inc n)))]
-     [(next-id) (next-id) (next-id)])) [1 1 1])
-(def n 0) (set! n (inc n)) (is n 1)
+(is (let [n (ref 0)
+          next-id (fn [] (swap! n inc))]
+     [(next-id) (next-id) (next-id)]) [1 2 3])
+(def n 0) (def n (inc n)) (is n 1)
 (defop pick [player heaps])
 (defn turn [player heaps]
   (let [[i n] (pick player heaps)]
@@ -16,10 +16,10 @@
 (is (handle (turn :ann [3 4 5])
   (pick [player heaps] [1 2])) [3 2 5])
 (defn greet [] (println "hello") :done)
-(is (let [lines []]
+(is (let [lines (ref [])]
   (handle (greet)
-    (write [text] (set! lines (conj lines text))))
-  lines) ["hello\n"])
+    (write [text] (swap! lines conj text)))
+  @lines) ["hello\n"])
 (defn take-stones [heaps [i n]]
   (if (<= 1 n (heaps i))
     (update heaps i - n)

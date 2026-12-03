@@ -46,7 +46,7 @@
 (copies 0 (drain (range 1000))) (is (drain (range 10)) 45)
 (defn push-count [v] [(conj v 1) (count v)]) (copies 0 (push-count (range 5))) (is (push-count [7]) [[7 1] 1])
 ; top-level code can assign globals
-(def hits 0) (set! hits (+ hits 5)) (is hits 5) (set! hits 1) (is hits 1)
+(def hits 0) (def hits (+ hits 5)) (is hits 5) (def hits 1) (is hits 1)
 (is (apply max [1 5 2]) 5) (is (apply (fn [a & r] [a r]) 1 [2 3]) [1 [2 3]])
 (is (let [[a [b & c]] [1 [2 3 4]] {:x x} {:x 9}] [a b c x]) [1 2 [3 4] 9])
 (is (for [x [1 2 3] y [x 10] :when (odd? x) :let [z (+ x y)]] [x z]) [[1 2] [1 11] [3 6] [3 13]])

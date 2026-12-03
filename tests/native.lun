@@ -1,6 +1,6 @@
 ; corners of compiled code
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (set! fails (+ fails 1))))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn m [a b] [(mod a b) (rem a b) (quot a b)]) (is (m -7 3) [2 -1 -2]) (is (m 7 -3) [-2 1 -2]) (is (m -6 3) [0 0 -2]) (is (m 7 3) [1 1 2])
 (defn mm [a b] [(min a b) (max a b)]) (def nan (- ##Inf ##Inf)) (is (mm 1 2) [1 2]) (is (mm 2.5 1.5) [1.5 2.5]) (is (mm nan 1.0) (apply (fn [a b] [(min a b) (max a b)]) [nan 1.0])) (is (mm 1.0 nan) [(apply min [1.0 nan]) (apply max [1.0 nan])])
 (defn down [x n] (if (< x 10) [x n] (down (- x 7) (+ n 1)))) (is (down 31 0) [3 4]) (is (down 31.5 0) [3.5 4]) (is (down 31 0.5) [3 4.5])
@@ -8,7 +8,7 @@
 (defn pick [x a b] (if x a b)) (is [(pick [1] 1 2) (pick nil 1 2) (pick 0 1 2) (pick 0.5 1 2) (pick false 1 2)] [1 2 1 1 2])
 (defn lv [n] (loop [i 0 a 0] (if (< i n) (recur (+ i 1) (if [i] (+ a 1) a)) a)))
 (is (let [a (do (lv 10) (%live))] (lv 1000) (- (%live) a)) 0)
-(defn bump [v i] (let [w v] (set! (w i) (+ (w i) 1)) [v w])) (is (bump [1 2 3] 1) [[1 2 3] [1 3 3]]) (is (bump [1.5] 0) [[1.5] [2.5]])
+(defn bump [v i] (let [w (update v i + 1)] [v w])) (is (bump [1 2 3] 1) [[1 2 3] [1 3 3]]) (is (bump [1.5] 0) [[1.5] [2.5]])
 (defn many [a b c d e f g h] (+ a (* b (- c (+ d (* e (- f (+ g h)))))))) (is (many 1 2 3 4 5 6 7 8) 89) (is (many 1 2.0 3 4 5 6.0 7 8) 89.0)
 (defn cmp [a b] [(< a b) (<= a b) (> a b) (>= a b) (= a b)]) (is (cmp 1 1.0) [false true false true (= 1 1.0)]) (is (cmp nan nan) [false false false false (apply = [nan nan])]) (is (cmp 1e300 2e300) [true true false false false])
 (defn big [x] (* x 1e300)) (is (big 1e10) (apply * [1e10 1e300])) (is (let [a (do (big 1e5) (%live))] (loop [i 0] (if (< i 100) (do (= (big 1e7) (big 1e8)) (< (big 1e7) (big 1e8)) (recur (+ i 1))) nil)) (- (%live) a)) 0)

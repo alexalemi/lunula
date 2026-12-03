@@ -1,6 +1,6 @@
 ; PEGs, in Janet's vocabulary
 (def fails 0)
-(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (set! fails (+ fails 1))))))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (println "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn kind [f] (try (f) (catch {:error k} k)))
 (is (peg-match '(* (<- :d+) "-" (<- :d+)) "12-34") ["12" "34"]) (is (peg-match '(* (<- :d+) "-" (<- :d+)) "12+34") nil) (is (peg-match "a" "ab") []) (is (peg-match '(* "a" -1) "ab") nil) (is (peg-match 2 "a") nil) (is (peg-match -1 "a") nil)
 (is (peg-match '{:main (* :pair (any (* "," :pair))) :pair (group (* (<- :w+) "=" (number :d+)))} "a=1,b=2") [["a" 1] ["b" 2]]) (is (peg-match {:main '(* :p (any (* "," :p))) :p '(<- :a)} "a,b,c") ["a" "b" "c"])
