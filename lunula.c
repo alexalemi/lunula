@@ -951,6 +951,7 @@ NI static bool eq_d(V a,V b,int fl){bool c=veq(a,b);if(fl&1)dec(a);if(fl&2)dec(b
 static V getv(V m,V k,V d){ // borrowed; result owned
  if(ISM(m)){V r=mget(m,vhash(k),k);if(r==TOMB)r=d;inc(r);return r;}
  if(ISV(m)&&ISINT(k)&&IVAL(k)>=0&&IVAL(k)<OBJ(m)->n){V r=vat(m,(u32)IVAL(k));inc(r);return r;}
+ if(IS(m,T_STR)){if(ISINT(k)&&IVAL(k)>=0&&IVAL(k)<OBJ(m)->n)return mkstr(STR(m)->s+IVAL(k),1);inc(d);return d;} /* by byte, as nth, count and subs are */
  if(m!=NIL&&!ISV(m))err("get: not a collection");inc(d);return d;}
 static V nthv(V v,V i){if(!ISINT(i))err("nth: index must be an integer");if(IS(v,T_STR)){if(IVAL(i)<0||IVAL(i)>=OBJ(v)->n)err("nth: index out of range");return mkstr(STR(v)->s+IVAL(i),1);}
  if(!ISV(v))err("nth: not a vector");if(IVAL(i)<0||IVAL(i)>=OBJ(v)->n)err("nth: index %lld out of range (count %u)",(long long)IVAL(i),OBJ(v)->n);V r=vat(v,(u32)IVAL(i));inc(r);return r;}

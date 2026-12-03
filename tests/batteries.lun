@@ -65,4 +65,5 @@
 (is [(%lh [3]) (%lh 4)] [3 4])
 (defn %lg [v] (let [n (count v)] (loop [i 0 s 0] (if (< i n) (recur (+ i 1) (let [x (nth v i)] (if (= x nil) s (+ s (nth x 0))))) s))))
 (is [((thaw (freeze %lg)) [[1] nil [2]]) (%lg [[1] nil [2]])] [3 3])
+(is [(get "abc" 1) (get "abc" 9) (get "abc" 9 "?") (get "abc" :x) (get-in {:s "hi"} [:s 0])] ["b" nil "?" nil "h"])
 (if (= fails 0) (println "batteries: ok") (raise (str fails " failures")))
