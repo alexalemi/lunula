@@ -399,14 +399,14 @@ static int gslot(V s){int g=gfind(s);if(g>=0)return g;u32 i=s>>3;
 
 // ───── Compiler: analysis
 // a b c registers/flags, k immediate. X macros keep opcode, name and table in step.
-#define OPS(X) X(LOADK)X(LOADV)X(MOV)X(COPY)X(DROP)X(CAP)X(GET_G)X(DEF_G)X(JMP)X(JF)X(ADD)X(SUB)X(MUL)X(ADDI)X(LT)X(LE)X(EQ)X(JNLT)X(JNLE)X(JNEQ)X(JNLTI)X(JNLEI)X(JNGTI)X(JNGEI)X(JNEQI)X(NTH)X(GET)X(COUNT)X(CALL)X(CALLG)X(TCALL)X(TCALLG)X(RET)X(CLOS)X(MKVEC)X(NATIVE)X(TAKE)X(APPLY)X(CALLIO)X(PUSHA)X(ARET)X(ABR)X(PUSHT)X(PUSHH)X(ASK)X(POPH)X(RERAISE)X(UNM)X(WITH)X(CELL)X(CPUT)X(RCELL)X(RPUT)X(ENTER)X(HALT)
+#define OPS(X) X(LOADK)X(LOADV)X(MOV)X(COPY)X(DROP)X(CAP)X(GET_G)X(DEF_G)X(JMP)X(JF)X(ADD)X(SUB)X(MUL)X(ADDI)X(LT)X(LE)X(EQ)X(JNLT)X(JNLE)X(JNEQ)X(JNLTI)X(JNLEI)X(JNGTI)X(JNGEI)X(JNEQI)X(NTH)X(NTHI)X(GET)X(COUNT)X(CALL)X(CALLG)X(TCALL)X(TCALLG)X(RET)X(CLOS)X(MKVEC)X(NATIVE)X(TAKE)X(APPLY)X(CALLIO)X(PUSHA)X(ARET)X(ABR)X(PUSHT)X(PUSHH)X(ASK)X(POPH)X(RERAISE)X(UNM)X(WITH)X(CELL)X(CPUT)X(RCELL)X(RPUT)X(ENTER)X(HALT)
 typedef struct Ins{u8 op,a,b,c;int32_t k;}Ins;
 enum{
 #define X(n) OP_##n,
 OPS(X)
 #undef X
 NOPS};
-static bool retarget(int op){switch(op){case OP_LOADK:case OP_LOADV:case OP_MOV:case OP_COPY:case OP_ADD:case OP_SUB:case OP_MUL:case OP_ADDI:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_GET:case OP_COUNT:case OP_NATIVE:case OP_MKVEC:case OP_CLOS:case OP_GET_G:return true;}return false;}
+static bool retarget(int op){switch(op){case OP_LOADK:case OP_LOADV:case OP_MOV:case OP_COPY:case OP_ADD:case OP_SUB:case OP_MUL:case OP_ADDI:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_NTHI:case OP_GET:case OP_COUNT:case OP_NATIVE:case OP_MKVEC:case OP_CLOS:case OP_GET_G:return true;}return false;}
 static bool touches(Ins q,int T){ // conservative: may the instruction read or write register T?
  switch(q.op){case OP_PUSHA:case OP_ARET:case OP_ABR:case OP_PUSHT:case OP_PUSHH:case OP_POPH:case OP_RERAISE:case OP_UNM:case OP_WITH:case OP_ENTER:return true;
   case OP_CALL:case OP_CALLG:case OP_TCALL:case OP_TCALLG:case OP_CALLIO:case OP_APPLY:case OP_ASK:if(T>=q.a)return true;break;
@@ -761,6 +761,8 @@ static void put(Fc*f,Node*t,int q,bool dead,V name){if(t->k!=N_LOCAL&&t->k!=N_CA
 static bool imm(Node*n){return n->k==N_CONST&&ISINT(n->v)&&IVAL(n->v)>=-(1<<24)&&IVAL(n->v)<(1<<24);}
 static int cjump(Fc*f,Node*t){ // emit a jump taken when t is false; returns its index
  if(t->k==N_PRIM&&t->op>=P_LT&&t->op<=P_EQ){Node*l=t->a[0],*r=t->a[1];int op=t->op;int sv=f->top;Opd o[2];
+  if(op==P_EQ&&l->k==N_CONST&&(l->v==NIL||l->v==TRUE||l->v==FALSE)){Node*x=l;l=r;r=x;}
+  if(op==P_EQ&&r->k==N_CONST&&(r->v==NIL||r->v==TRUE||r->v==FALSE)){o[0]=operand1(f,l);int j=emit(f,OP_JNEQI,o[0].r,o[0].own|2,0,0);emit(f,OP_HALT,0,0,0,(int)r->v);f->top=sv;return j;}
   if(imm(r)){static const u8 m[]={OP_JNLTI,OP_JNLEI,OP_JNGTI,OP_JNGEI,OP_JNEQI};o[0]=operand1(f,l);int j=emit(f,m[op-P_LT],o[0].r,o[0].own,0,0);emit(f,OP_HALT,0,0,0,IVAL(r->v));f->top=sv;return j;}
   operands(f,t->a,2,o);int a=0,b=1;if(op==P_GT||op==P_GE){a=1;b=0;}
   int j=emit(f,op==P_EQ?OP_JNEQ:op==P_LT||op==P_GT?OP_JNLT:OP_JNLE,o[a].r,o[b].r,o[a].own|o[b].own<<1,0);f->top=sv;return j;}
@@ -789,6 +791,7 @@ static void gen(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
   for(int i=0;i<n->n;i++)if(tmp[i]>=0){Cell*c=((Cell**)n->loop->ids)[i];if(c->cap)emit(f,OP_DROP,c->reg,0,0,0);emit(f,OP_MOV,c->cap?c->reg:f->reg[lid+i],tmp[i],0,0);}
   int j=emit(f,OP_JMP,0,0,0,0);f->code[j].k=l->head-j;f->top=b;return;}
  case N_PRIM:{Opd o[2]={{0,0},{0,0}};int op=n->op;
+  if(op==P_NTH&&imm(n->a[1])&&IVAL(n->a[1]->v)>=0){o[0]=operand1(f,n->a[0]);emit(f,OP_NTHI,dst,o[0].r,o[0].own,(int)IVAL(n->a[1]->v));break;}
   if((op==P_ADD||op==P_SUB)&&imm(n->a[1])){o[0]=operand1(f,n->a[0]);i64 k=IVAL(n->a[1]->v);emit(f,OP_ADDI,dst,o[0].r,o[0].own,op==P_SUB?-k:k);break;}
   operands(f,n->a,n->n,o);int fl=o[0].own|o[1].own<<1;
   switch(op){case P_ADD:emit(f,OP_ADD,dst,o[0].r,o[1].r,fl);break;case P_SUB:emit(f,OP_SUB,dst,o[0].r,o[1].r,fl);break;case P_MUL:emit(f,OP_MUL,dst,o[0].r,o[1].r,fl);break;
@@ -869,9 +872,9 @@ static Set*owned(Proto*p){if(p->own)return p->own;Set*S=calloc(p->ncode,sizeof(S
   case OP_MOV:TAKES(b);GIVES(a);break;case OP_DROP:case OP_DEF_G:TAKES(a);break;
   case OP_JMP:nx[0]=i+q->k;break;case OP_JF:TAKES(a);nx[1]=i+q->k;break;
   case OP_ADD:case OP_SUB:case OP_MUL:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_GET:if(q->k&1)TAKES(b);if(q->k&2)TAKES(c);GIVES(a);break;
-  case OP_ADDI:if(c)TAKES(b);GIVES(a);break;case OP_COUNT:if(q->k)TAKES(b);GIVES(a);break;
+  case OP_ADDI:case OP_NTHI:if(c)TAKES(b);GIVES(a);break;case OP_COUNT:if(q->k)TAKES(b);GIVES(a);break;
   case OP_JNLT:case OP_JNLE:case OP_JNEQ:if(c&1)TAKES(a);if(c&2)TAKES(b);nx[1]=i+q->k;break;
-  case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:if(b)TAKES(a);nx[0]=i+2;nx[1]=i+q->k;break;
+  case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:if(b&1)TAKES(a);nx[0]=i+2;nx[1]=i+q->k;break;
   case OP_CALL:case OP_APPLY:for(int j=0;j<=c;j++)TAKES(a+j);GIVES(a);break;
   case OP_CALLG:case OP_ASK:for(int j=1;j<=c;j++)TAKES(a+j);GIVES(a);break;
   case OP_TCALL:case OP_TCALLG:for(int j=q->op==OP_TCALLG;j<=c;j++)TAKES(a+j);nx[0]=-1;break;
@@ -1077,8 +1080,9 @@ CMPI(JNLTI,<,lt_d(a,k,ip->b),sy_lt,a,k,ip->b,odd2)
 CMPI(JNLEI,<=,le_d(a,k,ip->b),sy_le,a,k,ip->b,odd2)
 CMPI(JNGTI,>,lt_d(k,a,ip->b<<1),sy_lt,k,a,ip->b<<1,odd2)
 CMPI(JNGEI,>=,le_d(k,a,ip->b<<1),sy_le,k,a,ip->b<<1,odd2)
-CMPI(JNEQI,==,eq_d(a,k,ip->b),sy_eq,a,k,ip->b,odde)
+O(JNEQI){V a=A,k=ip->b&2?(V)(i64)ip[1].k:INT(ip[1].k);if(UN(a&7)&&odde(a,a)){SV;ask2(sy_eq,a,k,ip->b&1,ip+2,true);LD;NEXT;}bool t=UN((a|k)&7)?({SV;EQFAST(a,k,ip->b&1);}):a==k;ip+=t?2:ip->k;}NEXT;END /* b: 1 a is owned, 2 k is nil, true or false rather than an integer */
 O(NTH){V v=B,i=C,x;if(IS(v,T_VEC)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n){x=VEC(v)->d[IVAL(i)];inc(x);}else{SV;x=nthv(v,i);}if(ip->k&1)dec(v);if(UN(ip->k&2))dec(i);A=x;}ip++;NEXT;END
+O(NTHI){V v=B,x;u32 i=(u32)ip->k;if(LIKELY(IS(v,T_VEC)&&i<OBJ(v)->n)){x=VEC(v)->d[i];inc(x);}else{SV;x=nthv(v,INT(i));}if(ip->c)dec(v);A=x;}ip++;NEXT;END /* nth with a constant index */
 O(GET){SV;V m=B,k=C,x=getv(m,k,NIL);if(ip->k&1)dec(m);if(ip->k&2)dec(k);A=x;}ip++;NEXT;END
 O(COUNT){SV;V v=B;i64 c=countv(v);if(ip->k)dec(v);A=INT(c);}ip++;NEXT;END
 O(CALL){V*q=r+ip->a;V f=q[0];int n=ip->c;Proto*p;
@@ -1936,8 +1940,8 @@ static void elearn(Em*e,int pc,int r,const Ctx*c){Ctx x=*c;x.t[r]='I';EM("if(ISI
 static const char*cc2[]={"<","<=","=="};
 // a two-way test: leaves the truth in t. kind 0 lt 1 le 2 eq. A register or (b<0) the int k. Returns false when the block ended.
 static bool etest(Em*e,int pc,Ctx*c,int kind,int a,int b,i64 k,int fl){char t1[40],t2[40];char ta=c->t[a],tb=b<0?'I':c->t[b];
- if(kind==2){if(ta=='I'&&tb=='I'){if(b<0)EM("t=i%d==%lldll;",a,(long long)k*8);else EM("t=i%d==i%d;",a,b);return true;}
-  EM("{V x=%s,y=",evl(c,a,t1));if(b<0)EM("(V)%lldll",(long long)k*8);else EM("%s",evl(c,b,t2));EM(";if(UN(ISEXPR(x)||ISEXPR(y))){");if(ta=='F')EM("dec(x);");if(tb=='F')EM("dec(y);");eexit(e,pc,*c);EM("}t=same(x,y);");if((fl&1&&!ta)||ta=='F')EM("dec(x);");if((b>=0&&fl&2&&!tb)||tb=='F')EM("dec(y);");EM("}");return true;}
+ if(kind==2){if(ta=='I'&&tb=='I'){if(b<0&&fl&2)EM("t=0;");else if(b<0)EM("t=i%d==%lldll;",a,(long long)k*8);else EM("t=i%d==i%d;",a,b);return true;}
+  EM("{V x=%s,y=",evl(c,a,t1));if(b<0)EM("(V)%lldll",(long long)(fl&2?k:k*8));else EM("%s",evl(c,b,t2));EM(";if(UN(ISEXPR(x)||ISEXPR(y))){");if(ta=='F')EM("dec(x);");if(tb=='F')EM("dec(y);");eexit(e,pc,*c);EM("}t=same(x,y);");if((fl&1&&!ta)||ta=='F')EM("dec(x);");if((b>=0&&fl&2&&!tb)||tb=='F')EM("dec(y);");EM("}");return true;}
  if(ta=='I'&&tb=='I'){if(b<0)EM("t=i%d%s%lldll;",a,cc2[kind],(long long)k*8);else EM("t=i%d%si%d;",a,cc2[kind],b);return true;}
  if(ta=='F'&&tb=='F'){EM("t=f%d%sf%d;",a,cc2[kind],b);return true;}
  if(!e->budget){if(!ta){elearn(e,pc,a,c);return false;}if(!tb){elearn(e,pc,b,c);return false;}}
@@ -1981,13 +1985,15 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
   case OP_LT:case OP_LE:case OP_EQ:if(!etest(e,pc,&c,q->op-OP_LT,b,cc,0,q->k))return;if(q->k&1)c.t[b]=0;if(q->k&2)c.t[cc]=0;EM("r[%d]=BOOL(t);",a);c.t[a]=0;break;
   case OP_JNLT:case OP_JNLE:case OP_JNEQ:if(!etest(e,pc,&c,q->op-OP_JNLT,a,b,0,cc))return;if(cc&1)c.t[a]=0;if(cc&2)c.t[b]=0;EM("if(!t){");ego(e,pc+q->k,c,true);break;
   case OP_JNLTI:case OP_JNLEI:case OP_JNEQI:{int kd=q->op==OP_JNLTI?0:q->op==OP_JNLEI?1:2;i64 k=q[1].k;
-   if(kd<2&&c.t[a]=='F')EM("t=f%d%s%lld.0;",a,cc2[kd],(long long)k);else if(!etest(e,pc,&c,kd,a,-1,k,b))return;if(b)c.t[a]=0;EM("if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
+   if(kd<2&&c.t[a]=='F')EM("t=f%d%s%lld.0;",a,cc2[kd],(long long)k);else if(!etest(e,pc,&c,kd,a,-1,k,b))return;if(b&1)c.t[a]=0;EM("if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
   case OP_JNGTI:case OP_JNGEI:{i64 k=q[1].k;const char*o=q->op==OP_JNGTI?">":">=";
    if(c.t[a]=='F')EM("t=f%d%s%lld.0;",a,o,(long long)k);else if(c.t[a]=='I')EM("t=i%d%s%lldll;",a,o,(long long)k*8);else if(!e->budget){elearn(e,pc,a,&c);return;}
    else{EM("{V x=r[%d];if(ISINT(x))t=(i64)x%s%lldll;else if(ISFLO(x))t=R.%s((V)%lldll,x,%d);else",a,o,(long long)k*8,q->op==OP_JNGTI?"lt_d":"le_d",(long long)k*8,b<<1);eexit(e,pc,c);EM("}");}
    if(b)c.t[a]=0;EM("if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
   case OP_NTH:{if(c.t[b]||c.t[cc]=='F'){eexit(e,pc,c);EM("\n");return;}if(!c.t[cc]){EM("if(UN(!ISINT(r[%d])))",cc);eexit(e,pc,c);}
    EM("{V v=r[%d],x;i64 j=(i64)%s>>3;if(ISVEC(v)&&(u64)j<((Obj*)(v-2))->n){x=((V*)(v-2))[2+j];inc(x);}else{",b,evl(&c,cc,t1));esee(e,pc,&c);EM("x=R.nthv(v,(V)(j*8));}");if(q->k&1)EM("dec(v);");EM("r[%d]=x;}",a);if(q->k&2)c.t[cc]=0;c.t[a]=0;break;}
+  case OP_NTHI:{if(c.t[b]){eexit(e,pc,c);EM("\n");return;}
+   EM("{V v=r[%d],x;if(ISVEC(v)&&%lldull<((Obj*)(v-2))->n){x=((V*)(v-2))[2+%lld];inc(x);}else{",b,(long long)q->k,(long long)q->k);esee(e,pc,&c);EM("x=R.nthv(v,(V)(%lldll*8));}",(long long)q->k);if(cc)EM("dec(v);");EM("r[%d]=x;}",a);c.t[a]=0;break;}
   case OP_COUNT:if(c.t[b]){eexit(e,pc,c);EM("\n");return;}EM("{V v=r[%d];if(ISVEC(v))i%d=(i64)((Obj*)(v-2))->n*8;else{",b,a);esee(e,pc,&c);EM("i%d=R.countv(v)*8;}",a);if(q->k)EM("dec(v);");EM("}");c.t[a]='I';break;
   case OP_GET:espill(e,b,&c);espill(e,cc,&c);EM("{V m=r[%d],k=r[%d];",b,cc);esee(e,pc,&c);EM("V x=R.getv(m,k,NIL);");if(q->k&1)EM("dec(m);");if(q->k&2)EM("dec(k);");EM("r[%d]=x;}",a);c.t[a]=0;break;
   case OP_NATIVE:{bool end=false;enative(e,pc,&c,q,&end);if(end)return;break;}
