@@ -79,6 +79,7 @@ footer{padding:28px 0 48px;color:var(--mute);font-size:15px}
 .idea strong:first-child{display:block;font-size:14px;letter-spacing:.04em;text-transform:uppercase;color:var(--blue)}
 .cell.mistake{border-left:3px solid var(--red)}
 h3.try{color:var(--blue)}
+pre.code{margin:16px 0;padding:12px 14px;border:1px solid var(--rule);border-radius:8px;background:var(--cell);font-size:14.5px;line-height:1.55;overflow-x:auto}
 .lead{font-size:18px;color:var(--mute);margin-top:6px}
 dl.ref{margin:16px 0}
 dl.ref dt{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:15px;font-weight:600;margin-top:22px;padding-top:12px;border-top:1px solid var(--rule)}
@@ -276,12 +277,19 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>When Lunula reads <code>(+ 2 3 4)</code>, it first builds a list of four items: the symbol <code>+</code> and three numbers. Only then does it run that list as a call. <code>quote</code>, written <code>'</code>, stops at the first step and gives you the list itself. Because code is ordinary data, a program can take code apart and build new code with the functions it already knows.</p></div>
 <lun>(let [form '(+ 2 3 4)]
   [(first form) (rest form) (eval form) (eval (apply list '* (rest form)))])</lun>
-<p>A <em>macro</em> is a function that runs when code is compiled. It receives the code of its arguments, not their values, and returns new code that is compiled in its place. <code>defn</code>, <code>when</code>, <code>cond</code>, <code>and</code>, <code>or</code>, <code>while</code>, <code>for</code> and <code>match</code> are all macros written in Lunula.</p>
+<p>A <em>macro</em> is a function that runs when code is compiled. It receives the code of its arguments, not their values, and returns new code that is compiled in its place. <code>defn</code>, <code>when</code>, <code>cond</code>, <code>and</code>, <code>or</code>, <code>while</code>, <code>for</code> and <code>match</code> are all macros written in Lunula. So are <code>do</code>, <code>try</code> and the backquote template below.</p>
 <p>Writing code with <code>list</code> quickly gets awkward, so there is a template syntax. A backquote <code>`</code> quotes a template. Inside it, <code>~x</code> inserts the value of <code>x</code>, and <code>~@xs</code> splices the items of a list into the template:</p>
 <lun>(defmacro unless [test &amp; body] `(if ~test nil (do ~@body)))
 (defmacro swap-args [[f a b]] (list f b a))
 [(unless false :ran) (unless true :ran) (swap-args (- 1 10))]</lun>
 <p>A classic mistake: a macro that makes a local name can capture a name from the code it is given. Here <code>bad-or</code>'s own <code>x</code> hides the caller's <code>x</code>, so the answer is <code>nil</code> instead of 5:</p>
+<p>To see what a macro does, ask for its expansion. <code>macroexpand-1</code> expands the outer form once; <code>macroexpand</code> repeats until the outer form is no longer a macro call. <code>doc</code> tells you what any global is:</p>
+<lun>[(macroexpand-1 '(unless false (println "a") 1))
+ (macroexpand '(when ok (println "b")))
+ (macroexpand-1 '(do a b))]</lun>
+<lun>(doc filter)
+(doc when)
+(doc unless)</lun>
 <lun>(defmacro bad-or [a b] `(let [x ~a] (if x x ~b)))
 (let [x 5] (bad-or nil x))</lun>
 <p>The fix is to end the name with <code>#</code>. Inside a template, <code>x#</code> becomes a fresh name that cannot clash with anything:</p>
@@ -379,9 +387,17 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
     (yield [x] (set! squares (conj squares (* x x)))))
   squares)</lun>
 <div class="idea"><strong>Handlers share variables</strong>
-<p>The <code>handle</code> body and its clauses are not functions. They are part of the code around them, so <code>set!</code> in a clause changes the enclosing variable, as with <code>squares</code> above. The one rule from chapter 4 still holds: a <code>fn</code> copies what it names. <code>handle</code> and <code>try</code> are not <code>fn</code>s.</p></div>
+<p>The <code>handle</code> body and its clauses are not functions. They are part of the code around them, so <code>set!</code> in a clause changes the enclosing variable, as with <code>squares</code> above. The one rule from chapter 4 still holds: a <code>fn</code> copies what it names, and <code>handle</code> is not a <code>fn</code>.</p></div>
 <h3>Errors are an effect that never resumes</h3>
-<p><code>raise</code> asks with no way back, and <code>try</code> is a handler for it. Any value can be raised, and <code>catch</code> takes a pattern, like <code>match</code>. Built-in errors are maps with an <code>:error</code> kind and a <code>:message</code>. <code>finally</code> runs however the body ends:</p>
+<p>An error is a question with no way back. <code>raise</code> passes a value to the nearest handler, and the code that raised it is abandoned. A <code>handle</code> can catch errors with a <code>raise</code> clause, which takes a pattern, like <code>match</code>. It can also have one <code>finally</code> clause, which runs however the body ends:</p>
+<lun>(handle (do (println "working") (+ 1 (raise {:error :mine :why 42})))
+  (raise [{:why w}] [:caught w])
+  (finally (println "cleanup")))</lun>
+<p>A <code>raise</code> clause catches errors from the body only, and it cannot resume <code>k</code>: an error ends what raised it, and a value it would resume with would be a guess. Lunula says so if you try:</p>
+<lun error>(handle (+ 1 (raise :oops)) (raise [e] k (k 1)))</lun>
+<p>The familiar <code>try</code> is a macro that writes exactly this kind of <code>handle</code>:</p>
+<lun>(macroexpand-1 '(try a (catch e b) (finally c)))</lun>
+<p>Any value can be raised. Built-in errors are maps with an <code>:error</code> kind and a <code>:message</code>:</p>
 <lun>[(try (raise {:error :mine :why 42}) (catch {:error :mine :why w} w))
  (try (+ 1 :a) (catch e (e :error)))
  (try (nth [1 2] 5) (catch e (e :message)))
