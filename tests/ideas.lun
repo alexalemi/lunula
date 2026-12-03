@@ -12,24 +12,24 @@
 (defn nim [heaps] ((fn again [turn ms] (if (> (count ms) 0) (again (- turn) (moves (ms (choose turn (count ms))))) (- turn))) 1 (moves heaps)))
 (defn best [turn n k] (* turn (reduce (fn [b i] (max b (* turn (k i)))) -1 (range n))))
 (defn brute [game]
-  (let [asked (ref 0) r
+  (with-state [asked 0] (let [r
     (handle (game)
       (choose [turn n] k
-        (do (swap! asked inc) (best turn n k))))] [r @asked]))
+        (do (swap! asked inc) (best turn n k))))] [r @asked])))
 (defn table [game] (alone (fn []          ; refs of their own, dropped together
-  (let [seen (ref {})]                       ; added
-  (let [asked (ref 0) r
+  (with-state [seen {}]                       ; added
+  (with-state [asked 0] (let [r
     (handle (game)
       (choose [turn n] k
         (or (@seen k)                        ; added
-        (let [v (do (swap! asked inc) (best turn n k))] (swap! seen assoc k v) v))))] [r @asked])))))
+        (let [v (do (swap! asked inc) (best turn n k))] (swap! seen assoc k v) v))))] [r @asked]))))))
 (is (brute (fn [] (nim [1 2 2]))) [1 90]) (is (table (fn [] (nim [1 2 2]))) [1 22]) (is (first (table (fn [] (nim [1 2 3])))) -1) (is (map (fn [h] (first (table (fn [] (nim h))))) [[3 4 5] [1 4 5] [2 2] [5]]) [1 -1 -1 1])
 (is (second (table (fn [] (nim [3 4 5])))) 226)
 ; counting paths
 (defn walk [n] ((fn again [x y] (if (or (< x n) (< y n)) (let [[x y] (if (flip) [(+ x 1) y] [x (+ y 1)])] (if (or (> x n) (> y n)) (fail) (again x y))) 1)) 0 0))
-(defn paths [n] (alone (fn [] (let [seen (ref {})] (handle (walk n) (fail [] k 0) (flip [] k (if (contains? @seen k) (@seen k) (let [v (+ (k true) (k false))] (swap! seen assoc k v) v)))))))) (is (map paths [1 2 3 10 16]) [2 6 20 184756 601080390])
+(defn paths [n] (alone (fn [] (with-state [seen {}] (handle (walk n) (fail [] k 0) (flip [] k (if (contains? @seen k) (@seen k) (let [v (+ (k true) (k false))] (swap! seen assoc k v) v)))))))) (is (map paths [1 2 3 10 16]) [2 6 20 184756 601080390])
 ; exact inference
-(defn dist [f] (alone (fn [] (let [seen (ref {})] (handle {(f) 1.0} (fail [] k {}) (chance [p] k (if (contains? @seen k) (@seen k) (let [d (reduce (fn [d [x q]] (assoc d x (+ (or (d x) 0) (* q (- 1.0 p))))) (reduce (fn [d [x q]] (assoc d x (* q p))) {} (k true)) (k false))] (swap! seen assoc k d) d))))))))
+(defn dist [f] (alone (fn [] (with-state [seen {}] (handle {(f) 1.0} (fail [] k {}) (chance [p] k (if (contains? @seen k) (@seen k) (let [d (reduce (fn [d [x q]] (assoc d x (+ (or (d x) 0) (* q (- 1.0 p))))) (reduce (fn [d [x q]] (assoc d x (* q p))) {} (k true)) (k false))] (swap! seen assoc k d) d))))))))
 (defn norm [d] (let [z (sum (vals d))] (apply-map (fn [q] (/ q z)) d)))
 (defn heads [n] ((fn again [c i] (if (< i n) (again (if (chance 0.5) (+ c 1) c) (+ i 1)) c)) 0 0))
 (is ((dist (fn [] (heads 40))) 20) (/ 137846528820.0 1099511627776.0)) (is (norm (dist (fn [] (let [a (chance 0.5) b (chance 0.5)] (if (or a b) [a b] (fail)))))) (norm {[true true] 1 [true false] 1 [false true] 1}))

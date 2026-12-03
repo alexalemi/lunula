@@ -11,7 +11,7 @@ the benchmarks below. The differences you will feel are:
   Lunula does the update in place, so it costs the same as `append`.
 - **Names never change.** There is no assignment: no `x = x + 1`, `nonlocal` or
   `global`. `let` binds a name, a loop is a function that calls itself with the
-  changing values as arguments, and shared, changing state lives in a `ref`.
+  changing values as arguments, and state kept as code runs lives in a `with-state`.
 - **One mechanism, effect handlers,** covers exceptions, generators and `with`.
 
 This guide is for someone who writes Python every day. It shows the Lunula way to do
@@ -144,25 +144,22 @@ Keep hot loops on local names. A global's value is held by the global itself, so
 updating it goes through a slower path; build the value in a local loop and `def` it once.
 A global is changed only by a top-level `def` of the same name.
 
-## State shared between calls: refs
+## State kept while code runs
 
 A `fn` (Python's `lambda`, but with any body) sees the values its names had when it was
-made, and since names never change, that is all there is to closures. For state that
-must survive between calls, the job of `nonlocal` or an attribute on `self`, use a
-**ref**, the explicit mutable box: `(ref v)` makes one, `@r` reads it,
-`(swap! r f args...)` and `(reset! r v)` change it (tour §11).
+made, and since names never change, that is all there is to closures. Nothing is
+mutable. For state that code keeps as it runs, the job of `nonlocal` or an attribute on
+`self`, use `(with-state [*st* init] body...)`: in body, `@*st*` reads the state and
+`(swap! *st* f args...)` and `(reset! *st* v)` replace it. A name in earmuffs is passed
+for you to the functions that use it, so they need not take it as a parameter:
 
 ```lunula
-(defn make-counter []
-  (let [n (ref 0)]
-    (fn [] (swap! n inc))))
-(let [c (make-counter)] [(c) (c) (c)])   ;; => [1 2 3]
+(defn next-id [] (swap! *ids* inc))
+(with-state [*ids* 0] [(next-id) (next-id) (next-id)])   ;; => [1 2 3]
 ```
 
-A ref that nothing holds any more is reclaimed, so a local ref is fine as scratch state
-(a log, a counter) inside a handler or a `doseq`. A `swap!` costs about 130 ns, against
-about 2 ns for a loop variable, so keep refs out of inner loops. A function that would
-change its caller's list returns the new list instead.
+The state lasts as long as the with-state. A function that would change its caller's
+list returns the new list instead.
 
 Default and keyword arguments come from destructuring the rest arguments; there are no
 `*args`/`**kwargs` beyond that, and a function has one parameter list.
@@ -383,7 +380,7 @@ what each yielded value means (tour §9). The producer is plain code:
 (defn evens-below [n]
   ((fn again [i] (when (< i n) (yield i) (again (+ i 2)))) 0))
 
-(let [seen (ref [])]
+(with-state [seen []]
   (handle (evens-below 10)
     (yield [x] (swap! seen conj x)))
   @seen)                                      ;; => [0 2 4 6 8]
@@ -396,7 +393,7 @@ stops it, like `break`; returning it lets someone else resume later:
 ```lunula
 (defop yield [x])
 (defn evens [] ((fn again [i] (yield i) (again (+ i 2))) 0))   ; infinite
-(let [taken (ref [])]
+(with-state [taken []]
   (handle (evens)
     (yield [x] k (if (< (count @taken) 3)
                    (do (swap! taken conj x) (k nil))
@@ -463,7 +460,7 @@ types or a pydantic model (tour §7):
   (catch e (e :path)))                                        ;; => [:age]
 ```
 
-When an object's state really must change over time and be shared, keep it in a ref.
+When an object's state really must change as code runs, keep it in a `with-state`.
 
 ## Modules
 

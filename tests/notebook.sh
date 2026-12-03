@@ -14,7 +14,7 @@ want '<span class="v">[&quot;Moon&quot; &quot;Io&quot; &quot;Titan&quot;]</span>
 want '<span class="p">measuring 4 moons</span>'          # printed output
 want '<span class="v">7487.1</span>'
 want '<span class="e">+: not a number: :two [:type]</span>'   # an error stays in its cell
-want '<span class="v">2</span>'                          # refs
+want '<span class="v">2</span>'                          # state
 want '<span class="v">[0 10 20 :done]</span>'            # a paused program
 want '<div class="html"><p style='                       # #html
 want '<div class="cell hide-code"><details>'

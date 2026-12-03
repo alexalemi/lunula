@@ -6,9 +6,9 @@
           heaps (update heaps 1 - 2)
           heaps (update heaps 0 - 3)]
   heaps) [0 2 5])
-(is (let [n (ref 0)
-          next-id (fn [] (swap! n inc))]
-     [(next-id) (next-id) (next-id)]) [1 2 3])
+(is (with-state [n 0]
+     (let [next-id (fn [] (swap! n inc))]
+       [(next-id) (next-id) (next-id)])) [1 2 3])
 (def n 0) (def n (inc n)) (is n 1)
 (defop pick [player heaps])
 (defn turn [player heaps]

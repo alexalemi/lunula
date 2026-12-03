@@ -45,7 +45,7 @@
 (is (try (answer (run (fn [in] (try (in 0) (catch e :inside)))) (fn [x] (raise :no))) (catch e :outside)) :outside)
 (is ((run (fn [q] q)) (fn [v] (try (v 1) (catch e (e :error)))) nil) :unhandled)
 ; printing, refs and errors are not this run's question
-(let [r (ref 1)] (is ((run (fn [q] (swap! r inc) @r)) identity nil) 2))
+(with-state [r 1] (is ((run (fn [q] (swap! r inc) @r)) identity nil) 2))
 (is (try ((run (fn [q] (+ 1 :a))) identity nil) (catch e (e :error))) :type)
 (is (yields (fn [y] (y (str 1)) (with-out-str (println "printed inside a run")) (y 2))) ["1" 2])
 ; a question can pause inside a function passed to sort-by (it is Lunula code)

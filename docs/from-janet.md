@@ -26,13 +26,13 @@ Lunula's reader follows Clojure rather than Janet, which matters most for quasiq
 |---|---|---|
 | `~(a ,x ,;xs)` | `` `(a ~x ~@xs) `` | In Lunula `~` is *unquote*, and `,` is whitespace |
 | `'(a b)` | `'(a b)` | |
-| `@[1 2]`, `@{:a 1}`, `@"buf"` | `[1 2]`, `{:a 1}`, `"buf"` | `@x` is `(deref x)`, for refs |
+| `@[1 2]`, `@{:a 1}`, `@"buf"` | `[1 2]`, `{:a 1}`, `"buf"` | `@x` is `(deref x)`, for a state |
 | `[1 2]` (tuple), `{:a 1}` (struct) | `[1 2]`, `{:a 1}` | |
 | `(fn [x &opt y] ...)` | `(fn [x & [y]] ...)` | `&opt` is a :syntax error |
 | `(fn [& args] ...)` | `(fn [& args] ...)` | `args` is a vector |
 | `(defn f "doc" [x] ...)` | the same | `(doc f)` shows it |
-| `(var x 1)`, `(set x 2)` | `(let [x 1 x (+ x 1)] ...)`, a function calling itself, or a `ref` | No assignment |
-| `(++ x)`, `(+= x 2)` | `(inc x)`, `(+ x 2)` as a new binding; `(swap! r + 2)` on a ref | |
+| `(var x 1)`, `(set x 2)` | `(let [x 1 x (+ x 1)] ...)`, a function calling itself, or a `with-state` | No assignment |
+| `(++ x)`, `(+= x 2)` | `(inc x)`, `(+ x 2)` as a new binding; `(swap! *st* + 2)` on a state | |
 | `#` comment | `;` comment | `#` starts tags, sets and `#(...)` short functions |
 
 ```lunula
@@ -133,18 +133,15 @@ change.
 (reduce + 0 [1 2 3])                       ;; => 6
 ```
 
-For state shared between calls, use a ref: `(ref v)`, `@r`, `(swap! r f args...)`,
-`(reset! r v)`. All refs live in one immutable value, the world, which you can snapshot
-with `(world)`, roll back with `(restore! w)`, or fork with `(in-world w f)` (tour §11).
-A ref that nothing holds is reclaimed, so a local ref is fine as scratch state. A
-`swap!` costs about 130 ns against about 2 ns for a loop variable, so keep refs out of
-inner loops.
+For state kept while a computation runs, use `(with-state [*st* init] body...)`: in body,
+`@*st*` is the state and `(swap! *st* f args...)`, `(reset! *st* v)` replace it. `*st*`
+is an implicit argument, like a dynamic binding that is lexical: the functions that use
+it are given it by every call. The state ends with the with-state.
 
 ```lunula
 ;; Janet: (var n 0) (defn bump [] (++ n)) (bump) (bump) n  => 2
-(defn make-counter []
-  (let [n (ref 0)] (fn [] (swap! n inc))))
-(let [c (make-counter)] [(c) (c) (c)])     ;; => [1 2 3]
+(defn bump [] (swap! *n* inc))
+(with-state [*n* 0] (bump) (bump) @*n*)   ;; => 2
 ```
 
 Why: a function's result depends only on its arguments and what it captured, so
@@ -177,8 +174,8 @@ stack. In place of a bare `loop`, apply a named `fn` to the starting values at o
 
 <!-- check
 (with-out-str (doseq [x [1 2]] (print x))) ;; => "12"
-(let [acc (ref [])] (dotimes [i 3] (swap! acc conj i)) @acc) ;; => [0 1 2]
-(let [acc (ref [])] (doseq [x [1 2 3] :when (odd? x)] (swap! acc conj x)) @acc) ;; => [1 3]
+(with-state [acc []] (dotimes [i 3] (swap! acc conj i)) @acc) ;; => [0 1 2]
+(with-state [acc []] (doseq [x [1 2 3] :when (odd? x)] (swap! acc conj x)) @acc) ;; => [1 3]
 (for [x [1 2 3] :when (odd? x)] (* x x))            ;; => [1 9]
 (let [ys [10 20]] (map-indexed (fn [i x] (+ x (ys i))) [1 2])) ;; => [11 22]
 [(reduce + 0 [1 2]) (filter odd? [1 2 3]) (range 3)] ;; => [3 [1 3] [0 1 2]]
@@ -256,7 +253,7 @@ be called **more than once**, each call running the rest from the same point (to
 (defop yield [x])
 (defn body [] (yield 1) (yield 2) 3)
 
-(let [out (ref [])]
+(with-state [out []]
   [(handle (body) (yield [x] (swap! out conj x)))         ; answer each yield with nil
    @out])                                                  ;; => [3 [1 2]]
 
@@ -301,8 +298,7 @@ takes a pattern:
 ```
 
 `finally` runs however the body ends, and once per resume. State kept during a search
-that resumes `k` (a memo table, say) goes in a ref made inside `(alone (fn [] ...))`,
-which gives it a fresh world freed as a unit.
+that resumes `k` (a memo table, say) goes in a `with-state` around the search.
 
 ## The OS: `*io*`
 

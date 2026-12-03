@@ -9,7 +9,7 @@ binding vector, destructuring, threading macros, `->>` pipelines over `map`, `fi
   There are no transients because there is nothing for them to do.
 - **Everything is eager.** There are no lazy sequences; `map` and `filter` return vectors.
 - **Names never change.** There is no `set!` on locals or globals, and no `volatile!`.
-  Shared state lives in refs, and all refs live in one immutable "world".
+  State kept as code runs is a `with-state`, passed for you as an earmuffed name.
 - **Effect handlers** are the one mechanism for exceptions, generators, early exit and
   dependency injection.
 
@@ -193,7 +193,7 @@ which is the opposite of Clojure's `{name :key}`; `{n :name}` is refused.
 
 `match` (tour §7) does deeper structural matching, with literals and tags.
 
-## No atoms: names, self calls and refs
+## No atoms: names, self calls and state
 
 A name keeps the value it was bound to; there is no `set!`. A value that changes as a
 loop runs is an argument of a function calling itself, or is carried by `reduce`, and a
@@ -216,27 +216,28 @@ transient:
   [(count m) (m 99) (- (%copies) c)])        ;; => [10000 9801 0]
 ```
 
-State that outlives a call goes in a **ref**: `(ref v)`, `@r`, `reset!`, `swap!`. The name
-`atom` gives a hint pointing here. A ref that nothing holds is reclaimed, so a local ref
-also serves where you would use a `volatile!`, but a `swap!` costs about 130 ns against
-about 2 ns for a loop variable: keep refs out of inner loops. Unlike atoms, refs are not
-independent cells. Every ref's value lives in one immutable map, the world, so the whole
-program state can be snapshotted and restored, or run against a private copy (tour §11):
+There are no atoms or refs: nothing changes. State that a computation keeps as it goes is
+a **state**: `(with-state [*st* init] body...)` runs body, where `@*st*` (or `(*st*)`)
+is the state and `(reset! *st* v)`, `(swap! *st* f args...)` or `(*st* v)` replace it.
+`*st*` is a question to that with-state, answered in place, so it costs about as much as
+a function call. An earmuffed name is passed for you to the functions that use it, like
+`*io*`:
 
 ```lunula
-(def account (ref {:balance 100}))
-(swap! account update :balance - 30)          ;; => {:balance 70}
-(def saved (world))
-(swap! account update :balance - 50)
-(restore! saved)
-@account                                      ;; => {:balance 70}
-(first (in-world (world) (fn [] (swap! account assoc :balance 0) @account)))  ;; => {:balance 0}
-@account                                      ;; => {:balance 70}
+(defn next-id [] (swap! *ids* inc))
+(with-state [*ids* 0] [(next-id) (next-id) (next-id)])   ;; => [1 2 3]
+```
+
+The state lives as long as the with-state: a function that keeps `*st*` and is called
+after it has returned has no one to answer it.
+
+```lunula
+(def counter (with-state [n 0] (fn [] (swap! n inc))))
+(counter)   ;; raises :unhandled
 ```
 
 There are no watches, validators, agents, STM transactions or `compare-and-set!`, and
-no threads to race: one interpreter runs one program. A world snapshot replaces most uses
-of a transaction: take it, try the changes, restore it on failure.
+no threads to race: one interpreter runs one program.
 
 Globals are made with `def`, at top level only, and a second `def` replaces the value:
 `(def n (inc n))`. A function cannot `def` a global.
@@ -387,7 +388,7 @@ computation as a function, and may resume it once, several times or never (tour 
 
 ;; a generator, consumed eagerly
 (defop yield [x])
-(let [out (ref [])]
+(with-state [out []]
   (handle (doseq [i (range 5)] (when (odd? i) (yield i)))
     (yield [x] (swap! out conj x)))
   @out)                                                              ;; => [1 3]
@@ -480,8 +481,8 @@ Each row was checked against the binary.
 | `(pr-str a b)` | one argument |
 | `subvec` | `(slice v start end?)` |
 | `take-last`, `drop-last`, `split-at`, `split-with`, `reductions` | missing |
-| `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `ref`, `swap!`, `reset!`, `@`; `world`/`restore!` |
-| `set!`, `vswap!` | no assignment: `let`, a function calling itself, or a `ref` |
+| `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `(with-state [*st* v] ...)`, with `swap!`, `reset!`, `@` on it |
+| `set!`, `vswap!` | no assignment: `let`, a function calling itself, or a `with-state` |
 | `transient`, `persistent!`, `conj!` | not needed: unique values update in place |
 | `ns`, `require`, `namespace`, `defn-` | `import` with `:as` prefix |
 | `defrecord`, `deftype`, `defprotocol`, `defmulti`, `reify` | tagged values, `match`, maps of functions |
@@ -609,7 +610,7 @@ Each row was checked against the binary.
 (run! inc [1])                  ;; raises :undefined
 (binding [] 1)                  ;; raises :undefined
 (with-redefs [] 1)              ;; raises :undefined
-(let [n (ref 0)] (doseq [x [1 2]] (swap! n + x)) @n) ;; => 3
+(with-state [n 0] (doseq [x [1 2]] (swap! n + x)) @n) ;; => 3
 (not (some odd? [2 4]))         ;; => true
 (into {} (map (fn [[k v]] [k (inc v)]) {:a 1})) ;; => {:a 2}
 -->

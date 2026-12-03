@@ -67,6 +67,7 @@
 ;; (use-fixtures :each f...) or (use-fixtures :once f...): each f takes a function to run, and runs it once, between
 ;; its own setup and teardown. :each wraps every test, :once the file's tests as a whole. A fixture named by a defn
 ;; is called by name and given the *names* it needs (*io* is the runner's), so it may print or start a server.
+;; (run {'*server* s}) gives the tests inside the name *server*, as an implicit argument they may use.
 (defmacro use-fixtures [kind & fs] `(%use-fixtures ~kind ~@(map (fn [f] (if (symbol? f) (list 'quote f) f)) fs)))
 (defmacro use-fixtures [kind & fs] `(def ~'%std-test-fixtures (%use-fixtures ~kind ~@(map (fn [f] (if (symbol? f) (list 'quote f) f)) fs))))
 (defn %use-fixtures [kind & fs]
@@ -80,7 +81,8 @@
                                         (or (%implicits f) []))
                                    args))
     (apply f args)))
-(defn %wrap [env fs thunk] (reduce (fn [run f] (fn [] (%call f env run))) thunk (reverse fs)))
+;; a fixture's run takes no argument, or a map of *names* to give the tests: (run {'*server* s})
+(defn %wrap [env fs body] ((reduce (fn [run f] (fn [env] (%call f env (fn [& [more]] (run (merge env more)))))) body (reverse fs)) env))
 
 ;; ───── Assertions
 
@@ -193,11 +195,11 @@
 ;; ───── Running tests
 
 ;; A test runs under output-of, which keeps what it prints and passes every other question to the runner's *io*.
-(defn %run-one [t]
+(defn %run-one [t env]
   (let [t0 (*io* :clock)
         r (with-state [*test-run* {:pass 0 :fails [] :ctx []}]
             (let [out (output-of *io*
-                        (fn [o] (try ((%wrap {'*io* o '*test-run* *test-run*} (%fixtures :each) (fn [] (%call (t :name) {'*io* o '*test-run* *test-run*}))))
+                        (fn [o] (try (%wrap (merge env {'*io* o '*test-run* *test-run*}) (%fixtures :each) (fn [env] (%call (t :name) env)))
                                   (catch e (swap! *test-run* assoc :error {:type :error :message (%err-text e) :form nil :where nil :ctx (@*test-run* :ctx)})))))]
               (assoc @*test-run* :out out)))
         fails (if (r :error) (conj (r :fails) (r :error)) (r :fails))]
@@ -207,7 +209,7 @@
 (defn %run-all [filt locs]
   (let [ts (map (fn [t] (merge t (locs (t :name)))) (filter (fn [t] (%matches? filt t)) (%registry)))]
     (with-state [acc []]
-      (try ((%wrap {'*io* *io*} (%fixtures :once) (fn [] (doseq [t ts] (swap! acc conj (%run-one t))))))
+      (try (%wrap {'*io* *io*} (%fixtures :once) (fn [env] (doseq [t ts] (swap! acc conj (%run-one t env)))))
         (catch e (swap! acc conj {:name "(fixtures)" :line nil :pass 0 :ms 0 :out ""
                                   :fails [{:type :error :message (%err-text e)}]})))
       @acc)))

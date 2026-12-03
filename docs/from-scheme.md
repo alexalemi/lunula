@@ -7,7 +7,7 @@ the surface, which is Clojure's, and three decisions underneath it:
 1. **Values never change.** There are no pairs to `set-car!`, no `vector-set!`, no
    hash tables to mutate.
 2. **Names never change.** There is no `set!`: `let` binds a name, a procedure
-   calling itself passes new values as arguments, and shared, changing state lives in a `ref`.
+   calling itself passes new values as arguments, and state kept as code runs lives in a `with-state`.
 3. **Effect handlers replace `call/cc`.** Continuations are delimited by `handle`, and
    you can resume them once, many times or never.
 
@@ -131,7 +131,7 @@ Values cannot form cycles, which is what lets reference counting replace a traci
 collector (and lets the runtime update in place, below). There is no circular list to
 build and no `eq?` question to ask.
 
-## No assignment: `let`, arguments, `ref`
+## No assignment: `let`, arguments, `with-state`
 
 There is no `set!`. A name keeps the value it was bound to; for a new value, bind a
 new name with `let`, or pass it to a procedure calling itself:
@@ -159,20 +159,17 @@ counter.
 
 Since names never change, a closure is ordinary lexical closure: a `fn` sees the values
 its names had when it was made. The Scheme counter idiom, a closure over a mutable
-variable, becomes a closure over a `ref`, whose value lives in one immutable "world"
-(tour §11):
+variable, becomes a state kept by `with-state`: in its body, `@*st*` is the state and
+`(swap! *st* f)` replaces it. A name in earmuffs is passed for you to the procedures that
+use it:
 
 ```lunula
-(defn make-counter []
-  (let [n (ref 0)]
-    (fn [] (swap! n inc))))
-(let [c (make-counter)] [(c) (c) (c)])   ;; => [1 2 3]
+(defn next-id [] (swap! *ids* inc))
+(with-state [*ids* 0] [(next-id) (next-id) (next-id)])   ;; => [1 2 3]
 ```
 
-Use refs for genuinely shared state, not inner loops: a `swap!` costs about 130 ns,
-a loop variable about 2 ns. A ref that nothing holds any more is reclaimed, so a local
-ref also works as scratch state, such as a log written from a handler. `while`,
-`doseq` and `dotimes` remain, for side effects.
+The state lasts as long as the `with-state`. `while`, `doseq` and `dotimes` remain, for
+side effects.
 
 Globals are made with `def`, at top level only; a second `def` of the same name
 replaces it. Inside functions, there is no internal `define`; use `let`.
@@ -260,7 +257,7 @@ which is how you get a pull-style iterator:
 ```lunula
 (defop yield [x])
 (defn numbers [] (yield 1) (yield 2) (yield 3))
-(let [out (ref [])]
+(with-state [out []]
   (handle (numbers) (yield [x] (swap! out conj (* 10 x))))
   @out)                                            ;; => [10 20 30]
 
@@ -282,9 +279,8 @@ Things a Schemer should know:
 
 - The continuation includes its handler ("deep" handlers), so an operation performed
   again after a resume is handled by the same clause.
-- State kept for a search (a memo table keyed by continuations, say) belongs in a ref
-  made inside `(alone (fn [] ...))`, which gives the search a fresh world freed as a
-  unit; a ref in the global world held by the handler's own results is a cycle.
+- State kept for a search (a memo table keyed by continuations, say) belongs in a
+  `with-state` around the search.
 - `(finally ...)` is the `dynamic-wind` exit thunk. It runs however the body ends; when
   `k` is resumed twice, it runs twice.
 - Paused programs are values: they compare by content, and `freeze` turns one into

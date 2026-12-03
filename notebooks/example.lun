@@ -28,13 +28,11 @@ moons
 
 (+ 1 :two)
 
-;; ## Refs
+;; ## State
 ;;
-;; A ref is a cell in the world, the one value that holds the program's shared state:
+;; Values never change. A state is a question that keeps an answer for the code inside with-state:
 
-(def visits (ref 0))
-
-(do (swap! visits inc) (swap! visits inc) @visits)
+(with-state [*visits* 0] (swap! *visits* inc) (swap! *visits* inc) @*visits*)
 
 ;; ## A paused program
 ;;

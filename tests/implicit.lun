@@ -41,10 +41,10 @@
 (is (with-out-str (note 1) (note 2)) "log: 1\nlog: 2\n")
 (is (with [*io* (fn [op & args] [op args])] (slurp "f")) [:read-file ["f"]])
 ; a macro inside a function is expanded once, though the body is looked at more than once
-(def expansions (ref 0))
-(defmacro counted [x] (swap! expansions inc) x)
+(def expansions 0)
+(defmacro counted [x] (eval '(def expansions (+ expansions 1))) x)
 (defn uses-macro [] (counted (println "hi")))
-(is @expansions 1)
+(is expansions 1)
 ; a function defined by eval may call itself
 (eval '(defn eval-count [n] (if (= n 0) *k* (eval-count (- n 1)))))
 (is (with [*k* :end] (eval-count 3)) :end)
@@ -69,11 +69,11 @@
 (defn shaped "doc" [{:keys [a]} [b c]] [a b c *k*])
 (is (with [*k* 1] (shaped {:a 0} [2 3])) [0 2 3 1])
 ;; a caller compiled again when what it calls changes does not expand its macros again
-(def seen (ref 0))
-(defmacro counted2 [x] (swap! seen inc) x)
+(def seen 0)
+(defmacro counted2 [x] (eval '(def seen (+ seen 1))) x)
 (defn caller [] (counted2 (later)))
 (defn later [] 1)
 (defn later [] (println "now prints") 2)
-(is [@seen (with-out-str (caller))] [1 "now prints\n"])
+(is [seen (with-out-str (caller))] [1 "now prints\n"])
 
 (defn main [] (println "implicit: ok"))
