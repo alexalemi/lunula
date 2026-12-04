@@ -1,0 +1,19 @@
+; AoC 2025 day 1: a dial of 100 numbers turned left and right. Part 1 counts turns that end on 0,
+; part 2 every click that passes 0, computed per turn from the distance to the first 0.
+
+(defn parse-turn [l]
+  [(if (str/starts-with? l "L") -1 1) (parse-int (subs l 1))])
+
+(defn zeros-passed [pos [dir n]]   ; clicks that land on 0 while turning n from pos
+  (let [first-zero (if (= pos 0) 100 (if (= dir 1) (- 100 pos) pos))]
+    (if (< n first-zero) 0 (+ 1 (quot (- n first-zero) 100)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/01.txt")
+        turns (map parse-turn (str/split-lines (str/trim (*slurp* path))))
+        [_ ends passes] (reduce (fn [[pos ends passes] [dir n :as t]]
+                                  (let [p (mod (+ pos (* dir n)) 100)]
+                                    [p (if (= p 0) (+ ends 1) ends) (+ passes (zeros-passed pos t))]))
+                                [50 0 0] turns)]
+    (*println* "part1" ends)
+    (*println* "part2" passes)))

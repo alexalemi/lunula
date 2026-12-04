@@ -1,0 +1,23 @@
+; AoC 2025 day 2: IDs made of one block of digits repeated (twice for part 1, at least twice for
+; part 2). No scan of the ranges: an ID of L digits that repeats a u-digit block k times is
+; block * (1 + 10^u + ... + 10^(u(k-1))), so each (L, k) gives a range of blocks by division.
+
+(defn digits [n] (count (str n)))
+
+(defn repeated-ids [lo hi reps-ok?]   ; the set of repeated IDs in lo..hi
+  (set (for [len (range (digits lo) (+ 1 (digits hi)))
+             k (range 2 (+ len 1))
+             :when (and (= 0 (mod len k)) (reps-ok? k))
+             :let [u (quot len k)
+                   mult (sum (map #(pow 10 (* u %)) (range k)))
+                   from (max (pow 10 (- u 1)) (quot (+ lo mult -1) mult))
+                   to (min (- (pow 10 u) 1) (quot hi mult))]
+             block (range from (+ to 1))]
+         (* block mult))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/02.txt")
+        ranges (peg-match '(some (* (group (* (number :d+) "-" (number :d+))) (? ","))) (str/trim (*slurp* path)))
+        total (fn [reps-ok?] (sum (map (fn [[lo hi]] (sum (repeated-ids lo hi reps-ok?))) ranges)))]
+    (*println* "part1" (total #(= % 2)))
+    (*println* "part2" (total (constantly true)))))

@@ -173,7 +173,8 @@ named `fn` to the initial values at once:
 When the name is called only in tail position, as here, the compiler makes no closure: the
 form compiles to a plain jump, as Clojure's `loop` does. Unlike `loop`'s bindings, the arguments are evaluated in the
 outer scope, like any call, so a later one cannot use an earlier one. Inside a `defn`, its
-name is the global, as in Clojure, so `(def f (memoize f))` caches the recursive calls too;
+name is the global, as in Clojure, so `(def f (memoize f))` caches the recursive calls too
+(and a local `(memoize (fn fib [n] ...))` does: its calls to `fib` go through the cache);
 a tail call to it is still a tail call and uses no stack. A call to itself that is not in tail position, as in
 `fib`, is ordinary recursion and uses the stack.
 
@@ -480,7 +481,7 @@ Each row was checked against the binary.
 | `(reduce f coll)` | init required: `(reduce f init coll)` |
 | `loop`, `recur` | raise `:syntax`: `((fn again [i acc] ... (again (inc i) acc2)) 0 [])`, a jump when in tail position |
 | `reduced`, `trampoline`, `letfn`, `declare`, `defonce`, `comment` | missing; early exit via a run, tail calls are proper, globals can be named before definition |
-| `partition-all`, `(partition n step pad coll)` | missing; `(partition n coll)` and `(partition n step coll)` drop a short tail |
+| `(partition n step pad coll)` | missing; `(partition n coll)` and `(partition n step coll)` drop a short tail, `partition-all` keeps it |
 | `(nth coll i not-found)` | the same |
 | `(pr-str a b)` | one argument |
 | `subvec` | `(slice v start end?)` |
@@ -532,7 +533,7 @@ Each row was checked against the binary.
 (comment 1)                     ;; raises :undefined
 (mapv + [1] [2])                ;; => [3]
 (partition 2 1 [1 2 3])         ;; => [[1 2] [2 3]]
-(partition-all 2 [1 2 3])       ;; raises :undefined
+(partition-all 2 [1 2 3])       ;; => [[1 2] [3]]
 (partition 2 [1 2 3])           ;; => [[1 2]]
 (nth [1] 5 :x)                  ;; => :x
 (get [1] 5 :x)                  ;; => :x

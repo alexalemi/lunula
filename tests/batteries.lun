@@ -104,3 +104,8 @@
 (*println* "batteries: ok"))
 (is [(map + [1 2] [10 20 30]) (max-key count [1] [2]) (min-key count [1] [2]) (partition 2 1 [1 2 3]) (sort "cba") (try (< 1 "a") (catch e (e :error))) (try (eval '(fn [x x] x)) (catch e (e :error)))] [[11 22] [2] [2] [[1 2] [2 3]] ["a" "b" "c"] :type :invalid])
 (is [(/ 12 2 3) (/ 4) (reduce-kv (fn [a k v] (+ a k v)) 0 [10 20])] [2.0 0.25 31])
+(is [(mulmod 1000000000000 1000000000000 1000000007) (powmod 3 200 1000000007) (take-nth 2 [1 2 3 4 5]) (index-of [1 2 3] 3) (index-of [1] 9) (partition-all 2 [1 2 3])
+     (sort-by first [[2 :a] [1 :b] [2 :c] [1 :d]]) (let [fib (memoize (fn fib [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))))] (fib 80))
+     (match [:cpy [:num 3] [:reg 1]] [:inc [:reg x]] x [:dec [:reg x]] (- x) [:cpy [:num a] [:reg b]] (+ a b) [:cpy a b] :flat _ :none)
+     (match [:x 1] [:a] 1 [:b] 2 [:c] 3 [y z] [y z])]
+    [49000000 136318165 [1 3 5] 2 nil [[1 2] [3]] [[1 :b] [1 :d] [2 :a] [2 :c]] 23416728348467685 4 [:x 1]])

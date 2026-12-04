@@ -1,0 +1,21 @@
+; AoC 2025 day 4: rolls of paper ("@") a forklift can reach have fewer than 4 rolls around them.
+; Part 2 removes reachable rolls until none is left to remove, a round at a time.
+
+(def around (for [dr [-1 0 1] dc [-1 0 1] :when (not= [dr dc] [0 0])] [dr dc]))
+
+(defn reachable [rolls]
+  (filter (fn [[r c]] (< (count (filter (fn [[dr dc]] (contains? rolls [(+ r dr) (+ c dc)])) around)) 4))
+          rolls))
+
+(defn remove-all [rolls removed]
+  (let [now (reachable rolls)]
+    (if (empty? now) removed (remove-all (difference rolls (set now)) (+ removed (count now))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/04.txt")
+        rolls (set (for [[r line] (map-indexed vector (str/split-lines (*slurp* path)))
+                         [c ch] (map-indexed vector line)
+                         :when (= ch "@")]
+                     [r c]))]
+    (*println* "part1" (count (reachable rolls)))
+    (*println* "part2" (remove-all rolls 0))))

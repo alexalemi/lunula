@@ -1,0 +1,25 @@
+; AoC 2025 day 8: junction boxes in 3D joined closest pair first (Kruskal with union-find).
+; Part 1: after the first 1000 pairs, the product of the three largest circuits. Part 2: the pair
+; that makes one circuit of all, the product of its x coordinates.
+
+(defn root [parent i] (let [p (get parent i)] (if (= p i) i (root parent p))))
+
+(defn join [[parent circuits] [_ i j]]   ; union-find state after connecting i and j
+  (let [a (root parent i) b (root parent j)]
+    (if (= a b) [parent circuits] [(assoc parent a b) (- circuits 1)])))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/08.txt")
+        boxes (map (fn [l] (map parse-int (str/split l ","))) (str/split-lines (str/trim (*slurp* path))))
+        n (count boxes)
+        dist2 (fn [[a b c] [x y z]] (+ (* (- a x) (- a x)) (* (- b y) (- b y)) (* (- c z) (- c z))))
+        pairs (sort (for [i (range n) j (range (+ i 1) n)] [(dist2 (boxes i) (boxes j)) i j]))
+        start [(range n) n]
+        [parent _] (reduce join start (take 1000 pairs))
+        sizes (sort > (vals (frequencies (map #(root parent %) (range n)))))
+        last-pair (escape (fn [*return*]
+                            (reduce (fn [st [_ i j :as e]]
+                                      (let [st (join st e)] (if (= 1 (second st)) (*return* [i j]) st)))
+                                    start pairs)))]
+    (*println* "part1" (apply * (take 3 sizes)))
+    (*println* "part2" (* (first (boxes (first last-pair))) (first (boxes (second last-pair)))))))

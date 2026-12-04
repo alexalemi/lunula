@@ -1,0 +1,44 @@
+; AoC 2025 day 10: buttons that toggle lights (part 1) or add 1 to counters (part 2), fewest presses.
+; Pressing a button twice undoes it for lights, so part 1 tries every subset of buttons. Part 2
+; halves the problem: the buttons pressed an odd number of times are a subset whose parity matches
+; the counters; take it away, and what remains is even, so it is twice a smaller problem:
+;   presses(t) = min over such subsets S with effect(S) <= t of |S| + 2 * presses((t - effect(S)) / 2)
+(import "std/comb" :as comb)
+
+(def machine-peg
+  '{:main (* "[" (<- (some (set ".#"))) "]" (group (some (* " (" :nums ")"))) " {" :nums "}" -1)
+    :nums (group (* (number :d+) (any (* "," (number :d+)))))})
+
+(defn parity [counts]   ; bit i set when counter i is odd
+  (sum (map-indexed (fn [i n] (if (odd? n) (bit-shift-left 1 i) 0)) counts)))
+
+(defn presses-by-parity [buttons width]   ; parity -> [[presses effect] ...] over all button subsets
+  (group-by (fn [[_ effect]] (parity effect))
+            (map (fn [s] [(count s) (reduce (fn [e b] (reduce #(update %1 %2 + 1) e b)) (repeat width 0) s)])
+                 (comb/subsets buttons))))
+
+(def impossible 1000000000)
+
+; Fewest presses to reach counters t. The cache is a hold per machine: memoize would hash the whole
+; by-parity table on every call (5 s instead of 40 ms), and a local (memoize (fn f ...)) does not
+; cache its own recursive calls.
+(defn fewest [by-parity t]
+  (cond
+    (every? zero? t) 0
+    (contains? @*memo* t) (get @*memo* t)
+    :else (let [r (apply min impossible
+                         (for [[n effect] (get by-parity (parity t) [])
+                               :when (every? true? (map <= effect t))]
+                           (+ n (* 2 (fewest by-parity (map (fn [x e] (quot (- x e) 2)) t effect))))))]
+            (swap! *memo* assoc t r)
+            r)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/10.txt")
+        machines (map #(peg-match machine-peg %) (str/split-lines (str/trim (*slurp* path))))
+        tables (map (fn [[_ buttons jolts]] (presses-by-parity buttons (count jolts))) machines)]
+    (*println* "part1" (sum (map (fn [[lights] table]
+                                   (let [goal (parity (map #(if (= % "#") 1 0) lights))]
+                                     (apply min (map first (get table goal)))))
+                                 machines tables)))
+    (*println* "part2" (sum (map (fn [[_ _ jolts] table] (hold {} (fn [*memo*] (fewest table jolts)))) machines tables)))))

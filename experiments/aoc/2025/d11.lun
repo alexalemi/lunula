@@ -1,0 +1,21 @@
+; AoC 2025 day 11: count paths in a DAG of devices. Part 2 needs paths through both dac and fft,
+; in either order: the product of the counts of the three legs. Counts are memoized in a map that
+; a depth-first walk threads through.
+
+(defn paths [g from to]
+  (let [visit (fn visit [memo node]
+                (cond
+                  (= node to) (assoc memo node 1)
+                  (contains? memo node) memo
+                  :else (let [outs (get g node [])
+                              memo (reduce visit memo outs)]
+                          (assoc memo node (sum (map #(memo %) outs))))))]
+    ((visit {} from) from)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/11.txt")
+        g (into {} (map (fn [l] (let [[dev & outs] (str/split l '(some (set ": ")))] [dev outs]))
+                        (str/split-lines (str/trim (*slurp* path)))))
+        via (fn [a b] (* (paths g "svr" a) (paths g a b) (paths g b "out")))]
+    (*println* "part1" (paths g "you" "out"))
+    (*println* "part2" (+ (via "dac" "fft") (via "fft" "dac")))))

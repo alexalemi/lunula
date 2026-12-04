@@ -1,0 +1,19 @@
+; AoC 2025 day 5: fresh-ingredient ID ranges. Part 1 counts listed IDs inside some range, part 2
+; the size of the union, after merging the sorted ranges.
+
+(defn merge-ranges [ranges]   ; sorted, disjoint [lo hi] ranges
+  (reduce (fn [acc [lo hi]]
+            (let [[plo phi] (peek acc)]
+              (if (and phi (<= lo (+ phi 1)))
+                (conj (pop acc) [plo (max phi hi)])
+                (conj acc [lo hi]))))
+          [] (sort ranges)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/05.txt")
+        [range-text id-text] (str/split (str/trim (*slurp* path)) "\n\n")
+        ranges (merge-ranges (map (fn [l] (map parse-int (str/split l "-"))) (str/split-lines range-text)))
+        ids (map parse-int (str/split-lines id-text))
+        fresh? (fn [id] (some (fn [[lo hi]] (<= lo id hi)) ranges))]
+    (*println* "part1" (count (filter fresh? ids)))
+    (*println* "part2" (sum (map (fn [[lo hi]] (+ 1 (- hi lo))) ranges)))))

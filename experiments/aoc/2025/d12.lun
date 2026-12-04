@@ -1,0 +1,22 @@
+; AoC 2025 day 12: can the listed presents be packed into each region under the tree? Two bounds
+; settle every region of the puzzle input: if the presents' cells outnumber the region's, no; if
+; each present gets its own box (the largest shape's bounding box), yes. A region between the
+; bounds would need a packing search, which this does not do: it raises instead.
+
+(def region-peg '(* (number :d+) "x" (number :d+) ":" (group (some (* " " (number :d+)))) -1))
+
+(defn fits? [sizes [bw bh] [w h counts]]
+  (let [cells (sum (map * sizes counts))]
+    (cond
+      (> cells (* w h)) false
+      (<= (sum counts) (* (quot w bw) (quot h bh))) true
+      :else (raise {:error :undecided :region [w h counts]}))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/12.txt")
+        blocks (str/split (str/trim (*slurp* path)) "\n\n")
+        shapes (map #(rest (str/split-lines %)) (butlast blocks))   ; rows, without the "n:" line
+        sizes (map (fn [rows] (count (filter #(= % "#") (apply str rows)))) shapes)
+        box [(apply max (map #(apply max (map count %)) shapes)) (apply max (map count shapes))]
+        regions (map #(peg-match region-peg %) (str/split-lines (last blocks)))]
+    (*println* "part1" (count (filter #(fits? sizes box %) regions)))))

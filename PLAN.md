@@ -184,6 +184,41 @@ Each removed name gives a hint naming what replaces it.
 - The repo's own suites (tests/core.lun ...) keep their local `is` macro (an evaluated expected value, counting
   failures): they test the implementation and are not the user-facing tool.
 
+### The open list again, AoC 2025, SICM (user asked "fix the open issues, and try to do 2025, and see if you can do SICM", 2026-12-04)
+
+- **`(v k)` before an update no longer copies.** Ruling 11 lets pure writers run after their siblings; a call was
+  never pure, so `(-> v (assoc j (v k)) (assoc k (v j)))` read `v` after the first `assoc`. Now, among siblings where
+  a pure writer updates a local `v` (directly or down a chain of writers), a call `(v k)` with pure arguments counts
+  as a read (`prt`, `wroot`, `sroot`, `ordrs` in lunula.c). If `v` is a collection it is a read; if it is a function,
+  the writer raises anyway. 1M swaps: 181 -> 39 ms (`get`: 28).
+- **A local recursive `memoize`.** `(memoize (fn fib [n] ... (fib ...)))` is rewritten by the compiler to
+  `(%memo-self (fn [%memo-me n] (let [fib %memo-me] ...)))`: the memoized function passes itself in at each call, so
+  the self calls go through the cache and there is no cycle. Only when the argument is a literal named fn and
+  `memoize` is the built-in. `(fib 80)` is instant.
+- **Big collections keep their hash**: a direct-mapped table of 256 (value, hash) for vectors, maps and strings of
+  64+ items, holding a reference (so the value cannot change in place or be freed while it is there; at worst one
+  update copies it). `memoize` over a 10k vector argument: 94 us a call -> 0.15 us.
+- **`sort-by`** sorts an index vector by the keys in C (`%sort-keys`, stable): 500k triples by `first` 201 -> 82 ms,
+  now faster than a plain `sort`.
+- **A failing call made in tail position keeps its caller in the trace**: each depth remembers its last tail call
+  (where from, into what: `tcs[]`), and the trace shows it when the function running there is the one called. Costs
+  two stores per tail call (~5% on a tail-call ping-pong, within layout noise).
+- **`match`**: clauses whose patterns are vectors starting with different literals (3 or more) dispatch on the first
+  item once (`case`), each branch holding the clauses that can match it in order; nested vector patterns bind each
+  sub-vector once (`%hoist`, `%clause`), and a vector test is one native `%vis`/`%vat`. Nested 3M dispatches:
+  470 -> 380 ms; flat 240 -> 218.
+- **`native`/`-c` on bit-heavy code**: `bit-and/or/xor` (any arity) and the shifts are inline C on ints, and int
+  constants are known ints. Learning a register's type makes an int and a float version; past 40 versions it makes
+  the int one only (floats go back to the VM), and the cap on versions is 400 (was 80, reached at once by unrolled
+  code, which then ran fully generic). 2016's unrolled MD5 block under `native`: build 182 s -> 5 s, 4.3 us -> 0.34 us
+  a block (12x the interpreter).
+- New: `mulmod`, `powmod` (exact, 128-bit products), `take-nth`, `index-of` (vectors and strings; the earlier
+  ruling against it is reversed: every program carried its own), `partition-all`. Hints: `(reduce + xs)` says reduce
+  takes an initial value; `(apply min [])` says min needs a value; `nth` on a string gives the index and count.
+- Kept: `swap!`/`update` inside `hold` shares the held value with the step (`%state-step` gives `[s s]`), so an
+  `update` of a nested vector copies the small path; the time is the protocol (~600 ns a question), not the copy,
+  and taking the value out would lose it if the function raised. Open.
+
 ### Older AoC years, and the rest of the open list (user asked "tackle the open things and do the older years", 2026-12-04)
 
 - `str/md5`, `str/sha256` (of a string's bytes, hex; `digest` stays the identity of a value), `bit-set`, `bit-clear`,

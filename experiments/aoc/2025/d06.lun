@@ -1,0 +1,25 @@
+; AoC 2025 day 6: a worksheet of problems side by side, split by columns of spaces. Part 1 reads a
+; problem's numbers by row, part 2 by column (one number per column, digits top to bottom).
+
+(defn pad [s w] (str s (apply str (repeat (- w (count s)) " "))))
+
+(defn blocks [rows]   ; [from to] column spans between all-space columns
+  (let [w (count (first rows))
+        blank? (fn [c] (every? #(= " " (get % c)) rows))
+        cuts (concat [-1] (filter blank? (range w)) [w])]
+    (filter (fn [[a b]] (< a b)) (map (fn [a b] [(+ a 1) b]) cuts (rest cuts)))))
+
+(defn solve [op nums] (reduce (if (= op "*") * +) (if (= op "*") 1 0) nums))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/06.txt")
+        lines (remove str/blank? (str/split-lines (*slurp* path)))
+        w (apply max (map count lines))
+        rows (map #(pad % w) lines)
+        nums (butlast rows)
+        ops (last rows)
+        total (fn [read] (sum (map (fn [[a b]] (solve (str/trim (subs ops a b)) (read a b))) (blocks rows))))
+        by-row (fn [a b] (map #(parse-int (subs % a b)) nums))
+        by-col (fn [a b] (map (fn [c] (parse-int (apply str (map #(get % c) nums)))) (range a b)))]
+    (*println* "part1" (total by-row))
+    (*println* "part2" (total by-col))))

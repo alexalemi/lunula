@@ -1,0 +1,52 @@
+; AoC 2025 day 9: the largest rectangle with red tiles at two opposite corners. Part 2 keeps only
+; rectangles inside the loop the red tiles draw. The coordinates are compressed (each distinct x
+; or y and each gap between two becomes one cell), the outside is flood-filled, and a prefix sum
+; of outside cells answers "does this rectangle touch the outside" in constant time.
+
+(defn area [[x1 y1] [x2 y2]] (* (+ 1 (abs (- x1 x2))) (+ 1 (abs (- y1 y2)))))
+
+(defn compressor [vs]   ; value -> odd index; the gaps get the even ones, 0 and the last are outside
+  (let [sorted (sort (distinct vs))]
+    [(zipmap sorted (map #(+ 1 (* 2 %)) (range (count sorted)))) (+ 1 (* 2 (count sorted)))]))
+
+(defn fill [grid w h start]   ; flood-fill :out from start over the empty cells (4-neighbours)
+  ((fn again [grid todo]
+     (if (empty? todo) grid
+       (let [i (peek todo) todo (pop todo)]
+         (if (not= :empty (get grid i)) (again grid todo)
+           (let [x (mod i w) y (quot i w)
+                 nexts (filter some? [(when (> x 0) (- i 1)) (when (< x (- w 1)) (+ i 1))
+                                      (when (> y 0) (- i w)) (when (< y (- h 1)) (+ i w))])]
+             (again (assoc grid i :out) (into todo nexts)))))))
+   grid [start]))
+
+(defn prefix-sums [grid w h]   ; p[(y+1)*(w+1) + x+1] = outside cells in [0..x] x [0..y]
+  (let [pw (+ w 1)]
+    (reduce (fn [p i]
+              (let [x (mod i w) y (quot i w) at (+ (* (+ y 1) pw) x 1)]
+                (assoc p at (+ (if (= :out (get grid i)) 1 0)
+                               (get p (- at 1)) (get p (- at pw)) (- (get p (- at pw 1)))))))
+            (repeat (* pw (+ h 1)) 0) (range (* w h)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/09.txt")
+        reds (map (fn [l] (map parse-int (str/split l ","))) (str/split-lines (str/trim (*slurp* path))))
+        [cx w] (compressor (map first reds))
+        [cy h] (compressor (map second reds))
+        cells (map (fn [[x y]] [(cx x) (cy y)]) reds)
+        edges (map vector cells (conj (rest cells) (first cells)))
+        border (for [[[x1 y1] [x2 y2]] edges
+                     x (range (min x1 x2) (+ 1 (max x1 x2)))
+                     y (range (min y1 y2) (+ 1 (max y1 y2)))]
+                 (+ x (* y w)))
+        grid (fill (reduce #(assoc %1 %2 :border) (repeat (* w h) :empty) border) w h 0)
+        p (prefix-sums grid w h)
+        outside (fn [[x1 y1] [x2 y2]]   ; outside cells in the rectangle with these corners
+                  (let [ax (min x1 x2) bx (+ 1 (max x1 x2)) ay (min y1 y2) by (+ 1 (max y1 y2)) pw (+ w 1)]
+                    (+ (get p (+ (* by pw) bx)) (- (get p (+ (* ay pw) bx))) (- (get p (+ (* by pw) ax)))
+                       (get p (+ (* ay pw) ax)))))
+        n (count reds)
+        pairs (for [i (range n) j (range (+ i 1) n)] [i j])]
+    (*println* "part1" (apply max (map (fn [[i j]] (area (reds i) (reds j))) pairs)))
+    (*println* "part2" (apply max (map (fn [[i j]] (area (reds i) (reds j)))
+                                        (filter (fn [[i j]] (= 0 (outside (cells i) (cells j)))) pairs))))))

@@ -1,0 +1,17 @@
+; AoC 2025 day 7: a beam falls from S and splitters (^) send it left and right. Row by row, a map
+; from column to the number of timelines there; part 1 counts splitters a beam reaches, part 2
+; the timelines at the bottom.
+
+(defn step [[beams splits] row]
+  (reduce (fn [[next splits] [c n]]
+            (if (= "^" (get row c))
+              [(-> next (update (- c 1) (fnil + 0) n) (update (+ c 1) (fnil + 0) n)) (+ splits 1)]
+              [(update next c (fnil + 0) n) splits]))
+          [{} splits] beams))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/07.txt")
+        [top & rows] (str/split-lines (str/trim (*slurp* path)))
+        [beams splits] (reduce step [{(str/index-of top "S") 1} 0] rows)]
+    (*println* "part1" splits)
+    (*println* "part2" (sum (vals beams)))))

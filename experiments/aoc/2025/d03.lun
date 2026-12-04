@@ -1,0 +1,20 @@
+; AoC 2025 day 3: the largest k-digit number from a bank's digits kept in order. Greedy: each digit
+; is the first largest one that still leaves enough digits after it.
+
+(defn index-of [v x]   ; there is no index-of for vectors
+  (some (fn [i] (when (= (v i) x) i)) (range (count v))))
+
+(defn best-joltage [digits k]
+  ((fn again [start k acc]
+     (if (= k 0) acc
+       (let [window (slice digits start (- (count digits) (- k 1)))
+             d (apply max window)
+             at (+ start (index-of window d))]
+         (again (+ at 1) (- k 1) (+ (* acc 10) d)))))
+   0 k 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2025/input/03.txt")
+        banks (map (fn [l] (map parse-int (vec l))) (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (sum (map #(best-joltage % 2) banks)))
+    (*println* "part2" (sum (map #(best-joltage % 12) banks)))))
