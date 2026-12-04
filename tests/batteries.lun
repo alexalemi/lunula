@@ -95,4 +95,7 @@
 (is [(try (parse-int "99999999999999999999") (catch e (e :error))) (bit-and 7 6 4) (bit-xor 1 2 4) (bit-shift-right 8 64) (bit-shift-right -8 70) (bit-shift-left 0 70)] [:overflow 4 7 0 -1 0])
 (is [(get-in [[1 2]] [0 5] :d) (get-in {:a nil} [:a] :d) (get-in {:a {:b 3}} [:a :b]) (update [1 2] 2 (fnil inc 0))] [:d nil 3 [1 2 1]])
 (is (try (hold 0 (fn [*s*] (%bad-in-hold 1))) (catch e (str/includes? (e :message) "not a number"))) true)
+(is (try (eval '(do (defn gcd [a b] :mine) [(gcd 1 2) (lcm 4 6)])) (catch e (e :error))) [:mine 12])
+(is [(try (eval '(defn take [n c] c)) (catch e (e :error))) (try (eval '(defn inc [x] x)) (catch e (e :error)))] [:type :type])
+(is (let [v (drop 1 (vec (range 20)))] [(count (update v (count v) (fn [x] 1))) (count v) (update (rest [1 2]) 1 (fn [x] 3))]) [20 19 [2 3]])
 (*println* "batteries: ok"))

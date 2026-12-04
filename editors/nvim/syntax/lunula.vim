@@ -7,8 +7,8 @@ syn keyword lunulaDefine defn defc
 syn keyword lunulaMacro and or when while cond for match lazy ->
 syn keyword lunulaBoolean true false
 syn keyword lunulaNil nil
-syn keyword lunulaFunc abs all-results answer apply apply-map assoc assoc-in check compare concat conj contains? count dec deref digest dissoc drop
-syn keyword lunulaFunc empty? entries eval even? every? filter first force frequencies gensym get get-in group-by hash hash-map
+syn keyword lunulaFunc abs all-results answer apply apply-map assoc assoc-in compare concat conj contains? count dec deref digest dissoc drop
+syn keyword lunulaFunc empty? ensure entries eval even? every? filter first force frequencies gensym get get-in group-by hash hash-map
 syn keyword lunulaFunc identity inc into iterate keep keys keyword last lfilter lines list lmap lrest ltake map map? mapcat max
 syn keyword lunulaFunc memoize min mod name native neg? nil? not not= nth odd? ord owned parse-int peek peg-find peg-find-all peg-match
 syn keyword lunulaFunc peg-replace peg-replace-all pop pos? pr-str quot raise range reduce rem remove repeat rest reverse second
