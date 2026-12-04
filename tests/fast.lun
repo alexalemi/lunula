@@ -30,6 +30,7 @@
 (is [(ev 10) (ev 7) (od 100001)] [1 0 1])
 (defn acc [n s] (if (= n 0) s (acc (- n 1) (mod (+ (* s 31) n) 1000003))))
 (is [(acc 100000 1) (acc 3 1) (acc 3 2.5)] [719312 32737 77423.5])
+(is (kind (fn [] (acc 3 "x"))) :type)
 (defn tw [n] (if (< n 0) n (tw2 (- n 3)))) (defn tw2 [n] (tw (+ n 1)))
 (is (tw 100) -2)
 ; a fast function called from code that is not fast, with ints and without

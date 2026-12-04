@@ -27,5 +27,8 @@ want='(test (+ 1 2) 3)
 (test [(sq 2)] [4])'
 [ "$(cat "$d/t_test.lun")" = "$want" ] || { echo "test: --accept wrote"; cat "$d/t_test.lun"; exit 1; }
 ./lunula --test "$d/t_test.lun" 2>/dev/null || { echo "test: accepted file should pass"; exit 1; }
+printf '(test (symbol "1/2"))\n(test "a\\"b")\n' > "$d/r_test.lun"; ./lunula --test --accept "$d/r_test.lun" 2>/dev/null
+[ "$(cat "$d/r_test.lun")" = '(test (symbol "1/2"))
+(test "a\"b" "a\"b")' ] || { echo "test: --accept wrote a value that does not read back"; cat "$d/r_test.lun"; exit 1; }
 [ "$(./lunula -e '(test (+ 1 1) 2) (test (+ 1 1) 3) :not-reached' 2>&1 | head -1)" = "error: test failed: (+ 1 1)" ] || { echo "test: a plain run stops at a failing test"; exit 1; }
 echo "test: ok"
