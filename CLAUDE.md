@@ -88,12 +88,12 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   the recursion); its tail calls go through the global (a tail call, no stack, but not a jump).
 - Values never change, and names never change: no `set!` (a :syntax error with a hint).
   Rebind with `let`, carry values as arguments of a function calling itself, update with `assoc`/`update` (in place
-  when unshared). State kept while code runs is `(with-state [*st* v] body)`, with `swap!`/`reset!`/`@` on `*st*`;
+  when unshared). State kept while code runs is `(with [*st* (cell v)] body)`, with `swap!`/`reset!`/`@` on `*st*`;
   there are no refs, no world and no `alone`. `memoize` and `lazy` keep a value only when computing it asked nothing
   of the code around (`%quiet-begin`/`%quiet-end`: no host op and no handler below the force). The prelude alone may
   use `%set!`.
 - Asking: `(run f)` calls `(f q)`; `(r done ask failed)` gives the caller `k` when f asks. `answer`, `yields`,
-  `all-results`, `output-of` and `with-state` are runs (answered in place where they can). `%defop`/`%handle` are the
+  `all-results`, `output-of` and cells (`(with [*n* (cell v)] ...)`) are runs (answered in place where they can). `%defop`/`%handle` are the
   VM's own forms under them, not for users; the VM tests use them. Errors are values raised with `raise` and caught
   with `try`/`catch`; there is no `finally`.
 - Names in earmuffs are **implicit arguments**: a `defn` whose body uses `*x*`, or calls a function that needs it,

@@ -24,8 +24,8 @@ def e(d,vs):
 src=['(%defop flip []) (%defop ask [q])','(defn h0 [x] (if (flip) (mod (+ x 1) 4) x)) (defn h1 [x] (let [y (if (flip) (mod (* x 2) 4) x)] (h0 y)))',
 '(defn plus [a b] (reduce (fn [m [k v]] (assoc m k (+ v (or (get m k) 0)))) a b))',
 '(defn plain [f] (%handle {(try (f) (catch z 9)) 1} (flip [] k (plus (k true) (k false)))))',
-'(defn table [f] (with-state [seen {}] (%handle {(try (f) (catch z 9)) 1} (flip [] k (if (contains? @seen k) (@seen k) (let [v (plus (k true) (k false))] (swap! seen assoc k v) v))))))',
-'(defn pairs [f] (with-state [ks []] (%handle {(try (f) (catch z 9)) 1} (flip [] k (do (swap! ks conj k) (plus (k true) (k false))))) (if (> (count @ks) 40) nil (doseq2 @ks))))'
+'(defn table [f] (with [seen (cell {})] (%handle {(try (f) (catch z 9)) 1} (flip [] k (if (contains? @seen k) (@seen k) (let [v (plus (k true) (k false))] (swap! seen assoc k v) v))))))',
+'(defn pairs [f] (with [ks (cell [])] (%handle {(try (f) (catch z 9)) 1} (flip [] k (do (swap! ks conj k) (plus (k true) (k false))))) (if (> (count @ks) 40) nil (doseq2 @ks))))'
 ]
 src.insert(2,'(defn doseq2 [ks] (let [rs (map (fn [k] (%handle [(k true) (k false)] (flip [] true))) ks)] ((fn again [i] (if (< i (count ks)) (do ((fn again2 [j] (if (< j i) (do (if (= (ks i) (ks j)) (if (and (= (rs i) (rs j)) (= (hash (ks i)) (hash (ks j)))) nil (println "UNSOUND" i j)) nil) (again2 (+ j 1))) nil)) 0) (again (+ i 1))) nil)) 0)))')
 n=0

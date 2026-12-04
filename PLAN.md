@@ -115,6 +115,23 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 16 (2026-12-03, branch kernel): state is a cell, bound by `with`
+
+The author asked (2026-12-03) why state is not bound like the other earmuffed names, and suggested a cell. Ruling, as
+built:
+
+- `(with [*n* (cell 0) *seed* 42] body)`: one form binds every implicit name. A binding whose value is written
+  `(cell e)` keeps a cell for the rest of the `with`: `@*n*`, `(reset! *n* v)`, `(swap! *n* f)`, and `(*n*)`/`(*n* v)`.
+  `with-state` is gone (its name gives a hint). Bindings are taken in order, so a later one sees an earlier cell.
+- What a cell is did not change: the `with` is a run that answers the cell's questions in place, so a cell still lives
+  exactly as long as its `with`, is part of a paused program (a search forks it), and is reached only by functions
+  that take its name (and so say so in `doc`). A free-standing mutable box was the other reading; it was not taken,
+  as it would outlive its scope, be shared by the branches of a search, and change a value others hold (rule 1).
+- `(cell v)` anywhere but a `with` binding is a `:syntax` error saying so. `cell` is recognised by the macro as written,
+  so it must be the literal head of the binding's value.
+- Open: a `swap!` still costs a question (~285 ns). A cell could be a slot in its `with`'s frame, read and written
+  directly by `swap!`; copying frames into a continuation would still fork it.
+
 ## Revision 15 (2026-12-03, branch kernel): toward OCaml compiled and LuaJIT interpreted
 
 The author's target: compiled Lunula comparable to OCaml, the interpreter similar to LuaJIT. Measured the same hour

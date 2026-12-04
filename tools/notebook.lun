@@ -259,7 +259,7 @@
     (if (r 0) (r 1) (raise (r 1)))))
 
 (defn %nb-page [path text version]
-  (with-state [*nb* {:files [] :tests [] :verdicts [0 0 0]}]
+  (with [*nb* (cell {:files [] :tests [] :verdicts [0 0 0]})]
   (eval (list 'def '%test-run %nb-test-run))
   (let [eng (%nb-engine)
         blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))

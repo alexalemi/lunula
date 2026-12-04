@@ -7,7 +7,7 @@ the surface, which is Clojure's, and three decisions underneath it:
 1. **Values never change.** There are no pairs to `set-car!`, no `vector-set!`, no
    hash tables to mutate.
 2. **Names never change.** There is no `set!`: `let` binds a name, a procedure
-   calling itself passes new values as arguments, and state kept as code runs lives in a `with-state`.
+   calling itself passes new values as arguments, and state kept as code runs lives in a cell.
 3. **`run` replaces `call/cc`.** Continuations are delimited by `run`, and
    you can resume them once, many times or never.
 
@@ -131,7 +131,7 @@ Values cannot form cycles, which is what lets reference counting replace a traci
 collector (and lets the runtime update in place, below). There is no circular list to
 build and no `eq?` question to ask.
 
-## No assignment: `let`, arguments, `with-state`
+## No assignment: `let`, arguments, cells
 
 There is no `set!`. A name keeps the value it was bound to; for a new value, bind a
 new name with `let`, or pass it to a procedure calling itself:
@@ -159,16 +159,16 @@ counter.
 
 Since names never change, a closure is ordinary lexical closure: a `fn` sees the values
 its names had when it was made. The Scheme counter idiom, a closure over a mutable
-variable, becomes a state kept by `with-state`: in its body, `@*st*` is the state and
+variable, becomes a cell bound by `with`: in its body, `@*st*` is what it holds and
 `(swap! *st* f)` replaces it. A name in earmuffs is passed for you to the procedures that
 use it:
 
 ```lunula
 (defn next-id [] (swap! *ids* inc))
-(with-state [*ids* 0] [(next-id) (next-id) (next-id)])   ;; => [1 2 3]
+(with [*ids* (cell 0)] [(next-id) (next-id) (next-id)])   ;; => [1 2 3]
 ```
 
-The state lasts as long as the `with-state`. `while`, `doseq` and `dotimes` remain, for
+The cell lasts as long as its `with`. `while`, `doseq` and `dotimes` remain, for
 side effects.
 
 Globals are made with `def`, at top level only; a second `def` of the same name
@@ -276,7 +276,7 @@ Things a Schemer should know:
 
 - A question goes to the run that gave its `q`, however deep the call; a run inside
   does not intercept it.
-- State kept for a search (a memo table, say) belongs in a `with-state` around the
+- State kept for a search (a memo table, say) belongs in a cell bound around the
   search.
 - There is no `dynamic-wind`: a program holds nothing that needs cleaning up. To do
   something after a body however it ends, catch the error, do it, and raise again.

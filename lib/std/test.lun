@@ -199,7 +199,7 @@
 ;; A test runs under output-of, which keeps what it prints and passes every other question to the runner's *io*.
 (defn %run-one [t env]
   (let [t0 (*io* :clock)
-        r (with-state [*test-run* {:pass 0 :fails [] :ctx []}]
+        r (with [*test-run* (cell {:pass 0 :fails [] :ctx []})]
             (let [out (output-of *io*
                         (fn [o] (try (%wrap (merge env {'*io* o '*test-run* *test-run*}) (%fixtures :each) (fn [env] (%call (t :name) env)))
                                   (catch e (swap! *test-run* assoc :error {:type :error :message (%err-text e) :form nil :where nil :ctx (@*test-run* :ctx)})))))]
@@ -210,7 +210,7 @@
 (defn %matches? [filt t] (or (nil? filt) (str/includes? (str (t :name)) filt)))
 (defn %run-all [filt locs]
   (let [ts (map (fn [t] (merge t (locs (t :name)))) (filter (fn [t] (%matches? filt t)) (%registry)))]
-    (with-state [acc []]
+    (with [acc (cell [])]
       (try (%wrap {'*io* *io*} (%fixtures :once) (fn [env] (doseq [t ts] (swap! acc conj (%run-one t env)))))
         (catch e (swap! acc conj {:name "(fixtures)" :line nil :pass 0 :ms 0 :out ""
                                   :fails [{:type :error :message (%err-text e)}]})))
@@ -261,7 +261,7 @@
 
 (defn %child [path filt]
   (eval '(def %std-test-child true))
-  (with-state [*test-run* {:pass 0 :fails [] :ctx [] :snaps [] :line nil :locs {}}]
+  (with [*test-run* (cell {:pass 0 :fails [] :ctx [] :snaps [] :line nil :locs {}})]
     (eval (list 'def '%test-run %snap-run))
     (let [src (try (read-file path) (catch e nil))
           dir (let [i (str/last-index-of path "/")] (if i (if (= i 0) "/" (subs path 0 i)) "."))

@@ -4,7 +4,7 @@ A small, embeddable, fast Lisp where every value is immutable. It is one C file.
 
 - **Values never change, and neither do names.** `let` binds, a function calling itself with new arguments carries a value through time (a self call in tail position is a jump and uses no stack), and `(conj v 1)` updates `v` in place when nothing else holds it, through reference counting and uniqueness. There is no assignment.
 - **Runs.** Generators, early exit and search are one feature: `(run f)` gives `f` a way to ask, and its caller the rest of `f` as a continuation it can resume once, twice or never. A paused program is a value. The outside world is `*io*`, passed for you to the functions that use it.
-- **State is kept by the code around it.** `(with-state [*st* v] body)` keeps a value that body reads with `@*st*` and replaces with `swap!`; a name in earmuffs is passed for you to the functions that use it. There are no refs and no global state: nothing outlives its `with-state`.
+- **State is kept by the code around it.** A cell, `(with [*st* (cell v)] body)`, keeps a value that body reads with `@*st*` and replaces with `swap!`; a name in earmuffs is passed for you to the functions that use it. There are no refs and no global state: a cell is bound by `with` like any earmuffed name, and lives as long as that `with`.
 - **PEGs** instead of regular expressions, **tagged data** with optional structural contracts, and **identity by content** (`digest`).
 - **Native code and C:**
   - `native` compiles a function, and those it calls, in process.

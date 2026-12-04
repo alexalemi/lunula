@@ -2,7 +2,7 @@
 if exists('b:current_syntax') | finish | endif
 syn iskeyword @,48-57,_,-,?,!,*,+,/,<,>,=,%,$,.,124
 
-syn keyword lunulaSpecial quote quasiquote if do let fn def defmacro try catch with with-state
+syn keyword lunulaSpecial quote quasiquote if do let fn def defmacro try catch with
 syn keyword lunulaDefine defn defc
 syn keyword lunulaMacro and or when while cond for match lazy ->
 syn keyword lunulaBoolean true false

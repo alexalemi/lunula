@@ -9,7 +9,7 @@ binding vector, destructuring, threading macros, `->>` pipelines over `map`, `fi
   There are no transients because there is nothing for them to do.
 - **Everything is eager.** There are no lazy sequences; `map` and `filter` return vectors.
 - **Names never change.** There is no `set!` on locals or globals, and no `volatile!`.
-  State kept as code runs is a `with-state`, passed for you as an earmuffed name.
+  State kept as code runs is a cell, `(with [*st* (cell v)] ...)`, passed for you as an earmuffed name.
 - **Runs** are the one mechanism for generators, early exit and search: `(run f)` gives f
   a way to ask, and its caller the rest of f whenever it asks. Dependency injection is an
   earmuffed name, passed for you like `*io*`.
@@ -218,22 +218,22 @@ transient:
 ```
 
 There are no atoms or refs: nothing changes. State that a computation keeps as it goes is
-a **state**: `(with-state [*st* init] body...)` runs body, where `@*st*` (or `(*st*)`)
-is the state and `(reset! *st* v)`, `(swap! *st* f args...)` or `(*st* v)` replace it.
-`*st*` is a question to that with-state, answered in place without pausing anything: a
+a **cell**, bound with the same `with` as any earmuffed name: `(with [*st* (cell init)]
+body...)` runs body, where `@*st*` (or `(*st*)`) is what it holds and `(reset! *st* v)`, `(swap! *st* f args...)` or `(*st* v)` replace it.
+`*st*` is a question to that `with`, answered in place without pausing anything: a
 `swap!` takes a few hundred nanoseconds, about ten plain calls. An earmuffed name is passed for you to the functions that use it, like
 `*io*`:
 
 ```lunula
 (defn next-id [] (swap! *ids* inc))
-(with-state [*ids* 0] [(next-id) (next-id) (next-id)])   ;; => [1 2 3]
+(with [*ids* (cell 0)] [(next-id) (next-id) (next-id)])   ;; => [1 2 3]
 ```
 
-The state lives as long as the with-state: a function that keeps `*st*` and is called
+The cell lives as long as its `with`: a function that keeps `*st*` and is called
 after it has returned has no one to answer it.
 
 ```lunula
-(def counter (with-state [n 0] (fn [] (swap! n inc))))
+(def counter (with [n (cell 0)] (fn [] (swap! n inc))))
 (counter)   ;; raises :unhandled
 ```
 
@@ -479,8 +479,8 @@ Each row was checked against the binary.
 | `(pr-str a b)` | one argument |
 | `subvec` | `(slice v start end?)` |
 | `take-last`, `drop-last`, `split-at`, `split-with`, `reductions` | missing |
-| `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `(with-state [*st* v] ...)`, with `swap!`, `reset!`, `@` on it |
-| `set!`, `vswap!` | no assignment: `let`, a function calling itself, or a `with-state` |
+| `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `(with [*st* (cell v)] ...)`, with `swap!`, `reset!`, `@` on it |
+| `set!`, `vswap!` | no assignment: `let`, a function calling itself, or a cell |
 | `transient`, `persistent!`, `conj!` | not needed: unique values update in place |
 | `ns`, `require`, `namespace`, `defn-` | `import` with `:as` prefix |
 | `defrecord`, `deftype`, `defprotocol`, `defmulti`, `reify` | tagged values, `match`, maps of functions |
@@ -608,7 +608,7 @@ Each row was checked against the binary.
 (run! inc [1])                  ;; raises :undefined
 (binding [] 1)                  ;; raises :undefined
 (with-redefs [] 1)              ;; raises :undefined
-(with-state [n 0] (doseq [x [1 2]] (swap! n + x)) @n) ;; => 3
+(with [n (cell 0)] (doseq [x [1 2]] (swap! n + x)) @n) ;; => 3
 (not (some odd? [2 4]))         ;; => true
 (into {} (map (fn [[k v]] [k (inc v)]) {:a 1})) ;; => {:a 2}
 -->

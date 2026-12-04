@@ -218,7 +218,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 [(add10 5) (map (adder 1) [1 2 3])]</lun>
 <div class="idea"><strong>The idea: a function keeps what it names</strong>
 <p>The inner function mentions <code>n</code>, which belongs to <code>adder</code>. When the inner function is made, it keeps <code>n</code>'s value. It <em>captures</em> it. Since names never change, that value is <code>n</code> for good.</p>
-<p>So <em>a function's result depends only on its captured values and its arguments</em>. Calling a function cannot quietly change something elsewhere, so you can call it twice, cache it, run it in a search or save it to disk (chapter 15), and it behaves the same way each time. When a computation does need a value that changes as it goes, it asks for one explicitly with <a href="#state"><code>with-state</code></a>, as in chapter 11.</p></div>
+<p>So <em>a function's result depends only on its captured values and its arguments</em>. Calling a function cannot quietly change something elsewhere, so you can call it twice, cache it, run it in a search or save it to disk (chapter 15), and it behaves the same way each time. When a computation does need a value that changes as it goes, it binds a <a href="#state">cell</a> to a name, as in chapter 11.</p></div>
 <p>A function can take different numbers of arguments, each with its own body:</p>
 <lun>(defn area
   ([w] (area w w))
@@ -424,19 +424,19 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 </section>
 
 <section id="state" tabindex="-1">
-<h2>11. State: <code>with-state</code></h2>
-<p class="lead">A state is a value kept for the code inside a <code>with-state</code>. It is a question answered in place, without pausing anything: a <code>swap!</code> takes a few hundred nanoseconds, about ten plain calls.</p>
+<h2>11. State: cells</h2>
+<p class="lead">A cell holds a value for the code inside the <code>with</code> that binds it, like any other name in earmuffs. Asking it is a question answered in place, without pausing anything: a <code>swap!</code> takes a few hundred nanoseconds, about ten plain calls.</p>
 <div class="idea"><strong>The idea</strong>
-<p>Names never change, so a function cannot keep a counter in a name. Some computations need a value that changes as they go: a count, a log, a table of results. <code>(with-state [*st* init] body…)</code> keeps one for <code>body</code>. In the body, <code>@*st*</code> (short for <code>(deref *st*)</code>) reads it, <code>(reset! *st* v)</code> replaces it, and <code>(swap! *st* f args…)</code> replaces it with <code>(f current args…)</code>. Being earmuffed, <code>*st*</code> is passed for you to the functions that use it.</p>
-<p>A state lives exactly as long as its <code>with-state</code>, and nothing outside can see it. There are no global variables, atoms or refs.</p></div>
+<p>Names never change, so a function cannot keep a counter in a name. Some computations need a value that changes as they go: a count, a log, a table of results. Bind a name to a cell with the same <code>with</code> as in chapter 9: <code>(with [*st* (cell init)] body…)</code>. In the body, <code>@*st*</code> (short for <code>(deref *st*)</code>) reads what it holds, <code>(reset! *st* v)</code> replaces it, and <code>(swap! *st* f args…)</code> replaces it with <code>(f current args…)</code>. Being earmuffed, <code>*st*</code> is passed for you to the functions that use it, so a function's implicit names show which cells it can touch.</p>
+<p>A cell lives exactly as long as its <code>with</code>, and nothing outside can see it. <code>(cell v)</code> anywhere else is an error. There are no global variables, atoms or refs.</p></div>
 <lun>(defn next-id [] (swap! *ids* inc))
-(with-state [*ids* 0] [(next-id) (next-id) (next-id)])</lun>
-<p>A bank account. Note how <code>withdraw</code> checks before it changes anything, so a failed withdrawal leaves the balance as it was. Since a state's value is an ordinary value, saving it and putting it back is a rollback:</p>
+(with [*ids* (cell 0)] [(next-id) (next-id) (next-id)])</lun>
+<p>A bank account. Note how <code>withdraw</code> checks before it changes anything, so a failed withdrawal leaves the balance as it was. Since what a cell holds is an ordinary value, saving it and putting it back is a rollback:</p>
 <lun>(defn withdraw [amount]
   (if (&gt; amount (@*account* :balance))
     (raise {:error :funds :message "Insufficient funds"})
     (swap! *account* update :balance - amount)))
-(with-state [*account* {:balance 100}]
+(with [*account* (cell {:balance 100})]
   (withdraw 30)
   (let [failed (try (withdraw 500) (catch e (e :message)))
         before @*account*]
@@ -444,27 +444,27 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
     (let [after @*account*]
       (reset! *account* before)
       [failed after @*account*])))</lun>
-<p>While <code>swap!</code> runs, the state and the update both hold the value, so the update copies what it changes (chapter 3). For a small vector or map (64 items or fewer) that is the whole value; a larger one is not copied flat. A state that grows a vector to 10,000 items copies it while it is small, then not again:</p>
-<lun>(with-state [*seen* []]
+<p>While <code>swap!</code> runs, the cell and the update both hold the value, so the update copies what it changes (chapter 3). For a small vector or map (64 items or fewer) that is the whole value; a larger one is not copied flat. A cell that grows a vector to 10,000 items copies it while it is small, then not again:</p>
+<lun>(with [*seen* (cell [])]
   (let [c (%copies)]
     (dotimes [i 10000] (swap! *seen* conj i))
     [(count @*seen*) :copies (- (%copies) c)]))</lun>
-<h3>Searches fork the state</h3>
-<p>When a run's caller calls <code>k</code> twice, as <code>all-results</code> does, a state inside the run is part of the paused program, so each branch gets its own. Below, one branch withdraws 10 and the other 60, and each sees only its own withdrawal:</p>
+<h3>Searches fork the cell</h3>
+<p>When a run's caller calls <code>k</code> twice, as <code>all-results</code> does, a cell inside the run is part of the paused program, so each branch gets its own. Below, one branch withdraws 10 and the other 60, and each sees only its own withdrawal:</p>
 <lun>(all-results (fn [choose]
-  (with-state [*account* {:balance 100}]
+  (with [*account* (cell {:balance 100})]
     (withdraw (choose [10 60]))
     (@*account* :balance))))</lun>
-<p>A state outside the run is shared by the branches, one after the other: the second sees the first's withdrawal, 100 − 10 − 60 = 30.</p>
-<lun>(with-state [*account* {:balance 100}]
+<p>A cell outside the run is shared by the branches, one after the other: the second sees the first's withdrawal, 100 − 10 − 60 = 30.</p>
+<lun>(with [*account* (cell {:balance 100})]
   [(all-results (fn [choose] (withdraw (choose [10 60])) (@*account* :balance)))
    @*account*])</lun>
-<p>A function that keeps a state and is called after its <code>with-state</code> has ended has no one to answer it:</p>
-<lun error>(def counter (with-state [n 0] (fn [] (swap! n inc))))
+<p>A function that keeps a cell and is called after its <code>with</code> has ended has no one to answer it:</p>
+<lun error>(def counter (with [n (cell 0)] (fn [] (swap! n inc))))
 (counter)</lun>
 <h3 class="try">Try it</h3>
 <p>Write <code>(note! x)</code>, which adds <code>x</code> to a vector kept in <code>*notes*</code>, call it three times, and give the notes.</p>
-<lun>(with-state [*notes* []]
+<lun>(with [*notes* (cell [])]
   @*notes*)</lun>
 </section>
 
@@ -510,7 +510,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
      (fn [k] (or (@*seen* k)
                  (let [v (+ (count-paths (k true)) (count-paths (k false)))]
                    (swap! *seen* assoc k v) v)))))
-(defn paths [n] (with-state [*seen* {}] (count-paths (run (fn [*flip*] (walk n))))))
+(defn paths [n] (with [*seen* (cell {})] (count-paths (run (fn [*flip*] (walk n))))))
 (map paths [1 2 3 10 16])</lun>
 <p>Without the table, <code>(paths 16)</code> would run the walk once per path, six hundred million times. With it, each point of the grid is explored once. The walk itself contains no recurrence and no table: the caller of the run added them from outside.</p>
 <p>The same idea plays games. The player just plays. The caller tries every move and remembers positions it has already solved:</p>
@@ -527,7 +527,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
        (or (@*seen* k)
            (let [v (* turn (reduce (fn [b i] (max b (* turn (best (k i))))) -1 (range n)))]
              (swap! *seen* assoc k v) v)))))
-(defn solve [game] (with-state [*seen* {}] [(best (run game)) (count @*seen*)]))
+(defn solve [game] (with [*seen* (cell {})] [(best (run game)) (count @*seen*)]))
 [(solve (fn [*choose*] (nim [1 2 2]))) (solve (fn [*choose*] (nim [3 4 5])))]</lun>
 <p class="note">Each result is [winner, positions solved]. A winner of 1 means the first player wins.</p>
 <h3 class="try">Try it</h3>
@@ -699,7 +699,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <dt>(fn name? [params…] body…)</dt>
 <dd><p>Makes a function. <code>&amp; rest</code> collects extra arguments into a vector. An optional name lets the function call itself; a call to itself in tail position is a jump and uses no stack, which is how Lunula repeats. Several arities are written <code>(fn ([x] …) ([x y] …))</code>; a call to its own name then picks the arity again.</p>
 <p><code>((fn [a &amp; more] more) 1 2 3)</code> ⇒ <code>[2 3]</code>. <code>((fn again [i s] (if (&lt; i 4) (again (+ i 1) (+ s i)) s)) 0 0)</code> ⇒ 6.</p>
-<p class="gotcha">A function keeps the values of the outer names it uses. Use <code>with-state</code> (chapter 11) for a value that changes as a computation goes, and an earmuffed name (chapter 9) for one its callers give it. <code>defn</code> is a macro for <code>(def name (fn …))</code>; inside its body, the name is the global. There is no <code>loop</code> or <code>recur</code>: both are <code>:syntax</code> errors.</p></dd>
+<p class="gotcha">A function keeps the values of the outer names it uses. Use a cell (chapter 11) for a value that changes as a computation goes, and an earmuffed name (chapter 9) for one its callers give it. <code>defn</code> is a macro for <code>(def name (fn …))</code>; inside its body, the name is the global. There is no <code>loop</code> or <code>recur</code>: both are <code>:syntax</code> errors.</p></dd>
 
 <dt>(def name value)</dt>
 <dd><p>Defines or redefines a global. Gives <code>nil</code>.</p>
@@ -721,7 +721,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>`x</code> <code>~e</code> <code>~@e</code></td><td>A code template (chapter 6); <code>x#</code> makes a fresh name</td><td>Calls that build the list</td></tr>
 <tr><td><code>(try body… (catch pattern e…)…)</code></td><td>Catch errors</td><td>A form of the compiler's own, <code>%handle</code></td></tr>
 <tr><td><code>(with [*name* v…] body…)</code></td><td>Give earmuffed names for the body</td><td><code>(let [*name* v…] body…)</code></td></tr>
-<tr><td><code>(with-state [*st* v] body…)</code></td><td>Keep a state for the body</td><td>A <code>run</code> answered in place</td></tr>
+<tr><td><code>(with [*st* (cell v)] body…)</code></td><td>Keep a cell for the body (chapter 11)</td><td>A <code>run</code> answered in place</td></tr>
 <tr><td><code>defn</code> <code>when</code> <code>cond</code> <code>and</code> <code>or</code> <code>while</code> <code>for</code> <code>match</code> <code>lazy</code> <code>with-out-str</code> <code>import</code> <code>defc</code></td><td>The rest of the everyday language</td><td>Use <code>macroexpand</code> to see</td></tr>
 </tbody></table></div>
 <p><code>apply</code> and <code>update</code> are ordinary functions that you can pass around. The compiler recognises direct calls to them and compiles them specially, for speed. They behave the same either way.</p>
@@ -736,7 +736,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>; text</code></td><td>A comment, to the end of the line</td></tr>
 <tr><td><code>'x</code></td><td><code>(quote x)</code></td></tr>
 <tr><td><code>`x</code> <code>~x</code> <code>~@x</code></td><td><code>(quasiquote x)</code>, <code>(unquote x)</code>, <code>(unquote-splicing x)</code></td></tr>
-<tr><td><code>@*st*</code></td><td><code>(deref *st*)</code>: a state's value (chapter 11)</td></tr>
+<tr><td><code>@*st*</code></td><td><code>(deref *st*)</code>: what a cell holds (chapter 11)</td></tr>
 <tr><td><code>#(+ % 1)</code></td><td>A short function: <code>%</code> or <code>%1</code> is the first argument, <code>%2</code> the second, <code>%&amp;</code> the rest</td></tr>
 <tr><td><code>#{:a :b}</code></td><td>A set</td></tr>
 <tr><td><code>#name value</code></td><td>A tagged value</td></tr>
