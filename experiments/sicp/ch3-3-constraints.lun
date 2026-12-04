@@ -1,0 +1,174 @@
+;; SICP 3.3.5: propagation of constraints, in Lunula.
+;; The network is one value in a `hold` named *net*: {:connectors {id {...}} :constraints {id dispatch-fn}}.
+;; A connector is an id. A constraint is an id too: SICP compares informants with eq? against `me`,
+;; and with no identity in Lunula, the id *is* the identity. The constraint's message-passing
+;; procedure is stored under its id, and `me` is passed around as the id.
+
+(defn expect [label got want]
+  (if (= got want) :ok
+    (raise {:error :check :message (str label ": got " (pr-str got) ", wanted " (pr-str want))})))
+
+(defn new-id [] (let [id (@*net* :next)] (swap! *net* update :next inc) id))
+
+;; ── connectors ──
+(defn make-connector []
+  (let [id (new-id)]
+    (swap! *net* assoc-in [:connectors id] {:value nil :informant nil :constraints []})
+    id))
+(defn conn [c k] (get-in @*net* [:connectors c k]))
+(defn has-value? [c] (if (conn c :informant) true false))
+(defn get-value [c] (conn c :value))
+(defn tell [constraint msg] ((get-in @*net* [:constraints constraint]) msg))
+(defn for-each-except [exception procedure items]
+  (doseq [x items] (when (not (= x exception)) (procedure x))) :done)
+(defn inform-about-value [constraint] (tell constraint :I-have-a-value))
+(defn inform-about-no-value [constraint] (tell constraint :I-lost-my-value))
+
+;; SICP's (= old new) is numeric: (= 77 77.) is #t, and 9/5 is exact. Lunula's = says (= 9 9.0) is false and
+;; / always gives a float, so with = the network finds false contradictions (see below). Compare numbers numerically.
+(defn num= [a b] (if (and (number? a) (number? b)) (and (<= a b) (<= b a)) (= a b)))
+(defn set-value! [c newval setter]
+  (cond (not (has-value? c))
+          (do (swap! *net* update-in [:connectors c] assoc :value newval :informant setter)
+              (for-each-except setter inform-about-value (conn c :constraints)))
+        (not (num= (get-value c) newval))
+          (raise {:error :contradiction :message (str "Contradiction " (pr-str [(get-value c) newval]))
+                  :values [(get-value c) newval]})
+        :else :ignored))
+(defn forget-value! [c retractor]
+  (if (= retractor (conn c :informant))
+    (do (swap! *net* assoc-in [:connectors c :informant] nil)
+        (for-each-except retractor inform-about-no-value (conn c :constraints)))
+    :ignored))
+(defn connect [c new-constraint]
+  (when (not (some #{new-constraint} (conn c :constraints)))
+    (swap! *net* update-in [:connectors c :constraints] (fn [cs] (into [new-constraint] cs))))
+  (when (has-value? c) (inform-about-value new-constraint))
+  :done)
+
+;; A constraint: allocate its id ("me"), store its dispatch, connect it.
+(defn install-constraint [conns make-dispatch]
+  (let [me (new-id)]
+    (swap! *net* assoc-in [:constraints me] (make-dispatch me))
+    (doseq [c conns] (connect c me))
+    me))
+
+(defn adder [a1 a2 sum]
+  (install-constraint [a1 a2 sum]
+    (fn [me]
+      (let [process-new-value
+              (fn [] (cond (and (has-value? a1) (has-value? a2)) (set-value! sum (+ (get-value a1) (get-value a2)) me)
+                           (and (has-value? a1) (has-value? sum)) (set-value! a2 (- (get-value sum) (get-value a1)) me)
+                           (and (has-value? a2) (has-value? sum)) (set-value! a1 (- (get-value sum) (get-value a2)) me)))
+            process-forget-value
+              (fn [] (forget-value! sum me) (forget-value! a1 me) (forget-value! a2 me) (process-new-value))]
+        (fn [request]
+          (cond (= request :I-have-a-value) (process-new-value)
+                (= request :I-lost-my-value) (process-forget-value)
+                :else (raise {:error :unknown :message (str "Unknown request -- ADDER " request)})))))))
+
+(defn multiplier [m1 m2 product]
+  (install-constraint [m1 m2 product]
+    (fn [me]
+      (let [process-new-value
+              (fn [] (cond (or (and (has-value? m1) (= (get-value m1) 0))
+                               (and (has-value? m2) (= (get-value m2) 0))) (set-value! product 0 me)
+                           (and (has-value? m1) (has-value? m2)) (set-value! product (* (get-value m1) (get-value m2)) me)
+                           (and (has-value? product) (has-value? m1)) (set-value! m2 (/ (get-value product) (get-value m1)) me)
+                           (and (has-value? product) (has-value? m2)) (set-value! m1 (/ (get-value product) (get-value m2)) me)))
+            process-forget-value
+              (fn [] (forget-value! product me) (forget-value! m1 me) (forget-value! m2 me) (process-new-value))]
+        (fn [request]
+          (cond (= request :I-have-a-value) (process-new-value)
+                (= request :I-lost-my-value) (process-forget-value)
+                :else (raise {:error :unknown :message (str "Unknown request -- MULTIPLIER " request)})))))))
+
+(defn constant [value connector]
+  (let [me (install-constraint [connector]
+             (fn [me] (fn [request] (raise {:error :unknown :message (str "Unknown request -- CONSTANT " request)}))))]
+    (set-value! connector value me)
+    me))
+
+(defn probe [name connector]
+  (let [print-probe (fn [value] (let [line (str "Probe: " name " = " value)]
+                                  (*println* line) (swap! *net* update :log conj line)))]
+    (install-constraint [connector]
+      (fn [me] (fn [request]
+                 (cond (= request :I-have-a-value) (print-probe (get-value connector))
+                       (= request :I-lost-my-value) (print-probe "?")
+                       :else (raise {:error :unknown :message (str "Unknown request -- PROBE " request)})))))))
+
+(defn celsius-fahrenheit-converter [c f]
+  (let [u (make-connector) v (make-connector) w (make-connector) x (make-connector) y (make-connector)]
+    (multiplier c w u) (multiplier v x u) (adder v y f)
+    (constant 9 w) (constant 5 x) (constant 32 y)
+    :ok))
+
+(def empty-net {:next 0 :connectors {} :constraints {} :log []})
+
+;; SICP's session
+(def session
+  (hold empty-net (fn [*net*]
+    (let [C (make-connector) F (make-connector)]
+      (celsius-fahrenheit-converter C F)
+      (probe "Celsius temp" C)
+      (probe "Fahrenheit temp" F)
+      (set-value! C 25 :user)
+      (let [err (try (set-value! F 212 :user) (catch {:error :contradiction :values vs} vs))]
+        (forget-value! C :user)
+        (set-value! F 212 :user)
+        [(@*net* :log) err (get-value C)])))))
+;; SICP prints 77 and 100; Lunula's / always gives a float, so the network carries 77.0 and 100.0.
+(expect "converter transcript" (session 0)
+        ["Probe: Celsius temp = 25" "Probe: Fahrenheit temp = 77.0"
+         "Probe: Celsius temp = ?" "Probe: Fahrenheit temp = ?"
+         "Probe: Fahrenheit temp = 212" "Probe: Celsius temp = 100.0"])
+(expect "contradiction values" (session 1) [77.0 212])
+
+;; With plain = instead of num=, the very first c/ (ex 3.37) fails while being built: the multiplier
+;; z*5=9 computes z = 9/5 = 1.8, then (when the constant 9 connects) recomputes the product 1.8*5 = 9.0,
+;; and (= 9 9.0) is false: "Contradiction [9 9.0]". In SICP 9/5 is the exact 9/5 and (= 9 9.) is #t anyway.
+(expect "= is not numeric" [(= 9 9.0) (num= 9 9.0) (zero? 0.0)] [false true true])
+;; Setting F to 77 when it holds 77.0 is accepted with num=:
+(expect "no false contradiction"
+        (hold empty-net (fn [*net*]
+          (let [C (make-connector) F (make-connector)]
+            (celsius-fahrenheit-converter C F)
+            (set-value! C 25 :user)
+            (set-value! F 77 :user))))
+        :ignored)
+
+;; ── ex 3.33 averager, ex 3.37 expression-oriented constraints ──
+(defn averager [a b c]
+  (let [s (make-connector) h (make-connector)]
+    (adder a b s) (multiplier s h c) (constant 0.5 h) :ok))
+(expect "averager"
+        (hold empty-net (fn [*net*]
+          (let [a (make-connector) b (make-connector) c (make-connector)]
+            (averager a b c) (set-value! a 10 :user) (set-value! c 15 :user) (get-value b))))
+        20.0)
+
+(defn c+ [x y] (let [z (make-connector)] (adder x y z) z))
+(defn c* [x y] (let [z (make-connector)] (multiplier x y z) z))
+(defn c- [x y] (let [z (make-connector)] (adder z y x) z))   ; z = x - y  <=>  z + y = x
+(defn c/ [x y] (let [z (make-connector)] (multiplier z y x) z))
+(defn cv [v] (let [z (make-connector)] (constant v z) z))
+(defn c-to-f [x] (c+ (c* (c/ (cv 9) (cv 5)) x) (cv 32)))
+(expect "ex 3.37"
+        (hold empty-net (fn [*net*]
+          (let [C (make-connector) F (c-to-f C)]
+            (set-value! C 100 :user)
+            (let [f1 (get-value F)]
+              (forget-value! C :user)
+              (set-value! F 32.0 :user)
+              [f1 (get-value C)]))))
+        [212.0 0.0])
+
+;; ex 3.34 Louis's squarer (multiplier a a b) cannot go backwards; same in Lunula:
+(expect "ex 3.34"
+        (hold empty-net (fn [*net*]
+          (let [a (make-connector) b (make-connector)]
+            (multiplier a a b) (set-value! b 16 :user) (has-value? a))))
+        false)
+
+(*println* "ch3-3-constraints ok: celsius-fahrenheit transcript (with floats), contradiction, forget, averager, c+/c*/c-/c/ expressions")

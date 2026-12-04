@@ -1,0 +1,304 @@
+;; SICP 4.3: nondeterministic computing.
+;;
+;; Part 1: Lunula already has amb. `(*choose* xs)` asks the nearest all-results /
+;; first-result for one of xs, and the rest of the program runs once per choice;
+;; `(*choose* [])` fails the branch. SICP's puzzles are written directly.
+;;
+;; Part 2: the amb evaluator: the 4.1 metacircular evaluator with an `amb` special form
+;; whose implementation is one line, `(m-eval (*choose* alternatives) env)`. SICP's
+;; success/failure continuations are not needed; the run machinery is them. The
+;; interpreted language's store lives in a hold *inside* the search, so each branch gets
+;; its own copy and set! is undone on backtracking for free; a hold *outside* the
+;; search is shared by the branches: that is permanent-set! (exercise 4.51).
+;;
+;; Run: lunula experiments/sicp/ch4-3-amb.lun
+
+(defn expect [label got want]
+  (if (= got want)
+    label
+    (raise {:error :check :message (str label ": got " (pr-str got) ", want " (pr-str want))})))
+
+(defn timed [label thunk]
+  (let [t0 (*clock*) v (thunk)]
+    (*println* (format "%s: %.1f ms" label (- (*clock*) t0)))
+    v))
+
+;; ───── Part 1: amb in Lunula itself
+
+(defn require [p] (when-not p (*choose* [])))
+
+;; (amb e1 e2 ...) chooses among expressions, evaluating only the chosen one
+(defmacro amb [& alternatives]
+  `(case (*choose* ~(vec (range (count alternatives))))
+     ~@(mapcat (fn [i] [i (nth alternatives i)]) (range (count alternatives)))))
+
+(defn distinct-all? [xs] (= (count xs) (count (set xs))))
+
+(defn multiple-dwelling []
+  (let [baker (*choose* [1 2 3 4 5]) cooper (*choose* [1 2 3 4 5])
+        fletcher (*choose* [1 2 3 4 5]) miller (*choose* [1 2 3 4 5])
+        smith (*choose* [1 2 3 4 5])]
+    (require (distinct-all? [baker cooper fletcher miller smith]))
+    (require (not= baker 5))
+    (require (not= cooper 1))
+    (require (not= fletcher 5))
+    (require (not= fletcher 1))
+    (require (> miller cooper))
+    (require (not= (abs (- smith fletcher)) 1))
+    (require (not= (abs (- fletcher cooper)) 1))
+    [[:baker baker] [:cooper cooper] [:fletcher fletcher] [:miller miller] [:smith smith]]))
+
+;; exercise 4.40: the same, requiring as early as possible
+(defn multiple-dwelling-fast []
+  (let [fletcher (*choose* [2 3 4])
+        cooper (*choose* [2 3 4 5])
+        _ (require (not= (abs (- fletcher cooper)) 1))
+        _ (require (not= fletcher cooper))
+        miller (*choose* [1 2 3 4 5])
+        _ (require (> miller cooper))
+        _ (require (distinct-all? [fletcher cooper miller]))
+        smith (*choose* [1 2 3 4 5])
+        _ (require (not= (abs (- smith fletcher)) 1))
+        _ (require (distinct-all? [fletcher cooper miller smith]))
+        baker (*choose* [1 2 3 4])
+        _ (require (distinct-all? [baker fletcher cooper miller smith]))]
+    [[:baker baker] [:cooper cooper] [:fletcher fletcher] [:miller miller] [:smith smith]]))
+
+;; exercise 4.42: each girl made one true and one false statement
+(defn xor [a b] (if a (not b) b))
+
+(defn liars []
+  (let [betty (*choose* [1 2 3 4 5]) ethel (*choose* [1 2 3 4 5]) joan (*choose* [1 2 3 4 5])
+        kitty (*choose* [1 2 3 4 5]) mary (*choose* [1 2 3 4 5])]
+    (require (distinct-all? [betty ethel joan kitty mary]))
+    (require (xor (= kitty 2) (= betty 3)))
+    (require (xor (= ethel 1) (= joan 2)))
+    (require (xor (= joan 3) (= ethel 5)))
+    (require (xor (= kitty 2) (= mary 4)))
+    (require (xor (= mary 4) (= betty 1)))
+    {:betty betty :ethel ethel :joan joan :kitty kitty :mary mary}))
+
+;; 4.3.2 parsing natural language. *unparsed* is SICP's global that set! changes and
+;; backtracking restores: a hold inside the search does exactly that.
+
+(def nouns '[noun student professor cat class])
+(def verbs '[verb studies lectures eats sleeps])
+(def articles '[article the a])
+(def prepositions '[prep for to in by with])
+
+(defn parse-word [word-list]
+  (require (not (empty? @*unparsed*)))
+  (require (some #{(first @*unparsed*)} (rest word-list)))
+  (let [found (first @*unparsed*)]
+    (swap! *unparsed* rest)
+    (list (first word-list) found)))
+
+(defn parse-prepositional-phrase []
+  (list 'prep-phrase (parse-word prepositions) (parse-noun-phrase)))
+
+(defn parse-simple-noun-phrase []
+  (list 'simple-noun-phrase (parse-word articles) (parse-word nouns)))
+
+(defn parse-noun-phrase []
+  ((fn maybe-extend [noun-phrase]
+     (amb noun-phrase
+          (maybe-extend (list 'noun-phrase noun-phrase (parse-prepositional-phrase)))))
+   (parse-simple-noun-phrase)))
+
+(defn parse-verb-phrase []
+  ((fn maybe-extend [verb-phrase]
+     (amb verb-phrase
+          (maybe-extend (list 'verb-phrase verb-phrase (parse-prepositional-phrase)))))
+   (parse-word verbs)))
+
+(defn parse-sentence [] (list 'sentence (parse-noun-phrase) (parse-verb-phrase)))
+
+(defn parses [words]
+  (all-results
+    (fn [*choose*]
+      (hold words
+            (fn [*unparsed*]
+              (let [sent (parse-sentence)]
+                (require (empty? @*unparsed*))
+                sent))))))
+
+(def part1
+  (let [dwell (timed "multiple-dwelling, all-results (5^5 branches)" (fn [] (all-results (fn [*choose*] (multiple-dwelling)))))
+        dwell-fast (timed "multiple-dwelling, requiring early (ex 4.40)" (fn [] (all-results (fn [*choose*] (multiple-dwelling-fast)))))
+        liar (timed "liars puzzle, all-results" (fn [] (all-results (fn [*choose*] (liars)))))
+        cat (timed "parse 'the professor lectures to the student in the class with the cat'"
+                   (fn [] (parses '[the professor lectures to the student in the class with the cat])))]
+    [(expect "multiple-dwelling has one solution"
+             dwell [[[:baker 3] [:cooper 2] [:fletcher 4] [:miller 5] [:smith 1]]])
+     (expect "early requires give the same" dwell-fast dwell)
+     (expect "liars has one solution" liar [{:betty 3 :ethel 5 :joan 2 :kitty 1 :mary 4}])
+     (expect "the student with the cat sentence has 5 parses" (count cat) 5)
+     (expect "first parse"
+             (first (parses '[the student with the cat sleeps in the class]))
+             '(sentence (noun-phrase (simple-noun-phrase (article the) (noun student))
+                                     (prep-phrase (prep with) (simple-noun-phrase (article the) (noun cat))))
+                        (verb-phrase (verb sleeps)
+                                     (prep-phrase (prep in) (simple-noun-phrase (article the) (noun class))))))
+     (expect "first-result stops at the first"
+             (first-result (fn [*choose*] (let [a (*choose* [1 2 3 4]) b (*choose* [1 2 3 4])]
+                                            (require (= 7 (+ a b))) [a b])))
+             [3 4])]))
+
+;; ───── Part 2: the amb evaluator
+
+(defn seq? [x] (= (type x) :list))
+
+(defn new-frame [vars up]
+  (let [id (count @*store*)] (swap! *store* conj {:vars vars :up up}) id))
+
+(defn find-frame [env sym]
+  (let [frames @*store*]
+    ((fn up [id] (cond (nil? id) nil
+                       (contains? ((frames id) :vars) sym) id
+                       :else (up ((frames id) :up))))
+     env)))
+
+(defn lookup [sym env]
+  (let [id (find-frame env sym)]
+    (if (nil? id)
+      (raise {:error :unbound :message (str "Unbound variable: " sym)})
+      (get-in @*store* [id :vars sym]))))
+
+(defn define-var! [sym val env] (swap! *store* assoc-in [env :vars sym] val) 'ok)
+
+(defn set-var! [sym val env]
+  (let [id (find-frame env sym)]
+    (if (nil? id)
+      (raise {:error :unbound :message (str "Unbound variable -- SET! " sym)})
+      (do (swap! *store* assoc-in [id :vars sym] val) 'ok))))
+
+(defn self-evaluating? [exp] (or (number? exp) (string? exp) (boolean? exp) (nil? exp)))
+
+(defn sequence->exp [exps] (if (= 1 (count exps)) (first exps) (into '(begin) exps)))
+
+(defn cond->if [clauses]
+  (if (empty? clauses)
+    false
+    (let [[test & actions] (first clauses)]
+      (if (= test 'else)
+        (sequence->exp actions)
+        (list 'if test (sequence->exp actions) (cond->if (rest clauses)))))))
+
+(defn let->combination [[_ bindings & body]]
+  (into (list (into (list 'lambda (map first bindings)) body)) (map second bindings)))
+
+(defn m-eval [exp env]
+  (cond
+    (self-evaluating? exp) exp
+    (symbol? exp) (if (contains? @*permanent* exp) (@*permanent* exp) (lookup exp env))
+    (seq? exp)
+    (case (first exp)
+      quote  (second exp)
+      amb    (m-eval (*choose* (vec (rest exp))) env)        ; the whole of amb
+      set!   (set-var! (nth exp 1) (m-eval (nth exp 2) env) env)
+      permanent-set! (do (swap! *permanent* assoc (nth exp 1) (m-eval (nth exp 2) env)) 'ok)
+      define (let [[_ target & body] exp]
+               (if (seq? target)
+                 (define-var! (first target) #proc {:params (rest target) :body body :env env} env)
+                 (define-var! target (m-eval (first body) env) env)))
+      if     (let [[_ p c a] exp] (if (m-eval p env) (m-eval c env) (m-eval a env)))
+      lambda #proc {:params (nth exp 1) :body (slice exp 2) :env env}
+      begin  (eval-sequence (rest exp) env)
+      cond   (m-eval (cond->if (rest exp)) env)
+      let    (m-eval (let->combination exp) env)
+      (m-apply (m-eval (first exp) env) (map (fn [e] (m-eval e env)) (rest exp))))
+    :else (raise {:error :eval :message (str "Unknown expression type " (pr-str exp))})))
+
+(defn eval-sequence [exps env]
+  (if (= 1 (count exps))
+    (m-eval (first exps) env)
+    (do (m-eval (first exps) env) (eval-sequence (rest exps) env))))
+
+(defn m-apply [proc args]
+  (match proc
+    #primitive f (apply f args)
+    #proc {:params ps :body body :env env} (eval-sequence body (new-frame (zipmap ps args) env))
+    _ (raise {:error :apply :message (str "Unknown procedure type " (pr-str proc))})))
+
+(def primitives
+  {'car first 'cdr rest 'cons (fn [x xs] (into (list x) xs)) 'null? empty? 'list list
+   '+ + '- - '* * '= = '< < '> > '<= <= 'not not 'eq? = 'abs abs
+   'memq (fn memq [x xs] (cond (empty? xs) false (= x (first xs)) xs :else (memq x (rest xs))))})
+
+(def global-frame {:vars (into {} (map (fn [[k f]] [k #primitive f]) primitives)) :up nil})
+
+(def prelude
+  '((define (require p) (if (not p) (amb)))
+    (define (an-element-of items) (require (not (null? items))) (amb (car items) (an-element-of (cdr items))))
+    (define (distinct? items)
+      (cond ((null? items) true)
+            ((null? (cdr items)) true)
+            ((memq (car items) (cdr items)) false)
+            (else (distinct? (cdr items)))))))
+
+(defn amb-all
+  "Every value of the last form, over every way the ambs can go."
+  [forms]
+  (hold {}
+        (fn [*permanent*]
+          (all-results
+            (fn [*choose*]
+              (hold [global-frame]
+                    (fn [*store*]
+                      (reduce (fn [_ form] (m-eval form 0)) nil (concat prelude forms)))))))))
+
+(def dwelling-program
+  '((define (multiple-dwelling)
+      (let ((baker (amb 1 2 3 4 5)) (cooper (amb 1 2 3 4 5))
+            (fletcher (amb 1 2 3 4 5)) (miller (amb 1 2 3 4 5))
+            (smith (amb 1 2 3 4 5)))
+        (require (distinct? (list baker cooper fletcher miller smith)))
+        (require (not (= baker 5)))
+        (require (not (= cooper 1)))
+        (require (not (= fletcher 5)))
+        (require (not (= fletcher 1)))
+        (require (> miller cooper))
+        (require (not (= (abs (- smith fletcher)) 1)))
+        (require (not (= (abs (- fletcher cooper)) 1)))
+        (list (list 'baker baker) (list 'cooper cooper) (list 'fletcher fletcher)
+              (list 'miller miller) (list 'smith smith))))
+    (multiple-dwelling)))
+
+(def pythagorean-program
+  '((define (an-integer-between lo hi) (require (<= lo hi)) (amb lo (an-integer-between (+ lo 1) hi)))
+    (define (a-pythagorean-triple-between low high)
+      (let ((i (an-integer-between low high)))
+        (let ((j (an-integer-between i high)))
+          (let ((k (an-integer-between j high)))
+            (require (= (+ (* i i) (* j j)) (* k k)))
+            (list i j k)))))
+    (a-pythagorean-triple-between 1 20)))
+
+(def set-undo-program
+  ;; set! inside a branch is undone when the search backtracks: each value sees x = 1
+  '((define x 0)
+    (define y (amb 1 2 3))
+    (set! x (+ x 1))
+    (list y x)))
+
+(def permanent-program
+  ;; exercise 4.51: permanent-set! survives backtracking
+  '((define count 0)
+    (let ((x (an-element-of '(a b c)))
+          (y (an-element-of '(a b c))))
+      (permanent-set! count (+ count 1))
+      (require (not (eq? x y)))
+      (list x y count))))
+
+(def part2
+  [(expect "amb evaluator: multiple-dwelling"
+           (timed "amb evaluator: multiple-dwelling, all solutions" (fn [] (amb-all dwelling-program)))
+           '[((baker 3) (cooper 2) (fletcher 4) (miller 5) (smith 1))])
+   (expect "amb evaluator: pythagorean triples to 20"
+           (timed "amb evaluator: pythagorean triples to 20" (fn [] (amb-all pythagorean-program)))
+           '[(3 4 5) (5 12 13) (6 8 10) (8 15 17) (9 12 15) (12 16 20)])
+   (expect "set! undone on backtrack" (amb-all set-undo-program) '[(1 1) (2 1) (3 1)])
+   (expect "permanent-set! (ex 4.51)" (amb-all permanent-program)
+           '[(a b 2) (a c 3) (b a 4) (b c 6) (c a 7) (c b 8)])])
+
+(*println* "ch4-3-amb:" (+ (count part1) (count part2)) "checks passed")

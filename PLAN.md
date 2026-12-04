@@ -169,6 +169,51 @@ Each removed name gives a hint naming what replaces it.
 - `condp`, `while`, `cond->`, `cond->>`, `some->>` go (`match`/`cond`, a self-calling function, `let`).
 - `*eprint*`, `pr`, `printf` go: `*eprintln*`, `(*print* (pr-str x))`, `(*print* (format ...))`.
 
+### Trying it on SICP and Advent of Code (user asked, 2026-12-04)
+
+Agents wrote SICP chapters 1-5 (`experiments/sicp/`: the picture language, symbolic algebra, queues, circuits and
+constraints as one hold, streams, the metacircular, lazy, amb and query evaluators, the register machine and the
+explicit-control evaluator with SICP's stack counts) and AoC 2023 days 1-17 and 2024 days 1-25 (`experiments/aoc/`,
+reading inputs from the user's own folder, which is not in the repository). Every answer matched. The warts, and what
+was done:
+- **Crash**: `regrow` kept a block past the pool's classes when the new size rounded to the same 16 bytes; those are
+  malloc'd at their exact size. Fixed.
+- **Errors say where**: every instruction has a source line (`Proto.lines`), and an error shows the line it happened
+  on and the calls that led there ("in f, line 2 / called from g, line 3"). Tail calls leave no frame, so they are not
+  in it. The prelude has no lines.
+- **A stale question**: a run's label was its depth, so a `q` kept after its run ended was answered by any later run
+  at the same depth (a `hold` counter's `swap!` updated another hold). A run's label is now fresh, like a cell's was;
+  `=`, `hash` and `freeze` match labels up, so rule 1 holds (two paused runs of the same f are equal).
+- `(def f (memoize f))` where f takes *names*: the wrapper named the global, so it called itself. It now holds the
+  function as it was.
+- Leaving a `hold` with a 100k-key map took 370 ms: the overlay was put back one key at a time into a table that grew
+  (and clustered). It is sized once now: 7 ms.
+- Sequence functions take any collection: `first`, `second`, `last`, `rest`, `take`, `drop`, `reverse` on a set or
+  map took index 0 of the hash table (silently wrong).
+- `(m k default)` for maps and sets; `zero?` of `0.0`; `==` compares numbers across int and float; `pow` of integers is
+  an integer (raises on overflow); `bit-shift-left`, `gcd`, `lcm`; `parse-int` ignores surrounding blanks; `ord` reads
+  a UTF-8 character.
+- `split` and `lines` go: `str/split` takes a string or a PEG (`(str/split s '(some " "))` splits on blanks), and
+  `str/split-lines`. (`lines` dropped blank lines; `str/split-lines` keeps them.)
+- The reader: `#t`/`#f` and a dotted pair are errors with a hint; `x'` is one name; an integer literal too large is an
+  error on its line.
+- `-e` does not print a nil result; stdout is flushed before an error is written.
+- Errors name the value (`not a collection: 5`); hints for Scheme names (`quotient`, `remainder`, `modulo`, `expt`,
+  `pair?`, `caddr`, `exact->inexact`, `runtime`, `else`).
+
+Open, and recorded here rather than fixed:
+- `rest`, `drop` and `cons` copy, so recursion down a vector by `rest` is quadratic. SICP code reads naturally that
+  way; Lunula's answer is an index or `reduce`. A slice that shares its parent would fix it at the cost of a new kind.
+- Redefining a prelude function changes the prelude functions that call it (`map` and `mapv`), while C built-ins are
+  closed. Closing the prelude too would match; left as is while the prelude is still changing.
+- A function that takes *names* stored in a map or passed on is wrapped where it is named; calling it from a place
+  without those names fails. This follows from lexical implicit arguments.
+- `memoize` keeps nothing when the computation touches a hold or the host (by design: the value would not be one).
+- No `letrec`: a local stream that refers to itself needs a top-level `def` or a named fn.
+- No priority queue or sorted collection: Dijkstra uses a sorted vector or a map of buckets.
+- `lunula -c` was slower than the interpreter on some tuned AoC code; not looked at yet.
+- `first-result` gives nil for "no solution" and for a nil solution.
+
 ## Revision 17 (2026-12-03, branch kernel): the pieces over `run`
 
 The author asked (2026-12-03) for a small library over `run` where each piece is a name in earmuffs and a function,
@@ -492,7 +537,8 @@ catch-all clause `(%any [op args] k ...)` that saw every `defop`. Removed: see p
   first try used a counter, and two runs of the same f were not `=` (rule 1). `q` is
   `(fn [& args] (%question level args))`; the run is a `handle` of the internal op `%question` whose clause answers its
   own level with `(fn [done ask] (apply ask k args))` and passes others outward (`%pass`). A q kept after its run ends
-  asks whichever run is at that depth, or raises where there is none. The catch-all clause (`%any`) is gone.
+  asks whichever run is at that depth, or raises where there is none. (Changed 2026-12-04: a run's label is fresh, like a
+  cell's, and paused programs compare with labels matched up, so rule 1 holds and a stale q always raises :unhandled.) The catch-all clause (`%any`) is gone.
 - Freezing a continuation writes handler ids as their order of appearance, and thawing gives them fresh ids, so the
   bytes of two equal paused runs are equal (they carried a global counter before).
 - `%fail-in`/`%fail-out` make the failing answers: tags no reader can write (`#%fail in`), so a legitimate answer is never

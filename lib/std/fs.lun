@@ -56,7 +56,7 @@
 (defn split-ext [p] [(file-name (strip-ext p)) (extension p)])
 
 ;; the parts of a path: (components "/a/b") is ["a" "b"]
-(defn components [p] (vec (filter (fn [s] (not= s "")) (split p "/"))))
+(defn components [p] (vec (filter (fn [s] (not= s "")) (str/split p "/"))))
 
 ;; . and .. taken out, and doubled slashes: (normalize "a/./b/../c") is "a/c"
 (defn normalize [p]
@@ -132,7 +132,7 @@
           (and (= c "[") (str/index-of pat "]" (+ i 1)))
           (let [j (str/index-of pat "]" (+ i 1))] (again (+ j 1) (conj out [:set (subs pat (+ i 1) j)])))
           (and (= c "{") (str/index-of pat "}" (+ i 1)))
-          (let [j (str/index-of pat "}" (+ i 1))] (again (+ j 1) (conj out [:alt (split (subs pat (+ i 1) j) ",")])))
+          (let [j (str/index-of pat "}" (+ i 1))] (again (+ j 1) (conj out [:alt (str/split (subs pat (+ i 1) j) ",")])))
           :else (again (+ i 1) (conj out [:lit c])))))) 0 []))
 ;; [pattern rules]: tokens before cont, new rules added to rules
 (defn %glob-compile [tokens cont rules]
@@ -235,4 +235,4 @@
 (defn which [program]
   (if (str/includes? program "/") (if (executable? program) program nil)
     (some (fn [d] (let [p (join d program)] (if (executable? p) p nil)))
-          (split (or (*getenv* "PATH") "") ":"))))
+          (str/split (or (*getenv* "PATH") "") ":"))))

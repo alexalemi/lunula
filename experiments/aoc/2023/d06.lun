@@ -1,0 +1,15 @@
+; AoC 2023 day 6: Wait For It
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/06.txt"))
+
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+; count the hold times h in [0, t] with h*(t-h) > d, by counting every one
+(defn ways [t d]
+  ((fn again [h n] (if (> h t) n (again (inc h) (if (> (* h (- t h)) d) (inc n) n)))) 0 0))
+
+(defn main []
+  (let [[ts ds] (str/split-lines (*slurp* path))
+        races (map vector (ints ts) (ints ds))
+        join-digits (fn [s] (parse-int (apply str (filter #(str/includes? "0123456789" %) (vec s)))))]
+    (*println* "part1" (reduce * 1 (map (fn [[t d]] (ways t d)) races)))
+    (*println* "part2" (ways (join-digits ts) (join-digits ds)))))

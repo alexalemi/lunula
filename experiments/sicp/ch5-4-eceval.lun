@@ -1,0 +1,325 @@
+;; SICP 5.4: the explicit-control evaluator, run on the ch5-regsim simulator.
+;;
+;; The controller below is SICP's (5.4.1-5.4.3, without cond and let). The machine
+;; operations that touch environments use the store-of-frames design from
+;; ch4-1-eval.lun: *store* is a hold around the run, and an environment register holds
+;; a frame id. Because the operations use *store*, the operation table must be made
+;; inside the hold (a function stored as a value captures the implicit names in scope
+;; where it is made), so it is a function, `eceval-ops`, called there.
+;;
+;; The stack statistics match SICP's exercises 5.26 and 5.27 exactly.
+;;
+;; Run: lunula experiments/sicp/ch5-4-eceval.lun
+
+(import "ch5-regsim.lun" :as rs)
+
+(defn expect [label got want]
+  (if (= got want)
+    label
+    (raise {:error :check :message (str label ": got " (pr-str got) ", want " (pr-str want))})))
+
+(defn seq? [x] (= (type x) :list))
+(defn tagged? [exp tag] (and (seq? exp) (not (empty? exp)) (= (first exp) tag)))
+
+;; ───── the store (as in ch4-1-eval.lun)
+
+(defn new-frame [vars up]
+  (let [id (count @*store*)] (swap! *store* conj {:vars vars :up up}) id))
+
+(defn find-frame [env sym]
+  (let [frames @*store*]
+    ((fn up [id] (cond (nil? id) nil
+                       (contains? ((frames id) :vars) sym) id
+                       :else (up ((frames id) :up))))
+     env)))
+
+(defn lookup [sym env]
+  (let [id (find-frame env sym)]
+    (if (nil? id)
+      (raise {:error :unbound :message (str "Unbound variable: " sym)})
+      (get-in @*store* [id :vars sym]))))
+
+(defn define-var! [sym val env] (swap! *store* assoc-in [env :vars sym] val) 'ok)
+
+(defn set-var! [sym val env]
+  (let [id (find-frame env sym)]
+    (if (nil? id)
+      (raise {:error :unbound :message (str "Unbound variable -- SET! " sym)})
+      (do (swap! *store* assoc-in [id :vars sym] val) 'ok))))
+
+;; ───── the operations
+
+(defn eceval-ops []
+  {'self-evaluating? (fn [e] (or (number? e) (string? e) (boolean? e)))
+   'variable? symbol?
+   'quoted? (fn [e] (tagged? e 'quote))
+   'text-of-quotation second
+   'assignment? (fn [e] (tagged? e 'set!))
+   'assignment-variable second
+   'assignment-value (fn [e] (nth e 2))
+   'definition? (fn [e] (tagged? e 'define))
+   'definition-variable (fn [e] (let [t (second e)] (if (seq? t) (first t) t)))
+   'definition-value (fn [e] (let [t (second e)]
+                               (if (seq? t) (into (list 'lambda (rest t)) (slice e 2)) (nth e 2))))
+   'if? (fn [e] (tagged? e 'if))
+   'if-predicate second
+   'if-consequent (fn [e] (nth e 2))
+   'if-alternative (fn [e] (if (> (count e) 3) (nth e 3) false))
+   'lambda? (fn [e] (tagged? e 'lambda))
+   'lambda-parameters second
+   'lambda-body (fn [e] (slice e 2))
+   'begin? (fn [e] (tagged? e 'begin))
+   'begin-actions rest
+   'application? seq?
+   'operator first
+   'operands rest
+   'no-operands? empty?
+   'first-operand first
+   'rest-operands rest
+   'last-operand? (fn [ops] (= 1 (count ops)))
+   'empty-arglist (fn [] [])
+   'adjoin-arg (fn [arg argl] (conj argl arg))
+   'first-exp first
+   'rest-exps rest
+   'last-exp? (fn [s] (= 1 (count s)))
+   'true? (fn [x] (if x true false))
+   'make-procedure (fn [params body env] #proc {:params params :body body :env env})
+   'compound-procedure? (fn [p] (= (tag p) 'proc))
+   'procedure-parameters (fn [p] ((untag p) :params))
+   'procedure-body (fn [p] ((untag p) :body))
+   'procedure-environment (fn [p] ((untag p) :env))
+   'primitive-procedure? (fn [p] (= (tag p) 'primitive))
+   'apply-primitive-procedure (fn [p args] (apply (untag p) args))
+   'extend-environment (fn [params args env]
+                         (if (= (count params) (count args))
+                           (new-frame (zipmap params args) env)
+                           (raise {:error :arity :message (str "Wrong number of arguments " (pr-str params) (pr-str args))})))
+   'lookup-variable-value lookup
+   'set-variable-value! set-var!
+   'define-variable! define-var!})
+
+(def controller
+  '((assign continue (label done))
+    eval-dispatch
+    (test (op self-evaluating?) (reg exp))
+    (branch (label ev-self-eval))
+    (test (op variable?) (reg exp))
+    (branch (label ev-variable))
+    (test (op quoted?) (reg exp))
+    (branch (label ev-quoted))
+    (test (op assignment?) (reg exp))
+    (branch (label ev-assignment))
+    (test (op definition?) (reg exp))
+    (branch (label ev-definition))
+    (test (op if?) (reg exp))
+    (branch (label ev-if))
+    (test (op lambda?) (reg exp))
+    (branch (label ev-lambda))
+    (test (op begin?) (reg exp))
+    (branch (label ev-begin))
+    (test (op application?) (reg exp))
+    (branch (label ev-application))
+    (goto (label unknown-expression-type))
+    ev-self-eval
+    (assign val (reg exp))
+    (goto (reg continue))
+    ev-variable
+    (assign val (op lookup-variable-value) (reg exp) (reg env))
+    (goto (reg continue))
+    ev-quoted
+    (assign val (op text-of-quotation) (reg exp))
+    (goto (reg continue))
+    ev-lambda
+    (assign unev (op lambda-parameters) (reg exp))
+    (assign exp (op lambda-body) (reg exp))
+    (assign val (op make-procedure) (reg unev) (reg exp) (reg env))
+    (goto (reg continue))
+    ev-application
+    (save continue)
+    (save env)
+    (assign unev (op operands) (reg exp))
+    (save unev)
+    (assign exp (op operator) (reg exp))
+    (assign continue (label ev-appl-did-operator))
+    (goto (label eval-dispatch))
+    ev-appl-did-operator
+    (restore unev)
+    (restore env)
+    (assign argl (op empty-arglist))
+    (assign proc (reg val))
+    (test (op no-operands?) (reg unev))
+    (branch (label apply-dispatch))
+    (save proc)
+    ev-appl-operand-loop
+    (save argl)
+    (assign exp (op first-operand) (reg unev))
+    (test (op last-operand?) (reg unev))
+    (branch (label ev-appl-last-arg))
+    (save env)
+    (save unev)
+    (assign continue (label ev-appl-accumulate-arg))
+    (goto (label eval-dispatch))
+    ev-appl-accumulate-arg
+    (restore unev)
+    (restore env)
+    (restore argl)
+    (assign argl (op adjoin-arg) (reg val) (reg argl))
+    (assign unev (op rest-operands) (reg unev))
+    (goto (label ev-appl-operand-loop))
+    ev-appl-last-arg
+    (assign continue (label ev-appl-accum-last-arg))
+    (goto (label eval-dispatch))
+    ev-appl-accum-last-arg
+    (restore argl)
+    (assign argl (op adjoin-arg) (reg val) (reg argl))
+    (restore proc)
+    (goto (label apply-dispatch))
+    apply-dispatch
+    (test (op primitive-procedure?) (reg proc))
+    (branch (label primitive-apply))
+    (test (op compound-procedure?) (reg proc))
+    (branch (label compound-apply))
+    (goto (label unknown-procedure-type))
+    primitive-apply
+    (assign val (op apply-primitive-procedure) (reg proc) (reg argl))
+    (restore continue)
+    (goto (reg continue))
+    compound-apply
+    (assign unev (op procedure-parameters) (reg proc))
+    (assign env (op procedure-environment) (reg proc))
+    (assign env (op extend-environment) (reg unev) (reg argl) (reg env))
+    (assign unev (op procedure-body) (reg proc))
+    (goto (label ev-sequence))
+    ev-begin
+    (assign unev (op begin-actions) (reg exp))
+    (save continue)
+    (goto (label ev-sequence))
+    ev-sequence
+    (assign exp (op first-exp) (reg unev))
+    (test (op last-exp?) (reg unev))
+    (branch (label ev-sequence-last-exp))
+    (save unev)
+    (save env)
+    (assign continue (label ev-sequence-continue))
+    (goto (label eval-dispatch))
+    ev-sequence-continue
+    (restore env)
+    (restore unev)
+    (assign unev (op rest-exps) (reg unev))
+    (goto (label ev-sequence))
+    ev-sequence-last-exp
+    (restore continue)
+    (goto (label eval-dispatch))
+    ev-if
+    (save exp)
+    (save env)
+    (save continue)
+    (assign continue (label ev-if-decide))
+    (assign exp (op if-predicate) (reg exp))
+    (goto (label eval-dispatch))
+    ev-if-decide
+    (restore continue)
+    (restore env)
+    (restore exp)
+    (test (op true?) (reg val))
+    (branch (label ev-if-consequent))
+    ev-if-alternative
+    (assign exp (op if-alternative) (reg exp))
+    (goto (label eval-dispatch))
+    ev-if-consequent
+    (assign exp (op if-consequent) (reg exp))
+    (goto (label eval-dispatch))
+    ev-assignment
+    (assign unev (op assignment-variable) (reg exp))
+    (save unev)
+    (assign exp (op assignment-value) (reg exp))
+    (save env)
+    (save continue)
+    (assign continue (label ev-assignment-1))
+    (goto (label eval-dispatch))
+    ev-assignment-1
+    (restore continue)
+    (restore env)
+    (restore unev)
+    (perform (op set-variable-value!) (reg unev) (reg val) (reg env))
+    (assign val (const ok))
+    (goto (reg continue))
+    ev-definition
+    (assign unev (op definition-variable) (reg exp))
+    (save unev)
+    (assign exp (op definition-value) (reg exp))
+    (save env)
+    (save continue)
+    (assign continue (label ev-definition-1))
+    (goto (label eval-dispatch))
+    ev-definition-1
+    (restore continue)
+    (restore env)
+    (restore unev)
+    (perform (op define-variable!) (reg unev) (reg val) (reg env))
+    (assign val (const ok))
+    (goto (reg continue))
+    unknown-expression-type
+    (assign val (const unknown-expression-type-error))
+    (goto (label done))
+    unknown-procedure-type
+    (assign val (const unknown-procedure-type-error))
+    (goto (label done))
+    done))
+
+(def primitives {'+ + '- - '* * '= = '< < '> > 'car first 'cdr rest 'null? empty? 'list list
+                 'cons (fn [x xs] (into (list x) xs))})
+
+(defn eceval-session
+  "Evaluate each expression on a fresh machine run, sharing one global environment.
+   Gives [value stats] for each."
+  [exps]
+  (hold [{:vars (into {} (map (fn [[k f]] [k #primitive f]) primitives)) :up nil}]
+        (fn [*store*]
+          (let [machine (rs/make-machine '[exp env val proc argl continue unev] (eceval-ops) controller)]
+            (map (fn [exp]
+                   (let [m (rs/run-machine machine {'exp exp 'env 0})]
+                     [(rs/get-register-contents m 'val) (m :stats)]))
+                 exps)))))
+
+(def recursive-factorial '(define (factorial n) (if (= n 1) 1 (* (factorial (- n 1)) n))))
+(def iterative-factorial
+  '(define (factorial n)
+     (define (iter product counter)
+       (if (> counter n) product (iter (* counter product) (+ counter 1))))
+     (iter 1 1)))
+
+(defn fact [n] (if (= n 1) 1 (* n (fact (- n 1)))))
+
+(def results
+  (concat
+    [(expect "eceval basics"
+             (map first (eceval-session
+                          '[(define x 10)
+                            (set! x (+ x 1))
+                            x
+                            ((lambda (a b) (if (< a b) 'less 'more)) 1 2)
+                            (begin (define (sq y) (* y y)) (sq x))
+                            (define (map f xs) (if (null? xs) '() (cons (f (car xs)) (map f (cdr xs)))))
+                            (map (lambda (v) (* v x)) '(1 2 3))]))
+             '[ok ok 11 less 121 ok (11 22 33)])]
+    ;; exercise 5.27: recursive factorial, max depth 5n+3, pushes 32n-16
+    (for [n [1 2 5 10]]
+      (let [[[_ _] [v stats]] (eceval-session [recursive-factorial (list 'factorial n)])]
+        (expect (str "recursive factorial " n) [v (stats :max-depth) (stats :pushes)]
+                [(fact n) (+ (* 5 n) 3) (- (* 32 n) 16)])))
+    ;; exercise 5.26: iterative factorial, max depth 10, pushes 35n+29
+    (for [n [1 2 5 10]]
+      (let [[[_ _] [v stats]] (eceval-session [iterative-factorial (list 'factorial n)])]
+        (expect (str "iterative factorial " n) [v (stats :max-depth) (stats :pushes)]
+                [(fact n) 10 (+ (* 35 n) 29)])))))
+
+(defn main []
+  (let [t0 (*clock*)
+        [_ [v stats]] (eceval-session ['(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+                                       '(fib 16)])
+        ms (- (*clock*) t0)]
+    (expect "fib 16 on the explicit-control evaluator" v 987)
+    (*println* (format "fib 16 on the explicit-control evaluator: %.1f ms, %d machine instructions, %d pushes, max depth %d"
+                       ms (stats :executed) (stats :pushes) (stats :max-depth))))
+  (*println* "ch5-4-eceval:" (inc (count results)) "checks passed"))

@@ -34,7 +34,7 @@
   (let [vs (keep (fn [c] (cond (contains? %values c) (%values c)
                                (or (= c "=") (= c " ") (= c "\n") (= c "\t") (= (ord c) 13)) nil
                                :else (raise {:error :base64 :message (str "base64: " (pr-str c) " is not base64")})))
-                 (split s ""))
+                 (str/split s ""))
         vs (vec vs) n (count vs)]
     (if (= (rem n 4) 1) (raise {:error :base64 :message "base64: the text is cut short"}) nil)
     ((fn again [i out]

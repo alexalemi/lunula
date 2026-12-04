@@ -1,0 +1,39 @@
+; AoC 2024 day 20: cheats on a single-path race track. Positions are ints into the text
+; (stride w+1); the time along the track is a vector indexed by position (-1 off track).
+; A cheat from p to q (Manhattan d <= max) saves t[q] - t[p] - d.
+(defn track-times [text w start]
+  (let [stride (inc w)]
+    ((fn again [p prev t times]
+       (let [times (assoc times p t)
+             nxt (some (fn [q] (when (and (not= q prev) (not= "#" (get text q))) q))
+                       [(- p stride) (+ p 1) (+ p stride) (- p 1)])]
+         (if (nil? nxt) times (again nxt p (inc t) times))))
+     start -1 0 (vec (repeat (count text) -1)))))
+
+(defn offsets [max-d]
+  (for [dr (range (- max-d) (inc max-d)) dc (range (- max-d) (inc max-d))
+        :let [d (+ (abs dr) (abs dc))] :when (<= 2 d max-d)]
+    [dr dc d]))
+
+(defn cheats [times w h max-d]
+  (let [stride (inc w) offs (offsets max-d)]
+    (reduce
+      (fn [n p]
+        (let [tp (times p) r (quot p stride) c (mod p stride)]
+          (if (< tp 0) n
+            (reduce (fn [n [dr dc d]]
+                      (let [r2 (+ r dr) c2 (+ c dc)]
+                        (if (and (< -1 r2 h) (< -1 c2 w)
+                                 (>= (- (times (+ (* r2 stride) c2)) tp d) 100))
+                          (inc n) n)))
+                    n offs))))
+      0 (range (count times)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/20.txt")
+        text (*slurp* path)
+        w (str/index-of text "\n")
+        h (count (str/split-lines text))
+        times (track-times text w (str/index-of text "S"))]
+    (*println* "part1" (cheats times w h 2))
+    (*println* "part2" (cheats times w h 20))))

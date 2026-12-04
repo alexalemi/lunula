@@ -1,0 +1,33 @@
+; AoC 2023 day 3: Gear Ratios
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/03.txt"))
+
+; every number in a line, as {:row r :start s :end e :n n}
+(def number-peg '(any (+ (group (* ($) (number :d+) ($))) 1)))
+
+; a generator: yields each number as it is found
+(defn numbers [rows]
+  (yields (fn [*yield*]
+            (doseq [[r line] (map-indexed vector rows)
+                    [s n e] (peg-match number-peg line)]
+              (*yield* {:row r :start s :end e :n n})))))
+
+(defn symbols [rows]
+  (into {} (for [[r line] (map-indexed vector rows)
+                 [c ch] (map-indexed vector (vec line))
+                 :when (not (str/includes? ".0123456789" ch))]
+             [[r c] ch])))
+
+(defn around [{:keys [row start end]}]
+  (for [r (range (dec row) (+ row 2)) c (range (dec start) (inc end))] [r c]))
+
+(defn main []
+  (let [rows (str/split-lines (*slurp* path))
+        nums (numbers rows)
+        syms (symbols rows)]
+    (*println* "part1" (sum (for [n nums :when (some syms (around n))] (:n n))))
+    ; gears: every * next to exactly two numbers
+    (let [by-star (reduce (fn [m n]
+                            (reduce (fn [m p] (if (= "*" (syms p)) (update m p (fnil conj []) (:n n)) m))
+                                    m (around n)))
+                          {} nums)]
+      (*println* "part2" (sum (for [[_ ns] by-star :when (= 2 (count ns))] (apply * ns)))))))

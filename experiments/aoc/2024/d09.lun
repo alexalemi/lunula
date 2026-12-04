@@ -1,0 +1,57 @@
+; AoC 2024 day 9: disk compaction.
+; Part 1: a block vector compacted with two indices, updated in place.
+; Part 2: free spans [pos len] updated in place; for each size s a cursor to the first span
+; that might fit s (spans only shrink, so cursors only move forward).
+(defn digits [text] (map parse-int (vec (str/trim text))))
+
+(defn blocks [ds]
+  (reduce (fn [v [i d]] (into v (repeat d (if (even? i) (quot i 2) -1))))
+          [] (map-indexed vector ds)))
+
+(defn compact [v]
+  ((fn again [v i j]
+     (cond (>= i j) v
+           (>= (v i) 0) (again v (inc i) j)
+           (< (v j) 0) (again v i (dec j))
+           :else (again (assoc (assoc v i (v j)) j -1) (inc i) (dec j))))
+   v 0 (dec (count v))))
+
+(defn checksum1 [v] (reduce + 0 (map-indexed (fn [i x] (if (pos? x) (* i x) 0)) v)))
+
+(defn layout [ds]
+  ; gives [files spans]: files [pos len] by id, free spans [pos len] in order
+  ((fn again [i pos files spans]
+     (if (= i (count ds)) [files spans]
+       (let [d (ds i)]
+         (if (even? i)
+           (again (inc i) (+ pos d) (conj files [pos d]) spans)
+           (again (inc i) (+ pos d) files (conj spans [pos d]))))))
+   0 0 [] []))
+
+(defn move-files [[files spans]]
+  ((fn again [id files spans cursor]
+     (if (< id 0) files
+       (let [[fpos flen] (files id)
+             start (cursor flen)
+             k ((fn find [k] (cond (= k (count spans)) nil
+                                   (>= (first (spans k)) fpos) nil
+                                   (>= (second (spans k)) flen) k
+                                   :else (find (inc k))))
+                start)]
+         (if (nil? k)
+           (again (dec id) files spans cursor)
+           (let [[spos slen] (spans k)]
+             (again (dec id)
+                    (assoc files id [spos flen])
+                    (assoc spans k [(+ spos flen) (- slen flen)])
+                    (assoc cursor flen k)))))))
+   (dec (count files)) files spans (vec (repeat 10 0))))
+
+(defn checksum2 [files]
+  (sum (map-indexed (fn [id [pos len]] (* id (sum (range pos (+ pos len))))) files)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/09.txt")
+        ds (digits (*slurp* path))]
+    (*println* "part1" (checksum1 (compact (blocks ds))))
+    (*println* "part2" (checksum2 (move-files (layout ds))))))

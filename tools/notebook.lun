@@ -20,7 +20,7 @@
 (defn %nb-trim [s] (first (peg-match '(* (any :s) (<- (any (if-not (* (any :s) -1) 1)))) s)))
 (defn %nb-starts? [s p] (and (>= (count s) (count p)) (= (subs s 0 (count p)) p)))
 (defn %nb-esc [s] (peg-replace-all '(set "&<>\"'") (fn [m] ({"&" "&amp;" "<" "&lt;" ">" "&gt;" "\"" "&quot;" "'" "&#39;"} m)) s))
-(defn %nb-fill [tpl k v] (%nb-join (split tpl (str "@@" k "@@")) v))   ; literal: the engine's text has $ and \ in it
+(defn %nb-fill [tpl k v] (%nb-join (str/split tpl (str "@@" k "@@")) v))   ; literal: the engine's text has $ and \ in it
 
 ;; ───── Markdown, small: headings, paragraphs, lists, fenced code, emphasis, inline code, links
 
@@ -49,7 +49,7 @@
 (def %nb-lower "abcdefghijklmnopqrstuvwxyz")
 (defn %nb-slug [s]
   (let [l (peg-replace-all '(range "AZ") (fn [c] (let [n (- (ord c) 65)] (subs %nb-lower n (+ n 1)))) s)]
-    (%nb-join (filter (fn [w] (not= w "")) (split (peg-replace-all '(some (if-not (+ (range "az") (range "09")) 1)) " " l) " ")) "-")))
+    (%nb-join (filter (fn [w] (not= w "")) (str/split (peg-replace-all '(some (if-not (+ (range "az") (range "09")) 1)) " " l) " ")) "-")))
 
 ;; the block state is a map: done (html pieces), para (lines), lst [kind items] or nil, fence (lines) or nil
 (defn %nb-endp [st] (if (empty? (st :para)) st (assoc st :done (conj (st :done) (str "<p>" (%nb-inline (%nb-join (st :para) " ")) "</p>")) :para [])))
@@ -75,7 +75,7 @@
           (and (st :lst) (%nb-starts? ln "  ")) (let [l (st :lst) items (l 1)] (assoc st :lst [(l 0) (conj (pop items) (str (last items) " " s))]))
           :else (let [st (%nb-endl st)] (assoc st :para (conj (st :para) s))))))))
 (defn %nb-markdown [md]
-  (let [st (reduce %nb-md-line {:done [] :para [] :lst nil :fence nil} (split md "\n"))
+  (let [st (reduce %nb-md-line {:done [] :para [] :lst nil :fence nil} (str/split md "\n"))
         st (if (st :fence) (assoc st :done (conj (st :done) (%nb-pre (st :fence))) :fence nil) st)]
     (%nb-join ((%nb-endl (%nb-endp st)) :done) "\n")))
 
@@ -85,7 +85,7 @@
 ;; :prose (a ;; line, the ;; taken off), :hide-code / :hide-result, :percent (;; %%), :blank, :comment (;), :tail
 ;; (what follows a form on its own last line: it stays with the form's code).
 (defn %nb-gap-lines [gap first?]
-  (let [ls (split gap "\n")]
+  (let [ls (str/split gap "\n")]
     (map (fn [i]
            (let [ln (ls i) s (%nb-trim ln)
                  d (peg-match '(* ";;" (any :s) "@" (<- (+ "hide-code" "hide-result")) (any :s) -1) s)]
@@ -101,7 +101,7 @@
 ;; Blocks in order: [:prose markdown] or [:code source [forms] flags]. The parser's state is a map:
 ;; :blocks so far, :prose lines waiting, :flags for the next cell, :run the cell being gathered [start end forms].
 ;; a cell whose last line ends in a lone ; (after a space, or alone on the line) shows what it printed but not its value
-(defn %nb-quiet? [code] (let [ls (split code "\n") l (%nb-trim (ls (- (count ls) 1))) n (count l)]
+(defn %nb-quiet? [code] (let [ls (str/split code "\n") l (%nb-trim (ls (- (count ls) 1))) n (count l)]
                           (and (> n 0) (= (subs l (- n 1) n) ";") (or (= n 1) (contains? #{" " "\t"} (subs l (- n 2) (- n 1)))))))
 (defn %nb-cell [text run flags] (let [code (%nb-trim (subs text (run 0) (run 1)))]
                                   [:code code (run 2) (if (%nb-quiet? code) (conj flags :quiet) flags)]))
@@ -149,7 +149,7 @@
       (swap! *nb* update :files conj [p x])
       nil)))
 (defn %nb-parents [p]
-  (let [parts (split p "/") n (- (count parts) 1)]
+  (let [parts (str/split p "/") n (- (count parts) 1)]
     ((fn again [i acc] (if (<= i n) (again (+ i 1) (let [d (str/join "/" (slice parts 0 i))] (if (= d "") acc (conj acc d)))) acc)) 1 [])))
 (defn %nb-files-src []
   (str/join "\n" (mapcat (fn [[p x]] (conj (mapv (fn [d] (str "(try (*mkdir* " (pr-str d) ") (catch e nil))")) (%nb-parents p))
@@ -196,7 +196,7 @@
     (and (= (type v) :tagged) (= (tag v) 'html) (%nb-str? (untag v))) (str "<div class=\"html\">" (untag v) "</div>")
     :else (or (%nb-table v) (str "<span class=\"v\">" (%nb-esc (pr-str v)) "</span>"))))
 (defn %nb-show [[out [ok v]]]
-  (str (str/join "" (map (fn [l] (str "<span class=\"p\">" (%nb-esc l) "</span>\n")) (filter (fn [l] true) (lines out))))
+  (str (str/join "" (map (fn [l] (str "<span class=\"p\">" (%nb-esc l) "</span>\n")) (filter (fn [l] true) (str/split-lines out))))
        (if ok (if (nil? v) "" (%nb-value v)) (str "<span class=\"e\">" (%nb-esc (%nb-error-text v)) "</span>"))))
 
 ;; ───── Syntax highlighting, done when the page is built: spans with short classes the page's CSS colours
@@ -248,7 +248,7 @@
 (defn %nb-find [paths] (first (filter (fn [p] (%nb-exists? p)) paths)))
 (defn %nb-template [] (*slurp* (or (%nb-find [(str %nb-here "/notebook-page.html")]) (raise {:error :io :message (str "notebook-page.html is not in " %nb-here)}))))
 (defn %nb-engine [] (let [p (%nb-find [(str %nb-here "/../web/lunula.js") (str %nb-here "/lunula.js")])] (if p (*slurp* p) nil)))
-(defn %nb-base [path] (last (split path "/")))
+(defn %nb-base [path] (last (str/split path "/")))
 (defn %nb-dir [path] (let [b (%nb-base path) n (- (count path) (count b))] (if (= n 0) "." (if (= n 1) "/" (subs path 0 (- n 1))))))
 ;; a notebook's imports are relative to the notebook, as a program's are to its file
 ;; while a page is made, the prelude's test reports to it; after, test is as it was
@@ -263,7 +263,7 @@
   (eval (list 'def '%test-run %nb-test-run))
   (let [eng (%nb-engine)
         blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
-        title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (split (b 1) "\n")))) blocks)
+        title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (str/split (b 1) "\n")))) blocks)
                   (%nb-base path))
         body ((fn again [bs out k titled]
                (if (empty? bs) out
@@ -287,7 +287,7 @@
                                            "</div>")]
                              (again (rest bs) (conj out cell) k titled)))))) blocks [] 0 false)
         tpl (%nb-template)
-        tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (split tpl "<!--LIVE-->") z (split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
+        tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (str/split tpl "<!--LIVE-->") z (str/split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
         reload (if version (str "<script>{const v=" (pr-str version) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>") "")]
     (-> tpl
         (%nb-fill "TITLE" (%nb-esc title))

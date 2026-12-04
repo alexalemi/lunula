@@ -34,8 +34,13 @@
 ; Kept after its run ends, it asks whichever run is at that depth, or raises where none is
 (let [esc ((run (fn [q] q)) identity nil)]
   (is (try (esc 1) (catch e (e :error))) :unhandled)
-  (is (answer (run (fn [in] (esc 1))) inc) 2)
-  (is (answer (run (fn [a] (answer (run (fn [b] (try (esc 1) (catch e :caught-inside)))) inc))) dec) 0))
+  (is (try (answer (run (fn [in] (esc 1))) inc) (catch e (e :error))) :unhandled)
+  (is (answer (run (fn [a] (answer (run (fn [b] (try (esc 1) (catch e :caught-inside)))) inc))) dec) :caught-inside))
+;; a question kept after its run is answered by no other run, and two runs of the same f are still equal
+(def counter (hold 0 (fn [n] (fn [] (swap! n inc)))))
+(is [(try (hold 41 (fn [other] (counter))) (catch e (e :error))) (hold 0 (fn [a] (let [x (hold 7 (fn [b] b))] (hold 50 (fn [c] (try (swap! x inc) (catch e :stale)) [@a @c])))))] [:unhandled [0 50]])
+(defn pause [f] ((run f) (fn [v] [:done v]) (fn [k & xs] k)))
+(is [(= (pause (fn [q] (+ 1 (q 2)))) (pause (fn [q] (+ 1 (q 2))))) (= (hash (pause (fn [q] (+ 1 (q 2))))) (hash (pause (fn [q] (+ 1 (q 2))))))] [true true])
 (defn rf [q] (+ 1 (q 2)))
 (is (= (run rf) (run rf)) true)
 (is (= ((run rf) nil (fn [k x] k)) ((run rf) nil (fn [k x] k))) true)

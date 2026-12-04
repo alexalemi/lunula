@@ -1,0 +1,313 @@
+;; SICP 4.4: logic programming, a small query system, in Lunula.
+;;
+;; SICP passes *streams of frames* between the parts of a query. Here the stream is a
+;; generator: (qeval query frame) calls (*yield* f) for every frame f that extends frame
+;; and satisfies query. *yield* is an implicit argument, so `and` is just a rebinding of
+;; it: run q1, and for every frame it yields, run q2 with the outer *yield*:
+;;
+;;   (let [*yield* (fn [f] (qeval q2 f))] (qeval q1 frame))
+;;
+;; `yields` at the top collects the frames; `not` asks whether a query yields anything
+;; with `escape`. This is depth-first (Prolog order), where SICP interleaves streams: the
+;; same answers, in a different order, and a left-recursive rule loops here too.
+;; A counter for renaming rule variables lives in a hold.
+;;
+;; A second version further down uses SICP's real lazy streams of frames (pairs whose
+;; tail is (memoize (fn [] ...))), to compare.
+;;
+;; Patterns are quoted lists; ?x is a variable. There are no dotted pairs, so SICP's
+;; (?u . ?v) is written (?u & ?v).
+;;
+;; Run: lunula experiments/sicp/ch4-4-query.lun
+
+(defn expect [label got want]
+  (if (= got want)
+    label
+    (raise {:error :check :message (str label ": got " (pr-str got) ", want " (pr-str want))})))
+
+(defn seq? [x] (= (type x) :list))
+(defn var? [x] (and (symbol? x) (str/starts-with? (name x) "?")))
+
+;; ───── unification, with & tails
+
+(defn binding-of [frame v] (get frame v))
+
+(defn depends-on? [exp v frame]
+  ((fn tree-walk [e]
+     (cond (var? e) (if (= e v) true
+                      (let [b (get frame e ::none)] (if (= b ::none) false (tree-walk b))))
+           (seq? e) (some tree-walk e)
+           :else false))
+   exp))
+
+(defn unify [p1 p2 frame]
+  (cond (nil? frame) nil
+        (= p1 p2) frame
+        (var? p1) (extend-if-possible p1 p2 frame)
+        (var? p2) (extend-if-possible p2 p1 frame)
+        (and (seq? p1) (seq? p2))
+        (cond (and (empty? p1) (empty? p2)) frame
+              (= (first p1) '&) (unify (second p1) (if (= (first p2) '&) (second p2) p2) frame)
+              (= (first p2) '&) (unify p1 (second p2) frame)
+              (or (empty? p1) (empty? p2)) nil
+              :else (unify (rest p1) (rest p2) (unify (first p1) (first p2) frame)))
+        :else nil))
+
+(defn extend-if-possible [v val frame]
+  (let [b (get frame v ::none)]
+    (cond (not= b ::none) (unify b val frame)
+          (var? val) (let [b2 (get frame val ::none)]
+                       (if (not= b2 ::none) (unify v b2 frame) (assoc frame v val)))
+          (depends-on? val v frame) nil
+          :else (assoc frame v val))))
+
+(defn instantiate [exp frame]
+  ((fn copy [e]
+     (cond (var? e) (let [b (get frame e ::none)] (if (= b ::none) e (copy b)))
+           (seq? e) ((fn walk [xs acc]
+                       (cond (empty? xs) acc
+                             (= (first xs) '&) (let [tail (copy (second xs))]
+                                                 (if (seq? tail) (concat acc tail) (conj acc '& tail)))
+                             :else (walk (rest xs) (conj acc (copy (first xs))))))
+                     e '())
+           :else e))
+   exp))
+
+;; ───── the database
+
+(def microshaft
+  '((address (Bitdiddle Ben) (Slumerville (Ridge Road) 10))
+    (job (Bitdiddle Ben) (computer wizard))
+    (salary (Bitdiddle Ben) 60000)
+    (address (Hacker Alyssa P) (Cambridge (Mass Ave) 78))
+    (job (Hacker Alyssa P) (computer programmer))
+    (salary (Hacker Alyssa P) 40000)
+    (supervisor (Hacker Alyssa P) (Bitdiddle Ben))
+    (address (Fect Cy D) (Cambridge (Ames Street) 3))
+    (job (Fect Cy D) (computer programmer))
+    (salary (Fect Cy D) 35000)
+    (supervisor (Fect Cy D) (Bitdiddle Ben))
+    (address (Tweakit Lem E) (Boston (Bay State Road) 22))
+    (job (Tweakit Lem E) (computer technician))
+    (salary (Tweakit Lem E) 25000)
+    (supervisor (Tweakit Lem E) (Bitdiddle Ben))
+    (address (Reasoner Louis) (Slumerville (Pine Tree Road) 80))
+    (job (Reasoner Louis) (computer programmer trainee))
+    (salary (Reasoner Louis) 30000)
+    (supervisor (Reasoner Louis) (Hacker Alyssa P))
+    (supervisor (Bitdiddle Ben) (Warbucks Oliver))
+    (address (Warbucks Oliver) (Swellesley (Top Heap Road)))
+    (job (Warbucks Oliver) (administration big wheel))
+    (salary (Warbucks Oliver) 150000)
+    (address (Scrooge Eben) (Weston (Shady Lane) 10))
+    (job (Scrooge Eben) (accounting chief accountant))
+    (salary (Scrooge Eben) 75000)
+    (supervisor (Scrooge Eben) (Warbucks Oliver))
+    (address (Cratchet Robert) (Allston (N Harvard Street) 16))
+    (job (Cratchet Robert) (accounting scrivener))
+    (salary (Cratchet Robert) 18000)
+    (supervisor (Cratchet Robert) (Scrooge Eben))
+    (address (Aull DeWitt) (Slumerville (Onion Square) 5))
+    (job (Aull DeWitt) (administration secretary))
+    (salary (Aull DeWitt) 25000)
+    (supervisor (Aull DeWitt) (Warbucks Oliver))
+    (can-do-job (computer wizard) (computer programmer))
+    (can-do-job (computer wizard) (computer technician))
+    (can-do-job (computer programmer) (computer programmer trainee))
+    (can-do-job (administration secretary) (administration big wheel))))
+
+(def rules
+  '((rule (lives-near ?person-1 ?person-2)
+          (and (address ?person-1 (?town & ?rest-1))
+               (address ?person-2 (?town & ?rest-2))
+               (not (same ?person-1 ?person-2))))
+    (rule (same ?x ?x))
+    (rule (wheel ?person)
+          (and (supervisor ?middle-manager ?person)
+               (supervisor ?x ?middle-manager)))
+    (rule (outranked-by ?staff-person ?boss)
+          (or (supervisor ?staff-person ?boss)
+              (and (supervisor ?staff-person ?middle-manager)
+                   (outranked-by ?middle-manager ?boss))))
+    (rule (append-to-form () ?y ?y))
+    (rule (append-to-form (?u & ?v) ?y (?u & ?z))
+          (append-to-form ?v ?y ?z))))
+
+(def lisp-predicates {'> > '< < '= = '>= >= '<= <=})
+
+;; ───── evaluation: generators of frames
+
+(defn rename-variables [rule]
+  (let [id (swap! *ids* inc)]
+    ((fn walk [e]
+       (cond (var? e) (symbol (str (name e) "#" id))
+             (seq? e) (into '() (map walk e))
+             :else e))
+     rule)))
+
+(defn qeval [query frame]
+  (case (first query)
+    and        (conjoin (rest query) frame)
+    or         (doseq [q (rest query)] (qeval q frame))
+    not        (when-not (succeeds? (second query) frame) (*yield* frame))
+    lisp-value (let [[_ pred & args] (instantiate query frame)]
+                 (when (apply (lisp-predicates pred) args) (*yield* frame)))
+    always-true (*yield* frame)
+    (simple-query query frame)))
+
+(defn conjoin [queries frame]
+  (if (empty? queries)
+    (*yield* frame)
+    (let [*yield* (fn [f] (conjoin (rest queries) f))]
+      (qeval (first queries) frame))))
+
+(defn succeeds? [query frame]
+  (escape (fn [*return*]
+            (let [*yield* (fn [f] (*return* true))]
+              (qeval query frame)
+              false))))
+
+(defn simple-query [query frame]
+  (doseq [assertion microshaft]
+    (when-let [f (unify query assertion frame)] (*yield* f)))
+  (doseq [rule rules]
+    (let [[_ conclusion body] (rename-variables rule)]
+      (when-let [f (unify query conclusion frame)]
+        (qeval (or body '(always-true)) f)))))
+
+(defn query
+  "Every instantiation of q that the database and rules support."
+  [q]
+  (hold 0 (fn [*ids*]
+            (map (fn [f] (instantiate q f))
+                 (yields (fn [*yield*] (qeval q {})))))))
+
+;; ───── queries
+
+(defn bag [xs] (frequencies xs))   ; compare results regardless of order
+
+(def results
+  [(expect "programmers"
+           (query '(job ?x (computer programmer)))
+           '[(job (Hacker Alyssa P) (computer programmer)) (job (Fect Cy D) (computer programmer))])
+   (expect "all computer jobs, with a & tail"
+           (count (query '(job ?x (computer & ?type)))) 5)
+   (expect "and"
+           (bag (query '(and (job ?person (computer programmer)) (address ?person ?where))))
+           (bag '[(and (job (Hacker Alyssa P) (computer programmer)) (address (Hacker Alyssa P) (Cambridge (Mass Ave) 78)))
+                  (and (job (Fect Cy D) (computer programmer)) (address (Fect Cy D) (Cambridge (Ames Street) 3)))]))
+   (expect "or"
+           (count (query '(or (supervisor ?x (Bitdiddle Ben)) (supervisor ?x (Hacker Alyssa P))))) 4)
+   (expect "not"
+           (map (fn [r] (second (second r)))
+                (query '(and (supervisor ?x (Bitdiddle Ben)) (not (job ?x (computer programmer))))))
+           '[(Tweakit Lem E)])
+   (expect "lisp-value"
+           (bag (map (fn [r] (second (second r))) (query '(and (salary ?person ?amount) (lisp-value > ?amount 30000)))))
+           (bag '[(Bitdiddle Ben) (Hacker Alyssa P) (Fect Cy D) (Warbucks Oliver) (Scrooge Eben)]))
+   (expect "rule lives-near"
+           (bag (query '(lives-near ?x (Bitdiddle Ben))))
+           (bag '[(lives-near (Reasoner Louis) (Bitdiddle Ben)) (lives-near (Aull DeWitt) (Bitdiddle Ben))]))
+   (expect "rule wheel: Warbucks 4 times, Bitdiddle once"
+           (bag (query '(wheel ?who)))
+           {'(wheel (Warbucks Oliver)) 4 '(wheel (Bitdiddle Ben)) 1})
+   (expect "recursive rule outranked-by"
+           (bag (map last (query '(outranked-by (Reasoner Louis) ?who))))
+           (bag '[(Hacker Alyssa P) (Bitdiddle Ben) (Warbucks Oliver)]))
+   (expect "append-to-form forward"
+           (query '(append-to-form (a b) (c d) ?z)) '[(append-to-form (a b) (c d) (a b c d))])
+   (expect "append-to-form backward: 5 splits"
+           (query '(append-to-form ?x ?y (a b c d)))
+           '[(append-to-form () (a b c d) (a b c d))
+             (append-to-form (a) (b c d) (a b c d))
+             (append-to-form (a b) (c d) (a b c d))
+             (append-to-form (a b c) (d) (a b c d))
+             (append-to-form (a b c d) () (a b c d))])
+   (expect "append-to-form with a gap"
+           (query '(append-to-form (a b) ?y (a b c d))) '[(append-to-form (a b) (c d) (a b c d))])])
+
+;; ───── the same with SICP's lazy streams of frames
+;;
+;; A stream is nil (empty) or [head tail], tail a (memoize (fn [] stream)). The rename
+;; counter cannot live in a hold here: a stream tail that asked the hold would not be
+;; memoized, and would run again (and draw new ids) each time it is forced. So each rule
+;; application gets an id made from the frame it extends: its size and a hash suffice
+;; to keep the variables apart in these queries.
+
+(defn s-cons [h t] [h (memoize t)])
+(defn s-empty? [s] (nil? s))
+(defn s-head [s] (s 0))
+(defn s-tail [s] ((s 1)))
+(defn s-single [x] [x (fn [] nil)])
+(defn s-from [xs] (if (empty? xs) nil [(first xs) (memoize (fn [] (s-from (rest xs))))]))
+
+(defn s-append-delayed [s1 delayed-s2]
+  (if (s-empty? s1) (delayed-s2)
+    (s-cons (s-head s1) (fn [] (s-append-delayed (s-tail s1) delayed-s2)))))
+
+(defn s-interleave-delayed [s1 delayed-s2]
+  (if (s-empty? s1) (delayed-s2)
+    (s-cons (s-head s1) (fn [] (s-interleave-delayed (delayed-s2) (memoize (fn [] (s-tail s1))))))))
+
+(defn s-flatmap [f s]
+  (if (s-empty? s) nil
+    (s-interleave-delayed (f (s-head s)) (memoize (fn [] (s-flatmap f (s-tail s)))))))
+
+(defn s-filter [p s]
+  (cond (s-empty? s) nil
+        (p (s-head s)) (s-cons (s-head s) (fn [] (s-filter p (s-tail s))))
+        :else (s-filter p (s-tail s))))
+
+(defn s-take-all [s] ((fn again [s acc] (if (s-empty? s) acc (again (s-tail s) (conj acc (s-head s))))) s []))
+
+(defn s-rename [rule frame]
+  (let [id (str (count frame) "-" (hash frame))]
+    ((fn walk [e]
+       (cond (var? e) (symbol (str (name e) "#" id))
+             (seq? e) (into '() (map walk e))
+             :else e))
+     rule)))
+
+(defn s-qeval [q frames]
+  (case (first q)
+    and (reduce (fn [fs conjunct] (s-qeval conjunct fs)) frames (rest q))
+    or  ((fn disjoin [ds] (if (empty? ds) nil
+                            (s-interleave-delayed (s-qeval (first ds) frames)
+                                                  (memoize (fn [] (disjoin (rest ds)))))))
+         (rest q))
+    not (s-filter (fn [f] (s-empty? (s-qeval (second q) (s-single f)))) frames)
+    lisp-value (s-filter (fn [f] (let [[_ pred & args] (instantiate q f)] (apply (lisp-predicates pred) args))) frames)
+    always-true frames
+    (s-flatmap (fn [frame]
+                 (s-append-delayed
+                   (s-flatmap (fn [a] (if-let [f (unify q a frame)] (s-single f) nil)) (s-from microshaft))
+                   (memoize (fn []
+                              (s-flatmap (fn [rule]
+                                           (let [[_ conclusion body] (s-rename rule frame)]
+                                             (if-let [f (unify q conclusion frame)]
+                                               (s-qeval (or body '(always-true)) (s-single f))
+                                               nil)))
+                                         (s-from rules))))))
+               frames)))
+
+(defn s-query [q] (map (fn [f] (instantiate q f)) (s-take-all (s-qeval q (s-single {})))))
+
+(def stream-results
+  [(expect "streams: programmers" (bag (s-query '(job ?x (computer programmer))))
+           (bag (query '(job ?x (computer programmer)))))
+   (expect "streams: not" (bag (s-query '(and (supervisor ?x (Bitdiddle Ben)) (not (job ?x (computer programmer))))))
+           (bag (query '(and (supervisor ?x (Bitdiddle Ben)) (not (job ?x (computer programmer)))))))
+   (expect "streams: wheel" (bag (s-query '(wheel ?who))) (bag (query '(wheel ?who))))
+   (expect "streams: lives-near" (bag (s-query '(lives-near ?x ?y))) (bag (query '(lives-near ?x ?y))))
+   (expect "streams: outranked-by" (bag (s-query '(outranked-by ?x ?y))) (bag (query '(outranked-by ?x ?y))))
+   (expect "streams: append-to-form backward" (bag (s-query '(append-to-form ?x ?y (a b c d))))
+           (bag (query '(append-to-form ?x ?y (a b c d)))))])
+
+(defn timed [label thunk]
+  (let [t0 (*clock*) v (thunk)] (*println* (format "%s: %.1f ms" label (- (*clock*) t0))) v))
+
+(timed "generator version: (outranked-by ?x ?y) x 20" (fn [] (dotimes [i 20] (query '(outranked-by ?x ?y)))))
+(timed "stream version:    (outranked-by ?x ?y) x 20" (fn [] (dotimes [i 20] (s-query '(outranked-by ?x ?y)))))
+
+(*println* "ch4-4-query:" (+ (count results) (count stream-results)) "checks passed;"
+           (count (query '(outranked-by ?x ?y))) "answers to (outranked-by ?x ?y)")

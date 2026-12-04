@@ -1,0 +1,13 @@
+; AoC 2024 day 1: two columns of numbers (read with std/fs)
+(import "std/fs" :as fs)
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/01.txt")
+        rows (map ints (fs/read-lines path))
+        [as bs] (apply map vector rows)
+        p1 (sum (map (fn [a b] (abs (- a b))) (sort as) (sort bs)))
+        freq (frequencies bs)
+        p2 (sum (map #(* % (get freq % 0)) as))]
+    (*println* "part1" p1)
+    (*println* "part2" p2)))

@@ -1,0 +1,22 @@
+; AoC 2024 day 10: hiking trails. Grid as a vector of vectors of ints, a global read at top level.
+; Part 1: the set of 9s reachable; part 2: the number of trails (memoized).
+(def path (or (first *args*) "/home/alemi/projects/advent/2024/input/10.txt"))
+(def grid (map (fn [l] (map parse-int (vec l))) (str/split-lines (*slurp* path))))
+
+(defn height [[r c]] (get-in grid [r c]))
+
+(defn uphill [[r c :as p]]
+  (let [h (height p)]
+    (filter #(= (height %) (inc h)) [[(dec r) c] [(inc r) c] [r (dec c)] [r (inc c)]])))
+
+; every trail from p, as a search: *choose* picks the next step; a dead end chooses from []
+(defn trail-end [p] (if (= 9 (height p)) p (trail-end (*choose* (uphill p)))))
+(defn peaks [p] (set (all-results (fn [*choose*] (trail-end p)))))
+(defn trails [p] (if (= 9 (height p)) 1 (sum (map trails (uphill p)))))
+(def trails (memoize trails))
+
+(def heads (for [r (range (count grid)) c (range (count (first grid))) :when (= 0 (height [r c]))] [r c]))
+
+(defn main []
+  (*println* "part1" (sum (map (comp count peaks) heads)))
+  (*println* "part2" (sum (map trails heads))))

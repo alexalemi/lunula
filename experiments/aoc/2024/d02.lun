@@ -1,0 +1,18 @@
+; AoC 2024 day 2: safe reports
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn safe? [xs]
+  (let [ds (map - (rest xs) xs)]
+    (or (every? #(<= 1 % 3) ds)
+        (every? #(<= -3 % -1) ds))))
+
+(defn without [v i] (into (slice v 0 i) (slice v (inc i))))
+
+(defn dampened? [xs]
+  (or (safe? xs) (some #(safe? (without xs %)) (range (count xs)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/02.txt")
+        reports (map ints (str/split-lines (*slurp* path)))]
+    (*println* "part1" (count (filter safe? reports)))
+    (*println* "part2" (count (filter dampened? reports)))))

@@ -1,0 +1,44 @@
+; AoC 2023 day 12: Hot Springs. Counting arrangements with a memoized recursion.
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/12.txt"))
+
+; ways to place groups[j..] in pat[i..]
+(defn ways [pat groups i j]
+  (let [n (count pat)]
+    (if (>= i n)
+      (if (= j (count groups)) 1 0)
+      (let [ch (get pat i)
+            ; treat pat[i] as '.'
+            dot (if (= ch "#") 0 (ways pat groups (inc i) j))
+            ; or start group j here
+            hash (if (or (= ch ".") (>= j (count groups)))
+                   0
+                   (let [g (groups j) e (+ i g)]
+                     (if (and (<= e n)
+                              (not (str/includes? (subs pat i e) "."))
+                              (not= (get pat e) "#"))
+                       (ways pat groups (inc e) (inc j))
+                       0)))]
+        (+ dot hash)))))
+(def ways (memoize ways))
+
+; part 1 again by brute force search: choose each "?", keep the fillings whose
+; runs of "#" are the groups
+(defn runs-of [s] (map count (peg-match '(any (+ (<- (some "#")) 1)) s)))
+(defn brute [[pat groups]]
+  (count (all-results (fn [*choose*]
+                        (let [filled (apply str (map (fn [c] (if (= c "?") (*choose* ["." "#"]) c)) (vec pat)))]
+                          (if (= (runs-of filled) groups) filled (*choose* [])))))))
+
+(defn parse [line]
+  (let [[pat gs] (str/split line " ")]
+    [pat (map parse-int (str/split gs ","))]))
+
+(defn unfold [[pat gs]]
+  [(str/join "?" (repeat 5 pat)) (vec (apply concat (repeat 5 gs)))])
+
+(defn main []
+  (let [rows (map parse (str/split-lines (*slurp* path)))]
+    (*println* "part1" (sum (map (fn [[p g]] (ways p g 0 0)) rows)))
+    (when (= (second *args*) "brute")
+      (let [t (*clock*)] (*println* "part1 by all-results" (sum (map brute rows)) "ms" (- (*clock*) t))))
+    (*println* "part2" (sum (map (fn [[p g]] (ways p g 0 0)) (map unfold rows))))))

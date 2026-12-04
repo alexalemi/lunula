@@ -1,0 +1,17 @@
+; AoC 2024 day 13: claw machines, a 2x2 linear system per machine (Cramer's rule).
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn tokens [[ax ay bx by px py]]
+  (let [det (- (* ax by) (* ay bx))
+        a (- (* px by) (* py bx))
+        b (- (* ax py) (* ay px))]
+    (if (and (not= det 0) (zero? (rem a det)) (zero? (rem b det)))
+      (+ (* 3 (quot a det)) (quot b det))
+      0)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/13.txt")
+        machines (map ints (str/split (*slurp* path) "\n\n"))
+        far (fn [[ax ay bx by px py]] [ax ay bx by (+ px 10000000000000) (+ py 10000000000000)])]
+    (*println* "part1" (->> machines (map tokens) sum))
+    (*println* "part2" (->> machines (map far) (map tokens) sum))))

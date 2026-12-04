@@ -1,0 +1,148 @@
+;; SICP 3.3.1-3.3.3: mutable list structure, queues, tables, memoization, in Lunula.
+
+(defn expect [label got want]
+  (if (= got want) :ok
+    (raise {:error :check :message (str label ": got " (pr-str got) ", wanted " (pr-str want))})))
+
+;; ───── 3.3.1 Mutable list structure and sharing ─────
+;; set-car!/set-cdr! do not exist and cannot: values never change. The SICP sharing example:
+;;   (define x (list 'a 'b)) (define z1 (cons x x)) (define z2 (cons (list 'a 'b) (list 'a 'b)))
+;;   (set-to-wow! z1) => ((wow b) wow b)      (set-to-wow! z2) => ((wow b) a b)
+;; In Lunula z1 and z2 are the same value (= and hash agree), and "set-to-wow!" changes one path only:
+(def x [:a :b])
+(def z1 [x x])
+(def z2 [[:a :b] [:a :b]])
+(defn set-to-wow [z] (assoc-in z [0 0] :wow))
+(expect "z1 = z2" (= z1 z2) true)
+(expect "set-to-wow z1" (set-to-wow z1) [[:wow :b] [:a :b]])   ; SICP: ((wow b) wow b)
+(expect "set-to-wow z2" (set-to-wow z2) [[:wow :b] [:a :b]])
+;; Ex 3.16/3.17 count-pairs: with no eq? there is no way to count *distinct* pairs; the
+;; structure is a tree, so the naive count is the only count. Ex 3.13/3.18/3.19: cycles cannot be built.
+(defn count-cells [t] (if (vector? t) (+ 1 (reduce + 0 (map count-cells t))) 0))
+(expect "count-cells z1" (count-cells z1) 3)
+;; To model sharing, name the shared thing: an explicit heap {id -> cell}, ids as pointers.
+;; Then set-car! is an assoc on the heap, eq? is = on ids, and cycles are ids that loop.
+(defn heap-cons [heap a d] (let [id (count heap)] [(assoc heap id [a d]) [:ptr id]]))
+(defn heap-set-car [heap [_ id] v] (assoc-in heap [id 0] v))
+(let [[h xp] (heap-cons {} :a nil)
+      [h z1p] (heap-cons h xp xp)            ; z1 = (cons x x)
+      h (heap-set-car h xp :wow)             ; mutate x through the heap
+      [_ c1] (h (z1p 1))]
+  (expect "heap sharing: car of car and car of cdr both see :wow"
+          [((h (c1 1)) 0) (= c1 ((h (z1p 1)) 1))] [:wow true]))
+;; Ex 3.18 cycle detection on that heap (make-cycle):
+(let [[h a] (heap-cons {} 1 nil) [h b] (heap-cons h 2 a) [h c] (heap-cons h 3 b)
+      h (assoc-in h [(a 1) 1] c)    ; (set-cdr! a c): a -> c -> b -> a
+      cycle? (fn [h p] ((fn again [p seen] (cond (nil? p) false (seen p) true :else (again ((h (p 1)) 1) (conj seen p)))) p #{}))]
+  (expect "ex 3.18 cycle" (cycle? h c) true))
+
+;; ───── 3.3.2 Queues ─────
+;; SICP's queue is a front pointer and a rear pointer so that insert is O(1) by set-cdr!.
+;; Naive Lunula queue, a vector: insert = conj (O(1), in place), delete = rest. But rest copies:
+;; draining 20k items is quadratic.
+(defn naive-drain [q] ((fn again [q n] (if (empty? q) n (again (rest q) (+ n 1)))) q 0))
+(def t-naive (let [t0 (*clock*)] (expect "naive drain" (naive-drain (vec (range 20000))) 20000) (- (*clock*) t0)))
+
+;; Lunula queue 1: a map of index -> item, with head and tail counters. O(1) both ends (a deque, ex 3.23).
+(def empty-queue {:head 0 :tail 0 :items {}})
+(defn empty-queue? [q] (= (q :head) (q :tail)))
+(defn front-queue [q]
+  (if (empty-queue? q) (raise {:error :queue :message "FRONT called with an empty queue"}) ((q :items) (q :head))))
+(defn insert-queue [q x] (-> q (assoc-in [:items (q :tail)] x) (update :tail inc)))
+(defn delete-queue [q]
+  (if (empty-queue? q) (raise {:error :queue :message "DELETE! called with an empty queue"})
+    (-> q (update :items dissoc (q :head)) (update :head inc))))
+(defn queue->vec [q] (mapv (q :items) (range (q :head) (q :tail))))   ; ex 3.21 print-queue
+;; deque ends (ex 3.23)
+(defn front-insert-deque [q x] (let [h (dec (q :head))] (-> q (assoc-in [:items h] x) (assoc :head h))))
+(defn rear-delete-deque [q] (let [t (dec (q :tail))] (-> q (update :items dissoc t) (assoc :tail t))))
+(defn rear-deque [q] ((q :items) (dec (q :tail))))
+
+;; Ben Bitdiddle's ex 3.21 confusion ("the last item is inserted twice") does not arise: a queue prints as itself.
+(let [q1 (insert-queue empty-queue :a)
+      q2 (insert-queue q1 :b)
+      q3 (delete-queue q2)
+      q4 (delete-queue q3)]
+  (expect "queue ops" [(queue->vec q1) (queue->vec q2) (queue->vec q3) (empty-queue? q4)] [[:a] [:a :b] [:b] true])
+  ;; and q1 is still [:a]: old versions of the queue live on (persistence for free)
+  (expect "persistent" (queue->vec q1) [:a]))
+(expect "empty front raises" (try (front-queue empty-queue) (catch {:error :queue} :raised)) :raised)
+(let [d (-> empty-queue (insert-queue 2) (front-insert-deque 1) (insert-queue 3))]
+  (expect "deque" [(queue->vec d) (front-queue d) (rear-deque d) (queue->vec (rear-delete-deque d))] [[1 2 3] 1 3 [1 2]]))
+
+(defn map-drain [q] ((fn again [q n] (if (empty-queue? q) n (again (delete-queue q) (+ n 1)))) q 0))
+(def t-map (let [q (reduce insert-queue empty-queue (range 20000)) t0 (*clock*)]
+             (expect "map drain" (map-drain q) 20000) (- (*clock*) t0)))
+
+;; Lunula queue 2: the classic two-list (banker's) queue. Front kept reversed so its end is the queue's front.
+(def bq-empty [[] []])
+(defn bq-insert [[f b] x] [f (conj b x)])
+(defn bq-norm [[f b]] (if (empty? f) [(vec (reverse b)) []] [f b]))
+(defn bq-front [q] (peek ((bq-norm q) 0)))
+(defn bq-delete [q] (let [[f b] (bq-norm q)] [(pop f) b]))
+(defn bq-drain [q] ((fn again [q n] (if (and (empty? (q 0)) (empty? (q 1))) n (again (bq-delete q) (+ n 1)))) q 0))
+(expect "bq order" (let [q (reduce bq-insert bq-empty [1 2 3])] [(bq-front q) (bq-front (bq-delete q))]) [1 2])
+(def t-bq (let [q (reduce bq-insert bq-empty (range 20000)) t0 (*clock*)]
+            (expect "bq drain" (bq-drain q) 20000) (- (*clock*) t0)))
+
+;; ───── 3.3.3 Tables ─────
+;; SICP's assoc is a builtin here, and closed: (defn assoc ...) raises "assoc is closed". Call it assoc-rec.
+(defn assoc-rec [key records]
+  (cond (empty? records) false
+        (= key (first (first records))) (first records)
+        :else (assoc-rec key (rest records))))
+;; 1-D table as SICP builds it (a list of records, "headed"), as a value:
+(defn lookup1 [key table] (let [r (assoc-rec key table)] (if r (second r) false)))
+(defn insert1 [key value table]
+  (if (assoc-rec key table)
+    (mapv (fn [r] (if (= (first r) key) [key value] r)) table)
+    (conj table [key value])))
+(let [t (->> [] (insert1 :a 1) (insert1 :b 2) (insert1 :a 10))]
+  (expect "1-D table" [(lookup1 :a t) (lookup1 :b t) (lookup1 :c t)] [10 2 false]))
+;; ...but the natural Lunula table is a map, and 2-D is get-in/assoc-in:
+(let [t (-> {} (assoc-in [:math "+"] 43) (assoc-in [:math "-"] 45) (assoc-in [:letters :a] 97))]
+  (expect "2-D table" [(get-in t [:math "-"]) (get-in t [:letters :a]) (get-in t [:letters :z])] [45 97 nil]))
+;; Ex 3.25 n-key tables: get-in/assoc-in with a key vector, done.
+;; Local tables (make-table with dispatch, put/get as in 2.4): an object, so design B (hold + ids) again.
+(defn make-table []
+  (let [id (count @*tables*)]
+    (swap! *tables* assoc id {})
+    (fn [m] (cond (= m :lookup-proc) (fn [k1 k2] (get-in @*tables* [id k1 k2]))
+                  (= m :insert-proc!) (fn [k1 k2 v] (swap! *tables* assoc-in [id k1 k2] v) :ok)))))
+(hold {} (fn [*tables*]
+  (let [operation-table (make-table)
+        get2 (operation-table :lookup-proc)
+        put2 (operation-table :insert-proc!)
+        other (make-table)]
+    (put2 :add :complex "add-complex")
+    ((other :insert-proc!) :add :complex "other")
+    (expect "local tables" [(get2 :add :complex) ((other :lookup-proc) :add :complex)] ["add-complex" "other"]))))
+
+;; ───── Ex 3.27 memoization with a table ─────
+;; SICP's memoize keeps a local table by assignment. Two Lunula answers:
+;; (1) the built-in memoize, which is the clean one:
+(def memo-fib (memoize (fn [n] (cond (= n 0) 0 (= n 1) 1 :else (+ (memo-fib (- n 1)) (memo-fib (- n 2)))))))
+(expect "memo-fib 80" (memo-fib 80) 23416728348467685)
+;; (2) SICP's own design: the table is a hold, which lets us *count* calls as ex 3.27 asks.
+(defn table-fib [n]
+  (swap! *calls* inc)
+  (or (get @*memo* n)
+      (let [v (if (< n 2) n (+ (table-fib (- n 1)) (table-fib (- n 2))))]
+        (swap! *memo* assoc n v) v)))
+(expect "table-fib calls are linear"
+        (hold 0 (fn [*calls*] (hold {} (fn [*memo*] [(table-fib 30) @*calls*]))))
+        [832040 59])
+;; The trap: counting calls of a *built-in* memoized function with a hold turns its cache off, silently
+;; (memoize keeps nothing whose computation asked anything outside). Observing it changes it:
+(defn sq-counted [x] (swap! *calls* inc) (* x x))
+(expect "observed memoize does not cache"
+        (hold 0 (fn [*calls*] (let [f (memoize sq-counted)] [(f 3) (f 3) (f 3) @*calls*])))
+        [9 9 9 3])
+;; and (memoize fib) where fib is a plain recursive defn does not memoize the inner calls (SICP's point
+;; in ex 3.27); in Lunula `(def fib (memoize fib))` *does*, because the inner call goes through the global.
+(defn slow-fib [n] (if (< n 2) n (+ (slow-fib (- n 1)) (slow-fib (- n 2)))))
+(def slow-fib (memoize slow-fib))
+(def t-fib (let [t0 (*clock*)] (expect "re-def'd memo" (slow-fib 70) 190392490709135) (- (*clock*) t0)))
+
+(*println* (format "ch3-3-queue ok: sharing via explicit heap, queues (drain 20k: naive %.0f ms, index-map %.0f ms, two-list %.0f ms), deque, 1-D/2-D/local tables, memo (fib 70 in %.1f ms)"
+                   t-naive t-map t-bq t-fib))

@@ -1,0 +1,37 @@
+; AoC 2023 day 5: If You Give A Seed A Fertilizer
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/05.txt"))
+
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+; a map is a vector of rules [dst src len]
+(defn parse [text]
+  (let [[seeds & blocks] (str/split (str/trim text) "\n\n")]
+    {:seeds (ints seeds)
+     :maps (map (fn [b] (partition 3 (ints (second (str/split b ":"))))) blocks)}))
+
+(defn lookup [rules x]
+  (or (some (fn [[dst src len]] (when (and (<= src x) (< x (+ src len))) (+ dst (- x src)))) rules)
+      x))
+
+; ranges are [lo hi), half open. Each rule cuts what overlaps it and moves it;
+; what no rule touched passes through unchanged.
+(defn map-ranges [rules ranges]
+  (let [[moved left]
+        (reduce (fn [[moved todo] [dst src len]]
+                  (let [shift (- dst src) end (+ src len)]
+                    (reduce (fn [[moved todo] [lo hi]]
+                              (let [a (max lo src) b (min hi end)]
+                                (if (< a b)
+                                  [(conj moved [(+ a shift) (+ b shift)])
+                                   (let [todo (if (< lo a) (conj todo [lo a]) todo)]
+                                     (if (< b hi) (conj todo [b hi]) todo))]
+                                  [moved (conj todo [lo hi])])))
+                            [moved []] todo)))
+                [[] ranges] rules)]
+    (into moved left)))
+
+(defn main []
+  (let [{:keys [seeds maps]} (parse (*slurp* path))]
+    (*println* "part1" (apply min (map (fn [s] (reduce (fn [x rules] (lookup rules x)) s maps)) seeds)))
+    (let [ranges (map (fn [[s n]] [s (+ s n)]) (partition 2 seeds))]
+      (*println* "part2" (apply min (map first (reduce (fn [rs rules] (map-ranges rules rs)) ranges maps)))))))

@@ -1,0 +1,14 @@
+; AoC 2024 day 25: locks and keys as column heights; a pair fits when no column overlaps.
+(defn heights [block]
+  (let [rows (map vec (str/split-lines block))]
+    {:lock? (= "#####" (first (str/split-lines block)))
+     :cols (map (fn [col] (dec (count (filter #(= "#" %) col)))) (apply map vector rows))}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/25.txt")
+        items (map heights (str/split (*slurp* path) "\n\n"))
+        {true locks false keys*} (group-by :lock? items)]
+    (*println* "part1" (count (for [l locks k keys*
+                                    :when (every? #(<= % 5) (map + (l :cols) (k :cols)))]
+                                1)))
+    (*println* "part2" "Merry Christmas!")))

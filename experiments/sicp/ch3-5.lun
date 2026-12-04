@@ -1,0 +1,234 @@
+;; SICP 3.5: streams, in Lunula.
+;; A stream is [head delayed-tail], the delayed tail a memoized thunk: this is the prelude's own
+;; representation (iterate, lmap, lfilter, ltake, lrest), so SICP's cons-stream is a one-line macro.
+
+(defn expect [label got want]
+  (if (= got want) :ok
+    (raise {:error :check :message (str label ": got " (pr-str got) ", wanted " (pr-str want))})))
+(defn expect-near [label got want tol]
+  (if (< (abs (- got want)) tol) :ok
+    (raise {:error :check :message (str label ": got " got ", wanted " want " +- " tol)})))
+
+;; ───── 3.5.1 streams are delayed lists ─────
+(defmacro cons-stream [a b] `[~a (memoize (fn [] ~b))])
+(def the-empty-stream nil)
+(defn stream-null? [s] (nil? s))
+(defn stream-car [s] (nth s 0))
+(defn stream-cdr [s] (lrest s))            ; = (force (cdr s))
+(defn stream-ref [s n] (if (= n 0) (stream-car s) (stream-ref (stream-cdr s) (- n 1))))
+;; the prelude's lmap takes one stream; SICP's stream-map (ex 3.50) takes several:
+(defn stream-map [proc & ss]
+  (if (stream-null? (first ss)) the-empty-stream
+    (cons-stream (apply proc (map stream-car ss)) (apply stream-map proc (map stream-cdr ss)))))
+(defn stream-filter [pred s]
+  (cond (stream-null? s) the-empty-stream
+        (pred (stream-car s)) (cons-stream (stream-car s) (stream-filter pred (stream-cdr s)))
+        :else (stream-filter pred (stream-cdr s))))
+(defn stream-enumerate-interval [lo hi]
+  (if (> lo hi) the-empty-stream (cons-stream lo (stream-enumerate-interval (+ lo 1) hi))))
+(defn stream-take [n s] (ltake n s))
+(defn smallest-divisor [n] ((fn again [d] (cond (> (* d d) n) n (= 0 (mod n d)) d :else (again (+ d 1)))) 2))
+(defn prime? [n] (and (> n 1) (= n (smallest-divisor n))))
+
+;; the second prime between 10000 and 1000000, without enumerating the interval
+(expect "second prime" (stream-car (stream-cdr (stream-filter prime? (stream-enumerate-interval 10000 1000000)))) 10009)
+(expect "stream-map 3 streams"
+        (stream-take 3 (stream-map + (stream-enumerate-interval 1 3) (stream-enumerate-interval 10 30) (stream-enumerate-interval 100 300)))
+        [111 114 117])
+
+;; Ex 3.51. SICP (memoized delay) prints 0 1 2 3 4 5, then only 6 7. Lunula's memoize does not keep
+;; a value whose computation printed, so the second stream-ref prints 1..7 again.
+(defn show [x] (*println* x) x)
+(def ex351
+  (with-out-str
+    (let [x (stream-map show (stream-enumerate-interval 0 10))]
+      (stream-ref x 5)
+      (stream-ref x 7))))
+(expect "ex 3.51 output" ex351 "0\n1\n2\n3\n4\n5\n1\n2\n3\n4\n5\n6\n7\n")   ; SICP: "0\n1\n2\n3\n4\n5\n6\n7\n"
+
+;; Ex 3.52, with sum in a hold. SICP (memoized): sum is 136 after (stream-ref y 7) and 210 after
+;; (display-stream z). Here the thunks ask the hold, so nothing is memoized and accum re-runs.
+(defn accum [x] (swap! *sum* + x))
+(def ex352
+  (hold 0 (fn [*sum*]
+    (let [sq (stream-map accum (stream-enumerate-interval 1 20))
+          s1 @*sum*
+          y (stream-filter even? sq)
+          s2 @*sum*
+          z (stream-filter (fn [x] (= 0 (rem x 5))) sq)
+          s3 @*sum*
+          r (stream-ref y 7)
+          s4 @*sum*
+          zs (ltake 100 z)
+          s5 @*sum*]
+      [s1 s2 s3 r s4 s5]))))
+(*println* "ex 3.52 sums (SICP: 1 6 10 136 136 210):" ex352)
+(expect "ex 3.52 (unmemoized: accum re-runs)" ex352 [1 6 15 162 162 362])
+
+;; ───── infinite streams ─────
+(defn integers-starting-from [n] (cons-stream n (integers-starting-from (+ n 1))))
+(def integers (integers-starting-from 1))
+(def no-sevens (stream-filter (fn [x] (not (= 0 (rem x 7)))) integers))
+(expect "no-sevens" (stream-ref no-sevens 100) 117)
+(defn fibgen [a b] (cons-stream a (fibgen b (+ a b))))
+(expect "fibgen" (stream-take 10 (fibgen 0 1)) [0 1 1 2 3 5 8 13 21 34])
+(defn sieve [s]
+  (cons-stream (stream-car s)
+               (sieve (stream-filter (fn [x] (not (= 0 (rem x (stream-car s))))) (stream-cdr s)))))
+(def primes-sieve (sieve (integers-starting-from 2)))
+(expect "sieve" (stream-ref primes-sieve 50) 233)
+
+;; implicit streams: self-reference through a top-level def just works
+(def ones (cons-stream 1 ones))
+(defn add-streams [a b] (stream-map + a b))
+(defn mul-streams [a b] (stream-map * a b))
+(defn scale-stream [s k] (stream-map (fn [x] (* x k)) s))
+(def integers2 (cons-stream 1 (add-streams ones integers2)))
+(def fibs (cons-stream 0 (cons-stream 1 (add-streams (stream-cdr fibs) fibs))))
+(def doubles (cons-stream 1 (scale-stream doubles 2)))   ; `double` is a closed builtin
+(expect "implicit integers" (stream-take 5 integers2) [1 2 3 4 5])
+(expect "implicit fibs (memoized: linear)" (stream-ref fibs 80) 23416728348467685)
+(expect "doubles" (stream-ref doubles 10) 1024)
+(defn prime2? [n]
+  ((fn iter [ps] (cond (> (* (stream-car ps) (stream-car ps)) n) true
+                       (= 0 (rem n (stream-car ps))) false
+                       :else (iter (stream-cdr ps)))) primes))
+(def primes (cons-stream 2 (stream-filter prime2? (integers-starting-from 3))))
+(expect "primes via prime?" (stream-ref primes 1000) 7927)
+;; ex 3.54 factorials, 3.55 partial-sums
+(def factorials (cons-stream 1 (mul-streams factorials (stream-cdr integers))))
+(expect "factorials" (stream-ref factorials 5) 720)
+(defn partial-sums [s] (cons-stream (stream-car s) (add-streams (partial-sums s) (stream-cdr s))))
+(expect "partial-sums" (stream-take 5 (partial-sums integers)) [1 3 6 10 15])
+;; ex 3.56 Hamming numbers. `merge` is a builtin (redefinable, silently), so call it smerge.
+(defn smerge [s1 s2]
+  (cond (stream-null? s1) s2 (stream-null? s2) s1
+        :else (let [a (stream-car s1) b (stream-car s2)]
+                (cond (< a b) (cons-stream a (smerge (stream-cdr s1) s2))
+                      (> a b) (cons-stream b (smerge s1 (stream-cdr s2)))
+                      :else (cons-stream a (smerge (stream-cdr s1) (stream-cdr s2)))))))
+(def hamming (cons-stream 1 (smerge (scale-stream hamming 2) (smerge (scale-stream hamming 3) (scale-stream hamming 5)))))
+(expect "hamming" (stream-take 15 hamming) [1 2 3 4 5 6 8 9 10 12 15 16 18 20 24])
+;; ex 3.59 power series: exp-series = 1 + integral of itself. No rationals: 1/n is a float.
+(defn integrate-series [s] (stream-map / s integers))
+(def exp-series (cons-stream 1 (integrate-series exp-series)))
+(def cosine-series (cons-stream 1 (scale-stream (integrate-series sine-series) -1)))
+(def sine-series (cons-stream 0 (integrate-series cosine-series)))
+(expect "exp-series" (stream-take 4 exp-series) [1 1.0 0.5 0.16666666666666666])   ; SICP: 1 1 1/2 1/6
+(expect "sine-series" (stream-take 4 sine-series) [0 1.0 0.0 -0.16666666666666666])
+
+;; ───── 3.5.3 exploiting the stream paradigm ─────
+(defn average [a b] (/ (+ a b) 2))
+(defn sqrt-improve [guess x] (average guess (/ x guess)))
+;; SICP's sqrt-stream defines `guesses` in terms of itself, inside a procedure. Lunula has no internal
+;; define and no letrec, and a named fn's self-name is the un-memoized function. The two ways out I found:
+;; (a) a global memoized on x (the knot goes through the global; the table keeps every stream forever):
+(def sqrt-stream (memoize (fn [x] (cons-stream 1.0 (stream-map (fn [g] (sqrt-improve g x)) (sqrt-stream x))))))
+;; (b) say it without self-reference, which for this one is easy:
+(defn sqrt-stream2 [x] (iterate (fn [g] (sqrt-improve g x)) 1.0))
+(expect "sqrt-stream" (stream-take 4 (sqrt-stream 2)) [1.0 1.5 1.4166666666666665 1.4142156862745097])
+(expect "sqrt-stream2" (stream-take 4 (sqrt-stream2 2)) (stream-take 4 (sqrt-stream 2)))
+
+(defn pi-summands [n] (cons-stream (/ 1.0 n) (stream-map - (pi-summands (+ n 2)))))
+(def pi-stream (scale-stream (partial-sums (pi-summands 1)) 4))
+(defn square [x] (* x x))
+(defn euler-transform [s]
+  (let [s0 (stream-ref s 0) s1 (stream-ref s 1) s2 (stream-ref s 2)]
+    (cons-stream (- s2 (/ (square (- s2 s1)) (+ s0 (* -2 s1) s2)))
+                 (euler-transform (stream-cdr s)))))
+(defn make-tableau [transform s] (cons-stream s (make-tableau transform (transform s))))
+(defn accelerated-sequence [transform s] (stream-map stream-car (make-tableau transform s)))
+(expect-near "pi-stream 7" (stream-ref pi-stream 7) 3.017071817071818 1e-12)
+(expect-near "euler 7" (stream-ref (euler-transform pi-stream) 7) 3.1412548236077655 1e-12)
+(expect-near "accelerated 7" (stream-ref (accelerated-sequence euler-transform pi-stream) 7) 3.141592653589778 1e-12)
+(*println* "pi:" (stream-take 4 pi-stream))
+(*println* "euler:" (stream-take 4 (euler-transform pi-stream)))
+(*println* "tableau:" (stream-take 8 (accelerated-sequence euler-transform pi-stream)))
+
+;; ex 3.64 stream-limit
+(defn stream-limit [s tol]
+  (let [a (stream-car s) b (stream-car (stream-cdr s))]
+    (if (< (abs (- a b)) tol) b (stream-limit (stream-cdr s) tol))))
+(expect-near "sqrt by stream-limit" (stream-limit (sqrt-stream2 2) 1e-10) 1.4142135623730951 1e-12)
+
+;; infinite streams of pairs. `interleave` is a builtin too, so: sinterleave.
+(defn sinterleave [s1 s2]
+  (if (stream-null? s1) s2 (cons-stream (stream-car s1) (sinterleave s2 (stream-cdr s1)))))
+(defn pairs [s t]
+  (cons-stream [(stream-car s) (stream-car t)]
+               (sinterleave (stream-map (fn [x] [(stream-car s) x]) (stream-cdr t))
+                            (pairs (stream-cdr s) (stream-cdr t)))))
+(expect "pairs" (stream-take 8 (pairs integers integers))
+        [[1 1] [1 2] [2 2] [1 3] [2 3] [1 4] [3 3] [1 5]])
+(def prime-sum-pairs (stream-filter (fn [[i j]] (prime? (+ i j))) (pairs integers integers)))
+(expect "prime-sum pairs" (stream-take 5 prime-sum-pairs) [[1 1] [1 2] [2 3] [1 4] [1 6]])
+;; ex 3.66: the pair (1 100) comes at index 197 (2*99 - 1)
+(expect "ex 3.66" ((fn again [s i] (if (= (stream-car s) [1 100]) i (again (stream-cdr s) (+ i 1)))) (pairs integers integers) 0) 197)
+
+;; ───── 3.5.4 streams and delayed evaluation ─────
+(defn integral-simple [integrand initial-value dt]
+  ((fn int [] (cons-stream initial-value (add-streams (scale-stream integrand dt) (int))))))
+;; (int) builds a fresh copy each time: correct values, exponential time. Fine for 12 terms:
+(expect-near "integral (named fn, exponential)" (stream-ref (integral-simple ones 0 0.5) 12) 6.0 1e-9)
+
+;; SICP's solve: y = (integral (delay dy) y0 dt), dy = (stream-map f y), defined inside solve.
+;; (1) At top level, the knot ties through globals, exactly as in SICP:
+(defn integral [delayed-integrand initial-value dt self]
+  (cons-stream initial-value (add-streams (scale-stream (delayed-integrand) dt) (self))))
+(def y (integral (fn [] dy) 1.0 0.001 (fn [] y)))
+(def dy (stream-map (fn [v] v) y))
+(expect-near "solve e at top level" (stream-ref y 1000) 2.716923932235896 1e-12)
+;; (2) Inside a function, the only way to share y without recomputing it is a memoized global keyed
+;;     on the arguments. Functions compare by content, so f works as a key:
+(def solve-int (memoize (fn [delayed y0 dt] (cons-stream y0 (add-streams (scale-stream (delayed) dt) (solve-int delayed y0 dt))))))
+(def solve (memoize (fn [f y0 dt] (solve-int (fn [] (stream-map f (solve f y0 dt))) y0 dt))))
+(def t-solve (let [t0 (*clock*)] (expect-near "solve e" (stream-ref (solve (fn [v] v) 1 0.001) 1000) 2.716923932235896 1e-12) (- (*clock*) t0)))
+;;     Passing the memoized function to itself, (let [ys (memoize (fn [self] ... (self self) ...))] (ys ys)),
+;;     does not work either: a memoized function used as its own key is never found in its cache, so it is
+;;     as exponential as the named fn (see warts-sicp-3.md).
+;; (3) A local knot through a hold does not work: the thunks ask the hold, so memoize keeps nothing,
+;;     and the stream is recomputed exponentially (n=16 takes ~0.3 s, n=30 would take hours).
+(defn solve-hold [f y0 dt n]
+  (hold nil (fn [*y*]
+    (reset! *y* (cons-stream y0 (add-streams (scale-stream (stream-map f @*y*) dt) @*y*)))
+    (stream-ref @*y* n))))
+(def t-hold (let [t0 (*clock*)] (expect-near "solve via hold, n=12" (solve-hold (fn [v] v) 1 0.001 12) 1.0120662204957929 1e-12) (- (*clock*) t0)))
+;; (4) The Lunula-native solve has no knot: the next y is the previous y plus dt * f(y).
+(defn solve-native [f y0 dt] (iterate (fn [v] (+ v (* dt (f v)))) y0))
+(expect-near "solve-native e" (stream-ref (solve-native (fn [v] v) 1.0 0.001) 1000) 2.716923932235896 1e-12)
+;; ex 3.78 solve-2nd: y'' = a y' + b y. With the native style, carry [y dy]:
+(defn solve-2nd [a b dt y0 dy0]
+  (lmap first (iterate (fn [[v dv]] [(+ v (* dt dv)) (+ dv (* dt (+ (* a dv) (* b v))))]) [y0 dy0])))
+(expect-near "solve-2nd: y''=y, y(1) ~ e" (stream-ref (solve-2nd 0 1 0.0001 1.0 1.0) 10000) 2.718 0.001)
+
+;; ───── 3.5.5 modularity of functional programs and objects ─────
+(defn rand-update [x] (mod (* 16807 x) 2147483647))
+(def random-init 42)
+(def random-numbers (cons-stream random-init (stream-map rand-update random-numbers)))
+(defn gcd [a b] (if (= b 0) a (gcd b (mod a b))))
+(defn map-successive-pairs [f s]
+  (cons-stream (f (stream-car s) (stream-car (stream-cdr s)))
+               (map-successive-pairs f (stream-cdr (stream-cdr s)))))
+(def cesaro-stream (map-successive-pairs (fn [r1 r2] (= (gcd r1 r2) 1)) random-numbers))
+(defn monte-carlo [experiment-stream passed failed]
+  (let [next (fn [passed failed]
+               (cons-stream (/ passed (+ passed failed))
+                            (monte-carlo (stream-cdr experiment-stream) passed failed)))]
+    (if (stream-car experiment-stream) (next (+ passed 1) failed) (next passed (+ failed 1)))))
+(def pi-mc (stream-map (fn [p] (if (= p 0.0) 0.0 (sqrt (/ 6 p)))) (monte-carlo cesaro-stream 0 0)))
+(def pi-10000 (stream-ref pi-mc 10000))
+(expect-near "monte-carlo pi stream" pi-10000 3.14159 0.06)
+(expect "random-numbers is a value" (= (stream-ref random-numbers 50) (stream-ref random-numbers 50)) true)
+;; The same stream over the host's *rand* is not a value: memoize keeps nothing that asked the host,
+;; so each force draws new numbers, and the "same" element differs between two reads.
+(defn host-randoms [] (cons-stream (*rand*) (host-randoms)))
+(def hr (host-randoms))
+(expect "a *rand* stream changes under you" (= (stream-ref hr 3) (stream-ref hr 3)) false)
+
+;; stream-withdraw: the account as a stream of balances, no state
+(defn stream-withdraw [balance amount-stream]
+  (cons-stream balance (stream-withdraw (- balance (stream-car amount-stream)) (stream-cdr amount-stream))))
+(expect "stream-withdraw" (stream-take 4 (stream-withdraw 100 (stream-enumerate-interval 10 20))) [100 90 79 67])
+
+(*println* (format "ch3-5 ok: primes, sieve, implicit streams, hamming, power series, Euler/tableau pi, pairs, solve (memo-global %.1f ms; hold-knot n=12 %.1f ms, exponential), monte-carlo pi %.4f"
+                   t-solve t-hold pi-10000))

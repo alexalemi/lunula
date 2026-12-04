@@ -1,0 +1,34 @@
+; AoC 2023 day 10: Pipe Maze. The loop's length, then the tiles inside it by the
+; shoelace formula and Pick's theorem.
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/10.txt"))
+
+(def N [-1 0]) (def S [1 0]) (def E [0 1]) (def W [0 -1])
+(def pipes {"|" [N S] "-" [E W] "L" [N E] "J" [N W] "7" [S W] "F" [S E]})
+(defn back [[dr dc]] [(- dr) (- dc)])
+(defn step [[r c] [dr dc]] [(+ r dr) (+ c dc)])
+
+; the directions out of a tile, entered going dir
+(defn turn [tile dir]
+  (let [[a b] (pipes tile)] (if (= a (back dir)) b a)))
+
+(defn find-start [grid]
+  (first (for [[r row] (map-indexed vector grid) [c ch] (map-indexed vector (vec row)) :when (= ch "S")] [r c])))
+
+; the corners of the loop, in order, starting at S
+(defn walk [grid start]
+  (let [tile (fn [p] (get-in grid p))
+        dir0 (first (filter (fn [d] (some #(= % (back d)) (get pipes (tile (step start d)) []))) [N S E W]))]
+    ((fn again [p dir pts]
+       (let [q (step p dir) t (tile q)]
+         (if (= t "S") pts (again q (turn t dir) (conj pts q)))))
+     start dir0 [start])))
+
+(defn main []
+  (let [grid (str/split-lines (*slurp* path))
+        pts (walk grid (find-start grid))
+        n (count pts)
+        ; twice the signed area, by the shoelace formula
+        area2 (abs (sum (map (fn [[r1 c1] [r2 c2]] (- (* r1 c2) (* r2 c1))) pts (conj (vec (rest pts)) (first pts)))))]
+    (*println* "part1" (quot n 2))
+    ; Pick: A = i + b/2 - 1
+    (*println* "part2" (- (quot area2 2) (quot n 2) -1))))

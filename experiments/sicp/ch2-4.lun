@@ -1,0 +1,217 @@
+;; SICP 2.4 — Multiple Representations for Abstract Data
+(import "expect.lun" :as t)
+
+(defn square [x] (* x x))
+
+;; ── 2.4.2 tagged data ──
+;; attach-tag/type-tag/contents are built in: (tagged 'sym v), (tag x), (untag x).
+;; The tag must be a symbol; (tag x) is nil on an untagged value.
+(defn attach-tag [type-tag contents] (tagged type-tag contents))
+(defn type-tag [datum]
+  (or (tag datum) (raise {:error :type :message (str "Bad tagged datum -- TYPE-TAG " (pr-str datum))})))
+(defn contents [datum] (untag datum))
+
+;; Ben's rectangular and Alyssa's polar representations
+(defn make-from-real-imag-rectangular [x y] (attach-tag 'rectangular [x y]))
+(defn make-from-mag-ang-rectangular [r a] (attach-tag 'rectangular [(* r (cos a)) (* r (sin a))]))
+(defn make-from-real-imag-polar [x y] (attach-tag 'polar [(sqrt (+ (square x) (square y))) (atan2 y x)]))
+(defn make-from-mag-ang-polar [r a] (attach-tag 'polar [r a]))
+
+;; Dispatch on type, SICP's way: a cond over the tag...
+(defn real-part-cond [z]
+  (cond (= (type-tag z) 'rectangular) ((contents z) 0)
+        (= (type-tag z) 'polar) (let [[r a] (contents z)] (* r (cos a)))
+        :else (raise {:error :type :message "Unknown type -- REAL-PART"})))
+;; ...or Lunula's: match takes the tag and the shape apart at once.
+(defn real-part-m [z]
+  (match z #rectangular [x _] x #polar [r a] (* r (cos a))))
+(defn imag-part-m [z]
+  (match z #rectangular [_ y] y #polar [r a] (* r (sin a))))
+(defn magnitude-m [z]
+  (match z #rectangular [x y] (sqrt (+ (square x) (square y))) #polar [r _] r))
+(defn angle-m [z]
+  (match z #rectangular [x y] (atan2 y x) #polar [_ a] a))
+
+;; ── 2.4.3 data-directed programming ──
+;; SICP keeps one global, mutable operation table filled by (put op type item). Lunula has no
+;; mutable global, so here are the ways to have that table, and which one I settled on.
+;;
+;; (1) The Lunula way: a package is a pure MAP from [op types] to a procedure, the table is the
+;;     merge of the packages, and it reaches the code as the implicit argument *ops*.
+;;     apply-generic uses *ops*, so every function that (transitively) calls it is passed *ops*
+;;     for you, and (doc f) says so.
+;;     The catch: an entry that itself calls a generic operation (complex add calls real-part)
+;;     is a closure made while the table is being BUILT, before *ops* exists, and an earmuffed
+;;     name is captured where a closure is made. So (fn [z1 z2] (real-part z1)) inside a package
+;;     makes the package function need *ops*, which it cannot have yet. The fix is to make *ops*
+;;     an explicit first parameter of every entry, and let apply-generic pass it: entries are
+;;     (fn [*ops* & args] ...). Uniform and explicit, but it is a calling convention to remember.
+
+(defn apply-generic [op & args]
+  (let [type-tags (map type-tag args)
+        proc (get *ops* [op type-tags])]
+    (if proc
+      (apply proc *ops* (map contents args))
+      (raise {:error :no-method :message (str "No method for these types -- APPLY-GENERIC " (pr-str [op type-tags]))
+              :op op :types type-tags}))))
+
+(defn real-part [z] (apply-generic 'real-part z))
+(defn imag-part [z] (apply-generic 'imag-part z))
+(defn magnitude [z] (apply-generic 'magnitude z))
+(defn angle [z] (apply-generic 'angle z))
+(defn make-from-real-imag [x y] ((get *ops* ['make-from-real-imag 'rectangular]) *ops* x y))
+(defn make-from-mag-ang [r a] ((get *ops* ['make-from-mag-ang 'polar]) *ops* r a))
+
+(defn rectangular-package []
+  (let [real-part (fn [[x _]] x)
+        imag-part (fn [[_ y]] y)
+        tag (fn [z] (attach-tag 'rectangular z))]
+    {['real-part '(rectangular)] (fn [*ops* z] (real-part z))
+     ['imag-part '(rectangular)] (fn [*ops* z] (imag-part z))
+     ['magnitude '(rectangular)] (fn [*ops* [x y]] (sqrt (+ (square x) (square y))))
+     ['angle '(rectangular)] (fn [*ops* [x y]] (atan2 y x))
+     ['make-from-real-imag 'rectangular] (fn [*ops* x y] (tag [x y]))
+     ['make-from-mag-ang 'rectangular] (fn [*ops* r a] (tag [(* r (cos a)) (* r (sin a))]))}))
+
+(defn polar-package []
+  (let [tag (fn [z] (attach-tag 'polar z))]
+    {['real-part '(polar)] (fn [*ops* [r a]] (* r (cos a)))
+     ['imag-part '(polar)] (fn [*ops* [r a]] (* r (sin a)))
+     ['magnitude '(polar)] (fn [*ops* [r _]] r)
+     ['angle '(polar)] (fn [*ops* [_ a]] a)
+     ['make-from-real-imag 'polar] (fn [*ops* x y] (tag [(sqrt (+ (square x) (square y))) (atan2 y x)]))
+     ['make-from-mag-ang 'polar] (fn [*ops* r a] (tag [r a]))}))
+
+;; Complex arithmetic over whichever representation: these call generic selectors, so they use *ops*.
+(defn add-complex [z1 z2] (make-from-real-imag (+ (real-part z1) (real-part z2)) (+ (imag-part z1) (imag-part z2))))
+(defn mul-complex [z1 z2] (make-from-mag-ang (* (magnitude z1) (magnitude z2)) (+ (angle z1) (angle z2))))
+
+;; Exercise 2.73: deriv, data-directed on the operator symbol. The deriv entries call deriv,
+;; which uses *ops*, so again each entry receives *ops* explicitly.
+(defn variable? [x] (symbol? x))
+(defn =number? [e n] (and (number? e) (= e n)))
+(defn make-sum [a b] (cond (=number? a 0) b (=number? b 0) a (and (number? a) (number? b)) (+ a b) :else (list '+ a b)))
+(defn make-product [a b] (cond (or (=number? a 0) (=number? b 0)) 0 (=number? a 1) b (=number? b 1) a
+                               (and (number? a) (number? b)) (* a b) :else (list '* a b)))
+(defn deriv [exp var]
+  (cond (number? exp) 0
+        (variable? exp) (if (= exp var) 1 0)
+        :else (let [proc (get *ops* ['deriv (first exp)])]
+                (if proc (proc *ops* (rest exp) var)
+                    (raise {:error :no-method :message (str "deriv: unknown operator " (first exp))})))))
+(defn deriv-package []
+  {['deriv '+] (fn [*ops* [a b] var] (make-sum (deriv a var) (deriv b var)))
+   ['deriv '*] (fn [*ops* [a b] var] (make-sum (make-product a (deriv b var)) (make-product (deriv a var) b)))
+   ;; ex 2.73c: exponentiation, added as one more map; nothing else changes
+   ['deriv '**] (fn [*ops* [b n] var] (make-product (make-product n (list '** b (dec n))) (deriv b var)))})
+
+;; (2) The literal port: put/get over a hold. Works, but the whole program has to run inside the
+;;     hold (the table lives exactly as long as that function), and every procedure that touches
+;;     it is passed the hold's name. An entry kept and called after the hold ends has no table.
+(defn put! [op type item] (swap! *table* assoc [op type] item))
+(defn get-op [op type] (get @*table* [op type]))
+(defn apply-generic-h [op & args]
+  (let [proc (get-op op (map type-tag args))]
+    (if proc (apply proc (map contents args)) (raise {:error :no-method :op op}))))
+(defn install-rectangular-package! []
+  (put! 'real-part '(rectangular) (fn [[x _]] x))
+  (put! 'imag-part '(rectangular) (fn [[_ y]] y))
+  :done)
+(defn install-complex-package! []
+  ;; this entry calls apply-generic-h, so it captures *table*: fine, the hold is still running
+  (put! 'add '(complex complex)
+        (fn [z1 z2] (attach-tag 'complex (attach-tag 'rectangular
+                      [(+ (apply-generic-h 'real-part z1) (apply-generic-h 'real-part z2))
+                       (+ (apply-generic-h 'imag-part z1) (apply-generic-h 'imag-part z2))]))))
+  :done)
+
+;; (3) The closest thing to SICP's global: rebind a top-level name step by step. Globals are
+;;     looked up when called, so an entry that calls apply-generic-g sees the final table.
+;;     Only top-level code can extend it (no def inside a function), and there is one table.
+(def op-table {})
+(defn apply-generic-g [op & args]
+  (let [proc (get op-table [op (map type-tag args)])]
+    (if proc (apply proc (map contents args)) (raise {:error :no-method :op op}))))
+(def op-table (assoc op-table ['real-part '(rectangular)] (fn [[x _]] x)))
+(def op-table (assoc op-table ['real-part '(polar)] (fn [[r a]] (* r (cos a)))))
+(def op-table (assoc op-table ['double-real '(complex)] (fn [z] (* 2 (apply-generic-g 'real-part z)))))
+
+;; ── message passing ──
+(defn make-from-real-imag-mp [x y]
+  (fn [op]
+    (cond (= op 'real-part) x
+          (= op 'imag-part) y
+          (= op 'magnitude) (sqrt (+ (square x) (square y)))
+          (= op 'angle) (atan2 y x)
+          :else (raise {:error :op :message (str "Unknown op -- MAKE-FROM-REAL-IMAG " op)}))))
+;; Exercise 2.75, with `case` (it exists; from-clojure.md lists it, from-scheme.md does not;
+;; symbols in case clauses are literal, as in Scheme)
+(defn make-from-mag-ang-mp [r a]
+  (fn [op]
+    (case op
+      real-part (* r (cos a))
+      imag-part (* r (sin a))
+      magnitude r
+      angle a
+      (raise {:error :op :message (str "Unknown op -- MAKE-FROM-MAG-ANG " op)}))))
+(defn apply-generic-mp [op arg] (arg op))
+
+(def pi (* 4 (atan 1)))   ; no built-in pi
+
+(t/with-checks "ch2-4"
+  (let [z (make-from-real-imag-rectangular 3 4) w (make-from-mag-ang-polar 2 (/ pi 2))]
+    (t/expect "tags" [(type-tag z) (type-tag w) (contents z)] ['rectangular 'polar [3 4]])
+    (t/expect "type-tag of untagged" (try (type-tag 5) (catch e (e :error))) :type)
+    (t/expect "cond dispatch" (real-part-cond z) 3)
+    (t/expect "match dispatch" [(real-part-m z) (imag-part-m z) (magnitude-m z)] [3 4 5.0])
+    (t/expect-near "match polar" (imag-part-m w) 2.0)
+    (t/expect-near "match polar angle" (angle-m (make-from-real-imag-polar 0 1)) (/ pi 2))
+    (t/expect "match no case" (try (real-part-m #cartesian [1 2]) (catch e (e :error))) :no-match))
+
+  ;; (1) the table as an implicit argument
+  (let [*ops* (merge (rectangular-package) (polar-package))
+        z (make-from-real-imag 3 4)
+        w (make-from-mag-ang 2 (/ pi 2))]
+    (t/expect "generic selectors" [(real-part z) (imag-part z) (magnitude z)] [3 4 5.0])
+    (t/expect-near "polar real-part" (real-part w) 0.0)
+    (let [s (add-complex z w)]
+      (t/expect "add-complex tag" (type-tag s) 'rectangular)
+      (t/expect-near "add-complex" (imag-part s) 6.0))
+    (let [p (mul-complex z z)]
+      (t/expect "mul-complex tag" (type-tag p) 'polar)
+      (t/expect-near "mul-complex mag" (magnitude p) 25.0))
+    (t/expect "missing op" (try (apply-generic 'conjugate z) (catch {:error :no-method :op o} o)) 'conjugate)
+    ;; generic code works on a mix of representations
+    (t/expect-near "mixed" (real-part (add-complex (make-from-mag-ang 1 0) z)) 4.0))
+  ;; Because the table is an argument, another table is just another let: e.g. a "debug" table
+  ;; that wraps every entry. Impossible to do locally with SICP's single global table.
+  (let [base (merge (rectangular-package) (polar-package))
+        *ops* (into {} (map (fn [[k f]] [k (fn [*ops* & args] [:called (first k) (apply f *ops* args)])]) base))]
+    (t/expect "wrapped table" (real-part (attach-tag 'rectangular [7 8])) [:called 'real-part 7]))
+  ;; Without a table in scope, generic code is refused before it runs (see warts for the message)
+  (t/expect "ex2.73 deriv" (let [*ops* (deriv-package)] (deriv '(* (* x y) (+ x 3)) 'x)) '(+ (* x y) (* y (+ x 3))))
+  (t/expect "ex2.73c **" (let [*ops* (deriv-package)] (deriv '(** x 3) 'x)) '(* 3 (** x 2)))
+  (t/expect "ex2.73 unknown" (let [*ops* (deriv-package)] (try (deriv '(sin x) 'x) (catch e (e :error)))) :no-method)
+
+  ;; (2) the hold-based literal port
+  (t/expect "hold put!/get"
+            (hold {} (fn [*table*]
+              (install-rectangular-package!)
+              (install-complex-package!)
+              (contents (contents (apply-generic-h 'add (attach-tag 'complex (attach-tag 'rectangular [1 2]))
+                                                        (attach-tag 'complex (attach-tag 'rectangular [3 4])))))))
+            [4 6])
+  ;; an entry taken out of the hold and called afterwards has nobody to answer *table*:
+  (let [escaped (hold {} (fn [*table*] (install-rectangular-package!) (install-complex-package!) (get-op 'add '(complex complex))))]
+    (t/expect "entry outlives its hold"
+              (try (escaped (attach-tag 'rectangular [1 2]) (attach-tag 'rectangular [3 4])) (catch e (e :error)))
+              :unhandled))
+
+  ;; (3) the rebound global
+  (t/expect "global table" (apply-generic-g 'double-real (attach-tag 'complex (attach-tag 'rectangular [5 0]))) 10)
+
+  ;; message passing
+  (let [z (make-from-real-imag-mp 3 4) w (make-from-mag-ang-mp 2 0)]
+    (t/expect "message passing" [(apply-generic-mp 'real-part z) (apply-generic-mp 'magnitude z)] [3 5.0])
+    (t/expect "ex2.75" [(apply-generic-mp 'real-part w) (apply-generic-mp 'magnitude w)] [2.0 2])
+    (t/expect "unknown message" (try (z 'conjugate) (catch e (e :error))) :op)))

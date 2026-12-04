@@ -1,0 +1,13 @@
+; AoC 2024 day 5: page ordering; the rules are a comparator
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/05.txt")
+        [rules-text updates-text] (str/split (*slurp* path) "\n\n")
+        before (set (map ints (str/split-lines rules-text)))       ; #{[a b]}: a must come before b
+        updates (map ints (str/split-lines updates-text))
+        ordered (fn [u] (sort (fn [a b] (contains? before [a b])) u))
+        middle (fn [u] (u (quot (count u) 2)))
+        {true good false bad} (group-by #(= % (ordered %)) updates)]
+    (*println* "part1" (sum (map middle good)))
+    (*println* "part2" (sum (map (comp middle ordered) bad)))))

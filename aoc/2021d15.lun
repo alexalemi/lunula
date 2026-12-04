@@ -1,6 +1,6 @@
 ; no priority map: buckets by distance, a vector of stacks (weights are 1-9)
 (def raw "3296338373\n6613113736\n5971594343\n5546148273\n3871429147\n1319216943\n2664128787\n3852634336\n9383751114\n1697889536")
-(def grid (map (fn [l] (map parse-int (split l ""))) (lines raw)))
+(def grid (map (fn [l] (map parse-int (str/split l ""))) (str/split-lines raw)))
 (def H (count grid)) (def W (count (first grid)))
 (defn nbrs [[r c]] (filter (fn [[r c]] (and (>= r 0) (< r H) (>= c 0) (< c W))) [[(dec r) c] [(inc r) c] [r (dec c)] [r (inc c)]]))
 (defn dijkstra [] ((fn again [d q dist]

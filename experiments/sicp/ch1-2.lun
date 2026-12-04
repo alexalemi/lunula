@@ -1,0 +1,154 @@
+;; SICP 1.2 — Procedures and the Processes They Generate
+(import "expect.lun" :as t)
+
+(defn square [x] (* x x))
+
+;; ── 1.2.1 linear recursion and iteration ──
+(defn factorial [n] (if (= n 1) 1 (* n (factorial (- n 1)))))
+(defn fact-iter [product counter max-count]
+  (if (> counter max-count) product (fact-iter (* counter product) (+ counter 1) max-count)))
+(defn factorial2 [n] (fact-iter 1 1 n))
+;; Integers are 61-bit: (factorial 20) already raises :overflow; SICP's bignums are gone.
+;; A float accumulator gets past it, inexactly.
+(defn factorial-float [n] (fact-iter 1.0 1 n))
+
+;; ── 1.2.2 tree recursion ──
+(defn fib [n] (cond (= n 0) 0 (= n 1) 1 :else (+ (fib (- n 1)) (fib (- n 2)))))
+(defn fib-iter [a b count] (if (= count 0) b (fib-iter (+ a b) a (- count 1))))
+(defn fib2 [n] (fib-iter 1 0 n))
+
+;; Counting change
+(defn first-denomination [kinds] ([0 1 5 10 25 50] kinds))   ; a vector is a function of its index
+(defn cc [amount kinds]
+  (cond (= amount 0) 1
+        (or (< amount 0) (= kinds 0)) 0
+        :else (+ (cc amount (- kinds 1)) (cc (- amount (first-denomination kinds)) kinds))))
+(defn count-change [amount] (cc amount 5))
+;; The same, memoized: a global redefined as its memoized self caches the recursion.
+(def cc-memo (memoize (fn [amount kinds]
+  (cond (= amount 0) 1
+        (or (< amount 0) (= kinds 0)) 0
+        :else (+ (cc-memo amount (- kinds 1)) (cc-memo (- amount (first-denomination kinds)) kinds))))))
+
+;; Exercise 1.11: f(n) = n if n<3, else f(n-1) + 2f(n-2) + 3f(n-3)
+(defn f-rec [n] (if (< n 3) n (+ (f-rec (- n 1)) (* 2 (f-rec (- n 2))) (* 3 (f-rec (- n 3))))))
+(defn f-iter [n]
+  ((fn again [a b c count]            ; a=f(k+2) b=f(k+1) c=f(k)
+     (if (= count 0) c (again (+ a (* 2 b) (* 3 c)) a b (- count 1))))
+   2 1 0 n))
+
+;; Exercise 1.12: Pascal's triangle
+(defn pascal [row col]
+  (if (or (= col 0) (= col row)) 1 (+ (pascal (- row 1) (- col 1)) (pascal (- row 1) col))))
+
+;; ── 1.2.4 exponentiation ──
+(defn expt-rec [b n] (if (= n 0) 1 (* b (expt-rec b (- n 1)))))
+(defn fast-expt [b n]
+  (cond (= n 0) 1
+        (even? n) (square (fast-expt b (quot n 2)))
+        :else (* b (fast-expt b (- n 1)))))
+;; Exercise 1.16: iterative fast-expt with invariant a*b^n
+(defn fast-expt-iter [b n]
+  ((fn again [a b n]
+     (cond (= n 0) a
+           (even? n) (again a (square b) (quot n 2))
+           :else (again (* a b) b (- n 1))))
+   1 b n))
+;; Exercise 1.17/1.18: multiplication by doubling and halving
+(defn twice [x] (+ x x))       ; SICP calls it `double`, but built-ins are "closed": (defn double ...) raises
+                                ; "double is closed and cannot be redefined". (Prelude fns like reverse CAN be.)
+(defn halve [x] (quot x 2))
+(defn fast-mult [a b]
+  ((fn again [acc a b]
+     (cond (= b 0) acc
+           (even? b) (again acc (twice a) (halve b))
+           :else (again (+ acc a) a (- b 1))))
+   0 a b))
+;; Exercise 1.19: fib in log steps
+(defn fib-log [n]
+  ((fn again [a b p q count]
+     (cond (= count 0) b
+           (even? count) (again a b (+ (* p p) (* q q)) (+ (* 2 p q) (* q q)) (quot count 2))
+           :else (again (+ (* b q) (* a q) (* a p)) (+ (* b p) (* a q)) p q (- count 1))))
+   1 0 0 1 n))
+
+;; ── 1.2.5 GCD ── (not built in)
+(defn gcd [a b] (if (= b 0) a (gcd b (rem a b))))
+
+;; ── 1.2.6 primality ──
+(defn divides? [a b] (= (rem b a) 0))
+(defn find-divisor [n test-divisor]
+  (cond (> (square test-divisor) n) n
+        (divides? test-divisor n) test-divisor
+        :else (find-divisor n (+ test-divisor 1))))
+(defn smallest-divisor [n] (find-divisor n 2))
+(defn prime? [n] (= n (smallest-divisor n)))
+
+;; expmod keeps intermediate results below m^2, so it is exact for m < 2^30 here.
+(defn expmod [base exp m]
+  (cond (= exp 0) 1
+        (even? exp) (rem (square (expmod base (quot exp 2) m)) m)
+        :else (rem (* base (expmod base (- exp 1) m)) m)))
+
+;; The Fermat test. (random n) is (rand-int n), which uses the host's *rand*: so
+;; fermat-test and fast-prime? take *rand* as an implicit argument (doc fast-prime?).
+(defn fermat-test [n]
+  (let [try-it (fn [a] (= (expmod a n n) a))]
+    (try-it (+ 1 (rand-int (- n 1))))))
+(defn fast-prime? [n times]
+  (cond (= times 0) true
+        (fermat-test n) (fast-prime? n (- times 1))
+        :else false))
+
+;; Exercise 1.27: Carmichael numbers fool every a
+(defn fools-fermat? [n] (every? (fn [a] (= (expmod a n n) a)) (range 1 n)))
+
+;; Exercise 1.28: Miller-Rabin
+(defn expmod-mr [base exp m]
+  (cond (= exp 0) 1
+        (even? exp) (let [x (expmod-mr base (quot exp 2) m)
+                          sq (rem (square x) m)]
+                      (if (and (= sq 1) (not= x 1) (not= x (- m 1))) 0 sq))
+        :else (rem (* base (expmod-mr base (- exp 1) m)) m)))
+(defn miller-rabin? [n times]
+  (or (= times 0)
+      (and (= 1 (expmod-mr (+ 1 (rand-int (- n 1))) (- n 1) n))
+           (miller-rabin? n (- times 1)))))
+
+;; Exercise 1.22: search-for-primes, timed with the host clock *clock* (ms, a float)
+(defn search-for-primes [start n]
+  ((fn again [k found]
+     (if (= (count found) n) found
+         (again (+ k 2) (if (prime? k) (conj found k) found))))
+   (if (odd? start) start (+ start 1)) []))
+(defn timed [f] (let [t0 (*clock*) v (f)] [v (- (*clock*) t0)]))
+
+(t/with-checks "ch1-2"
+  (t/expect "factorial" [(factorial 6) (factorial2 6) (factorial 19)] [720 720 121645100408832000])
+  (t/expect "factorial 20 overflows" (try (factorial 20) (catch e (e :error))) :overflow)
+  (t/expect-near "factorial 25 float" (/ (factorial-float 25) 1.5511210043330986e25) 1.0)
+  (t/expect "fib" [(fib 20) (fib2 20) (fib2 80) (fib-log 80)] [6765 6765 23416728348467685 23416728348467685])
+  (t/expect "fib 90 overflows (fib 87 is the last that fits)" (try (fib2 90) (catch e (e :error))) :overflow)
+  (t/expect "count-change" (count-change 100) 292)
+  (t/expect "count-change memo" (cc-memo 500 5) 59576)
+  (t/expect "ex1.11" (map f-rec (range 10)) (map f-iter (range 10)))
+  (t/expect "ex1.11 value" (f-iter 30) 61354575194)
+  (t/expect "ex1.12" (map (fn [c] (pascal 4 c)) (range 5)) [1 4 6 4 1])
+  (t/expect "expt" [(expt-rec 2 10) (fast-expt 3 13) (fast-expt-iter 3 13) (fast-expt-iter 2 59)]
+            [1024 1594323 1594323 576460752303423488])
+  (t/expect "ex1.17/18" (fast-mult 123 4567) (* 123 4567))
+  (t/expect "gcd" [(gcd 206 40) (gcd 28 0)] [2 28])
+  (t/expect "smallest-divisor (ex1.21)" (map smallest-divisor [199 1999 19999]) [199 1999 7])
+  (t/expect "prime?" (filter prime? (range 2 30)) [2 3 5 7 11 13 17 19 23 29])
+  (t/expect "expmod" (expmod 7 560 561) 1)
+  ;; Probabilistic, so each run differs; primes always pass
+  (t/expect "fast-prime? on primes" (every? (fn [p] (fast-prime? p 10)) [1009 10007 1000003]) true)
+  ;; ...and *rand* is just an argument, so a test can pin it: with a = 1+floor(0.5*(n-1)) = 6
+  (t/expect "pinned *rand*" (let [*rand* (fn [] 0.5)] (fermat-test 12)) false)
+  (t/expect "ex1.27 Carmichael" (map fools-fermat? [561 1105 1729 2465 2821 6601]) [true true true true true true])
+  (t/expect "ex1.27 but composite" (map prime? [561 1105 1729]) [false false false])
+  (t/expect "ex1.28 MR catches 561" (miller-rabin? 561 20) false)
+  (t/expect "ex1.28 MR primes" (every? (fn [p] (miller-rabin? p 20)) [1009 10007 1000003]) true)
+  (let [[ps ms] (timed (fn [] (search-for-primes 1000000 3)))]
+    (t/expect "ex1.22" ps [1000003 1000033 1000037])
+    (*println* (format "  search-for-primes 1e6 took %.3f ms" ms))))

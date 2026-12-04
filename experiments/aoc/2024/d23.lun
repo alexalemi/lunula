@@ -1,0 +1,26 @@
+; AoC 2024 day 23: LAN party. Triangles with a "t" computer; the largest clique by Bron-Kerbosch.
+(defn graph [text]
+  (reduce (fn [g [a b]] (-> g (update a (fnil conj #{}) b) (update b (fnil conj #{}) a)))
+          {} (map #(str/split % "-") (str/split-lines text))))
+
+(defn triangles [g]
+  (count (for [[a ns] g b ns c ns
+               :when (and (< (compare a b) 0) (< (compare b c) 0) (contains? (g b) c)
+                          (some #(str/starts-with? % "t") [a b c]))]
+           1)))
+
+(defn max-clique [g]
+  ((fn bk [r p x]
+     (if (and (empty? p) (empty? x)) r
+       (last
+         (reduce (fn [[p x best] v]
+                   (let [c (bk (conj r v) (intersection p (g v)) (intersection x (g v)))]
+                     [(disj p v) (conj x v) (if (> (count c) (count best)) c best)]))
+                 [p x #{}] p))))
+   #{} (set (keys g)) #{}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/23.txt")
+        g (graph (*slurp* path))]
+    (*println* "part1" (triangles g))
+    (*println* "part2" (str/join "," (sort (max-clique g))))))

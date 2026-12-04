@@ -1,0 +1,159 @@
+;; SICP 4.2: the lazy evaluator (normal-order, memoized thunks), in Lunula.
+;;
+;; Same store-of-frames design as ch4-1-eval.lun: the store is a vector held in a
+;; `hold` as *store*, an environment is an index into it. A thunk is also a cell in the
+;; store: {:thunk exp :env id} until forced, then {:value v}.
+;;
+;; Why not `(memoize (fn [] (actual-value exp env)))`, Lunula's own delayed value?
+;; Forcing evaluates against *store*, a question answered by a hold *outside* the
+;; memoized function, and memoize keeps a value only when computing it asked nothing
+;; of the code around. So such a thunk silently re-evaluates every time it is forced.
+;; The demonstration is at the end (the SICP exercise 4.29 counter).
+;;
+;; Run: lunula experiments/sicp/ch4-2-lazy.lun
+
+(defn expect [label got want]
+  (if (= got want)
+    label
+    (raise {:error :check :message (str label ": got " (pr-str got) ", want " (pr-str want))})))
+
+(defn seq? [x] (= (type x) :list))
+
+;; ───── store: frames and thunk cells
+
+(defn new-cell [cell] (let [id (count @*store*)] (swap! *store* conj cell) id))
+
+(defn find-frame [env sym]
+  (let [cells @*store*]
+    ((fn up [id]
+       (cond (nil? id) nil
+             (contains? ((cells id) :vars) sym) id
+             :else (up ((cells id) :up))))
+     env)))
+
+(defn lookup [sym env]
+  (let [id (find-frame env sym)]
+    (if (nil? id)
+      (raise {:error :unbound :message (str "Unbound variable: " sym)})
+      (get-in @*store* [id :vars sym]))))
+
+(defn define-var! [sym val env] (swap! *store* assoc-in [env :vars sym] val) 'ok)
+
+(defn set-var! [sym val env]
+  (let [id (find-frame env sym)]
+    (if (nil? id)
+      (raise {:error :unbound :message (str "Unbound variable -- SET! " sym)})
+      (do (swap! *store* assoc-in [id :vars sym] val) 'ok))))
+
+;; ───── thunks
+
+(defn delay-it [exp env] #thunk (new-cell {:thunk exp :env env}))
+
+(defn force-it [obj]
+  (match obj
+    #thunk id (let [cell (@*store* id)]
+                (if (contains? cell :value)
+                  (cell :value)
+                  (let [v (actual-value (cell :thunk) (cell :env))]
+                    (swap! *store* assoc id {:value v})   ; drop exp and env: memoized
+                    v)))
+    _ obj))
+
+(defn actual-value [exp env] (force-it (m-eval exp env)))
+
+;; ───── eval and apply
+
+(defn self-evaluating? [exp] (or (number? exp) (string? exp) (boolean? exp) (nil? exp)))
+
+(defn m-eval [exp env]
+  (cond
+    (self-evaluating? exp) exp
+    (symbol? exp) (lookup exp env)
+    (seq? exp)
+    (case (first exp)
+      quote  (second exp)
+      set!   (set-var! (nth exp 1) (m-eval (nth exp 2) env) env)
+      define (let [[_ target & body] exp]
+               (if (seq? target)
+                 (define-var! (first target) #proc {:params (rest target) :body body :env env} env)
+                 (define-var! target (m-eval (first body) env) env)))
+      if     (let [[_ p c a] exp]
+               (if (actual-value p env) (m-eval c env) (m-eval a env)))
+      lambda #proc {:params (nth exp 1) :body (slice exp 2) :env env}
+      begin  (eval-sequence (rest exp) env)
+      (m-apply (actual-value (first exp) env) (rest exp) env))
+    :else (raise {:error :eval :message (str "Unknown expression type " (pr-str exp))})))
+
+(defn eval-sequence [exps env]
+  (if (= 1 (count exps))
+    (m-eval (first exps) env)
+    (do (m-eval (first exps) env) (eval-sequence (rest exps) env))))
+
+(defn m-apply [proc operands env]
+  (match proc
+    #primitive f (apply f (map (fn [e] (actual-value e env)) operands))
+    #proc {:params ps :body body :env penv}
+    (eval-sequence body (new-cell {:vars (zipmap ps (map (fn [e] (delay-it e env)) operands)) :up penv}))
+    _ (raise {:error :apply :message (str "Unknown procedure type " (pr-str proc))})))
+
+(def primitives
+  {'+ + '- - '* * '= = '< < '> > 'not not
+   'error (fn [msg] (raise {:error :interpreted :message msg}))
+   ;; strict list primitives, for results
+   'list list 'null? empty?})
+
+(defn run-lazy [forms]
+  (hold [{:vars (into {} (map (fn [[k f]] [k #primitive f]) primitives)) :up nil}]
+        (fn [*store*]
+          [(reduce (fn [_ form] (actual-value form 0)) nil forms) (count @*store*)])))
+
+(defn lazy [forms] (first (run-lazy forms)))
+
+;; ───── programs
+
+(def unless-try
+  ;; SICP 4.2.1: the argument that would fail is never evaluated
+  '((define (try a b) (if (= a 0) 1 b))
+    (try 0 (error "evaluated b!"))))
+
+(def lazy-lists
+  ;; SICP 4.2.3: cons, car and cdr as procedures: lists are lazy for free
+  '((define (cons x y) (lambda (m) (m x y)))
+    (define (car z) (z (lambda (p q) p)))
+    (define (cdr z) (z (lambda (p q) q)))
+    (define (list-ref items n) (if (= n 0) (car items) (list-ref (cdr items) (- n 1))))
+    (define (map proc items) (cons (proc (car items)) (map proc (cdr items))))
+    (define (add-lists l1 l2) (cons (+ (car l1) (car l2)) (add-lists (cdr l1) (cdr l2))))
+    (define ones (cons 1 ones))
+    (define integers (cons 1 (add-lists ones integers)))
+    (define fibs (cons 0 (cons 1 (add-lists fibs (cdr fibs)))))
+    (list (list-ref integers 17) (list-ref (map (lambda (x) (* x x)) integers) 9) (list-ref fibs 40))))
+
+(def memo-count
+  ;; SICP exercise 4.29: with memoized thunks, (id 10) runs once
+  '((define count 0)
+    (define (id x) (set! count (+ count 1)) x)
+    (define (square x) (* x x))
+    (list (square (id 10)) count)))
+
+(def results
+  [(expect "try with unused failing arg" (lazy unless-try) 1)
+   (expect "lazy lists" (lazy lazy-lists) '(18 100 102334155))
+   (expect "4.29 count, memoized cells" (lazy memo-count) '(100 1))])
+
+(let [t0 (*clock*) [v cells] (run-lazy lazy-lists)]
+  (*println* (format "lazy lists (fibs 40 via thunks): %.1f ms, %d store cells" (- (*clock*) t0) cells)))
+
+;; ───── the same thunk with memoize: it does not cache
+
+(def memoize-attempt
+  ;; force a memoize-thunk three times; count how many times its body ran
+  (hold [{:vars {'n 0} :up nil}]
+        (fn [*store*]
+          (let [t (memoize (fn [] (set-var! 'n (+ 1 (lookup 'n 0)) 0) :forced))]
+            (t) (t) (t)
+            (lookup 'n 0)))))
+
+(expect "memoize over the held store runs the body every time" memoize-attempt 3)
+
+(*println* "ch4-2-lazy:" (inc (count results)) "checks passed")

@@ -1,5 +1,5 @@
 ; the token atom becomes [value rest] returns
-(defn tokens [s] (filter (fn [t] (not= t " ")) (split s "")))
+(defn tokens [s] (filter (fn [t] (not= t " ")) (str/split s "")))
 (def expr nil)
 (defn value [ts i] (if (= (nth ts i) "(") (let [[v j] (expr ts (+ i 1))] [v (+ j 1)]) [(parse-int (nth ts i)) (+ i 1)]))
 (defn expr [ts i] (let [[a i] (value ts i)] ((fn again [a i] (let [op (get ts i)] (if (or (= op "+") (= op "*")) (let [[b j] (value ts (+ i 1))] (again (if (= op "+") (+ a b) (* a b)) j)) [a i]))) a i)))

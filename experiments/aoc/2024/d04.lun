@@ -1,0 +1,25 @@
+; AoC 2024 day 4: XMAS word search, grid as a map {[r c] "X"}
+(defn grid-of [text]
+  (into {} (for [[r line] (map-indexed vector (str/split-lines text))
+                 [c ch] (map-indexed vector (vec line))]
+             [[r c] ch])))
+
+(def dirs (for [dr [-1 0 1] dc [-1 0 1] :when (not= [dr dc] [0 0])] [dr dc]))
+
+(defn word-at [g [r c] [dr dc] n]
+  (apply str (map #(get g [(+ r (* % dr)) (+ c (* % dc))] ".") (range n))))
+
+(defn x-mas? [g [r c]]
+  (and (= "A" (g [r c]))
+       (let [d1 (str (get g [(dec r) (dec c)] ".") (get g [(inc r) (inc c)] "."))
+             d2 (str (get g [(dec r) (inc c)] ".") (get g [(inc r) (dec c)] "."))
+             ok? #(contains? #{"MS" "SM"} %)]
+         (and (ok? d1) (ok? d2)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/04.txt")
+        g (grid-of (*slurp* path))
+        p1 (count (for [p (keys g) d dirs :when (= "XMAS" (word-at g p d 4))] 1))
+        p2 (count (filter #(x-mas? g %) (keys g)))]
+    (*println* "part1" p1)
+    (*println* "part2" p2)))

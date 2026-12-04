@@ -1,0 +1,35 @@
+; AoC 2023 day 14: Parabolic Reflector Dish. The grid is a vector of row strings;
+; every tilt is a tilt to the left of some rotation.
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/14.txt"))
+
+(defn transpose [rows] (apply map str rows))
+(defn rotate-cw [rows] (apply map str (reverse rows)))
+
+(defn tilt-segment [seg]
+  (let [k (count (filter #(= % "O") (vec seg)))]
+    (str (apply str (repeat k "O")) (apply str (repeat (- (count seg) k) ".")))))
+
+(defn tilt-left [rows] (map (fn [row] (str/join "#" (map tilt-segment (str/split row "#")))) rows))
+(defn tilt-north [rows] (transpose (tilt-left (transpose rows))))
+
+; north, west, south, east: tilt north then turn clockwise, four times
+(defn spin [rows] (reduce (fn [g _] (rotate-cw (tilt-north g))) rows (range 4)))
+
+(defn load [rows]
+  (let [h (count rows)]
+    (sum (map-indexed (fn [r row] (* (- h r) (count (filter #(= % "O") (vec row))))) rows))))
+
+; spin until a grid repeats, then jump ahead
+(defn spin-n [rows n]
+  ((fn again [g i seen]
+     (if (= i n) g
+       (if-let [j (seen g)]
+         (let [period (- i j) left (mod (- n i) period)]
+           (reduce (fn [g _] (spin g)) g (range left)))
+         (again (spin g) (inc i) (assoc seen g i)))))
+   rows 0 {}))
+
+(defn main []
+  (let [rows (str/split-lines (*slurp* path))]
+    (*println* "part1" (load (tilt-north rows)))
+    (*println* "part2" (load (spin-n rows 1000000000)))))

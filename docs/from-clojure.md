@@ -46,7 +46,7 @@ Also the same: `#(... % %2 ...)`, `if-let`, `when-let`, `as->`, `case`,
 `doseq` and `for` with `:let` and `:when`, `comp`, `partial`, `fnil`,
 `every-pred`, `some-fn`, `select-keys`, `zipmap`, `reduce-kv`, `keep`,
 `map-indexed`, `partition-by`, `interleave`, `max-key`, `assoc-in`, `get-in`. Printing
-(`pprint`, `time` too) takes `io` first (see below). Collections and keywords are functions. `nil` and `false` are the
+(`prn`, `pprint`, `time`) goes through `*print*` and `*println*`, names the host gives (see below). Collections and keywords are functions. `nil` and `false` are the
 only false values. `(= 1 1.0)` is `false`, as in Clojure. The `clojure.string` functions
 you use most are built in under the `str/` prefix, with no `require`:
 `str/join`, `str/split`, `str/trim`, `str/upper-case`, `str/replace`, `str/includes?`,
@@ -95,8 +95,8 @@ sequence functions (`map`, `filter`, `vec`, `frequencies`, ...) see a string as 
 characters, each a one-character string:
 
 ```lunula
-(split "abc" "")              ;; => ["a" "b" "c"]
-(frequencies (split "aab" "")) ;; => {"a" 2 "b" 1}
+(str/split "abc" "")              ;; => ["a" "b" "c"]
+(frequencies (str/split "aab" "")) ;; => {"a" 2 "b" 1}
 (count "λ")                   ;; => 2
 (reverse "abc")               ;; => ["c" "b" "a"]
 (frequencies "aab")           ;; => {"a" 2 "b" 1}

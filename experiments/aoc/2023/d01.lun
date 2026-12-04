@@ -1,0 +1,21 @@
+; AoC 2023 day 1: Trebuchet?!
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/01.txt"))
+(def digits "0123456789")
+(def words ["zero" "one" "two" "three" "four" "five" "six" "seven" "eight" "nine"])
+
+; the digit that starts at byte i of s, or nil
+(defn digit-at [s i spelled?]
+  (let [c (subs s i (inc i))]
+    (if (str/includes? digits c)
+      (parse-int c)
+      (when spelled?
+        (first (keep-indexed (fn [d w] (when (str/starts-with? (subs s i) w) d)) words))))))
+
+(defn calibration [spelled? line]
+  (let [ds (keep #(digit-at line % spelled?) (range (count line)))]
+    (+ (* 10 (first ds)) (last ds))))
+
+(defn main []
+  (let [ls (str/split-lines (*slurp* path))]
+    (*println* "part1" (sum (map (partial calibration false) ls)))
+    (*println* "part2" (sum (map (partial calibration true) ls)))))

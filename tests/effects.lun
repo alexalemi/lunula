@@ -100,7 +100,7 @@
 (bad (conj {} [(big 1) 2] 5)) (bad (conj {} [big 2])) (bad (conj {} [1 (big 1)] [[big] 2])) (bad (conj (str 1) (big 1))) (bad (assoc [(big 1)] 0 (big 2) 9 (big 3))) (bad (assoc {} :a (big 1) [big] (big 2))) (bad (assoc (str 1) 0 (big 1)))
 (bad (dissoc {:a (big 1)} :a [big])) (bad (hash-map (big 1) (big 2) [big] 3)) (bad (get 5 (big 1))) (bad (nth [(big 1)] 5)) (bad (pop [])) (bad (sort [(big 1) 2 big])) (bad (sort [1 big nth]))
 (bad (concat [(big 1)] 5)) (bad (concat nil [(big 1)] 5)) (bad (+ 1.0e300 (str 1))) (bad (apply + [1.0e-300 1.0e-300 "x"])) (bad (apply < [1 (big 1)])) (bad (min 1.0e-300 (big 1))) (bad (max 1 2 (big 1)))
-(bad (apply max [(big 1) 1])) (bad (subs (str 12) 5)) (bad (split (str 1) (big 1))) (bad (slice (big 1) 9)) (bad (keys (big 1))) (bad (apply big (big 1))) (bad (apply big 5)) (bad (5 (big 1))) (bad ((big 1) (big 2))) (bad ({:a (big 1)} big)) (bad ((fn [a & r] a)))
+(bad (apply max [(big 1) 1])) (bad (subs (str 12) 5)) (bad (str/split (str 1) (big 1))) (bad (slice (big 1) 9)) (bad (keys (big 1))) (bad (apply big (big 1))) (bad (apply big 5)) (bad (5 (big 1))) (bad ((big 1) (big 2))) (bad ({:a (big 1)} big)) (bad ((fn [a & r] a)))
 (bad (update (big 1) 9 (fn [x] x))) (bad (update (str 1) 0 (fn [x] x))) (bad (update {} [big] inc)) (bad (- (big 1))) (bad (* (big 1) (big 2))) (bad (< (big 1) (big 2))) (bad (if (< (big 1) 1) 1 2)) (bad (raise (big 1))) (bad (owned (let [v (big 1)] [v v])))
 (bad (let [v (big 1)] [(owned v) v])) (bad (big)) (bad (apply apply [big [1 2]])) (bad (name (str 1))) (bad (ord (big 1))) (bad (bit-and (big 1) 1)) (bad (sqrt (big 1))) (bad (/ 1 (big 1))) (bad (compare big big)) (bad (hash [big])) (bad (ask)) (bad (tell (big 1) (big 2)))
 (%defop %flipop [])

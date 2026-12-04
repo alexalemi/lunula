@@ -1,0 +1,26 @@
+; AoC 2023 day 2: Cube Conundrum. Parsed with a PEG grammar.
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/02.txt"))
+
+; a game is {:id n :draws [{"red" n ...} ...]}
+(def game-peg
+  `{:main (/ (* "Game " (number :d+) ": " (group (* :draw (any (* "; " :draw)))))
+             ~(fn [id draws] {:id id :draws draws}))
+    :draw (/ (* :cube (any (* ", " :cube))) ~(fn [& cubes] (into {} cubes)))
+    :cube (/ (* (number :d+) " " (<- :a+)) ~(fn [n color] [color n]))})
+
+(defn parse-game [line] (first (peg-match game-peg line)))
+
+(def limit {"red" 12 "green" 13 "blue" 14})
+
+(defn possible? [{:draws draws}]
+  (every? (fn [draw] (every? (fn [[c n]] (<= n (limit c))) draw)) draws))
+
+(defn power [{:draws draws}]
+  (->> (apply merge-with max draws)
+       vals
+       (reduce * 1)))
+
+(defn main []
+  (let [games (map parse-game (str/split-lines (*slurp* path)))]
+    (*println* "part1" (sum (map :id (filter possible? games))))
+    (*println* "part2" (sum (map power games)))))

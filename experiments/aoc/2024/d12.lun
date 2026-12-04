@@ -1,0 +1,43 @@
+; AoC 2024 day 12: garden regions. Flood fill each region (BFS over a vector used as a queue);
+; perimeter counts edges to other plants, sides count corners.
+(defn grid-of [text]
+  (into {} (for [[r line] (map-indexed vector (str/split-lines text))
+                 [c ch] (map-indexed vector (vec line))]
+             [[r c] ch])))
+
+(defn nbrs [[r c]] [[(dec r) c] [r (inc c)] [(inc r) c] [r (dec c)]])
+
+(defn region [g start]
+  (let [plant (g start)]
+    ((fn again [queue i seen]
+       (if (= i (count queue)) seen
+         (let [new (filter #(and (= plant (g %)) (not (contains? seen %))) (nbrs (queue i)))]
+           (again (into queue new) (inc i) (into seen new)))))
+     [start] 0 #{start})))
+
+(defn perimeter [cells]
+  (count (for [p cells q (nbrs p) :when (not (contains? cells q))] q)))
+
+; a corner at p between directions a and b (90 degrees apart): both outside (convex),
+; or both inside with the diagonal outside (concave)
+(defn corners [cells [r c]]
+  (let [in? #(contains? cells %)]
+    (count (for [[[ar ac] [br bc]] [[[-1 0] [0 1]] [[0 1] [1 0]] [[1 0] [0 -1]] [[0 -1] [-1 0]]]
+                 :let [a (in? [(+ r ar) (+ c ac)]) b (in? [(+ r br) (+ c bc)])
+                       d (in? [(+ r ar br) (+ c ac bc)])]
+                 :when (or (and (not a) (not b)) (and a b (not d)))]
+             1))))
+
+(defn regions [g]
+  ; the cells already in a region are held state; (first a-set) is nil, so walk the keys instead
+  (hold #{} (fn [*seen*]
+    (vec (keep (fn [p]
+                 (when-not (contains? @*seen* p)
+                   (let [reg (region g p)] (swap! *seen* union reg) reg)))
+               (keys g))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/12.txt")
+        rs (regions (grid-of (*slurp* path)))]
+    (*println* "part1" (sum (map #(* (count %) (perimeter %)) rs)))
+    (*println* "part2" (sum (map (fn [reg] (* (count reg) (sum (map #(corners reg %) reg)))) rs)))))

@@ -1,0 +1,37 @@
+; AoC 2024 day 17: a 3-bit computer. Part 2 builds A three bits at a time from the end of the
+; program, choosing each octal digit with *choose* (first-result: depth first, smallest first).
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn execute [prog a b c]
+  ((fn step [ip a b c out]
+     (if (>= ip (count prog)) out
+       (let [op (prog (inc ip))
+             combo (match op 4 a 5 b 6 c _ op)]
+         (match (prog ip)
+           0 (step (+ ip 2) (bit-shift-right a combo) b c out)
+           1 (step (+ ip 2) a (bit-xor b op) c out)
+           2 (step (+ ip 2) a (mod combo 8) c out)
+           3 (if (= a 0) (step (+ ip 2) a b c out) (step op a b c out))
+           4 (step (+ ip 2) a (bit-xor b c) c out)
+           5 (step (+ ip 2) a b c (conj out (mod combo 8)))
+           6 (step (+ ip 2) a (bit-shift-right a combo) c out)
+           7 (step (+ ip 2) a b (bit-shift-right a combo) out)))))
+   0 a b c []))
+
+(defn quine-a [prog b c]
+  ; the program shifts A right by 3 per output; find A digit by digit, last output first
+  (first-result
+    (fn [*choose*]
+      ((fn grow [a k]                       ; a reproduces the last k outputs
+         (if (= k (count prog)) a
+           (let [a2 (+ (* a 8) (*choose* (range 8)))
+                 want (slice prog (- (count prog) k 1))]
+             (if (and (> a2 0) (= want (execute prog a2 b c))) (grow a2 (inc k)) (*choose* [])))))
+       0 0))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/17.txt")
+        [a b c & prog] (ints (*slurp* path))
+        prog (vec prog)]
+    (*println* "part1" (str/join "," (execute prog a b c)))
+    (*println* "part2" (quine-a prog b c))))

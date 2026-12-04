@@ -227,7 +227,7 @@
            (* "#\\" 1)
            (* (position) "(" (opt (* (some (if-not (set " \t\n()[]{}\"/") 1)) "/")) (+ "is" "are") (> (set " \t\n")))
            1)))
-(defn %newlines [s] (- (count (split s "\n")) 1))
+(defn %newlines [s] (- (count (str/split s "\n")) 1))
 ;; the length of the balanced form at the start of a text
 (def %form-peg
   '{:main (* :list (position))
@@ -320,8 +320,8 @@
                     (sort (*list-dir* p))))))
 
 (defn %c [on code s] (if on (str (char 27) "[" code "m" s (char 27) "[0m") s))
-(defn %indent [s pre] (str/join "\n" (map (fn [l] (str pre l)) (split s "\n"))))
-(defn %hang [s pre] (str/join (str "\n" pre) (split s "\n")))
+(defn %indent [s pre] (str/join "\n" (map (fn [l] (str pre l)) (str/split s "\n"))))
+(defn %hang [s pre] (str/join (str "\n" pre) (str/split s "\n")))
 (defn %ms [ms] (if (< ms 1000) (str (round ms) " ms") (format "%.2f s" (/ ms 1000.0))))
 (defn %plural [n w] (str n " " w (if (= n 1) "" "s")))
 

@@ -97,7 +97,7 @@
   (t/is (raises? :io (*slurp* "/no/such/file")) "the runner's io raises inside the test, where try sees it"))
 
 (t/deftest deftest-names
-  (t/is (raises? "already defined" (eval '(t/deftest split (t/is true)))) "a test may not replace a core function"))
+  (t/is (raises? "already defined" (eval '(t/deftest map (t/is true)))) "a test may not replace a core function"))
 
 (t/deftest runner-usage
   (t/is (= 2 ((*sh* [(*self-exe*) "--test" "--bogus"] nil) :exit)))

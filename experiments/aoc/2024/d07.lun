@@ -1,0 +1,28 @@
+; AoC 2024 day 7: operators between numbers. Work backwards from the target, choosing an
+; operator to undo at each step; first-result finds a choice that reaches the first number.
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn pow10 [n] ((fn again [p] (if (> p n) p (again (* p 10)))) 10))
+
+; can xs (a vector) make target? *choose* picks the operator to undo from the right
+(defn solvable [ops target xs]
+  (if (= 1 (count xs))
+    (= target (first xs))
+    (let [x (peek xs) rest (pop xs)
+          op (*choose* ops)]
+      (match op
+        :add (and (> target x) (solvable ops (- target x) rest))
+        :mul (and (zero? (mod target x)) (solvable ops (quot target x) rest))
+        :cat (let [p (pow10 x)]
+               (and (= x (mod target p)) (> target x) (solvable ops (quot target p) rest)))))))
+
+(defn calibrate [eqs ops]
+  (sum (for [[target & xs] eqs
+             :when (first-result (fn [*choose*] (or (solvable ops target (vec xs)) (*choose* []))))]
+         target)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/07.txt")
+        eqs (map ints (str/split-lines (*slurp* path)))]
+    (*println* "part1" (calibrate eqs [:add :mul]))
+    (*println* "part2" (calibrate eqs [:add :mul :cat]))))

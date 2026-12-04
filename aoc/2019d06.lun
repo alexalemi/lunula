@@ -1,5 +1,5 @@
 (def raw "SUN)A\nA)B\nB)C\nA)D\nD)E\nE)F\nC)G\nSUN)H\nH)I\nI)J")
-(def parent (into {} (map (fn [l] (reverse (split l ")"))) (lines raw))))
+(def parent (into {} (map (fn [l] (reverse (str/split l ")"))) (str/split-lines raw))))
 (defn depth [x] ((fn again [x n] (if (parent x) (again (parent x) (+ n 1)) n)) x 0))
 (defn main []
   (*println* "orbits" (sum (map depth (keys parent)))))

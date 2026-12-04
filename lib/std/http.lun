@@ -47,7 +47,7 @@
     (into {} (map (fn [part] (let [i (str/index-of part "=")]
                                (if i [(url-decode (subs part 0 i) {:plus true}) (url-decode (subs part (+ i 1)) {:plus true})]
                                  [(url-decode part {:plus true}) ""])))
-                  (filter (fn [p] (not= p "")) (split qs "&"))))))
+                  (filter (fn [p] (not= p "")) (str/split qs "&"))))))
 ;; {"a" 1 :b "x y"} to "a=1&b=x%20y"
 (defn query-string [m]
   (str/join "&" (map (fn [[k v]] (str (url-encode (if (keyword? k) (name k) k)) "=" (url-encode v))) (sort-by (fn [e] (str (first e))) (vec m)))))
@@ -84,9 +84,9 @@
 
 ;; "/users/:id/*rest" to a matcher: (m "/users/7/a/b") is {:id "7" :rest "a/b"}, or nil
 (defn %route-matcher [pattern]
-  (let [parts (filter (fn [p] (not= p "")) (split pattern "/"))]
+  (let [parts (filter (fn [p] (not= p "")) (str/split pattern "/"))]
     (fn [path]
-      (let [segs (vec (filter (fn [p] (not= p "")) (split path "/")))]
+      (let [segs (vec (filter (fn [p] (not= p "")) (str/split path "/")))]
         ((fn again [ps i params]
           (cond
             (empty? ps) (if (= i (count segs)) params nil)
@@ -159,7 +159,7 @@
 
 (def %marker "\n--lunula-http-status--")
 (defn %parse-head [block]
-  (let [ls (filter (fn [l] (not= l "")) (map (fn [l] (str/trimr l)) (split block "\n")))
+  (let [ls (filter (fn [l] (not= l "")) (map (fn [l] (str/trimr l)) (str/split block "\n")))
         status (first (peg-match '(* "HTTP/" (some (if-not " " 1)) " " (number :d+)) (or (first ls) "")))]
     {:status status
      :headers (into {} (keep (fn [l] (let [i (str/index-of l ":")] (if i [(str/lower-case (subs l 0 i)) (str/trim (subs l (+ i 1)))] nil))) (rest ls)))}))
@@ -185,7 +185,7 @@
       (raise {:error :http :message (str "http: " method " " url ": " (str/trim (r :err))) :exit (r :exit)})
       nil)
     ;; with redirects there is a block of headers per response: the last one is the answer
-    (let [blocks (filter (fn [b] (str/starts-with? b "HTTP/")) (map str/triml (split (str/replace head (char 13) "") "\n\n")))
+    (let [blocks (filter (fn [b] (str/starts-with? b "HTTP/")) (map str/triml (str/split (str/replace head (char 13) "") "\n\n")))
           h (%parse-head (or (last blocks) ""))
           res {:status (h :status) :headers (h :headers) :body (r :out)}]
       (if (and (not= (req :throw) false) (some? (res :status)) (>= (res :status) 400))

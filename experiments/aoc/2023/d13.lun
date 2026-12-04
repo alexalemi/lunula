@@ -1,0 +1,22 @@
+; AoC 2023 day 13: Point of Incidence
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/13.txt"))
+
+(defn transpose [rows] (apply map str rows))
+
+(defn mismatches [a b] (count (filter identity (map not= (vec a) (vec b)))))
+
+; the row r (rows above it) with exactly `smudges` differences across the mirror, or 0
+(defn mirror-row [rows smudges]
+  (escape (fn [*return*]
+            (doseq [r (range 1 (count rows))]
+              (when (= smudges (sum (map mismatches (reverse (slice rows 0 r)) (slice rows r))))
+                (*return* r)))
+            0)))
+
+(defn score [rows smudges]
+  (+ (* 100 (mirror-row rows smudges)) (mirror-row (transpose rows) smudges)))
+
+(defn main []
+  (let [patterns (map str/split-lines (str/split (str/trim (*slurp* path)) "\n\n"))]
+    (*println* "part1" (sum (map #(score % 0) patterns)))
+    (*println* "part2" (sum (map #(score % 1) patterns)))))

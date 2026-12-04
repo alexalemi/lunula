@@ -1,0 +1,30 @@
+; AoC 2024 day 6: the guard's walk; part 2 puts an obstacle on each visited cell and looks for a loop.
+; Positions are ints into the text (row stride w+1, so the newline column is "outside").
+; Loop detection remembers states only at turns.
+; Timings of earlier versions: [r c] vectors and a set of every [p d] state, 7.4 s; ints and turns
+; only but with two helpers taking a map {:text :n} and reading cells with subs, 3.5 s; get instead
+; of subs, 2.8 s; this one (helpers inlined, plain arguments), 1.35 s.
+
+(defn walk [text start steps extra]
+  (let [n (count text)]
+    ((fn again [p d turns visited]
+       (let [nxt (+ p (steps d))
+             ch (if (or (< nxt 0) (>= nxt n)) "\n" (get text nxt))]
+         (cond
+           (= ch "\n") [:out visited]
+           (or (= ch "#") (= nxt extra))
+             (let [key (+ (* p 4) d)]
+               (if (contains? turns key) [:loop] (again p (mod (inc d) 4) (conj turns key) visited)))
+           :else (again nxt d turns (if visited (conj visited nxt) visited)))))
+     start 0 #{} (when (nil? extra) #{start}))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/06.txt")
+        text (*slurp* path)
+        w (str/index-of text "\n")
+        start (str/index-of text "^")
+        steps [(- (inc w)) 1 (inc w) -1]                  ; up right down left
+        [_ visited] (walk text start steps nil)
+        loops? (fn [p] (= :loop (first (walk text start steps p))))]
+    (*println* "part1" (count visited))
+    (*println* "part2" (count (filter loops? (disj visited start))))))

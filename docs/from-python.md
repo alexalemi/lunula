@@ -277,9 +277,9 @@ list comprehension, with `:when` for the condition and `:let` for a local:
 | `s.startswith(p)`, `p in s` | `(str/starts-with? s p)`, `(str/includes? s p)` |
 | `s.find(p)` | `(str/index-of s p)`, `nil` if absent |
 | `s.replace(a, b)` | `(str/replace s a b)` |
-| `s.splitlines()` | `(str/split-lines s)` or `(lines s)` |
+| `s.splitlines()` | `(str/split-lines s)` or `(str/split-lines s)` |
 | `s[1:3]`, `len(s)` | `(subs s 1 3)`, `(count s)` |
-| `list(s)` | `(split s "")` |
+| `list(s)` | `(str/split s "")` |
 | `ord(c)`, `chr(n)` | `(ord c)`, `(char n)` |
 | `re.findall`, `re.sub` | PEGs: `peg-match`, `peg-replace-all` (tour §8) |
 
@@ -294,9 +294,9 @@ list comprehension, with `:when` for the condition and `:let` for a local:
 [(str/starts-with? "moon" "mo") (str/includes? "moon" "oo")] ;; => [true true]
 [(str/index-of "moon" "n") (str/index-of "moon" "x")] ;; => [3 nil]
 (str/replace "a-b-c" "-" "+")           ;; => "a+b+c"
-[(str/split-lines "a\nb\n") (lines "a\nb")] ;; => [["a" "b"] ["a" "b"]]
+[(str/split-lines "a\nb\n") (str/split-lines "a\nb")] ;; => [["a" "b"] ["a" "b"]]
 [(subs "hello" 1 3) (count "hello")]    ;; => ["el" 5]
-(split "abc" "")                        ;; => ["a" "b" "c"]
+(str/split "abc" "")                        ;; => ["a" "b" "c"]
 [(ord "a") (char 97)]                   ;; => [97 "a"]
 (peg-replace-all '(some :d) "#" "a1b22") ;; => "a#b#"
 -->
@@ -308,7 +308,7 @@ character is a one-character string.
 
 ```lunula
 (count "λ")                     ;; => 2
-(map str/upper-case (split "ab" ""))  ;; => ["A" "B"]
+(map str/upper-case (str/split "ab" ""))  ;; => ["A" "B"]
 (map identity "ab")             ;; => ["a" "b"]
 ```
 
@@ -335,7 +335,7 @@ so it is **not** `//` for negative numbers; `mod` matches Python's `%`.
 [(quot -7 2) (floor (/ -7 2)) (mod -7 2)]  ;; => [-3 -4 1]
 (* 1152921504606846975 2)              ;; raises :overflow
 (= 1 1.0)                              ;; => false
-(pow 2 10)                             ;; => 1024.0
+(pow 2 10)                             ;; => 1024
 (round 2.5)                            ;; => 3
 ```
 

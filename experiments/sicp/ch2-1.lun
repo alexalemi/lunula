@@ -1,0 +1,132 @@
+;; SICP 2.1 — Introduction to Data Abstraction
+(import "expect.lun" :as t)
+
+(defn gcd [a b] (if (= b 0) a (gcd b (rem a b))))
+(defn average [a b] (/ (+ a b) 2))
+
+;; ── 2.1.1 rational numbers ──
+;; No pairs. The idiomatic pair is a two-element vector; a tag says what it means, so a
+;; rational is #rat [n d]. Selectors take it apart; the rest of the code never looks inside.
+;; Exercise 2.1: make-rat normalizes the sign.
+(defn make-rat [n d]
+  (when (= d 0) (raise {:error :divide :message "make-rat: zero denominator"}))
+  (let [g (gcd (abs n) (abs d))
+        s (if (neg? d) -1 1)]
+    (tagged 'rat [(* s (quot n g)) (* s (quot d g))])))
+(defn numer [x] ((untag x) 0))
+(defn denom [x] ((untag x) 1))
+
+(defn add-rat [x y] (make-rat (+ (* (numer x) (denom y)) (* (numer y) (denom x))) (* (denom x) (denom y))))
+(defn sub-rat [x y] (make-rat (- (* (numer x) (denom y)) (* (numer y) (denom x))) (* (denom x) (denom y))))
+(defn mul-rat [x y] (make-rat (* (numer x) (numer y)) (* (denom x) (denom y))))
+(defn div-rat [x y] (make-rat (* (numer x) (denom y)) (* (denom x) (numer y))))
+;; With normalized rationals, = is equal-rat? (structural equality on immutable data).
+(defn equal-rat? [x y] (= (* (numer x) (denom y)) (* (numer y) (denom x))))
+(defn rat-str [x] (str (numer x) "/" (denom x)))
+(defn print-rat [x] (*println* (rat-str x)))
+
+(def one-half (make-rat 1 2))
+(def one-third (make-rat 1 3))
+
+;; ── Exercise 2.2/2.3: points, segments, rectangles ──
+;; Here maps read better than positional pairs.
+(defn make-point [x y] {:x x :y y})
+(defn make-segment [p q] {:start p :end q})
+(defn midpoint-segment [{:start p :end q}]
+  (make-point (average (p :x) (q :x)) (average (p :y) (q :y))))
+;; Two representations of rectangles behind the same selectors (width/height):
+(defn rect-corners [p q] #rect-c {:p p :q q})
+(defn rect-origin-size [o w h] #rect-s {:o o :w w :h h})
+(defn width [r]
+  (match r
+    #rect-c {:p p :q q} (abs (- (q :x) (p :x)))
+    #rect-s {:w w} w))
+(defn height [r]
+  (match r
+    #rect-c {:p p :q q} (abs (- (q :y) (p :y)))
+    #rect-s {:h h} h))
+(defn perimeter [r] (* 2 (+ (width r) (height r))))
+(defn area [r] (* (width r) (height r)))
+
+;; ── 2.1.3 what is meant by data: pairs as procedures ──
+(defn kons [x y] (fn [m] (cond (= m 0) x (= m 1) y :else (raise {:error :arg :message "Argument not 0 or 1"}))))
+(defn kar [z] (z 0))
+(defn kdr [z] (z 1))
+;; Exercise 2.4
+(defn kons2 [x y] (fn [m] (m x y)))
+(defn kar2 [z] (z (fn [p q] p)))
+(defn kdr2 [z] (z (fn [p q] q)))
+;; Exercise 2.5: pairs of nonnegative integers as 2^a 3^b
+(defn count-factor [n f] ((fn again [n k] (if (= 0 (rem n f)) (again (quot n f) (inc k)) k)) n 0))
+(defn kons5 [a b] (* (int (pow 2 a)) (int (pow 3 b))))
+(defn kar5 [z] (count-factor z 2))
+(defn kdr5 [z] (count-factor z 3))
+;; Exercise 2.6: Church numerals
+(def zero (fn [f] (fn [x] x)))
+(defn add-1 [n] (fn [f] (fn [x] (f ((n f) x)))))
+(def one (fn [f] (fn [x] (f x))))
+(def two (fn [f] (fn [x] (f (f x)))))
+(defn church+ [m n] (fn [f] (fn [x] ((m f) ((n f) x)))))
+(defn church->int [n] ((n inc) 0))
+
+;; ── 2.1.4 interval arithmetic ──
+(defn make-interval [a b] [a b])              ; plain vectors: an interval is just its bounds
+(defn lower-bound [i] (min (i 0) (i 1)))
+(defn upper-bound [i] (max (i 0) (i 1)))
+(defn add-interval [x y]
+  (make-interval (+ (lower-bound x) (lower-bound y)) (+ (upper-bound x) (upper-bound y))))
+(defn mul-interval [x y]
+  (let [ps (for [a [(lower-bound x) (upper-bound x)] b [(lower-bound y) (upper-bound y)]] (* a b))]
+    (make-interval (apply min ps) (apply max ps))))
+;; Exercise 2.10: dividing by an interval spanning zero is an error
+(defn div-interval [x y]
+  (if (<= (lower-bound y) 0 (upper-bound y))
+    (raise {:error :span-zero :message "division by an interval that spans 0" :interval y})
+    (mul-interval x (make-interval (/ 1.0 (upper-bound y)) (/ 1.0 (lower-bound y))))))
+;; Exercise 2.8
+(defn sub-interval [x y]
+  (make-interval (- (lower-bound x) (upper-bound y)) (- (upper-bound x) (lower-bound y))))
+;; Exercise 2.9
+(defn width-i [i] (/ (- (upper-bound i) (lower-bound i)) 2))
+;; 2.1.4 center/width and Exercise 2.12 center/percent
+(defn make-center-width [c w] (make-interval (- c w) (+ c w)))
+(defn center [i] (/ (+ (lower-bound i) (upper-bound i)) 2))
+(defn make-center-percent [c p] (make-center-width c (* (abs c) (/ p 100.0))))
+(defn percent [i] (* 100 (/ (width-i i) (abs (center i)))))
+;; Exercise 2.14: par1 vs par2 disagree
+(defn par1 [r1 r2] (div-interval (mul-interval r1 r2) (add-interval r1 r2)))
+(defn par2 [r1 r2]
+  (let [one (make-interval 1 1)]
+    (div-interval one (add-interval (div-interval one r1) (div-interval one r2)))))
+
+(t/with-checks "ch2-1"
+  (t/expect "print-rat" (with-out-str (print-rat one-half)) "1/2\n")
+  (t/expect "add-rat" (rat-str (add-rat one-half one-third)) "5/6")
+  (t/expect "mul-rat" (rat-str (mul-rat one-half one-third)) "1/6")
+  (t/expect "1/3+1/3 reduced" (rat-str (add-rat one-third one-third)) "2/3")
+  (t/expect "sub/div" [(rat-str (sub-rat one-half one-third)) (rat-str (div-rat one-half one-third))] ["1/6" "3/2"])
+  (t/expect "ex2.1 signs" (map rat-str [(make-rat 1 -2) (make-rat -1 -2) (make-rat -3 6)]) ["-1/2" "1/2" "-1/2"])
+  (t/expect "= is equal-rat?" [(= (make-rat 2 4) one-half) (equal-rat? (make-rat 2 4) one-half)] [true true])
+  (t/expect "printed form" (pr-str one-half) "#rat [1 2]")
+  (t/expect "zero denom" (try (make-rat 1 0) (catch e (e :error))) :divide)
+  (t/expect "ex2.2 midpoint" (midpoint-segment (make-segment (make-point 0 0) (make-point 4 6))) {:x 2.0 :y 3.0})
+  (t/expect "ex2.3 corners" [(perimeter (rect-corners (make-point 0 0) (make-point 3 4))) (area (rect-corners (make-point 0 0) (make-point 3 4)))] [14 12])
+  (t/expect "ex2.3 origin+size" [(perimeter (rect-origin-size (make-point 0 0) 3 4)) (area (rect-origin-size (make-point 1 1) 3 4))] [14 12])
+  (t/expect "procedural pairs" [(kar (kons 1 2)) (kdr (kons 1 2))] [1 2])
+  (t/expect "ex2.4" [(kar2 (kons2 :a :b)) (kdr2 (kons2 :a :b))] [:a :b])
+  ;; Functions compare by content, so two procedural pairs of the same values are =
+  (t/expect "procedural pairs are values" (= (kons 1 2) (kons 1 2)) true)
+  (t/expect "ex2.5" [(kar5 (kons5 3 4)) (kdr5 (kons5 3 4))] [3 4])
+  (t/expect "ex2.6" (map church->int [zero one two (add-1 two) (church+ two (add-1 two))]) [0 1 2 3 5])
+  (t/expect "ex2.6 one = add-1 zero (as values!)" (= (church->int (add-1 zero)) (church->int one)) true)
+  (let [i (make-interval 6.12 7.48) j (make-interval 4.465 4.935)]
+    (t/expect "add-interval" (add-interval i j) [10.585 12.415])
+    (t/expect-near "mul-interval lo" (lower-bound (mul-interval i j)) 27.3258)
+    (t/expect-near "sub-interval" (lower-bound (sub-interval i j)) 1.185))
+  (t/expect "ex2.10" (try (div-interval [1 2] [-1 1]) (catch e (e :error))) :span-zero)
+  (t/expect "ex2.11 signs" (mul-interval [-2 3] [-5 4]) [-15 12])
+  (t/expect-near "ex2.12 percent" (percent (make-center-percent 10 5)) 5.0)
+  (let [a (make-center-percent 10 1) b (make-center-percent 20 2)
+        p1 (par1 a b) p2 (par2 a b)]
+    (t/expect "ex2.14 par1 != par2" (= p1 p2) false)
+    (t/expect "ex2.14 par1 wider" (> (percent p1) (percent p2)) true)))

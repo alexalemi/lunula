@@ -1,0 +1,28 @@
+; AoC 2023 day 7: Camel Cards
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/07.txt"))
+
+(defn strength-of [order] (into {} (map-indexed (fn [i c] [c i]) (vec order))))
+(def plain (strength-of "23456789TJQKA"))
+(def jokers (strength-of "J23456789TQKA"))
+
+; the hand's type as its sorted counts, largest first: [5], [4 1], [3 2], ...
+(defn shape [hand] (sort > (vals (frequencies hand))))
+
+; with jokers, the jokers join the most common other card
+(defn joker-shape [hand]
+  (let [js (count (filter #(= "J" %) (vec hand)))
+        others (shape (apply str (remove #(= "J" %) (vec hand))))]
+    (match others
+      [] [5]
+      [top & more] (into [(+ top js)] more))))
+
+(defn winnings [shape-fn strength hands]
+  (->> hands
+       (sort-by (fn [[hand _]] [(shape-fn hand) (map strength (vec hand))]))
+       (map-indexed (fn [i [_ bid]] (* (inc i) bid)))
+       sum))
+
+(defn main []
+  (let [hands (map (fn [l] (let [[h b] (str/split l " ")] [h (parse-int b)])) (str/split-lines (*slurp* path)))]
+    (*println* "part1" (winnings shape plain hands))
+    (*println* "part2" (winnings joker-shape jokers hands))))

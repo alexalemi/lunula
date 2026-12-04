@@ -1,0 +1,35 @@
+; AoC 2024 day 21: keypad conga line. (press-cost keys depth) is the number of human presses to type
+; keys on a directional pad driven through depth robots; memoized on [keys depth].
+(def numpad {"7" [0 0] "8" [0 1] "9" [0 2] "4" [1 0] "5" [1 1] "6" [1 2]
+             "1" [2 0] "2" [2 1] "3" [2 2] "0" [3 1] "A" [3 2] :gap [3 0]})
+(def dirpad {"^" [0 1] "A" [0 2] "<" [1 0] "v" [1 1] ">" [1 2] :gap [0 0]})
+
+; the ways to go from a to b on pad as key strings ending in "A": horizontal first or vertical
+; first, skipping any that passes over the gap
+(defn routes [pad a b]
+  (let [[r1 c1] (pad a) [r2 c2] (pad b)
+        v (apply str (repeat (abs (- r2 r1)) (if (> r2 r1) "v" "^")))
+        h (apply str (repeat (abs (- c2 c1)) (if (> c2 c1) ">" "<")))]
+    (distinct
+      (for [[first-leg corner order] [[:h [r1 c2] (str h v)] [:v [r2 c1] (str v h)]]
+            :when (not= corner (pad :gap))]
+        (str order "A")))))
+
+(defn press-cost [keys depth]
+  (if (= depth 0) (count keys)
+    (sum (map (fn [a b] (apply min (map #(press-cost % (dec depth)) (routes dirpad a b))))
+              (into ["A"] (vec keys)) (vec keys)))))
+(def press-cost (memoize press-cost))
+
+(defn code-cost [code robots]
+  (sum (map (fn [a b] (apply min (map #(press-cost % robots) (routes numpad a b))))
+            (into ["A"] (vec code)) (vec code))))
+
+(defn complexity [codes robots]
+  (sum (map #(* (code-cost % robots) (parse-int (subs % 0 3))) codes)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/21.txt")
+        codes (str/split-lines (*slurp* path))]
+    (*println* "part1" (complexity codes 2))
+    (*println* "part2" (complexity codes 25))))

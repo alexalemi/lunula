@@ -168,7 +168,7 @@ use it:
 (hold 0 (fn [*ids*] [(next-id) (next-id) (next-id)]))   ;; => [1 2 3]
 ```
 
-The state lasts as long as the function runs. `while`, `doseq` and `dotimes` remain, for
+The state lasts as long as the function runs. `doseq` and `dotimes` remain, for
 side effects.
 
 Globals are made with `def`, at top level only; a second `def` of the same name
@@ -335,7 +335,7 @@ top-level form than its first use.
 | `(= 1 1.0)` | `#t` | `false`: an int and a float are different values |
 | `(quotient a b)` `(remainder a b)` `(modulo a b)` | | `(quot a b)` `(rem a b)` `(mod a b)` |
 | `exact->inexact` / `exact` | | `(double x)` / `(int x)` (truncates), `round`, `floor` |
-| `(expt 2 10)` | `1024` | `(pow 2 10)` is `1024.0` |
+| `(expt 2 10)` | `1024` | `(pow 2 10)` is `1024`; a negative or float power gives a float |
 
 ```lunula
 (/ 6 2)                          ;; => 3.0

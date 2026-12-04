@@ -1,0 +1,230 @@
+;; SICP 5.1-5.2: the register-machine simulator, in Lunula.
+;;
+;; SICP's simulator is a web of mutable objects (registers, a stack, an instruction
+;; list whose entries are mutated to hold their execution procedures). Here a machine
+;; is a value:
+;;
+;;   {:regs {name value} :stack [...] :pc i :insts [f ...] :labels {label i}
+;;    :stats {:pushes n :max-depth n :executed n}}
+;;
+;; and the assembler turns each controller instruction into a pure function from
+;; machine to machine. `start` is a loop that applies (insts pc) until pc runs off the
+;; end. Because the machine is passed along and nothing else holds it, every assoc is in
+;; place: no copying (checked below with %copies).
+;;
+;; Run: lunula experiments/sicp/ch5-regsim.lun
+
+(defn expect [label got want]
+  (if (= got want)
+    label
+    (raise {:error :check :message (str label ": got " (pr-str got) ", want " (pr-str want))})))
+
+;; ───── assembling
+
+(defn label? [x] (symbol? x))
+
+(defn extract-labels
+  "[instruction-texts {label index}]"
+  [controller]
+  (reduce (fn [[insts labels] x]
+            (if (label? x)
+              (if (contains? labels x)
+                (raise {:error :assemble :message (str "Duplicate label -- ASSEMBLE " x)})
+                [insts (assoc labels x (count insts))])
+              [(conj insts x) labels]))
+          [[] {}] controller))
+
+(defn advance [m] (update m :pc inc))
+
+(defn make-primitive-exp
+  "A function from machine to the value of (const c), (reg r) or (label l)."
+  [[kind x] labels]
+  (case kind
+    const (fn [m] x)
+    reg   (fn [m] (get-in m [:regs x]))
+    label (let [i (get labels x)]
+            (if (nil? i) (raise {:error :assemble :message (str "Unknown label -- ASSEMBLE " x)}))
+            (fn [m] i))
+    (raise {:error :assemble :message (str "Unknown expression type -- ASSEMBLE " (pr-str [kind x]))})))
+
+(defn make-operation-exp [[[_ op-name] & operands] labels ops]
+  (let [op (get ops op-name)
+        args (map (fn [e] (make-primitive-exp e labels)) operands)]
+    (if (nil? op) (raise {:error :assemble :message (str "Unknown operation -- ASSEMBLE " op-name)}))
+    (case (count args)
+      0 (fn [m] (op))
+      1 (let [a (args 0)] (fn [m] (op (a m))))
+      2 (let [a (args 0) b (args 1)] (fn [m] (op (a m) (b m))))
+      (fn [m] (apply op (map (fn [a] (a m)) args))))))
+
+(defn operation-exp? [exp] (and (seq? (first exp)) (= (first (first exp)) 'op)))
+(defn seq? [x] (= (type x) :list))
+
+(defn make-value-exp [exp labels ops]
+  (if (operation-exp? exp)
+    (make-operation-exp exp labels ops)
+    (make-primitive-exp (first exp) labels)))
+
+(defn make-execution-procedure [inst labels ops]
+  (case (first inst)
+    assign (let [target (nth inst 1) value (make-value-exp (slice inst 2) labels ops)]
+             (fn [m] (advance (assoc-in m [:regs target] (value m)))))
+    test (let [condition (make-operation-exp (rest inst) labels ops)]
+           (fn [m] (advance (assoc m :flag (condition m)))))
+    branch (let [dest (make-primitive-exp (nth inst 1) labels)]
+             (fn [m] (if (m :flag) (assoc m :pc (dest m)) (advance m))))
+    goto (let [dest (make-primitive-exp (nth inst 1) labels)]
+           (fn [m] (assoc m :pc (dest m))))
+    save (let [r (nth inst 1)]
+           ;; (update m :stack conj x), not (let [s (conj (m :stack) x)] (assoc m :stack s)):
+           ;; the second copies the stack every time, since m still holds it during the conj
+           (fn [m] (let [m (update m :stack conj (get-in m [:regs r]))
+                         depth (count (m :stack))]
+                     (-> m
+                         (update-in [:stats :pushes] inc)
+                         (update-in [:stats :max-depth] max depth)
+                         advance))))
+    restore (let [r (nth inst 1)]
+              (fn [m] (if (empty? (m :stack)) (raise {:error :machine :message "Empty stack -- POP"}))
+                      (let [top (peek (m :stack))]
+                        (-> m
+                            (assoc-in [:regs r] top)
+                            (update :stack pop)
+                            advance))))
+    perform (let [action (make-operation-exp (rest inst) labels ops)]
+              (fn [m] (action m) (advance m)))
+    (raise {:error :assemble :message (str "Unknown instruction type -- ASSEMBLE " (pr-str inst))})))
+
+(defn make-machine [register-names ops controller]
+  (let [[texts labels] (extract-labels controller)]
+    {:regs (zipmap register-names (map (fn [_] :unassigned) register-names))
+     :flag false
+     :stack []
+     :pc (count texts)          ; halted until started
+     :labels labels
+     :texts texts
+     :insts (mapv (fn [t] (make-execution-procedure t labels ops)) texts)
+     :stats {:pushes 0 :max-depth 0 :executed 0}}))
+
+;; ───── the interface
+
+(defn set-register-contents [m reg value]
+  (if (contains? (m :regs) reg)
+    (assoc-in m [:regs reg] value)
+    (raise {:error :machine :message (str "Unknown register: " reg)})))
+
+(defn get-register-contents [m reg] (get-in m [:regs reg]))
+
+(defn start
+  "Run from the first instruction until the end; give the halted machine."
+  [m]
+  (let [insts (m :insts) n (count insts)]
+    ((fn again [m executed]
+       (let [pc (m :pc)]
+         (if (< pc n)
+           (again ((insts pc) m) (inc executed))
+           (assoc-in m [:stats :executed] executed))))
+     (-> m (assoc :pc 0 :stack []) (assoc :stats {:pushes 0 :max-depth 0 :executed 0})) 0)))
+
+(defn run-machine
+  "Set the registers in inits, start, and give the halted machine."
+  [m inits]
+  (start (reduce (fn [m [r v]] (set-register-contents m r v)) m inits)))
+
+;; ───── machines
+
+(def gcd-machine
+  (make-machine '[a b t] {'rem rem '= =}
+                '(test-b
+                  (test (op =) (reg b) (const 0))
+                  (branch (label gcd-done))
+                  (assign t (op rem) (reg a) (reg b))
+                  (assign a (reg b))
+                  (assign b (reg t))
+                  (goto (label test-b))
+                  gcd-done)))
+
+(def fact-machine
+  (make-machine '[n val continue] {'= = '- - '* *}
+                '((assign continue (label fact-done))
+                  fact-loop
+                  (test (op =) (reg n) (const 1))
+                  (branch (label base-case))
+                  (save continue)
+                  (save n)
+                  (assign n (op -) (reg n) (const 1))
+                  (assign continue (label after-fact))
+                  (goto (label fact-loop))
+                  after-fact
+                  (restore n)
+                  (restore continue)
+                  (assign val (op *) (reg n) (reg val))
+                  (goto (reg continue))
+                  base-case
+                  (assign val (const 1))
+                  (goto (reg continue))
+                  fact-done)))
+
+(def fib-machine
+  (make-machine '[n val continue] {'< < '- - '+ +}
+                '((assign continue (label fib-done))
+                  fib-loop
+                  (test (op <) (reg n) (const 2))
+                  (branch (label immediate-answer))
+                  (save continue)
+                  (assign continue (label afterfib-n-1))
+                  (save n)
+                  (assign n (op -) (reg n) (const 1))
+                  (goto (label fib-loop))
+                  afterfib-n-1
+                  (restore n)
+                  (restore continue)
+                  (assign n (op -) (reg n) (const 2))
+                  (save continue)
+                  (assign continue (label afterfib-n-2))
+                  (save val)
+                  (goto (label fib-loop))
+                  afterfib-n-2
+                  (assign n (reg val))
+                  (restore val)
+                  (restore continue)
+                  (assign val (op +) (reg val) (reg n))
+                  (goto (reg continue))
+                  immediate-answer
+                  (assign val (reg n))
+                  (goto (reg continue))
+                  fib-done)))
+
+(defn fib [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+(defn fact [n] (if (= n 1) 1 (* n (fact (- n 1)))))
+
+(def results
+  (concat
+    [(expect "gcd 206 40" (get-register-contents (run-machine gcd-machine {'a 206 'b 40}) 'a) 2)
+     (expect "gcd 1071 462" (get-register-contents (run-machine gcd-machine {'a 1071 'b 462}) 'a) 21)
+     (expect "the machine value is unchanged by running it" (gcd-machine :pc) 6)]
+    ;; exercise 5.14: pushes and max depth of recursive factorial are both 2(n-1)
+    (for [n [1 2 3 5 10 19]]
+      (let [m (run-machine fact-machine {'n n})]
+        (expect (str "fact " n " value and stack") [(get-register-contents m 'val) (m :stats)]
+                [(fact n) {:pushes (* 2 (- n 1)) :max-depth (* 2 (- n 1)) :executed ((m :stats) :executed)}])))
+    ;; fib: pushes S(n) = S(n-1) + S(n-2) + 4 for n >= 2, S(0)=S(1)=0, i.e. 4 fib(n+1) - 4;
+    ;; max depth 2(n-1)
+    (for [n [2 3 5 10 15]]
+      (let [m (run-machine fib-machine {'n n})]
+        (expect (str "fib " n " value and stack") [(get-register-contents m 'val) (dissoc (m :stats) :executed)]
+                [(fib n) {:pushes (- (* 4 (fib (+ n 1))) 4) :max-depth (* 2 (- n 1))}])))))
+
+;; Printing is in main, so another file can import this one (a library's top level has
+;; no *println*); `lunula ch5-regsim.lun` runs main.
+(defn main []
+  (doseq [n [5 10]]
+    (*println* "fact" n "stats:" (pr-str ((run-machine fact-machine {'n n}) :stats))))
+
+  (let [c (%copies) t0 (*clock*) m (run-machine fib-machine {'n 25}) ms (- (*clock*) t0)]
+    (expect "fib 25 on the machine" (get-register-contents m 'val) 75025)
+    (*println* (format "fib 25 on the simulator: %.1f ms, %d instructions (%.0f ns each), %d copies, stats %s"
+                       ms ((m :stats) :executed) (/ (* 1e6 ms) ((m :stats) :executed)) (- (%copies) c)
+                       (pr-str (dissoc (m :stats) :executed)))))
+
+  (*println* "ch5-regsim:" (+ 1 (count results)) "checks passed"))

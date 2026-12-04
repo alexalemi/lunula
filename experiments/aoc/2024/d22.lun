@@ -1,0 +1,30 @@
+; AoC 2024 day 22: monkey market. Part 2 keys each window of four price changes as one int
+; (base 19) and keeps totals in a 19^4 vector updated in place; seen holds the last buyer
+; that used each key, so each buyer counts a key once.
+(def M 16777216)
+(defn next-secret [x]
+  (let [x (mod (bit-xor x (* x 64)) M)
+        x (mod (bit-xor x (bit-shift-right x 5)) M)]
+    (mod (bit-xor x (* x 2048)) M)))
+
+(defn nth-secret [x n] (if (= n 0) x (nth-secret (next-secret x) (dec n))))
+
+(defn bananas [buyers]
+  ((fn buyer [b totals seen]
+     (if (= b (count buyers)) (apply max totals)
+       ((fn step [i x key totals seen]
+          (if (= i 2000) (buyer (inc b) totals seen)
+            (let [y (next-secret x)
+                  d (+ 9 (- (mod y 10) (mod x 10)))
+                  key (mod (+ (* key 19) d) 130321)]
+              (if (and (>= i 3) (not= (seen key) b))
+                (step (inc i) y key (update totals key + (mod y 10)) (assoc seen key b))
+                (step (inc i) y key totals seen)))))
+        0 (buyers b) 0 totals seen)))
+   0 (vec (repeat 130321 0)) (vec (repeat 130321 -1))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/22.txt")
+        buyers (map parse-int (str/split-lines (*slurp* path)))]
+    (*println* "part1" (sum (map #(nth-secret % 2000) buyers)))
+    (*println* "part2" (bananas buyers))))

@@ -1,0 +1,28 @@
+; AoC 2024 day 18: falling bytes on a 71x71 grid. BFS for the shortest path; part 2 is a
+; binary search for the first byte count that cuts the path.
+(def N 71)
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn shortest [blocked]
+  ((fn again [frontier seen steps]
+     (cond (empty? frontier) nil
+           (contains? seen [(dec N) (dec N)]) steps
+           :else
+           (let [nxt (distinct (for [[x y] frontier [dx dy] [[0 1] [1 0] [0 -1] [-1 0]]
+                                     :let [q [(+ x dx) (+ y dy)]]
+                                     :when (and (< -1 (first q) N) (< -1 (second q) N)
+                                                (not (contains? blocked q)) (not (contains? seen q)))]
+                                 q))]
+             (again nxt (into seen nxt) (inc steps)))))
+   [[0 0]] #{[0 0]} 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/18.txt")
+        bytes (map ints (str/split-lines (*slurp* path)))
+        cut? (fn [n] (nil? (shortest (set (take n bytes)))))
+        ; least n with (cut? n), in (lo, hi]
+        n ((fn bisect [lo hi] (if (= (inc lo) hi) hi
+                                 (let [mid (quot (+ lo hi) 2)] (if (cut? mid) (bisect lo mid) (bisect mid hi)))))
+           1024 (count bytes))]
+    (*println* "part1" (shortest (set (take 1024 bytes))))
+    (*println* "part2" (str/join "," (bytes (dec n))))))

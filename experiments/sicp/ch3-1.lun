@@ -1,0 +1,217 @@
+;; SICP 3.1: Assignment and local state, in Lunula.
+;; Lunula has no set!, so "an object with local state" has to be one of:
+;;   A. a value threaded through by hand (pure),
+;;   B. an id into a map kept by one `hold` around the program (the "world"),
+;;   C. a paused run (a coroutine) that answers messages and hands back its next self.
+;; All three are below, for the same bank account.
+
+(defn expect [label got want]
+  (if (= got want) :ok
+    (raise {:error :check :message (str label ": got " (pr-str got) ", wanted " (pr-str want))})))
+(defn expect-near [label got want tol]
+  (if (< (abs (- got want)) tol) :ok
+    (raise {:error :check :message (str label ": got " got ", wanted " want " +- " tol)})))
+
+;; ───── 3.1.1 withdraw with one balance ───────────────────────────────────────
+;; SICP: (define balance 100) (define (withdraw amount) (if (>= balance amount) (begin (set! balance ...) balance) "Insufficient funds"))
+;; Lunula: the balance is a hold; withdraw names it as an implicit argument.
+(defn withdraw [amount]
+  (if (>= @*balance* amount)
+    (swap! *balance* - amount)
+    "Insufficient funds"))
+
+(expect "withdraw"
+        (hold 100 (fn [*balance*] [(withdraw 25) (withdraw 25) (withdraw 60) (withdraw 15)]))
+        [75 50 "Insufficient funds" 35])
+
+;; ───── Design A: pure. An account is a value, an operation returns [result new-account] ─────
+(defn a-withdraw [acc amount]
+  (if (>= (acc :balance) amount)
+    (let [acc (update acc :balance - amount)] [(acc :balance) acc])
+    ["Insufficient funds" acc]))
+(defn a-deposit [acc amount]
+  (let [acc (update acc :balance + amount)] [(acc :balance) acc]))
+
+(let [w1 {:balance 100} w2 {:balance 100}
+      [r1 w1] (a-withdraw w1 50)
+      [r2 w2] (a-withdraw w2 70)
+      [r3 w2] (a-withdraw w2 40)
+      [r4 w1] (a-withdraw w1 40)]
+  (expect "pure make-withdraw" [r1 r2 r3 r4] [50 30 "Insufficient funds" 10]))
+
+;; ───── Design B: one hold of a map id -> state; objects are message-passing closures over an id ─────
+;; This is the closest to SICP: make-account returns a procedure, `((acc :withdraw) 50)` works,
+;; accounts are independent. The catch: everything must run inside the (hold {} (fn [*world*] ...)),
+;; and an account closure used after the hold ended fails with :unhandled.
+(defn new-id! [init]
+  (let [id (count @*world*)] (swap! *world* assoc id init) id))
+
+(defn make-account [balance]
+  (let [id (new-id! balance)
+        bal (fn [] (@*world* id))
+        withdraw (fn [amount]
+                   (if (>= (bal) amount)
+                     (do (swap! *world* update id - amount) (bal))
+                     "Insufficient funds"))
+        deposit (fn [amount] (swap! *world* update id + amount) (bal))]
+    (fn dispatch [m]
+      (cond (= m :withdraw) withdraw
+            (= m :deposit) deposit
+            (= m :balance) (bal)
+            :else (raise {:error :unknown-request :message (str "Unknown request -- MAKE-ACCOUNT " m)})))))
+
+(hold {} (fn [*world*]
+  (let [acc (make-account 100)
+        acc2 (make-account 100)]
+    (expect "B withdraw" ((acc :withdraw) 50) 50)
+    (expect "B overdraw" ((acc :withdraw) 60) "Insufficient funds")
+    (expect "B deposit" ((acc :deposit) 40) 90)
+    (expect "B withdraw again" ((acc :withdraw) 60) 30)
+    (expect "B independent" (acc2 :balance) 100)
+    (expect "B unknown" (try ((acc :frob) 1) (catch {:error :unknown-request} :caught)) :caught))))
+
+;; ───── Design C: an account is a paused run. Sending a message resumes it and gives [reply next-account] ─────
+;; The state is the argument of a function calling itself; the object is the continuation k.
+;; Since k is a value, the *old* k still works and still has the old balance: there is no identity.
+(defn acct-loop [balance msg]
+  (let [[m amt] msg]
+    (cond (= m :withdraw) (if (>= balance amt)
+                            (acct-loop (- balance amt) (*yield* (- balance amt)))
+                            (acct-loop balance (*yield* "Insufficient funds")))
+          (= m :deposit) (acct-loop (+ balance amt) (*yield* (+ balance amt)))
+          (= m :balance) (acct-loop balance (*yield* balance))
+          :else (acct-loop balance (*yield* [:unknown m])))))
+(defn c-make-account [b]
+  ((run (fn [*yield*] (acct-loop b (*yield* :ready)))) identity (fn [k x] k)))
+(defn send [k & msg] ((k (vec msg)) (fn [v] [v nil]) (fn [k2 x] [x k2])))
+
+(let [a (c-make-account 100)
+      [r1 a1] (send a :withdraw 50)
+      [r2 a2] (send a1 :withdraw 60)
+      [r3 a3] (send a2 :deposit 40)
+      ;; resume an old state: the account forks
+      [r4 _] (send a1 :withdraw 10)]
+  (expect "C account" [r1 r2 r3 r4] [50 "Insufficient funds" 90 40]))
+
+;; 100k messages through a coroutine account: depth and time
+(def t0 (*clock*))
+(let [final ((fn again [i a] (if (= i 0) a (again (- i 1) (nth (send a :deposit 1) 1))))
+             100000 (c-make-account 0))]
+  (expect "C 100k sends" (nth (send final :balance) 0) 100000))
+(def c-ms (- (*clock*) t0))   ; *clock* is milliseconds (undocumented)
+
+;; Equal history, equal object: two coroutine accounts that saw the same messages are `=`.
+(expect "C sameness"
+        (= (nth (send (c-make-account 100) :withdraw 10) 1)
+           (nth (send (c-make-account 100) :withdraw 10) 1))
+        true)
+
+;; ───── Exercise 3.1 make-accumulator, 3.2 make-monitored (design B) ─────
+(defn make-accumulator [init]
+  (let [id (new-id! init)] (fn [x] ((swap! *world* update id + x) id))))
+(defn make-monitored [f]
+  (let [id (new-id! 0)]
+    (fn [x] (cond (= x :how-many-calls?) (@*world* id)
+                  (= x :reset-count) (swap! *world* assoc id 0)
+                  :else (do (swap! *world* update id inc) (f x))))))
+
+(hold {} (fn [*world*]
+  (let [a (make-accumulator 5)
+        s (make-monitored sqrt)]
+    (a 10)
+    (expect "accumulator" (a 10) 25)
+    (expect "monitored sqrt" (s 100) 10.0)
+    (s 4)
+    (expect "monitored count" (s :how-many-calls?) 2))))
+
+;; ───── Ex 3.3/3.4/3.7: password protection, call-the-cops, joint accounts ─────
+;; Joint accounts (3.7) need the two procedures to share one balance. In SICP that is shared
+;; mutable state; here it is two closures over the same id: it falls out for free.
+(defn make-pw-account [balance pw]
+  (let [acc (make-account balance)
+        tries (new-id! 0)]
+    (fn protect [given-pw m]
+      (if (= given-pw pw)
+        (do (swap! *world* assoc tries 0) (acc m))
+        (fn [_] (if (>= ((swap! *world* update tries inc) tries) 7) :call-the-cops "Incorrect password"))))))
+(defn make-joint [acc pw new-pw]
+  (fn [given m] (if (= given new-pw) (acc pw m) (fn [_] "Incorrect password"))))
+
+(hold {} (fn [*world*]
+  (let [peter (make-pw-account 100 :open-sesame)
+        paul (make-joint peter :open-sesame :rosebud)]
+    (expect "pw ok" ((peter :open-sesame :withdraw) 40) 60)
+    (expect "pw bad" ((peter :wrong :withdraw) 40) "Incorrect password")
+    (expect "joint shares balance" ((paul :rosebud :withdraw) 10) 50)
+    (expect "peter sees paul" ((peter :open-sesame :deposit) 0) 50)
+    (expect "cops" (last (map (fn [_] ((peter :nope :withdraw) 1)) (range 7))) :call-the-cops))))
+
+;; ───── 3.1.2 Monte Carlo with a random-number source ─────
+;; With *rand* (the host's), the SICP code carries over almost word for word.
+(defn monte-carlo [trials experiment]
+  ((fn again [left passed]
+     (cond (= left 0) (/ passed trials)
+           (experiment) (again (- left 1) (+ passed 1))
+           :else (again (- left 1) passed)))
+   trials 0))
+(defn gcd [a b] (if (= b 0) a (gcd b (mod a b))))
+(defn rand-int [n] (int (* n (*rand*))))
+(defn cesaro-test [] (= (gcd (+ 1 (rand-int 1000000)) (+ 1 (rand-int 1000000))) 1))
+(defn estimate-pi [trials] (sqrt (/ 6 (monte-carlo trials cesaro-test))))
+(def pi-est (estimate-pi 20000))
+(expect-near "estimate-pi" pi-est 3.14159 0.06)
+
+;; Ex 3.5 estimate-integral: pi from the unit circle
+(defn random-in-range [lo hi] (+ lo (* (*rand*) (- hi lo))))
+(defn estimate-integral [p x1 x2 y1 y2 trials]
+  (* (monte-carlo trials (fn [] (p (random-in-range x1 x2) (random-in-range y1 y2))))
+     (* (- x2 x1) (- y2 y1))))
+(def pi-int (estimate-integral (fn [x y] (<= (+ (* x x) (* y y)) 1.0)) -1.0 1.0 -1.0 1.0 20000))
+(expect-near "estimate-integral" pi-int 3.14159 0.08)
+
+;; The rand-update way: SICP's (define rand (let ((x random-init)) (lambda () (set! x (rand-update x)) x))).
+;; The common LCG constants (1103515245, 2^31) overflow Lunula's 61-bit integers (overflow raises), so use
+;; Park-Miller (16807, 2^31-1), whose products fit.
+(defn rand-update [x] (mod (* 16807 x) 2147483647))
+(def random-init 42)
+;; rand as an object: a hold of the seed. Ex 3.6 (rand :generate) / ((rand :reset) seed) too.
+(defn rand [m]
+  (cond (= m :generate) (swap! *seed* rand-update)
+        (= m :reset) (fn [v] (reset! *seed* v))))
+(expect "rand reset reproduces"
+        (hold random-init (fn [*seed*]
+          (let [a [(rand :generate) (rand :generate)]]
+            ((rand :reset) random-init)
+            [a [(rand :generate) (rand :generate)]])))
+        [[705894 1126542223] [705894 1126542223]])
+;; Monte Carlo over the seed hold, using rand-update numbers
+(defn cesaro-lcg [] (= (gcd (rand :generate) (rand :generate)) 1))
+(def pi-lcg (hold random-init (fn [*seed*] (sqrt (/ 6 (monte-carlo 20000 cesaro-lcg))))))
+(expect-near "estimate-pi (rand-update)" pi-lcg 3.14159 0.06)
+
+;; Making *rand* deterministic for a test is one let: implicit arguments are dependency injection.
+(expect "rand injected"
+        (let [*rand* (fn [] 0.25)] (monte-carlo 10 (fn [] (< (*rand*) 0.5))))
+        1.0)
+
+;; ───── 3.1.3 the cost of assignment ─────
+;; make-simplified-withdraw vs make-decrementer: in Lunula only the decrementer exists.
+(defn make-decrementer [balance] (fn [amount] (- balance amount)))
+(expect "decrementer" ((make-decrementer 25) 20) 5)
+;; "Sameness": Lunula compares functions by code and captured values, so SICP's
+;; (define d1 (make-decrementer 25)) (define d2 (make-decrementer 25)) are *equal* here.
+(expect "d1 = d2" (= (make-decrementer 25) (make-decrementer 25)) true)
+;; Two design-B accounts with equal balances are different (different ids), as in SICP:
+(expect "peter-acc != paul-acc"
+        (hold {} (fn [*world*] (= (make-account 100) (make-account 100)))) false)
+
+;; Ex 3.8: f such that (+ (f 0) (f 1)) is 0 left-to-right, 1 right-to-left.
+(defn f38 [x] (let [old @*last*] (reset! *last* x) (if (= old :none) x 0)))
+(expect "ex 3.8 left to right" (hold :none (fn [*last*] (+ (f38 0) (f38 1)))) 0)
+
+;; Factorial: the imperative version's ordering bug cannot be written; the functional one is the only one.
+(defn factorial [n] ((fn iter [product counter] (if (> counter n) product (iter (* counter product) (+ counter 1)))) 1 1))
+(expect "factorial" (factorial 10) 3628800)
+
+(*println* (format "ch3-1 ok: 3 account designs, monitored, joint accounts; pi ~ %.4f (cesaro *rand*), %.4f (integral), %.4f (rand-update); 100k coroutine sends in %.0f ms"
+                   pi-est pi-int pi-lcg c-ms))

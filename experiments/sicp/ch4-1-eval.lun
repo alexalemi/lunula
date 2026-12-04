@@ -1,0 +1,337 @@
+;; SICP 4.1: the metacircular evaluator, in Lunula.
+;;
+;; The interpreted language (a small Scheme) has set! and define, so its environments
+;; must change. Lunula's values and names never change, so an environment here is an
+;; *id* naming a frame in a store:
+;;
+;;   store = [frame0 frame1 ...], frame = {:vars {sym val}, :up parent-id}
+;;
+;; A frame's id is its index in the store vector, so a new frame is a `conj`.
+;;
+;; The store lives in a `hold` as *store*, an implicit argument: every function below
+;; that reads or writes environments gets it passed for free. Frames are never
+;; reclaimed (no GC of the store), which is the main cost of this design.
+;;
+;; Run: lunula experiments/sicp/ch4-1-eval.lun
+
+;; ───── checks
+
+(defn expect [label got want]
+  (if (= got want)
+    label
+    (raise {:error :check :message (str label ": got " (pr-str got) ", want " (pr-str want))})))
+
+;; ───── the store of frames
+
+(defn new-frame [vars up]
+  (let [id (count @*store*)]
+    (swap! *store* conj {:vars vars :up up})
+    id))
+
+(defn find-frame [env sym]
+  ;; the id of the innermost frame binding sym, or nil
+  (let [frames @*store*]
+    ((fn up [id]
+       (cond (nil? id) nil
+             (contains? ((frames id) :vars) sym) id
+             :else (up ((frames id) :up))))
+     env)))
+
+(defn lookup [sym env]
+  (let [id (find-frame env sym)]
+    (if (nil? id)
+      (raise {:error :unbound :message (str "Unbound variable: " sym)})
+      (get-in @*store* [id :vars sym]))))
+
+(defn define-var! [sym val env] (swap! *store* assoc-in [env :vars sym] val) 'ok)
+
+(defn set-var! [sym val env]
+  (let [id (find-frame env sym)]
+    (if (nil? id)
+      (raise {:error :unbound :message (str "Unbound variable -- SET! " sym)})
+      (do (swap! *store* assoc-in [id :vars sym] val) 'ok))))
+
+;; ───── syntax
+
+(defn seq? [x] (= (type x) :list))   ; there is no list?/seq?: a quoted list is a vector flagged :list
+(defn self-evaluating? [exp] (or (number? exp) (string? exp) (boolean? exp) (nil? exp)))
+
+(defn sequence->exp [exps]
+  (cond (empty? exps) exps
+        (= 1 (count exps)) (first exps)
+        :else (into '(begin) exps)))
+
+(defn cond->if [clauses]
+  (if (empty? clauses)
+    false
+    (let [[test & actions] (first clauses)]
+      (if (= test 'else)
+        (sequence->exp actions)
+        (list 'if test (sequence->exp actions) (cond->if (rest clauses)))))))
+
+(defn let->combination [[_ bindings & body]]
+  (into (list (into (list 'lambda (map first bindings)) body)) (map second bindings)))
+
+;; ───── eval and apply
+
+(defn m-eval [exp env]
+  (cond
+    (self-evaluating? exp) exp
+    (symbol? exp) (lookup exp env)
+    (seq? exp)
+    (case (first exp)
+      quote  (second exp)
+      set!   (set-var! (nth exp 1) (m-eval (nth exp 2) env) env)
+      define (let [[_ target & body] exp]
+               (if (seq? target)              ; (define (f . params) body...)
+                 (define-var! (first target) (make-proc (rest target) body env) env)
+                 (define-var! target (m-eval (first body) env) env)))
+      if     (let [[_ p c a] exp]
+               (if (m-eval p env) (m-eval c env) (m-eval a env)))
+      lambda (make-proc (nth exp 1) (slice exp 2) env)
+      begin  (eval-sequence (rest exp) env)
+      cond   (m-eval (cond->if (rest exp)) env)
+      let    (m-eval (let->combination exp) env)
+      (m-apply (m-eval (first exp) env) (map (fn [e] (m-eval e env)) (rest exp))))
+    :else (raise {:error :eval :message (str "Unknown expression type -- EVAL " (pr-str exp))})))
+
+(defn make-proc [params body env] #proc {:params params :body body :env env})
+
+(defn eval-sequence [exps env]
+  (if (= 1 (count exps))
+    (m-eval (first exps) env)
+    (do (m-eval (first exps) env) (eval-sequence (rest exps) env))))
+
+(defn m-apply [proc args]
+  (match proc
+    #primitive f (apply f args)
+    #proc {:params ps :body body :env env}
+    (if (= (count ps) (count args))
+      (eval-sequence body (new-frame (zipmap ps args) env))
+      (raise {:error :arity :message (str "Wrong number of arguments: " (pr-str ps) " " (pr-str args))}))
+    _ (raise {:error :apply :message (str "Unknown procedure type -- APPLY " (pr-str proc))})))
+
+;; ───── the global environment
+
+(def primitives
+  {'car first 'cdr rest 'cons (fn [x xs] (into (list x) xs)) 'null? empty? 'list list
+   '+ + '- - '* * '/ / '= = '< < '> > '<= <= '>= >= 'not not 'eq? = 'display pr-str
+   'remainder rem 'pair? (fn [x] (and (seq? x) (not (empty? x))))})
+
+(def empty-store
+  [{:vars (into {} (map (fn [[k f]] [k #primitive f]) primitives)) :up nil}])
+
+(defn run-program
+  "Evaluate the forms in order in a fresh global environment; give the last value and the final store."
+  [forms]
+  (hold empty-store
+        (fn [*store*]
+          [(reduce (fn [_ form] (m-eval form 0)) nil forms) @*store*])))
+
+(defn interp [forms] (first (run-program forms)))
+
+;; ───── programs
+
+(def factorial
+  '((define (factorial n) (if (= n 1) 1 (* (factorial (- n 1)) n)))
+    (factorial 10)))
+
+(def fib
+  '((define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+    (fib 20)))
+
+(def fib-cond
+  ;; the same with cond, which this evaluator rewrites to if on every evaluation
+  '((define (fib n) (cond ((< n 2) n) (else (+ (fib (- n 1)) (fib (- n 2))))))
+    (fib 20)))
+
+(def mapping
+  '((define (map f xs) (if (null? xs) '() (cons (f (car xs)) (map f (cdr xs)))))
+    (define (compose f g) (lambda (x) (f (g x))))
+    (map (compose (lambda (x) (* x x)) (lambda (x) (+ x 1))) '(1 2 3 4))))
+
+(def counters
+  ;; a closure over a variable of the interpreted language, changed with its set!
+  '((define (make-counter)
+      (let ((n 0))
+        (lambda () (set! n (+ n 1)) n)))
+    (define c1 (make-counter))
+    (define c2 (make-counter))
+    (c1) (c1) (c2)
+    (list (c1) (c2))))
+
+(def accounts
+  ;; SICP 3.1.1 make-withdraw, run by the 4.1 evaluator
+  '((define (make-withdraw balance)
+      (lambda (amount)
+        (if (>= balance amount)
+          (begin (set! balance (- balance amount)) balance)
+          "Insufficient funds")))
+    (define w1 (make-withdraw 100))
+    (define w2 (make-withdraw 100))
+    (list (w1 50) (w2 70) (w2 40) (w1 40))))
+
+(def tail-loop
+  ;; an iterative process: must run in constant Lunula stack
+  '((define (count-up i n) (if (= i n) i (count-up (+ i 1) n)))
+    (count-up 0 100000)))
+
+(def internal-defines
+  '((define (f x)
+      (define (even? n) (if (= n 0) true (odd? (- n 1))))
+      (define (odd? n) (if (= n 0) false (even? (- n 1))))
+      (even? x))
+    (list (f 10) (f 7))))
+
+;; ───── 4.1.7: separating syntactic analysis from execution
+;;
+;; analyze turns an expression into a Lunula function of an environment id. The
+;; functions it makes use *store*, so analysis must happen inside the hold: a closure
+;; captures the implicit names in scope where it is made (here, the hold's).
+
+(defn analyze [exp]
+  (cond
+    (self-evaluating? exp) (fn [env] exp)
+    (symbol? exp) (fn [env] (lookup exp env))
+    (seq? exp)
+    (case (first exp)
+      quote  (let [q (second exp)] (fn [env] q))
+      set!   (let [v (nth exp 1) vp (analyze (nth exp 2))] (fn [env] (set-var! v (vp env) env)))
+      define (let [[_ target & body] exp]
+               (if (seq? target)
+                 (analyze (list 'define (first target) (into (list 'lambda (rest target)) body)))
+                 (let [vp (analyze (first body))] (fn [env] (define-var! target (vp env) env)))))
+      if     (let [[_ p c a] exp pp (analyze p) cp (analyze c) ap (analyze a)]
+               (fn [env] (if (pp env) (cp env) (ap env))))
+      lambda (let [ps (nth exp 1) bp (analyze-sequence (slice exp 2))]
+               (fn [env] #aproc {:params ps :body bp :env env}))
+      begin  (analyze-sequence (rest exp))
+      cond   (analyze (cond->if (rest exp)))
+      let    (analyze (let->combination exp))
+      (let [fp (analyze (first exp)) aps (map analyze (rest exp))]
+        (fn [env] (execute-application (fp env) (map (fn [ap] (ap env)) aps)))))
+    :else (raise {:error :eval :message (str "Unknown expression type -- ANALYZE " (pr-str exp))})))
+
+(defn analyze-sequence [exps]
+  (let [procs (map analyze exps)]
+    (if (empty? procs) (raise {:error :eval :message "Empty sequence -- ANALYZE"}))
+    (reduce (fn [first-p second-p] (fn [env] (first-p env) (second-p env))) (first procs) (rest procs))))
+
+(defn execute-application [proc args]
+  (match proc
+    #primitive f (apply f args)
+    #aproc {:params ps :body body :env env} (body (new-frame (zipmap ps args) env))
+    _ (raise {:error :apply :message (str "Unknown procedure type -- EXECUTE-APPLICATION " (pr-str proc))})))
+
+(defn run-analyzed [forms]
+  (hold empty-store
+        (fn [*store*]
+          [(reduce (fn [_ form] ((analyze form) 0)) nil forms) @*store*])))
+
+(defn native-fib [n] (if (< n 2) n (+ (native-fib (- n 1)) (native-fib (- n 2)))))
+
+(defn timed
+  "[value ms]"
+  [thunk]
+  (let [t0 (*clock*) v (thunk)] [v (- (*clock*) t0)]))
+
+(def results
+  [(expect "factorial 10" (interp factorial) 3628800)
+   (expect "map/compose" (interp mapping) '(4 9 16 25))
+   (expect "counters via interpreted set!" (interp counters) '(3 2))
+   (expect "make-withdraw" (interp accounts) '(50 30 "Insufficient funds" 10))
+   (expect "internal defines" (interp internal-defines) '(true false))
+   (expect "let" (interp '((let ((x 2) (y 3)) (* x y)))) 6)
+   (expect "quote" (interp '((car '(a b c)))) 'a)
+   (expect "unbound raises"
+           (try (interp '((+ 1 undefined-thing))) (catch {:error :unbound :message m} m))
+           "Unbound variable: undefined-thing")])
+
+(let [[[v store] ms] (timed (fn [] (run-program fib)))]
+  (expect "fib 20" v 6765)
+  (*println* (format "fib 20 interpreted: %.1f ms, %d frames left in the store (never reclaimed)"
+                     ms (count store))))
+
+(let [[[v _] ms] (timed (fn [] (run-program fib-cond)))]
+  (expect "fib 20 with cond" v 6765)
+  (*println* (format "fib 20 with cond (rewritten each time): %.1f ms" ms)))
+
+(let [[_ ms] (timed (fn [] (native-fib 20)))]
+  (*println* (format "fib 20 native Lunula: %.2f ms" ms)))
+
+(let [c (%copies)
+      [[v store] ms] (timed (fn [] (run-program tail-loop)))]
+  (expect "tail loop 1e5" v 100000)
+  (*println* (format "interpreted tail loop of 1e5: %.1f ms, %d frames, %d copies"
+                     ms (count store) (- (%copies) c))))
+
+(def analyzed-results
+  [(expect "analyzed factorial" (first (run-analyzed factorial)) 3628800)
+   (expect "analyzed map/compose" (first (run-analyzed mapping)) '(4 9 16 25))
+   (expect "analyzed counters" (first (run-analyzed counters)) '(3 2))
+   (expect "analyzed make-withdraw" (first (run-analyzed accounts)) '(50 30 "Insufficient funds" 10))
+   (expect "analyzed internal defines" (first (run-analyzed internal-defines)) '(true false))])
+
+(let [[[v _] ms] (timed (fn [] (run-analyzed fib)))]
+  (expect "analyzed fib 20" v 6765)
+  (*println* (format "fib 20 analyzed first (4.1.7): %.1f ms" ms)))
+
+(let [[[v _] ms] (timed (fn [] (run-analyzed tail-loop)))]
+  (expect "analyzed tail loop" v 100000)
+  (*println* (format "analyzed tail loop of 1e5: %.1f ms" ms)))
+
+;; ───── the cost of mutable environments
+;;
+;; For comparison: the same evaluator with immutable environment chains, a frame being
+;; {:vars {...} :up parent-frame} carried as a value. Locals then cannot be set!, and a
+;; recursive define needs the globals in a hold (a closure cannot hold an environment
+;; that contains itself). Best of three runs of fib 20 each.
+
+(defn p-lookup [sym env]
+  ((fn up [e] (cond (nil? e) (let [g @*globals*]
+                               (if (contains? g sym) (g sym) (raise {:error :unbound :message (str "Unbound variable: " sym)})))
+                    (contains? (e :vars) sym) ((e :vars) sym)
+                    :else (up (e :up))))
+   env))
+
+(defn p-eval [exp env]
+  (cond (self-evaluating? exp) exp
+        (symbol? exp) (p-lookup exp env)
+        (seq? exp)
+        (case (first exp)
+          quote  (second exp)
+          define (let [[_ t & body] exp]
+                   (if (seq? t)
+                     (swap! *globals* assoc (first t) #proc {:params (rest t) :body body :env env})
+                     (swap! *globals* assoc t (p-eval (first body) env)))
+                   'ok)
+          if     (let [[_ p c a] exp] (if (p-eval p env) (p-eval c env) (p-eval a env)))
+          lambda #proc {:params (nth exp 1) :body (slice exp 2) :env env}
+          (p-apply (p-eval (first exp) env) (map (fn [e] (p-eval e env)) (rest exp))))))
+
+(defn p-eval-seq [exps env]
+  (if (= 1 (count exps)) (p-eval (first exps) env) (do (p-eval (first exps) env) (p-eval-seq (rest exps) env))))
+
+(defn p-apply [proc args]
+  (match proc
+    #primitive f (apply f args)
+    #proc {:params ps :body body :env env} (p-eval-seq body {:vars (zipmap ps args) :up env})))
+
+(defn p-run [forms]
+  (hold (first empty-store) ; the primitives frame's :vars as the globals
+        (fn [*globals*]
+          (swap! *globals* :vars)
+          (reduce (fn [_ form] (p-eval form nil)) nil forms))))
+
+(defn best-of-3 [thunk]
+  (reduce (fn [best _] (let [[v ms] (timed thunk)] [v (min ms (best 1))])) [nil ##Inf] (range 3)))
+
+(let [[v-store ms-store] (best-of-3 (fn [] (interp fib)))
+      [v-pure ms-pure] (best-of-3 (fn [] (p-run fib)))
+      [v-an ms-an] (best-of-3 (fn [] (first (run-analyzed fib))))]
+  (expect "immutable-env fib 20" v-pure 6765)
+  (expect "store fib 20" v-store 6765)
+  (*println* (format "fib 20, best of 3: store of frames %.1f ms, analyzed %.1f ms, immutable env chain (no set!) %.1f ms: the store costs %.1fx"
+                     ms-store ms-an ms-pure (/ ms-store ms-pure))))
+
+(*println* "ch4-1-eval:" (+ (count results) (count analyzed-results)) "checks passed + timed runs")

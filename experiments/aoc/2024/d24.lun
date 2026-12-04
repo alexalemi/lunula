@@ -1,0 +1,36 @@
+; AoC 2024 day 24: logic gates. Part 1 evaluates z wires with a memoized wire value.
+; Part 2 checks the structure of a ripple-carry adder and lists the outputs that break its rules.
+(def path (or (first *args*) "/home/alemi/projects/advent/2024/input/24.txt"))
+(def sections (str/split (*slurp* path) "\n\n"))
+(def inputs (into {} (for [l (str/split-lines (first sections)) :let [[w v] (str/split l ": ")]] [w (parse-int v)])))
+(def gates (into {} (for [l (str/split-lines (second sections))
+                          :let [[a op b _ out] (str/split l " ")]]
+                      [out [op a b]])))
+
+(defn value [w]
+  (if (contains? inputs w) (inputs w)
+    (let [[op a b] (gates w) x (value a) y (value b)]
+      (match op "AND" (bit-and x y) "OR" (bit-or x y) "XOR" (bit-xor x y)))))
+(def value (memoize value))
+
+(defn input? [w] (contains? #{"x" "y"} (subs w 0 1)))
+
+(defn suspicious []
+  (let [zs (sort (filter #(str/starts-with? % "z") (keys gates)))
+        last-z (last zs)
+        feeds (fn [w op] (some (fn [[_ [op2 a b]]] (and (= op op2) (or (= a w) (= b w)))) gates))]
+    (for [[out [op a b]] gates
+          :when (cond
+                  (and (str/starts-with? out "z") (not= out last-z)) (not= op "XOR")
+                  (= out last-z) (not= op "OR")
+                  (and (= op "XOR") (not (input? a))) true          ; inner XOR must make a z
+                  (contains? #{"x00" "y00"} a) false
+                  (= op "XOR") (not (feeds out "XOR"))
+                  (= op "AND") (not (feeds out "OR"))
+                  :else false)]
+      out)))
+
+(defn main []
+  (let [zs (filter #(str/starts-with? % "z") (keys gates))]
+    (*println* "part1" (reduce (fn [n z] (+ (* n 2) (value z))) 0 (sort (fn [a b] (> (compare a b) 0)) zs)))
+    (*println* "part2" (str/join "," (sort (suspicious))))))

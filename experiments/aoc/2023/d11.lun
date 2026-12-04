@@ -1,0 +1,26 @@
+; AoC 2023 day 11: Cosmic Expansion
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/11.txt"))
+
+(defn galaxies [grid]
+  (for [[r row] (map-indexed vector grid) [c ch] (map-indexed vector (vec row)) :when (= ch "#")] [r c]))
+
+; each coordinate moved out by (factor - 1) for each empty line before it
+(defn expand [xs factor]
+  (let [used (set xs)
+        hi (apply max xs)
+        ; shift[i] = number of empty lines below i
+        shift (reduce (fn [acc i] (conj acc (+ (peek acc) (if (used i) 0 1)))) [0] (range hi))]
+    (map (fn [x] (+ x (* (dec factor) (shift x)))) xs)))
+
+; sum of |a-b| over all pairs: sorted, each x[i] counts i times plus, n-1-i times minus
+(defn pair-sum [xs]
+  (let [s (sort xs) n (count s)]
+    (sum (map-indexed (fn [i x] (* x (- (* 2 i) (dec n)))) s))))
+
+(defn total [gs factor]
+  (+ (pair-sum (expand (map first gs) factor)) (pair-sum (expand (map second gs) factor))))
+
+(defn main []
+  (let [gs (galaxies (str/split-lines (*slurp* path)))]
+    (*println* "part1" (total gs 2))
+    (*println* "part2" (total gs 1000000))))

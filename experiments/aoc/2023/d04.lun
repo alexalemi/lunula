@@ -1,0 +1,22 @@
+; AoC 2023 day 4: Scratchcards
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/04.txt"))
+
+(def ints-peg '(any (+ (number :d+) 1)))
+(defn ints [s] (peg-match ints-peg s))
+
+; the number of winning numbers on a card
+(defn matches [line]
+  (let [[_ nums] (str/split line ": ")
+        [win have] (str/split nums " | ")]
+    (count (intersection (set (ints win)) (set (ints have))))))
+
+(defn main []
+  (let [ms (map matches (str/split-lines (*slurp* path)))
+        n (count ms)]
+    (*println* "part1" (sum (map #(if (pos? %) (int (pow 2 (dec %))) 0) ms)))
+    ; copies: card i adds its count to the next (ms i) cards
+    (let [copies (reduce (fn [copies i]
+                           (reduce (fn [cs j] (update cs j + (copies i)))
+                                   copies (range (inc i) (min n (+ i 1 (ms i))))))
+                         (vec (repeat n 1)) (range n))]
+      (*println* "part2" (sum copies)))))

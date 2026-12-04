@@ -1,0 +1,23 @@
+; AoC 2024 day 8: antinodes of antenna pairs
+(defn parse [text]
+  (let [ls (str/split-lines text)]
+    {:h (count ls) :w (count (first ls))
+     :ants (->> (for [[r l] (map-indexed vector ls) [c ch] (map-indexed vector (vec l)) :when (not= ch ".")]
+                  [ch [r c]])
+                (group-by first)
+                (map (fn [[_ es]] (map second es))))}))
+
+(defn antinodes [{:keys [h w ants]} ks]
+  (let [inside? (fn [[r c]] (and (< -1 r h) (< -1 c w)))]
+    (set (for [ps ants a ps b ps :when (not= a b)
+               :let [[ar ac] a [br bc] b dr (- br ar) dc (- bc ac)]
+               k ks
+               :let [p [(+ br (* k dr)) (+ bc (* k dc))]]
+               :when (inside? p)]
+           p))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/08.txt")
+        g (parse (*slurp* path))]
+    (*println* "part1" (count (antinodes g [1])))
+    (*println* "part2" (count (antinodes g (range (max (g :h) (g :w))))))))

@@ -1,0 +1,104 @@
+;; SICP 3.4: concurrency, in Lunula.
+;; Lunula has no threads, no parallel-execute, no mutex: one interpreter runs one program. What it has
+;; is runs: a process is a run that asks its caller for every access to shared memory, and a scheduler
+;; decides who goes next. Under all-results, the scheduler's choice is a *choose*, so we get every
+;; interleaving at once, which is exactly what SICP 3.4.1 draws by hand.
+
+(defn expect [label got want]
+  (if (= got want) :ok
+    (raise {:error :check :message (str label ": got " (pr-str got) ", wanted " (pr-str want))})))
+
+;; What a process may ask. Each is a question to its own run (*mem*), so each is a point where
+;; another process may run in between.
+(defn rd [var] (*mem* :read var))
+(defn wr [var v] (*mem* :write var v))
+(defn acquire [m] (*mem* :acquire m))
+(defn release [m] (*mem* :release m))
+;; (make-serializer) is just a name; (serialized s body-fn) is SICP's ((s p)).
+(defn serialized [s f] (acquire s) (let [v (f)] (release s) v))
+
+;; A process is (fn [*mem*] ...): it must take *mem* itself. Passing a plain `p1` that uses *mem*
+;; does not work: naming p1 as a value where no *mem* is in scope raises "*mem* is not given here".
+(defn start [proc] (run proc))
+(defn status [r] (r (fn [v] [:done v]) (fn [k & req] [:req (vec req) k])))
+
+(defn blocked? [held st] (and (= (st 0) :req) (= ((st 1) 0) :acquire) (contains? held ((st 1) 1))))
+
+;; One step of the world: pick a runnable process (*choose*), answer its request, resume it.
+(defn schedule [mem held procs]
+  (let [runnable (filter (fn [i] (and (= ((procs i) 0) :req) (not (blocked? held (procs i))))) (range (count procs)))]
+    (cond (every? (fn [st] (= (st 0) :done)) procs) [:ok mem]
+          (empty? runnable) [:deadlock mem]
+          :else
+          (let [i (*choose* runnable)
+                [_ req k] (procs i)
+                [op a b] req]
+            (cond (= op :read)    (schedule mem held (assoc procs i (status (k (mem a)))))
+                  (= op :write)   (schedule (assoc mem a b) held (assoc procs i (status (k nil))))
+                  (= op :acquire) (schedule mem (conj held a) (assoc procs i (status (k nil))))
+                  (= op :release) (schedule mem (disj held a) (assoc procs i (status (k nil)))))))))
+
+(defn parallel-execute [mem & procs]
+  (all-results (fn [*choose*] (schedule mem #{} (mapv (fn [p] (status (start p))) procs)))))
+
+;; ── 3.4.1: (parallel-execute (lambda () (set! x (* x x))) (lambda () (set! x (+ x 1)))) ──
+(defn p1 [] (wr :x (* (rd :x) (rd :x))))
+(defn p2 [] (wr :x (+ (rd :x) 1)))
+(def outcomes (parallel-execute {:x 10} (fn [*mem*] (p1)) (fn [*mem*] (p2))))
+(def finals (set (map (fn [[_ m]] (m :x)) outcomes)))
+(expect "unserialized outcomes (SICP: 101 121 110 11 100)" finals #{101 121 110 11 100})
+
+;; ── 3.4.2: serialized: (parallel-execute (s (lambda () ...)) (s (lambda () ...))) ──
+(defn sp1 [] (serialized :s (fn [] (p1))))
+(defn sp2 [] (serialized :s (fn [] (p2))))
+(expect "serialized outcomes (SICP: 101 121)"
+        (set (map (fn [[_ m]] (m :x)) (parallel-execute {:x 10} (fn [*mem*] (sp1)) (fn [*mem*] (sp2))))) #{101 121})
+
+;; ── Bank accounts: two concurrent withdrawals from one balance lose an update ──
+(defn withdraw [acct amount]
+  (let [b (rd acct)] (if (>= b amount) (do (wr acct (- b amount)) :ok) :insufficient)))
+(expect "lost update"
+        (set (map (fn [[_ m]] (m :a)) (parallel-execute {:a 100} (fn [*mem*] (withdraw :a 10)) (fn [*mem*] (withdraw :a 25)))))
+        #{65 90 75})
+(expect "serialized withdraw"
+        (set (map (fn [[_ m]] (m :a)) (parallel-execute {:a 100}
+                                        (fn [*mem*] (serialized :a-lock (fn [] (withdraw :a 10))))
+                                        (fn [*mem*] (serialized :a-lock (fn [] (withdraw :a 25)))))))
+        #{65})
+
+;; ── exchange, deadlock (3.4.2 "Deadlock", ex 3.48) ──
+;; exchange a1 a2 holds a1's lock then a2's. Peter exchanges a1,a2 while Paul exchanges a2,a1.
+(defn exchange [a1 a2]
+  (serialized a1 (fn [] (serialized a2 (fn []
+    (let [d (- (rd a1) (rd a2))] (wr a1 (- (rd a1) d)) (wr a2 (+ (rd a2) d))))))))
+(def ex-results (parallel-execute {:a 10 :b 20} (fn [*mem*] (exchange :a :b)) (fn [*mem*] (exchange :b :a))))
+(expect "naive exchange can deadlock" (contains? (set (map first ex-results)) :deadlock) true)
+;; ex 3.48: acquire in a fixed order (by name) and no interleaving deadlocks; balances stay a permutation
+(defn ordered-exchange [a1 a2]
+  (let [[lo hi] (sort [a1 a2])]
+    (serialized lo (fn [] (serialized hi (fn []
+      (let [d (- (rd a1) (rd a2))] (wr a1 (- (rd a1) d)) (wr a2 (+ (rd a2) d)))))))))
+(def ord-results (parallel-execute {:a 10 :b 20 :c 30}
+                                   (fn [*mem*] (ordered-exchange :a :b))
+                                   (fn [*mem*] (ordered-exchange :b :a))
+                                   (fn [*mem*] (ordered-exchange :b :c))))
+(expect "ordered exchange never deadlocks" (set (map first ord-results)) #{:ok})
+(expect "balances stay a permutation" (set (map (fn [[_ m]] (sort (vals m))) ord-results)) #{[10 20 30]})
+;; ex 3.43/3.44: exchange that is not serialized as a whole, over accounts whose withdraw and deposit are
+;; each serialized: the total is kept, but the balances need not stay a permutation of 10 20 30.
+(defn acct-add [a amt] (serialized a (fn [] (wr a (+ (rd a) amt)))))
+(defn loose-exchange [a1 a2] (let [d (- (rd a1) (rd a2))] (acct-add a1 (- d)) (acct-add a2 d)))
+(def loose (parallel-execute {:a 10 :b 20 :c 30} (fn [*mem*] (loose-exchange :a :b)) (fn [*mem*] (loose-exchange :b :c))))
+(expect "ex 3.43: total kept, permutation not"
+        [(set (map (fn [[_ m]] (reduce + 0 (vals m))) loose))
+         (every? (fn [[_ m]] (= (sort (vals m)) [10 20 30])) loose)]
+        [#{60} false])
+;; and with no serialization at all, even the total is lost:
+(def raw (parallel-execute {:a 10 :b 20 :c 30}
+                           (fn [*mem*] (let [d (- (rd :a) (rd :b))] (wr :a (- (rd :a) d)) (wr :b (+ (rd :b) d))))
+                           (fn [*mem*] (let [d (- (rd :b) (rd :c))] (wr :b (- (rd :b) d)) (wr :c (+ (rd :c) d))))))
+(expect "no serialization: total not kept" (< 1 (count (set (map (fn [[_ m]] (reduce + 0 (vals m))) raw)))) true)
+
+(*println* (format "ch3-4 ok: %d interleavings of SICP's x example -> %s; serialized -> #{101 121}; lost update; naive exchange deadlocks in %d of %d schedules; ordered exchange never (%d schedules)"
+                   (count outcomes) (pr-str (vec (sort finals)))
+                   (count (filter (fn [r] (= (r 0) :deadlock)) ex-results)) (count ex-results) (count ord-results)))

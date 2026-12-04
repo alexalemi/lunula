@@ -17,4 +17,17 @@ want "a host question's arity" "$(./lunula -e '(*now* 1)' 2>&1)" "*now*: expecte
 (cd "$d" && "$OLDPWD/lunula" -e '(*spit* "f.bin" (freeze [(fn [] (*getenv* "LN_HOST_T")) (fn [] (*println* "p") 1)])) 0' >/dev/null)
 want "host names thawed" "$(cd "$d" && LN_HOST_T=w "$OLDPWD/lunula" -e '(let [[a b] (thaw (*slurp* "f.bin"))] [(a) (b)])')" 'p
 ["w" 1]'
+printf '(defn f [x]\n  (+ x nil))\n(defn g [x] (+ 1 (f x)))\n(defn main []\n  (+ 1 (g 1)))\n' > "$d/tr.lun"
+want "a runtime error's lines" "$(./lunula "$d/tr.lun" 2>&1)" '    2 |   (+ x nil))
+  in f, line 2
+  called from g, line 3
+  called from main, line 5'
+printf '(defn f [n] (*println* "f" n) n)\n(def f (memoize f))\n(f 2)\n(f 2)\n' > "$d/mi.lun"
+want "memoize of a fn that takes *names*" "$(./lunula "$d/mi.lun" 2>&1)" 'f 2'
+want "-e prints no nil" "$(./lunula -e '(*println* 1)' 2>&1)" '1'
+[ "$(./lunula -e '(*println* 1)' 2>&1)" = 1 ] || { echo "host: -e printed more than 1"; bad=1; }
+want "#t" "$(./lunula -e '#t' 2>&1)" "write true"
+want "dotted pair" "$(./lunula -e "'(1 . 2)" 2>&1)" "there are no dotted pairs"
+want "integer literal" "$(./lunula -e '99999999999999999999' 2>&1)" "too large for an integer"
+want "a Scheme name" "$(./lunula -e '(quotient 7 2)' 2>&1)" "use quot"
 [ $bad = 0 ] && echo "host: ok"; exit $bad

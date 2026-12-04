@@ -1,0 +1,23 @@
+;; Shared assertion helpers for the SICP ports.
+;; `check` and `test` are taken by the prelude (contracts, snapshot tests), so these are `expect`/`expect-near`.
+;; Each call counts itself in *checks*, a hold the file opens around its checks.
+
+(defn expect [label got want]
+  (if (= got want)
+    (swap! *checks* inc)
+    (raise {:error :expect :message (str label ": got " (pr-str got) ", want " (pr-str want))})))
+
+(defn close? [a b tol] (< (abs (- a b)) tol))
+
+(defn expect-near
+  ([label got want] (expect-near label got want 1e-6))
+  ([label got want tol]
+  (if (and (number? got) (close? got want tol))
+    (swap! *checks* inc)
+    (raise {:error :expect :message (str label ": got " (pr-str got) ", want about " (pr-str want))}))))
+
+;; (with-checks "title" body...) runs body with a fresh *checks* count and prints the total.
+;; A macro, not a function taking a thunk: a function value that uses *checks* is wrapped with the
+;; *checks* in scope where it is named, so (run-checks "t" checks) at top level fails (see warts).
+(defmacro with-checks [title & body]
+  `(hold 0 (fn [*checks*] ~@body (*println* ~title "-" @*checks* "checks passed") @*checks*)))

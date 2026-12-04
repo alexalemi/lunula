@@ -1,0 +1,23 @@
+; AoC 2024 day 14: robots on a 101x103 torus.
+; Part 2: the first second at which no two robots share a cell (the picture), found with escape.
+(def W 101) (def H 103)
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn at [t [px py vx vy]] [(mod (+ px (* t vx)) W) (mod (+ py (* t vy)) H)])
+
+(defn safety [ps]
+  (let [mx (quot W 2) my (quot H 2)
+        quad (fn [[x y]] (cond (or (= x mx) (= y my)) nil
+                               :else [(< x mx) (< y my)]))]
+    (->> ps (keep quad) frequencies vals (reduce * 1))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/14.txt")
+        robots (map ints (str/split-lines (*slurp* path)))
+        n (count robots)]
+    (*println* "part1" (safety (map #(at 100 %) robots)))
+    (*println* "part2" (escape (fn [*return*]
+                                 (doseq [t (range (* W H))]
+                                   (when (= n (count (set (map #(at t %) robots))))
+                                     (*return* t)))
+                                 :none)))))

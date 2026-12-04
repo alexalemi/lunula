@@ -1,0 +1,15 @@
+; AoC 2023 day 9: Mirage Maintenance
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/09.txt"))
+
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn diffs [xs] (map - (rest xs) xs))
+
+; the next value: the last value plus the next value of the differences
+(defn extrapolate [xs]
+  (if (every? zero? xs) 0 (+ (last xs) (extrapolate (diffs xs)))))
+
+(defn main []
+  (let [hist (map ints (str/split-lines (*slurp* path)))]
+    (*println* "part1" (sum (map extrapolate hist)))
+    (*println* "part2" (sum (map (comp extrapolate reverse) hist)))))

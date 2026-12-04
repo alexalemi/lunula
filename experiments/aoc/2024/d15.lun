@@ -1,0 +1,47 @@
+; AoC 2024 day 15: a robot pushing boxes. One push rule for both parts: collect every cell that
+; must move (a wide box drags its other half when moving vertically); nothing moves if any hits a wall.
+(defn grid-of [text]
+  (into {} (for [[r line] (map-indexed vector (str/split-lines text))
+                 [c ch] (map-indexed vector (vec line))]
+             [[r c] ch])))
+
+(def dirs {"^" [-1 0] "v" [1 0] "<" [0 -1] ">" [0 1]})
+(defn add [[r c] [dr dc]] [(+ r dr) (+ c dc)])
+
+; cells that move when the cell at p is pushed along d; nil when blocked
+(defn pushed [g p [dr _ :as d]]
+  ((fn again [todo seen]
+     (if (empty? todo) seen
+       (let [q (peek todo) todo (pop todo)]
+         (if (contains? seen q) (again todo seen)
+           (let [t (add q d)
+                 more (match (g t)
+                        "#" :wall
+                        "O" [t]
+                        "[" (if (= dr 0) [t] [t (add t [0 1])])
+                        "]" (if (= dr 0) [t] [t (add t [0 -1])])
+                        _   [])]
+             (if (= more :wall) nil (again (into todo more) (conj seen q))))))))
+   [p] #{}))
+
+(defn step [[g robot] m]
+  (let [d (dirs m) cells (pushed g robot d)]
+    (if (nil? cells) [g robot]
+      (let [cleared (reduce #(assoc %1 %2 ".") g cells)]
+        [(reduce #(assoc %1 (add %2 d) (g %2)) cleared cells) (add robot d)]))))
+
+(defn gps [g] (sum (for [[[r c] ch] g :when (contains? #{"O" "["} ch)] (+ (* 100 r) c))))
+
+(defn solve [map-text moves]
+  (let [g (grid-of map-text)
+        robot (some (fn [[p ch]] (when (= ch "@") p)) g)]
+    (gps (first (reduce step [g robot] moves)))))
+
+(def widen {"#" "##" "O" "[]" "." ".." "@" "@."})
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/15.txt")
+        [map-text moves-text] (str/split (*slurp* path) "\n\n")
+        moves (filter dirs (vec moves-text))]
+    (*println* "part1" (solve map-text moves))
+    (*println* "part2" (solve (apply str (map #(get widen % %) (vec map-text))) moves))))

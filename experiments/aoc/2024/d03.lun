@@ -1,0 +1,20 @@
+; AoC 2024 day 3: mul(a,b) with do()/don't() switches, parsed by a PEG
+(def instr
+  '{:main (any (+ :op 1))
+    :op   (+ (group (* (constant :mul) "mul(" (number (between 1 3 :d)) "," (number (between 1 3 :d)) ")"))
+             (group (* (constant :do) "do()"))
+             (group (* (constant :dont) "don't()")))})
+
+(defn run-ops [ops]
+  (reduce (fn [[on p1 p2] op]
+            (match op
+              [:mul a b] [on (+ p1 (* a b)) (if on (+ p2 (* a b)) p2)]
+              [:do]      [true p1 p2]
+              [:dont]    [false p1 p2]))
+          [true 0 0] ops))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/03.txt")
+        [_ p1 p2] (run-ops (peg-match instr (*slurp* path)))]
+    (*println* "part1" p1)
+    (*println* "part2" p2)))

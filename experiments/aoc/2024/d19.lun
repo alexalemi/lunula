@@ -1,0 +1,16 @@
+; AoC 2024 day 19: towel arrangements, counted by a memoized function of the remaining design.
+(def path (or (first *args*) "/home/alemi/projects/advent/2024/input/19.txt"))
+(def sections (str/split (*slurp* path) "\n\n"))
+(def towels (map str/trim (str/split (first sections) ",")))
+(def designs (str/split-lines (second sections)))
+
+(defn ways [design]
+  (if (= design "") 1
+    (sum (for [t towels :when (str/starts-with? design t)]
+           (ways (subs design (count t)))))))
+(def ways (memoize ways))
+
+(defn main []
+  (let [counts (map ways designs)]
+    (*println* "part1" (count (filter pos? counts)))
+    (*println* "part2" (sum counts))))

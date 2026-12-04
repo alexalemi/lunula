@@ -1,0 +1,25 @@
+; AoC 2023 day 8: Haunted Wasteland
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/08.txt"))
+
+(def node-peg '(* (<- :w+) " = (" (<- :w+) ", " (<- :w+) ")"))
+
+(defn parse [text]
+  (let [[dirs body] (str/split (str/trim text) "\n\n")]
+    {:dirs (vec dirs)
+     :net (into {} (map (fn [l] (let [[k l r] (peg-match node-peg l)] [k {"L" l "R" r}])) (str/split-lines body)))}))
+
+; steps from start until (done? node)
+(defn steps [{:keys [dirs net]} start done?]
+  (let [n (count dirs)]
+    ((fn again [node i] (if (done? node) i (again ((net node) (dirs (mod i n))) (inc i)))) start 0)))
+
+(defn gcd [a b] (if (zero? b) a (gcd b (mod a b))))
+(defn lcm [a b] (* (quot a (gcd a b)) b))
+
+(defn main []
+  (let [doc (parse (*slurp* path))]
+    (*println* "part1" (steps doc "AAA" #(= % "ZZZ")))
+    (*println* "part2" (->> (-> doc :net keys)
+                            (filter #(str/ends-with? % "A"))
+                            (map #(steps doc % (fn [n] (str/ends-with? n "Z"))))
+                            (reduce lcm 1)))))

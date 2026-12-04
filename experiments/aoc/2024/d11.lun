@@ -1,0 +1,19 @@
+; AoC 2024 day 11: stones that split; count per stone, memoized on [stone blinks].
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn blink [n]
+  (if (= n 0) [1]
+    (let [s (str n) k (count s)]
+      (if (even? k)
+        [(parse-int (subs s 0 (quot k 2))) (parse-int (subs s (quot k 2)))]
+        [(* n 2024)]))))
+
+(defn stones [n blinks]
+  (if (= blinks 0) 1 (sum (map #(stones % (dec blinks)) (blink n)))))
+(def stones (memoize stones))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/11.txt")
+        xs (ints (*slurp* path))]
+    (*println* "part1" (sum (map #(stones % 25) xs)))
+    (*println* "part2" (sum (map #(stones % 75) xs)))))

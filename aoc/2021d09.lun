@@ -1,5 +1,5 @@
 (def raw "4434713665\n8660064117\n3760909095\n5839538983\n0937302762")
-(def grid (map (fn [l] (map parse-int (split l ""))) (lines raw)))
+(def grid (map (fn [l] (map parse-int (str/split l ""))) (str/split-lines raw)))
 (def H (count grid)) (def W (count (first grid)))
 (defn at [g [r c]] (if (and (>= r 0) (< r H) (>= c 0) (< c W)) (get-in g [r c])))
 (defn nbrs [[r c]] [[(dec r) c] [(inc r) c] [r (dec c)] [r (inc c)]])

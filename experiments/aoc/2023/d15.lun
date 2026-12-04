@@ -1,0 +1,33 @@
+; AoC 2023 day 15: Lens Library
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/15.txt"))
+
+(defn hash-str [s] (reduce (fn [h c] (mod (* 17 (+ h (ord c))) 256)) 0 (vec s)))
+
+; "rn=1" -> [:put "rn" 1], "cm-" -> [:del "cm"]
+(def step-peg '(+ (* (<- :a+) "=" (number :d+) (constant :put)) (* (<- :a+) "-" (constant :del))))
+
+; boxes: a vector of 256 vectors of [label focal]
+(defn apply-step [boxes step]
+  (match (peg-match step-peg step)
+    [label f :put]
+    (update boxes (hash-str label)
+            (fn [box] (if (some #(= label (first %)) box)
+                        (map (fn [[l g]] (if (= l label) [l f] [l g])) box)
+                        (conj box [label f]))))
+    [label :del]
+    (update boxes (hash-str label) (fn [box] (remove #(= label (first %)) box)))))
+
+(defn power [boxes]
+  (sum (for [[b box] (map-indexed vector boxes) [slot [_ f]] (map-indexed vector box)]
+         (* (inc b) (inc slot) f))))
+
+(import "std/csv" :as csv)
+
+(defn main []
+  (let [steps (first (csv/read (str/trim (*slurp* path))))]
+    (*println* "part1" (sum (map hash-str steps)))
+    ; the boxes kept in a hold, each step a swap!
+    (*println* "part2" (hold (vec (repeat 256 []))
+                             (fn [*boxes*]
+                               (doseq [s steps] (swap! *boxes* apply-step s))
+                               (power @*boxes*))))))

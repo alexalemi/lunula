@@ -1,0 +1,36 @@
+; AoC 2023 day 17: Clumsy Crucible. Dijkstra with a bucket queue (a map from
+; distance to a vector of states), since there is no priority queue. A state is a
+; cell and the axis it was entered along; each move turns and goes lo..hi steps.
+(def path (or (first *args*) "/home/alemi/projects/advent/2023/input/17.txt"))
+
+(defn least-heat [grid lo hi]
+  (let [h (count grid) w (count (first grid))
+        goal [(dec h) (dec w)]
+        ; the moves from (r c) when last moving along axis (0 rows, 1 columns)
+        moves (fn [r c axis]
+                (for [sign [1 -1]
+                      :let [[dr dc] (if (= axis 0) [0 sign] [sign 0])]
+                      k (range 1 (inc hi))
+                      :let [r2 (+ r (* k dr)) c2 (+ c (* k dc))]
+                      :when (and (>= k lo) (>= r2 0) (< r2 h) (>= c2 0) (< c2 w))]
+                  ; cost: the sum of the cells passed through
+                  [r2 c2 (- 1 axis) (sum (map (fn [j] ((grid (+ r (* j dr))) (+ c (* j dc)))) (range 1 (inc k))))]))]
+    ((fn again [d buckets done]
+       (let [bucket (get buckets d [])]
+         (if (empty? bucket)
+           (again (inc d) (dissoc buckets d) done)
+           (let [[r c axis] (peek bucket)
+                 buckets (assoc buckets d (pop bucket))]
+             (cond
+               (= [r c] goal) d
+               (done [r c axis]) (again d buckets done)
+               :else (again d
+                            (reduce (fn [b [r2 c2 a2 cost]] (update b (+ d cost) (fnil conj []) [r2 c2 a2]))
+                                    buckets (moves r c axis))
+                            (conj done [r c axis])))))))
+     0 {0 [[0 0 0] [0 0 1]]} #{})))
+
+(defn main []
+  (let [grid (map (fn [l] (map parse-int (vec l))) (str/split-lines (*slurp* path)))]
+    (*println* "part1" (least-heat grid 1 3))
+    (*println* "part2" (least-heat grid 4 10))))
