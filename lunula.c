@@ -774,7 +774,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==s_recur){if(!f->loop)err("recur outside loop");if(!tail)err("recur must be in tail position of its loop");if((int)n-1!=f->loop->n-1)err("recur: expected %d args, got %d",f->loop->n-1,n-1);Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
   if(h==s_set){if(!booting)err("%%set! is the prelude's own");if(n!=3)err("set! takes a place and a value");return anset(f,v->d[1],v->d[2]);}
   if(h==SYM("loop")||h==SYM("recur"))err("%s: Lunula has one way to repeat, a function that calls itself. Write ((fn again [i acc] ... (again (+ i 1) acc2)) 0 []); a call in tail position is a jump, so it uses no stack",nm(h));
-  if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, pass the changing value as an argument of a function that calls itself, or keep a cell with (with [*n* (cell v)] body) and swap!");
+  if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, pass the changing value as an argument of a function that calls itself, or keep state with (hold v (fn [*n*] body)) and swap!");
   if(h==s_handle){V y=hraise(x);if(y){Node*r=an(f,y,tail);dec(y);return r;}return lift(f,x,false);}
   if(h==s_try)return lift(f,x,false);
   if(h==s_defop){if(n!=3||!ISSYM(v->d[1])||!IS(v->d[2],T_VEC)||OBJ(v->d[2])->flag)err("%defop takes a name and a parameter vector");int g=gslot(v->d[1]);if(gl[g].closed||gl[g].inlined)err("%s cannot be redefined",nm(v->d[1]));Ques*o=(Ques*)mk(sizeof(Ques),T_OP,g,0);o->sym=v->d[1];o->np=OBJ(v->d[2])->n;o->host=0;o->uhost=0;Node*r=node(N_DEF,1);r->id=g;r->a[0]=konst(immortal(PTR(o)));return r;}
@@ -1791,12 +1791,9 @@ static const struct{const char*s;Nat f;int lo,hi;}nats[]={{"%eval-with",f_evalio
 // ───── Prelude
 static const char prelude[]=
 "(defmacro quasiquote [x] (%qq x)) (defmacro do [& body] (%concat-list (quote (let [])) body)) (defmacro try [& forms] (%try-form forms))\n"
-"(defmacro with \"(with [*x* v ...] body...): body with *x* bound to v, passed for you to the functions that use it. (with [*n* (cell v)] ...) binds a cell: @*n* reads it, (reset! *n* x) and (swap! *n* f) replace what it holds, for as long as the with runs.\" [binds & body]\n"
-"  (if (if (= (type binds) :vector) (= 0 (rem (count binds) 2)) false) nil (raise {:error :syntax :message \"with: give a vector of names and values, in pairs: (with [*x* 1 *n* (cell 0)] body)\"}))\n"
-"  (if (= 0 (count binds)) `(do ~@body) (let [n (get binds 0) x (get binds 1) more (slice binds 2)]\n"
-"    (if (if (= (type x) :list) (if (< 0 (count x)) (if (= (get x 0) (quote cell)) (if (= (count x) 2) true (raise {:error :syntax :message \"with: (cell v) takes one value, what the cell holds first\"})) false) false) false)\n"
-"      `(get (%with-cell ~(get x 1) (fn [~n] (with ~more ~@body))) 0) `(let [~n ~x] (with ~more ~@body))))))\n"
-"(defmacro defn [name & more] (let [d (get more 0) b (if (= (type d) :string) (slice more 1) more) f (if (= (type (get b 0)) :list) `(fn ~name ~@b) `(fn ~@b))] (if (= (type d) :string) `(do (def ~name ~f) (%set-doc (quote ~name) ~d)) `(def ~name ~f))))\n"
+"(defmacro with \"(with [*x* v ...] body...): body with *x* bound to v, passed for you to the functions that use it.\" [binds & body]\n"
+"  (if (if (= (type binds) :vector) (= 0 (rem (count binds) 2)) false) nil (raise {:error :syntax :message \"with: give a vector of names and values, in pairs: (with [*x* 1 *y* 2] body)\"}))\n"
+"  `(let ~binds ~@body))\n""(defmacro defn [name & more] (let [d (get more 0) b (if (= (type d) :string) (slice more 1) more) f (if (= (type (get b 0)) :list) `(fn ~name ~@b) `(fn ~@b))] (if (= (type d) :string) `(do (def ~name ~f) (%set-doc (quote ~name) ~d)) `(def ~name ~f))))\n"
 "(defmacro while [c & body] `(%loop [] (if ~c (do ~@body (%recur)) nil)))\n"
 "(defmacro when [c & body] `(if ~c (do ~@body)))\n"
 "(defn first [v] (get v 0)) (defn rest [v] (if (= 0 (count v)) v (slice v 1)))\n"
@@ -1863,9 +1860,8 @@ static const char prelude[]=
 "(defn peg-find-all [p s] (%loop [i 0 o []] (let [r (if (> i (count s)) nil (%peg-find p s i))] (if r (%recur (max (+ 1 (nth r 0)) (nth r 1)) (conj o (nth r 0))) o))))\n"
 "(defn %peg-rep [p f s all] (%loop [i 0 o \"\"] (let [r (if (> i (count s)) nil (%peg-find p s i))] (if r (let [b (nth r 0) e (nth r 1) o (str o (subs s i b) (if (= :string (type f)) f (apply f (subs s b e) (if (nth r 3) (%peg-do (nth r 2)) (nth r 2)))))] (if all (if (> e b) (%recur e o) (if (< b (count s)) (%recur (+ b 1) (str o (subs s b (+ b 1)))) o)) (str o (subs s e)))) (str o (subs s i))))))\n"
 "(defn peg-replace [p f s] (%peg-rep p f s false)) (defn peg-replace-all [p f s] (%peg-rep p f s true))\n"
-";; a cell is the function (with [*c* (cell v)] body) gives its body: (c) reads it, (c v) replaces what it holds\n"
-"(defn cell [& v] (raise {:error :syntax :message \"cell: a cell is kept by the with that binds it, as in (with [*n* (cell 0)] body)\"}))\n"
-"(defn %not-state [who r] (raise {:error :type :message (str who \": \" (pr-str r) \" is not a cell; there are no atoms or refs: (with [*n* (cell init)] body) keeps one for body\")}))\n"
+";; state is the function hold gives f: (st) reads it, (st v) replaces what it holds\n"
+"(defn %not-state [who r] (raise {:error :type :message (str who \": \" (pr-str r) \" is not state; there are no atoms or refs: (hold init (fn [*st*] body)) keeps state for body\")}))\n"
 "(defn deref [r] (if (fn? r) (r) (%not-state \"deref\" r)))\n"
 "(defn reset! [r v] (if (fn? r) (do (r v) v) (%not-state \"reset!\" r)))\n"
 "(defn swap! [r f & xs] (if (fn? r) (let [v (apply f (r) xs)] (r v) v) (%not-state \"swap!\" r)))\n"
@@ -2013,10 +2009,10 @@ static const char prelude[]=
 "      (raise [e] (fn ([done ask] (raise e)) ([done ask failed] (failed e))))\n"
 "      (%question [i args] k (fn ([done ask] (apply ask k args)) ([done ask failed] (apply ask k args)))))))\n"
 "(defmacro with-out-str \"(with-out-str body...): what body printed with *print* and *println*, as a string.\" [& body]\n"
-"  `(with [acc# (cell \"\")] (with [*print* (fn [& xs#] (swap! acc# str (str/join \" \" xs#))) *println* (fn [& xs#] (swap! acc# str (%line xs#)))] ~@body) @acc#))\n""(defn answer \"(answer r f) answers every question of r with (f args...), and gives the value.\" [r f]\n"
+"  `(hold \"\" (fn [acc#] (with [*print* (fn [& xs#] (swap! acc# str (str/join \" \" xs#))) *println* (fn [& xs#] (swap! acc# str (%line xs#)))] ~@body) @acc#)))\n""(defn answer \"(answer r f) answers every question of r with (f args...), and gives the value.\" [r f]\n"
 "  ((fn step [r] (r identity (fn [k & args] (let [x (k (%in-place-each (apply f args) f)) d (%done-in-place x)] (if d (nth d 0) (step x)))))) r))\n"
 "(defn %state-step [s args] (if (empty? args) [s s] [nil (nth args 0)]))\n"
-"(defn %with-cell [s f]\n"
+"(defn %hold [s f]\n"
 "  ((fn step [r s] (r (fn [v] [v s]) (fn [k & args] (let [a (%state-step s args) s2 (nth a 1) x (k (%in-place (nth a 0) %state-step s2)) d (%done-in-place x)] (if d d (step x s2)))))) (run f) s))\n"
 
 "(defn %yield-step [acc args] [nil (conj acc (nth args 0))])\n"
@@ -2025,6 +2021,8 @@ static const char prelude[]=
 "  ((fn step [r acc] (r (fn [_] acc) (fn [k x] (let [acc2 (conj acc x) y (k (%in-place nil %yield-step acc2)) d (%done-in-place y)] (if d (nth d 1) (step y acc2)))))) (run f) []))\n"
 "(defn all-results \"(all-results (fn [*choose*] ...)): a search. (*choose* xs) goes on once for each x, (*choose* []) gives up there. Gives every value.\" [f]\n"
 "  ((fn step [r] (r (fn [v] [v]) (fn [k xs] (reduce (fn [acc x] (into acc (step (k x)))) [] xs)))) (run f)))\n"
+"(defn hold \"(hold init (fn [*st*] ...)): state. @*st* is what it holds, (swap! *st* f args...) and (reset! *st* v) replace it. It lasts as long as f runs; a search inside forks it. Gives f's value.\" [init f]\n"
+"  (nth (%hold init f) 0))\n"
 "(defn first-result \"(first-result (fn [*choose*] ...)): a search that stops at the first value, trying choices in order. Gives nil if there is none.\" [f]\n"
 "  (let [x ((fn step [r] (r (fn [v] [v]) (fn [k xs] ((fn again [i] (if (< i (count xs)) (let [y (step (k (nth xs i)))] (if y y (again (+ i 1)))) nil)) 0)))) (run f))] (if x (nth x 0) nil)))\n"
 "(defn escape \"(escape (fn [*return*] ...)): an early return. Gives what (*return* v) was called with, there and then, or f's value.\" [f]\n"
@@ -2352,8 +2350,8 @@ static int edist(const char*a,const char*b){int n=(int)strlen(a),m=(int)strlen(b
 static const char*ekind(void){if(IS(err_last,T_MAP)){V e=mget(err_last,vhash(kw("error")),kw("error"));if(ISKW(e))return nm(e);}return "error";}
 static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: ");
  if(u){const char*w=u+11;char best[3][64];int nb=0,bd=3;size_t wl=strcspn(w," \n");char word[64];snprintf(word,sizeof word,"%.*s",(int)(wl<63?wl:63),w);
-  static const char*alias[][2]={{"cons","(into [x] xs), or conj to add at the end"},{"seq","the collection itself: map, filter and reduce take any collection"},{"atom","(with [*n* (cell v)] body): in body, @*n*, reset! and swap! read and replace what the cell holds; values never change"},{"with-state","(with [*n* (cell v)] body): a cell, bound like any other name"},{"ref","(with [*n* (cell v)] body): in body, @*n*, reset! and swap! read and replace what the cell holds; values never change"},{"volatile!","(with [*n* (cell v)] body): in body, @*n*, reset! and swap! read and replace what the cell holds; values never change"},{"alone","a plain call (f): memoize and lazy keep only values that asked nothing of the code around them"},{"world","(with [*n* (cell v)] body), a cell kept for the code inside it; there is no global state"},{"defun","defn"},{"lambda","fn"},{"setq","let, or a cell: (with [*n* (cell v)] body)"},{"progn","do"},{"begin","do"},{"println!","println"},
- {"throw","raise"},{"error","(raise {:error :kind :message \"...\"})"},{"car","first"},{"cdr","rest"},{"cadr","second"},{"call/cc","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks; for an escape, (escape (fn [*return*] ...))"},{"call/ec","(escape (fn [*return*] ... (*return* v)))"},{"let/ec","(escape (fn [*return*] ... (*return* v)))"},{"return","(escape (fn [*return*] ... (*return* v))): *return* is a name in earmuffs, passed for you"},{"break","(escape (fn [*return*] ... (*return* v)))"},{"amb","(all-results (fn [*choose*] ... (*choose* xs))), or first-result"},{"generator","(yields (fn [*yield*] ...)), or (coroutine (fn [*yield*] ...)) with resume"},{"fiber","(coroutine (fn [*yield*] ...)) and resume"},{"handle","escape, attempt, yields, coroutine, all-results, a cell's with, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"defop","escape, attempt, yields, coroutine, all-results, a cell's with, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"perform","escape, attempt, yields, coroutine, all-results, a cell's with, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"resume","(k answer) in the ask function given to a run's r"},{"call-with-current-continuation","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks"},
+  static const char*alias[][2]={{"cons","(into [x] xs), or conj to add at the end"},{"seq","the collection itself: map, filter and reduce take any collection"},{"atom","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"with-state","(hold v (fn [*st*] body))"},{"cell","(hold v (fn [*st*] body)): state, a piece like escape and yields"},{"ref","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"volatile!","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"alone","a plain call (f): memoize and lazy keep only values that asked nothing of the code around them"},{"world","(hold v (fn [*st*] body)), state kept for the code inside it; there is no global state"},{"defun","defn"},{"lambda","fn"},{"setq","let, or state: (hold v (fn [*st*] body))"},{"progn","do"},{"begin","do"},{"println!","println"},
+ {"throw","raise"},{"error","(raise {:error :kind :message \"...\"})"},{"car","first"},{"cdr","rest"},{"cadr","second"},{"call/cc","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks; for an escape, (escape (fn [*return*] ...))"},{"call/ec","(escape (fn [*return*] ... (*return* v)))"},{"let/ec","(escape (fn [*return*] ... (*return* v)))"},{"return","(escape (fn [*return*] ... (*return* v))): *return* is a name in earmuffs, passed for you"},{"break","(escape (fn [*return*] ... (*return* v)))"},{"amb","(all-results (fn [*choose*] ... (*choose* xs))), or first-result"},{"generator","(yields (fn [*yield*] ...)), or (coroutine (fn [*yield*] ...)) with resume"},{"fiber","(coroutine (fn [*yield*] ...)) and resume"},{"handle","escape, attempt, yields, coroutine, all-results, hold, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"defop","escape, attempt, yields, coroutine, all-results, hold, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"perform","escape, attempt, yields, coroutine, all-results, hold, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"resume","(k answer) in the ask function given to a run's r"},{"call-with-current-continuation","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks"},
  {"define","def, or defn for a function"},{"display","*print*"},{"newline","(*println*)"},{"let*","let: its bindings are already made in order"},{"letrec","defn at top level, or loop"},{"null?","empty? or nil?"},{"eq?","="},{"equal?","="},{"eqv?","="},{"length","count"},{"len","count"},
  {"string-append","str"},{"append","concat, or into"},{"list-ref","nth"},{"vector-ref","nth"},{"hash-table","a map: {}"},{"dict","a map: {}"},{"require","(import \"lib.lun\" :as m), or (import \"std/NAME\" :as m)"},{"ns","import: there are no namespaces"},{"assert","(when-not ok (raise {:error :assert :message \"...\"}))"},
  {"slurp-lines","(str/split-lines (*slurp* path))"},{"re-find","peg-find: there are PEGs instead of regular expressions"},{"re-seq","peg-find-all: there are PEGs instead of regular expressions"},{"re-matches","peg-match: there are PEGs instead of regular expressions"},{"atom?","not a collection: (not (or (vector? x) (map? x) (set? x)))"},
@@ -2364,11 +2362,11 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
    if(d<bd){bd=d;nb=0;}if(d==bd&&nb<3)snprintf(best[nb++],64,"%s",c);}
   if(nb){bs(b,"\n  hint: did you mean ");for(int i=0;i<nb;i++){if(i)bs(b,i==nb-1?" or ":", ");bs(b,best[i]);}bs(b,"?");}
   else bs(b,"\n  hint: nothing has that name here. def it (at top level) before code that runs uses it, or bind it with let");return;}
- static const char*h[][2]={{"no handler for","a question is answered by the run that gave it: call it while that run, answer, yields, all-results or the with of its cell is around"},
+ static const char*h[][2]={{"no handler for","a question is answered by the run that gave it: call it while that run, answer, yields, all-results or hold is around"},
   {"not a number: nil","a nil reached arithmetic: a missing map key, (first []) or an if without an else?"},
   {"stack overflow","the recursion is too deep: a call in tail position uses no stack, so carry the result as an argument of a function calling itself last"},
   {"too deeply","the data or recursion is too deep: a call in tail position runs in constant space"},
-  {"cannot assign","names never change: return the new value and bind it with let, or keep a cell: (with [*n* (cell v)] body)"},
+  {"cannot assign","names never change: return the new value and bind it with let, or keep state: (hold v (fn [*st*] body))"},
   {"names this function","a function never changes; give the new value a new name"},
   {"is shared","the place is used elsewhere at the same time; take a copy, or finish one use first"},
   {"unexpected )","there is a ) with no ( to close: count the parens on this line"},

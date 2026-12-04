@@ -259,7 +259,7 @@
     (if (r 0) (r 1) (raise (r 1)))))
 
 (defn %nb-page [path text version]
-  (with [*nb* (cell {:files [] :tests [] :verdicts [0 0 0]})]
+  (hold {:files [] :tests [] :verdicts [0 0 0]} (fn [*nb*]
   (eval (list 'def '%test-run %nb-test-run))
   (let [eng (%nb-engine)
         blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
@@ -299,7 +299,7 @@
         (%nb-fill "FOOTER" (str "Made with lunula --notebook from " (%nb-esc (%nb-base path)) "."
                                 (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so it has no REPL.</span>")))
         (%nb-fill "FILES" (if eng (%nb-esc (%nb-files-src)) ""))
-        (%nb-fill "RELOAD" reload)))))
+        (%nb-fill "RELOAD" reload))))))
 
 ;; ───── Live mode: rebuilt when the file (or the newest .lun under a directory) changes, checked on each request
 

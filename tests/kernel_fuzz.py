@@ -1,4 +1,4 @@
-"""Random programs over run and the kernel (answer, cells, yields, all-results, try, raise, and runs stepped by
+"""Random programs over run and the kernel (answer, hold, yields, all-results, try, raise, and runs stepped by
 hand through all three outcomes, some frozen and thawed at each question), each run twice:
 with the in-place shortcut and without it (LN_NOINPLACE=1), and the outputs compared (rule 3: a shortcut never
 changes a result). Usage: python3 tests/kernel_fuzz.py SEED COUNT"""
@@ -34,7 +34,7 @@ def expr(d, env):
         return f"(answer (run (fn [{q}] {expr(d-1, env + [('q', q)])})) (fn [{x}] (+ {x} {expr(d-2, env + [('v', x)])})))"
     if t == 'state':
         s = fresh('st')
-        return f"(with [{s} (cell {R.randint(0, 5)})] {expr(d-1, env + [('st', s)])})"
+        return f"(hold {R.randint(0, 5)} (fn [{s}] {expr(d-1, env + [('st', s)])}))"
     if t == 'yields':
         y = fresh('y')
         return f"(reduce + 0 (yields (fn [{y}] {expr(d-1, env + [('y', y)])})))"

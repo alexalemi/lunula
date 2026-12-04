@@ -19,7 +19,7 @@
 ; control
 (is [(if-not false 1 2) (when-not false 3) (if-let [x 5] x 0) (if-let [x nil] x 0) (when-let [x 2] (* x 2))] [1 3 5 0 4])
 (is [(case 2 1 :one (2 3) :two-or-three :other) (case :z :z "zed" :x) (case 9 1 :one :dflt) (condp = 3 1 :a 3 :c :none) (try (case 5 1 2) (catch {:error k} k))] [:two-or-three "zed" :dflt :c :case])
-(is (with [n (cell 0)] (doseq [x [1 2 3] :let [y (* x 10)] :when (odd? x)] (swap! n + y)) (dotimes [i 3] (swap! n + i)) @n) 43)
+(is (hold 0 (fn [n] (doseq [x [1 2 3] :let [y (* x 10)] :when (odd? x)] (swap! n + y)) (dotimes [i 3] (swap! n + i)) @n)) 43)
 ; the operating system
 ; what the libraries and guides turned up
 (is [(and nil 1) (and 1 false) (and 1 2) (and (< 1 2) nil) (and (> 1 2) 3) (and)] [nil false 2 nil false true])

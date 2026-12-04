@@ -11,7 +11,7 @@ the benchmarks below. The differences you will feel are:
   Lunula does the update in place, so it costs the same as `append`.
 - **Names never change.** There is no assignment: no `x = x + 1`, `nonlocal` or
   `global`. `let` binds a name, a loop is a function that calls itself with the
-  changing values as arguments, and state kept as code runs lives in a cell: `(with [*n* (cell 0)] ...)`.
+  changing values as arguments, and state kept as code runs is held by `hold`: `(hold 0 (fn [*n*] ...))`.
 - **One mechanism, `run`,** covers generators, early exit and search.
 
 This guide is for someone who writes Python every day. It shows the Lunula way to do
@@ -149,16 +149,16 @@ A global is changed only by a top-level `def` of the same name.
 A `fn` (Python's `lambda`, but with any body) sees the values its names had when it was
 made, and since names never change, that is all there is to closures. Nothing is
 mutable. For state that code keeps as it runs, the job of `nonlocal` or an attribute on
-`self`, use `(with [*st* (cell init)] body...)`: in body, `@*st*` reads what the cell holds and
+`self`, use `(hold init (fn [*st*] body...))`: in body, `@*st*` reads the state and
 `(swap! *st* f args...)` and `(reset! *st* v)` replace it. A name in earmuffs is passed
 for you to the functions that use it, so they need not take it as a parameter:
 
 ```lunula
 (defn next-id [] (swap! *ids* inc))
-(with [*ids* (cell 0)] [(next-id) (next-id) (next-id)])   ;; => [1 2 3]
+(hold 0 (fn [*ids*] [(next-id) (next-id) (next-id)]))   ;; => [1 2 3]
 ```
 
-The cell lasts as long as its `with`. A function that would change its caller's
+The state lasts as long as the function runs. A function that would change its caller's
 list returns the new list instead.
 
 Default and keyword arguments come from destructuring the rest arguments; there are no
@@ -459,7 +459,7 @@ types or a pydantic model (tour §7):
   (catch e (e :path)))                                        ;; => [:age]
 ```
 
-When an object's state really must change as code runs, keep it in a cell.
+When an object's state really must change as code runs, keep it in a `hold`.
 
 ## Modules
 

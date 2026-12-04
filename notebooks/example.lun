@@ -32,7 +32,7 @@ moons
 ;;
 ;; Values never change. A cell keeps a value for the code inside the with that binds it:
 
-(with [*visits* (cell 0)] (swap! *visits* inc) (swap! *visits* inc) @*visits*)
+(hold 0 (fn [*visits*] (swap! *visits* inc) (swap! *visits* inc) @*visits*))
 
 ;; ## A paused program
 ;;

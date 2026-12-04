@@ -9,7 +9,7 @@ binding vector, destructuring, threading macros, `->>` pipelines over `map`, `fi
   There are no transients because there is nothing for them to do.
 - **Everything is eager.** There are no lazy sequences; `map` and `filter` return vectors.
 - **Names never change.** There is no `set!` on locals or globals, and no `volatile!`.
-  State kept as code runs is a cell, `(with [*st* (cell v)] ...)`, passed for you as an earmuffed name.
+  State kept as code runs is `(hold v (fn [*st*] ...))`, passed for you as an earmuffed name.
 - **Runs** are the one mechanism for generators, early exit and search: `(run f)` gives f
   a way to ask, and its caller the rest of f whenever it asks. Dependency injection is an
   earmuffed name, passed for you like `*println*`, which the host gives.
@@ -218,22 +218,22 @@ transient:
 ```
 
 There are no atoms or refs: nothing changes. State that a computation keeps as it goes is
-a **cell**, bound with the same `with` as any earmuffed name: `(with [*st* (cell init)]
-body...)` runs body, where `@*st*` (or `(*st*)`) is what it holds and `(reset! *st* v)`, `(swap! *st* f args...)` or `(*st* v)` replace it.
-`*st*` is a question to that `with`, answered in place without pausing anything: a
+held by **`hold`**, a piece like `escape`: `(hold init (fn [*st*]
+body...))` runs body, where `@*st*` (or `(*st*)`) is what it holds and `(reset! *st* v)`, `(swap! *st* f args...)` or `(*st* v)` replace it.
+`*st*` is a question to that `hold`, answered in place without pausing anything: a
 `swap!` takes a few hundred nanoseconds, about ten plain calls. An earmuffed name is passed for you to the functions that use it, like
 `*println*`:
 
 ```lunula
 (defn next-id [] (swap! *ids* inc))
-(with [*ids* (cell 0)] [(next-id) (next-id) (next-id)])   ;; => [1 2 3]
+(hold 0 (fn [*ids*] [(next-id) (next-id) (next-id)]))   ;; => [1 2 3]
 ```
 
-The cell lives as long as its `with`: a function that keeps `*st*` and is called
+The state lives as long as the function runs: a function that keeps `*st*` and is called
 after it has returned has no one to answer it.
 
 ```lunula
-(def counter (with [n (cell 0)] (fn [] (swap! n inc))))
+(def counter (hold 0 (fn [n] (fn [] (swap! n inc)))))
 (counter)   ;; raises :unhandled
 ```
 
@@ -379,7 +379,7 @@ caller the rest of f as a function `k`, which it may resume once, several times 
 finished, `(ask k args...)` when it asked. The common callers come in pairs, a name in earmuffs the code
 asks and the function that answers it: `*return*` and `escape` (early return), `*fail*`
 and `attempt` (planned failure), `*yield*` and `yields` or `coroutine`/`resume`,
-`*choose*` and `all-results` or `first-result` (search), and a cell for state. A name in earmuffs is passed for you to the functions that use it, which
+`*choose*` and `all-results` or `first-result` (search), and `hold` for state. A name in earmuffs is passed for you to the functions that use it, which
 is how a question reaches code deep inside:
 
 ```lunula
@@ -480,8 +480,8 @@ Each row was checked against the binary.
 | `(pr-str a b)` | one argument |
 | `subvec` | `(slice v start end?)` |
 | `take-last`, `drop-last`, `split-at`, `split-with`, `reductions` | missing |
-| `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `(with [*st* (cell v)] ...)`, with `swap!`, `reset!`, `@` on it |
-| `set!`, `vswap!` | no assignment: `let`, a function calling itself, or a cell |
+| `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `(hold v (fn [*st*] ...))`, with `swap!`, `reset!`, `@` on it |
+| `set!`, `vswap!` | no assignment: `let`, a function calling itself, or `hold` |
 | `transient`, `persistent!`, `conj!` | not needed: unique values update in place |
 | `ns`, `require`, `namespace`, `defn-` | `import` with `:as` prefix |
 | `defrecord`, `deftype`, `defprotocol`, `defmulti`, `reify` | tagged values, `match`, maps of functions |
@@ -609,7 +609,7 @@ Each row was checked against the binary.
 (run! inc [1])                  ;; raises :undefined
 (binding [] 1)                  ;; raises :undefined
 (with-redefs [] 1)              ;; raises :undefined
-(with [n (cell 0)] (doseq [x [1 2]] (swap! n + x)) @n) ;; => 3
+(hold 0 (fn [n] (doseq [x [1 2]] (swap! n + x)) @n)) ;; => 3
 (not (some odd? [2 4]))         ;; => true
 (into {} (map (fn [[k v]] [k (inc v)]) {:a 1})) ;; => {:a 2}
 -->

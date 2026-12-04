@@ -33,7 +33,7 @@
 (is (%handle [(tell 1) (tell 2)] (tell [x] (* 10 x))) [10 20])
 (is (%handle (try (ask) (catch e :inner)) (ask [] 1)) 1)
 (is (try (%handle (try (ask) (catch e :inner)) (ask [] (raise :h))) (catch e [:outer e])) [:outer :h])
-(is (with [n (cell 0)] (%handle (do (tell 5) (tell 6)) (tell [x] (swap! n + x))) @n) 11)
+(is (hold 0 (fn [n] (%handle (do (tell 5) (tell 6)) (tell [x] (swap! n + x))) @n)) 11)
 (defn atail [] (ask)) (is (%handle (+ 1 (atail)) (ask [] 4)) 5) (is (%handle (atail) (ask [] k [(k 1) (k 2)])) [1 2])
 (is (%handle (map (fn [x] (+ x (ask))) [1 2 3]) (ask [] 10)) [11 12 13])
 (is (%handle (apply tell [4]) (tell [x] (+ x 1))) 5) (is (%handle (map tell [1 2]) (tell [x] (- x))) [-1 -2])
@@ -50,7 +50,7 @@
 (defn cnt [n] (if (= n 0) :done (do (tell n) (cnt (- n 1)))))
 (is (%handle (cnt 300000) (tell [x] k (k nil))) :done)
 (is (%handle (cnt 300000) (tell [x] nil)) :done)
-(is (with [s (cell 0)] (%handle (cnt 100000) (tell [x] (swap! s + x))) @s) 5000050000)
+(is (hold 0 (fn [s] (%handle (cnt 100000) (tell [x] (swap! s + x))) @s)) 5000050000)
 ; a frame between question and handler is copied by each call of k; one outside is shared
 (is (%handle (update {:a [1]} :a (fn [v] (conj v (ask)))) (ask [] k [(k 1) (k 2)])) [{:a [1 1]} {:a [1 2]}])
 ; the rest keeps its try and inner handlers
@@ -74,10 +74,10 @@
 (is (let [{:a [x y] :b {:c z}} {:a [1 2] :b {:c 3}}] [x y z]) [1 2 3])
 (is (map #(+ % 1) [1 2]) [2 3]) (is (reduce #(+ %1 %2) 0 [1 2]) 3) (is (#(count %&) 1 2 3) 3)
 ; a literal whose parameter hides a library name may do anything, so it is not fused
-(is (with [l (cell [])] (%handle (do (let [h (fn [x] (do (tell x) x))] (reduce (fn [a inc] (+ a (inc 3))) 0 (map (fn [inc] (do (tell :made) (fn [x] (h x)))) [1 2])))) (tell [x] (do (swap! l conj x) x))) @l) [:made :made 3 3])
-(is (with [l (cell [])] (%handle (do (reduce (fn [a x] a) 0 (map (fn [inc] (inc 1)) (map (fn [x] (fn [y] (tell x))) [1 2]))) (tell :end)) (tell [x] (do (swap! l conj x) x))) @l) [1 2 :end])
-(defn logs [l] 0) (is (with [l (cell [])] (%handle (do (let [f (fn [x] (do (tell x) x))] (reduce (fn [a inc] (inc a)) 0 (map (fn [inc] (if (inc 1) inc inc)) [f f])))) (tell [x] (do (swap! l conj x) x))) @l) [1 1 0 0])
-(is (with [l (cell [])] (%handle (do (let [f (fn [x] (do (tell x) x))] (reduce (fn [a inc] (if (inc a) a a)) 0 (filter (fn [inc] (inc 1)) [f f])))) (tell [x] (do (swap! l conj x) x))) @l) [1 1 0 0])
+(is (hold [] (fn [l] (%handle (do (let [h (fn [x] (do (tell x) x))] (reduce (fn [a inc] (+ a (inc 3))) 0 (map (fn [inc] (do (tell :made) (fn [x] (h x)))) [1 2])))) (tell [x] (do (swap! l conj x) x))) @l)) [:made :made 3 3])
+(is (hold [] (fn [l] (%handle (do (reduce (fn [a x] a) 0 (map (fn [inc] (inc 1)) (map (fn [x] (fn [y] (tell x))) [1 2]))) (tell :end)) (tell [x] (do (swap! l conj x) x))) @l)) [1 2 :end])
+(defn logs [l] 0) (is (hold [] (fn [l] (%handle (do (let [f (fn [x] (do (tell x) x))] (reduce (fn [a inc] (inc a)) 0 (map (fn [inc] (if (inc 1) inc inc)) [f f])))) (tell [x] (do (swap! l conj x) x))) @l)) [1 1 0 0])
+(is (hold [] (fn [l] (%handle (do (let [f (fn [x] (do (tell x) x))] (reduce (fn [a inc] (if (inc a) a a)) 0 (filter (fn [inc] (inc 1)) [f f])))) (tell [x] (do (swap! l conj x) x))) @l)) [1 1 0 0])
 ; later definitions in the same source can be named early
 (defn ev? [n] (if (= n 0) true (od? (- n 1)))) (defn early [] (later-op 1)) (is (try (ev? 3) (catch {:error e} e)) :undefined) (defn od? [n] (if (= n 0) false (ev? (- n 1)))) (is (ev? 100001) false)
 (%defop later-op [x]) (is (%handle (early) (later-op [x] (+ x 1))) 2) (is (%handle (early) (later-op [x] k [(k 1) (k 2)])) [1 2])

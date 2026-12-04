@@ -11,7 +11,7 @@ arrays or buffers. In their place:
   happens **in place**, so they serve where you would reach for `@{}` and `@[]`.
 - **Names never change.** There is no `var` and no `set`: `let` binds, a function
   calling itself passes new values as arguments, and state kept as code runs lives in a
-  cell: `(with [*n* (cell 0)] ...)`.
+  `hold`: `(hold 0 (fn [*n*] ...))`.
 - **Runs** replace fibers: one mechanism for generators, early exit and backtracking,
   with continuations that can be resumed more than once.
 
@@ -27,13 +27,13 @@ Lunula's reader follows Clojure rather than Janet, which matters most for quasiq
 |---|---|---|
 | `~(a ,x ,;xs)` | `` `(a ~x ~@xs) `` | In Lunula `~` is *unquote*, and `,` is whitespace |
 | `'(a b)` | `'(a b)` | |
-| `@[1 2]`, `@{:a 1}`, `@"buf"` | `[1 2]`, `{:a 1}`, `"buf"` | `@x` is `(deref x)`, for a cell |
+| `@[1 2]`, `@{:a 1}`, `@"buf"` | `[1 2]`, `{:a 1}`, `"buf"` | `@x` is `(deref x)`, for state |
 | `[1 2]` (tuple), `{:a 1}` (struct) | `[1 2]`, `{:a 1}` | |
 | `(fn [x &opt y] ...)` | `(fn [x & [y]] ...)` | `&opt` is a :syntax error |
 | `(fn [& args] ...)` | `(fn [& args] ...)` | `args` is a vector |
 | `(defn f "doc" [x] ...)` | the same | `(doc f)` shows it |
-| `(var x 1)`, `(set x 2)` | `(let [x 1 x (+ x 1)] ...)`, a function calling itself, or a cell | No assignment |
-| `(++ x)`, `(+= x 2)` | `(inc x)`, `(+ x 2)` as a new binding; `(swap! *st* + 2)` on a cell | |
+| `(var x 1)`, `(set x 2)` | `(let [x 1 x (+ x 1)] ...)`, a function calling itself, or `hold` | No assignment |
+| `(++ x)`, `(+= x 2)` | `(inc x)`, `(+ x 2)` as a new binding; `(swap! *st* + 2)` on state | |
 | `#` comment | `;` comment | `#` starts tags, sets and `#(...)` short functions |
 
 ```lunula
@@ -134,15 +134,15 @@ change.
 (reduce + 0 [1 2 3])                       ;; => 6
 ```
 
-For state kept while a computation runs, use `(with [*st* (cell init)] body...)`: in body,
+For state kept while a computation runs, use `(hold init (fn [*st*] body...))`: in body,
 `@*st*` is the state and `(swap! *st* f args...)`, `(reset! *st* v)` replace it. `*st*`
 is an implicit argument, like a dynamic binding that is lexical: the functions that use
-it are given it by every call. The cell ends with its `with`.
+it are given it by every call. The state ends when the function returns.
 
 ```lunula
 ;; Janet: (var n 0) (defn bump [] (++ n)) (bump) (bump) n  => 2
 (defn bump [] (swap! *n* inc))
-(with [*n* (cell 0)] (bump) (bump) @*n*)   ;; => 2
+(hold 0 (fn [*n*] (bump) (bump) @*n*))   ;; => 2
 ```
 
 Why: a function's result depends only on its arguments and what it captured, so
@@ -175,8 +175,8 @@ stack. In place of a bare `loop`, apply a named `fn` to the starting values at o
 
 <!-- check
 (with-out-str (doseq [x [1 2]] (*print* x))) ;; => "12"
-(with [acc (cell [])] (dotimes [i 3] (swap! acc conj i)) @acc) ;; => [0 1 2]
-(with [acc (cell [])] (doseq [x [1 2 3] :when (odd? x)] (swap! acc conj x)) @acc) ;; => [1 3]
+(hold [] (fn [acc] (dotimes [i 3] (swap! acc conj i)) @acc)) ;; => [0 1 2]
+(hold [] (fn [acc] (doseq [x [1 2 3] :when (odd? x)] (swap! acc conj x)) @acc)) ;; => [1 3]
 (for [x [1 2 3] :when (odd? x)] (* x x))            ;; => [1 9]
 (let [ys [10 20]] (map-indexed (fn [i x] (+ x (ys i))) [1 2])) ;; => [11 22]
 [(reduce + 0 [1 2]) (filter odd? [1 2 3]) (range 3)] ;; => [3 [1 3] [0 1 2]]
@@ -297,7 +297,7 @@ takes a pattern:
 (try (raise {:error :mine :n 7}) (catch {:error :mine :n n} n))   ;; => 7
 ```
 
-State kept during a search that resumes `k` (a memo table, say) goes in a cell
+State kept during a search that resumes `k` (a memo table, say) goes in a `hold`
 around the search.
 
 ## The OS: the names the host gives

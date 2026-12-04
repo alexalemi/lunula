@@ -145,6 +145,16 @@ The author asked (2026-12-03): make `*println*` a starred name the runner provid
 - Open: `%host`, `%host-get` and `%eval-with` are ordinary globals, like the prelude's other `%` names, so `doc`
   shows the host names a function uses, not a sandbox. `*args*` is read once, at the first host lookup.
 
+### State is a piece: `hold` (user asked, 2026-12-03)
+
+- `(hold init (fn [*st*] body))` replaces `(with [*st* (cell init)] body)`. State is now the same shape as the other
+  pieces (`escape`, `attempt`, `yields`): a function and a name it is given. `with` has no special case: it is `let`
+  for earmuffed names. `cell` is gone (a hint points to `hold`). Same machinery as before (`%hold`, answered in place),
+  so searches still fork state inside them, a paused program holding state still freezes, and nothing can make a cycle.
+- Rejected, after a prototype: a host `*cell*` (a box the host keeps, like a file). Searches would share it instead of
+  forking it, it could not be frozen, a cell could not hold a paused program that holds it (a cycle reference counts
+  cannot free; the Nim table in tests/ideas.lun does exactly that), and it would outlive its scope like an atom.
+
 ## Revision 17 (2026-12-03, branch kernel): the pieces over `run`
 
 The author asked (2026-12-03) for a small library over `run` where each piece is a name in earmuffs and a function,

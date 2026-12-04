@@ -201,24 +201,24 @@
 ;; A test is given a *print* and *println* that keep what it prints; every other name it uses is the host's.
 (defn %run-one [t env]
   (let [t0 (*clock*)
-        r (with [*test-run* (cell {:pass 0 :fails [] :ctx []})]
-            (let [out (with [acc (cell "")]
+        r (hold {:pass 0 :fails [] :ctx []} (fn [*test-run*]
+            (let [out (hold "" (fn [acc]
                         (let [p (fn [& xs] (swap! acc str (str/join " " xs))) pl (fn [& xs] (swap! acc str (%line xs)))]
                           (try (%wrap (merge env {'*print* p '*println* pl '*test-run* *test-run*}) (%fixtures :each) (fn [env] (%call (t :name) env)))
                             (catch e (swap! *test-run* assoc :error {:type :error :message (%err-text e) :form nil :where nil :ctx (@*test-run* :ctx)}))))
-                        @acc)]
-              (assoc @*test-run* :out out)))
+                        @acc))]
+              (assoc @*test-run* :out out))))
         fails (if (r :error) (conj (r :fails) (r :error)) (r :fails))]
     {:name (str (t :name)) :line (t :line) :span (t :span) :pass (r :pass) :fails fails :ms (- (*clock*) t0) :out (r :out)}))
 
 (defn %matches? [filt t] (or (nil? filt) (str/includes? (str (t :name)) filt)))
 (defn %run-all [filt locs]
   (let [ts (map (fn [t] (merge t (locs (t :name)))) (filter (fn [t] (%matches? filt t)) (%registry)))]
-    (with [acc (cell [])]
+    (hold [] (fn [acc]
       (try (%wrap {} (%fixtures :once) (fn [env] (doseq [t ts] (swap! acc conj (%run-one t env)))))
         (catch e (swap! acc conj {:name "(fixtures)" :line nil :pass 0 :ms 0 :out ""
                                   :fails [{:type :error :message (%err-text e)}]})))
-      @acc)))
+      @acc))))
 
 ;; Where an assertion is: the deftest's source, its k-th (is ...) or (are ...) form (the k the macro counted).
 (def %heads-peg
@@ -267,7 +267,7 @@
 
 (defn %child [path filt]
   (eval '(def %std-test-child true))
-  (with [*test-run* (cell {:pass 0 :fails [] :ctx [] :snaps [] :line nil :locs {}})]
+  (hold {:pass 0 :fails [] :ctx [] :snaps [] :line nil :locs {}} (fn [*test-run*]
     (eval (list 'def '%test-run %snap-run))
     (let [src (try (*slurp* path) (catch e nil))
           dir (let [i (str/last-index-of path "/")] (if i (if (= i 0) "/" (subs path 0 i)) "."))
@@ -296,7 +296,7 @@
                                                                                      :else src-form))))) (r :fails))))
                           results)]
         (*print* %marker)
-        (prn {:file path :tests results :top {:pass (top :pass) :fails (top :fails)} :snaps (top :snaps) :load-error load-error})))))
+        (prn {:file path :tests results :top {:pass (top :pass) :fails (top :fails)} :snaps (top :snaps) :load-error load-error}))))))
 
 ;; ───── The parent: find files, run each, report
 
