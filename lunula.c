@@ -2344,7 +2344,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
   for(u32 i=0;i<sizeof alias/sizeof*alias;i++)if(!strcmp(alias[i][0],word)){bs(b,"\n  hint: there is no ");bs(b,word);bs(b,"; use ");bs(b,alias[i][1]);return;}
   for(u32 g=0;g<ngl;g++){if((gl[g].v==HOLE&&gl[g].lazy==NIL)||!gl[g].v)continue;const char*c=nm(gl[g].sym);if(*c=='%')continue;if(strlen(word)<3||strlen(c)<3)continue;int d=edist(word,c);int lim=strlen(word)<5?1:2;if(d>lim||d==0)continue;
    if(d<bd){bd=d;nb=0;}if(d==bd&&nb<3)snprintf(best[nb++],64,"%s",c);}
-  if(nb){bs(b,"\n  hint: did you mean ");for(int i=0;i<nb;i++){if(i)bs(b,i==nb-1?" or ":", ");bs(b,best[i]);}bs(b,"?");}
+  if(nb){bs(b,"\n  hint: did you mean ");for(int i=0;i<nb;i++){if(i)bs(b,i==nb-1?" or ":", ");bs(b,"`");bs(b,best[i]);bs(b,"`");}bs(b,"?");}
   else bs(b,"\n  hint: nothing has that name here. def it (at top level) before code that runs uses it, or bind it with let");return;}
  static const char*h[][2]={{"no handler for","a question is answered by the run that gave it: call it while that run, answer, yields, all-results or hold is around"},
   {"not a number: nil","a nil reached arithmetic: a missing map key, (first []) or an if without an else?"},
