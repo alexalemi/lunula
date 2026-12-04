@@ -1,0 +1,19 @@
+; AoC 2015 day 17: combinations of containers holding exactly 150 litres
+(defn fills [sizes target]            ; the container counts of every exact fill
+  (all-results
+    (fn [*choose*]
+      ((fn pick [i left used]
+         (cond (= left 0) used
+               (or (< left 0) (= i (count sizes))) (*choose* [])
+               :else (if (*choose* [true false])
+                       (pick (inc i) (- left (sizes i)) (inc used))
+                       (pick (inc i) left used))))
+       0 target 0))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/17.txt")
+        sizes (mapv parse-int (str/split-lines (str/trim (*slurp* path))))
+        counts (fills sizes 150)
+        fewest (apply min counts)]
+    (*println* "part1" (count counts))
+    (*println* "part2" (count (filter #(= % fewest) counts)))))

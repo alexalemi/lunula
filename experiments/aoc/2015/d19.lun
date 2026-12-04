@@ -1,0 +1,13 @@
+; AoC 2015 day 19: molecule replacements. Part 2 by the grammar's shape: every rule adds one
+; element, except that Rn/Ar add nothing and each Y adds two, so steps = n - #Rn - #Ar - 2#Y - 1.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/19.txt")
+        [rules-text mol] (str/split (str/trim (*slurp* path)) "\n\n")
+        rules (map #(str/split % " => ") (str/split-lines rules-text))
+        found (set (for [[from to] rules
+                         i (peg-find-all from mol)]
+                     (str (subs mol 0 i) to (subs mol (+ i (count from))))))
+        elems (peg-match '(any (<- (* (range "AZ") (any (range "az"))))) mol)
+        n-of (fn [e] (count (filter #(= % e) elems)))]
+    (*println* "part1" (count found))
+    (*println* "part2" (- (count elems) (n-of "Rn") (n-of "Ar") (* 2 (n-of "Y")) 1))))

@@ -1,0 +1,16 @@
+; AoC 2015 day 15: best cookie from teaspoons of each ingredient summing to 100
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn splits [k n]                      ; every way to write n as k non-negative parts
+  (if (= k 1) [[n]]
+    (for [a (range (inc n)) rest (splits (dec k) (- n a))] (into [a] rest))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/15.txt")
+        ings (map ints (str/split-lines (str/trim (*slurp* path))))
+        props (apply map vector ings)            ; one row per property, calories last
+        cookies (for [amts (splits (count ings) 100)
+                      :let [totals (map #(max 0 (sum (map * % amts))) props)]]
+                  [(apply * (butlast totals)) (last totals)])]
+    (*println* "part1" (apply max (map first cookies)))
+    (*println* "part2" (apply max (map first (filter #(= 500 (second %)) cookies))))))

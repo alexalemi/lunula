@@ -1,0 +1,55 @@
+; AoC 2022 day 17: falling rocks. The chamber is a vector of row bitmasks (bit i = column i),
+; a rock is its row masks bottom first plus its width. Part 2 finds a cycle in
+; (rock index, jet index, top rows) and skips ahead.
+(def rocks [[[15] 4] [[2 7 2] 3] [[7 4 4] 3] [[1 1 1 1] 1] [[3 3] 2]])
+
+(defn fits? [chamber rows x y]
+  (and (>= y 0)
+       (every? (fn [i] (= 0 (bit-and (get chamber (+ y i) 0) (bit-shift-left (rows i) x))))
+               (range (count rows)))))
+
+(defn place [chamber rows x y]
+  (reduce (fn [ch i]
+            (let [m (bit-shift-left (rows i) x) r (+ y i)]
+              (if (< r (count ch)) (assoc ch r (bit-or (ch r) m)) (conj ch m))))
+          chamber (range (count rows))))
+
+; drop rock k; returns [chamber jet]
+(defn drop-rock [jets chamber k jet]
+  (let [[rows w] (rocks (mod k 5))]
+    ((fn fall [x y jet]
+       (let [dx (if (= "<" (jets jet)) -1 1)
+             nx (+ x dx)
+             x (if (and (<= 0 nx (- 7 w)) (fits? chamber rows nx y)) nx x)
+             jet (mod (inc jet) (count jets))]
+         (if (fits? chamber rows x (dec y)) (fall x (dec y) jet)
+           [(place chamber rows x y) jet])))
+     2 (+ 3 (count chamber)) jet)))
+
+(defn top-key [chamber]
+  (let [n (count chamber)] (slice chamber (max 0 (- n 30)))))
+
+(defn height-after [jets total]
+  ((fn again [chamber k jet seen]
+     (if (= k total) (count chamber)
+       (let [key [(mod k 5) jet (top-key chamber)]
+             prev (seen key)]
+         (if (and prev (> (- total k) (- k (prev 0))))
+           ; cycle of length L rocks adding H rows: skip as many whole cycles as fit
+           (let [[k0 h0] prev L (- k k0) H (- (count chamber) h0)
+                 skips (quot (- total k) L)
+                 rest-h (- (height-after-from jets chamber k jet (+ k (mod (- total k) L))) (count chamber))]
+             (+ (count chamber) (* skips H) rest-h))
+           (let [[ch j] (drop-rock jets chamber k jet)]
+             (again ch (inc k) j (assoc seen key [k (count chamber)])))))))
+   [] 0 0 {}))
+
+(defn height-after-from [jets chamber k jet total]
+  (if (= k total) (count chamber)
+    (let [[ch j] (drop-rock jets chamber k jet)] (height-after-from jets ch (inc k) j total))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/17.txt")
+        jets (vec (str/trim (*slurp* path)))]
+    (*println* "part1" (height-after jets 2022))
+    (*println* "part2" (height-after jets 1000000000000))))

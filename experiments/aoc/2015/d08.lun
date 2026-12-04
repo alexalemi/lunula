@@ -1,0 +1,13 @@
+; AoC 2015 day 8: string literal lengths
+(def unescaped                          ; the characters in memory of a "..." literal
+  '(* "\"" (any (+ (* "\\x" (constant 1) 2) (* "\\" (constant 1) 1) (* (constant 1) (if-not "\"" 1)))) "\""))
+
+(defn memory-len [l] (sum (peg-match unescaped l)))
+(defn encoded-len [l] (+ 2 (count l) (count (filter #{"\"" "\\"} (vec l)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/08.txt")
+        ls (str/split-lines (str/trim (*slurp* path)))
+        code (sum (map count ls))]
+    (*println* "part1" (- code (sum (map memory-len ls))))
+    (*println* "part2" (- (sum (map encoded-len ls)) code))))

@@ -1,0 +1,29 @@
+; AoC 2022 day 5: crate stacks. Each stack is a vector, top at the end.
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn parse-stacks [text]
+  (let [rows (butlast (str/split-lines text))          ; drop the numbers line
+        n (quot (+ 1 (count (last rows))) 4)]
+    (vec (for [i (range n)]
+           (vec (for [row (reverse rows)
+                      :let [c (+ 1 (* 4 i))]
+                      :when (and (< c (count row)) (not= " " (subs row c (inc c))))]
+                  (subs row c (inc c))))))))
+
+(defn crane [stacks moves rev?]
+  (reduce (fn [st [k from to]]
+            (let [src (st (dec from)) cut (- (count src) k)
+                  crates (slice src cut)]
+              (-> st
+                  (assoc (dec from) (slice src 0 cut))
+                  (update (dec to) into (if rev? (reverse crates) crates)))))
+          stacks moves))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/05.txt")
+        [top bottom] (str/split (*slurp* path) "\n\n")
+        stacks (parse-stacks top)
+        moves (map ints (filter #(not (str/blank? %)) (str/split-lines bottom)))
+        tops (fn [st] (apply str (map last st)))]
+    (*println* "part1" (tops (crane stacks moves true)))
+    (*println* "part2" (tops (crane stacks moves false)))))

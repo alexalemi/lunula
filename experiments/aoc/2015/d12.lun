@@ -1,0 +1,14 @@
+; AoC 2015 day 12: sum of every number in a JSON document; part 2 skips objects with a "red" value
+(import "std/json" :as json)
+
+(defn total [x skip?]
+  (cond (number? x) x
+        (map? x) (if (skip? x) 0 (sum (map #(total % skip?) (vals x))))
+        (vector? x) (sum (map #(total % skip?) x))
+        :else 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/12.txt")
+        doc (json/parse (*slurp* path))]
+    (*println* "part1" (total doc (fn [_] false)))
+    (*println* "part2" (total doc (fn [m] (some #(= % "red") (vals m)))))))

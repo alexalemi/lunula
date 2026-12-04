@@ -1,0 +1,16 @@
+; AoC 2022 day 10: CPU signal and CRT. The x value during each cycle, as a vector.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/10.txt")
+        xs (reduce (fn [xs l]
+                     (let [x (peek xs)]
+                       (if (= l "noop") (conj xs x)
+                         (conj xs x (+ x (parse-int (subs l 5)))))))
+                   [1] (filter #(not (str/blank? %)) (str/split-lines (*slurp* path))))
+        ; xs i is x during cycle i+1
+        p1 (sum (map #(* % (xs (dec %))) [20 60 100 140 180 220]))
+        crt (for [row (range 6)]
+              (apply str (for [col (range 40)]
+                           (if (<= (abs (- col (xs (+ (* row 40) col)))) 1) "#" "."))))]
+    (*println* "part1" p1)
+    (*println* "part2")
+    (doseq [l crt] (*println* l))))

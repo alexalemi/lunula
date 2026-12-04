@@ -1,0 +1,23 @@
+; AoC 2015 day 18: Game of Life on a 100x100 grid, a flat vector of 0/1
+(def N 100)
+(def deltas (for [dr [-1 0 1] dc [-1 0 1] :when (not= [dr dc] [0 0])] [dr dc]))
+
+(defn step [g]
+  (mapv (fn [i]
+          (let [r (quot i N) c (rem i N)
+                n (sum (for [[dr dc] deltas
+                             :let [rr (+ r dr) cc (+ c dc)]
+                             :when (and (< -1 rr N) (< -1 cc N))]
+                         (g (+ (* rr N) cc))))]
+            (if (or (= n 3) (and (= n 2) (= 1 (g i)))) 1 0)))
+        (range (* N N))))
+
+(def corners [0 (dec N) (* N (dec N)) (dec (* N N))])
+(defn stuck [g] (reduce #(assoc %1 %2 1) g corners))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/18.txt")
+        g (mapv #(if (= % "#") 1 0) (vec (str/join "" (str/split-lines (str/trim (*slurp* path))))))
+        run (fn [g f] (reduce (fn [g _] (f g)) g (range 100)))]
+    (*println* "part1" (sum (run g step)))
+    (*println* "part2" (sum (run (stuck g) #(stuck (step %)))))))

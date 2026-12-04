@@ -1,0 +1,42 @@
+; AoC 2022 day 23: unstable diffusion. Elves are a set of ints r*K + c (shifted positive).
+; The first version, a set of [r c] pairs, took 3.7 s; this one is the same algorithm.
+(def K 10000)
+(defn enc [r c] (+ (* (+ r 1000) K) (+ c 1000)))
+(defn off [[dr dc]] (+ (* dr K) dc))
+
+(def checks   ; direction to move and the three cells that must be empty
+  (vec (map (fn [[d offs]] [(off d) (vec (map off offs))])
+            [[[-1 0] [[-1 -1] [-1 0] [-1 1]]]
+             [[1 0]  [[1 -1] [1 0] [1 1]]]
+             [[0 -1] [[-1 -1] [0 -1] [1 -1]]]
+             [[0 1]  [[-1 1] [0 1] [1 1]]]])))
+
+(def around (vec (map off [[-1 -1] [-1 0] [-1 1] [0 -1] [0 1] [1 -1] [1 0] [1 1]])))
+
+(defn free? [elves p offs] (not (some #(contains? elves (+ p %)) offs)))
+
+(defn propose [elves p round]
+  (when-not (free? elves p around)
+    (some (fn [k] (let [[d offs] (checks (mod (+ round k) 4))]
+                    (when (free? elves p offs) (+ p d))))
+          (range 4))))
+
+; [new elves, how many moved]
+(defn step [elves round]
+  (let [props (keep (fn [p] (when-let [q (propose elves p round)] [p q])) elves)
+        counts (frequencies (map second props))
+        moves (filter (fn [[p q]] (= 1 (counts q))) props)]
+    [(into (reduce disj elves (map first moves)) (map second moves)) (count moves)]))
+
+(defn empty-ground [elves]
+  (let [rs (map #(quot % K) elves) cs (map #(mod % K) elves)]
+    (- (* (inc (- (apply max rs) (apply min rs))) (inc (- (apply max cs) (apply min cs)))) (count elves))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/23.txt")
+        elves (set (for [[r l] (map-indexed vector (str/split-lines (*slurp* path)))
+                         [c ch] (map-indexed vector (vec l)) :when (= ch "#")] (enc r c)))
+        after10 (reduce (fn [e i] (first (step e i))) elves (range 10))]
+    (*println* "part1" (empty-ground after10))
+    (*println* "part2" ((fn again [e i] (let [[e2 moved] (step e i)] (if (= 0 moved) (inc i) (again e2 (inc i)))))
+                        elves 0))))

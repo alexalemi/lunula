@@ -1,0 +1,8 @@
+; AoC 2022 day 1: calorie counting. Groups are separated by a blank line.
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/01.txt")
+        totals (sort > (map (comp sum ints) (str/split (*slurp* path) "\n\n")))]
+    (*println* "part1" (first totals))
+    (*println* "part2" (sum (take 3 totals)))))

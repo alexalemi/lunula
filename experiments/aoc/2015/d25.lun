@@ -1,0 +1,13 @@
+; AoC 2015 day 25: the code at (row, col) of the diagonal sequence, by modular exponentiation
+(defn pow-mod [b e m]
+  ((fn sq [b e acc]
+     (if (= e 0) acc
+       (sq (mod (* b b) m) (quot e 2) (if (odd? e) (mod (* acc b) m) acc))))
+   b e 1))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/25.txt")
+        [row col] (peg-match '(any (+ (number :d+) 1)) (*slurp* path))
+        d (+ row col -1)
+        n (+ (quot (* (dec d) d) 2) col)]       ; 1-based position in the sequence
+    (*println* "part1" (mod (* 20151125 (pow-mod 252533 (dec n) 33554393)) 33554393))))

@@ -189,6 +189,20 @@ Each removed name gives a hint naming what replaces it.
   vector; a quoted PEG holding `~x` or `(fn ...)` is an error saying to use a backquote; `doc` loads lazy prelude
   docstrings and has a table for the rest; the overflow hint is prefix; labels have 30 bits.
 - A memoized function used as a key of its own cache is not kept: storing it would make a cycle (by design).
+- **Closed, narrowed** (after the AoC 2015/2021/2022 and SICP runs hit `check`, `answer`, `gcd`, `sum`): a built-in is
+  closed only when another built-in names it (`prelude_uses` reads the prelude text at the redefinition); `gcd` is
+  `%gcd` inside `lcm`, so `gcd` is free. The contract checker `check` is now `ensure` (`check` and `test` were the names
+  every test helper reached for). A std library compiled after a program redefined a name would see the new one: not
+  guarded.
+- From AoC 2015/2022: `native`/`-c` C named registers `i64`, `i65`... (`i64` is the type): registers are `i_N`, `f_N`,
+  `u_N`. `-c` programs carry the files they import (read from the import forms at compile time; looked up by the path
+  as written, so two different files imported under the same relative path from different folders would collide).
+  An error inside a run kept only the frames from where the run passed it on (`throwx` takes the trace once per error
+  value); prelude frames with no line are not shown. Errors found while compiling show the line of the innermost
+  form. `bit-and`/`bit-or`/`bit-xor` take any count; `bit-shift-right` by 63 or more gives 0 or -1 (was mod 64);
+  `(bit-shift-left 0 n)` is 0, and its overflow error names the shift. `(get-in m ks default)`; `update` at a
+  vector's end appends, as `assoc` does. The `index-of` hint gives a form that stops at the first match. `std/comb`:
+  permutations, combinations, subsets. `(rest '(x))` is an empty list, not an empty vector.
 - From AoC 2021: an error inside an inlined prelude function showed line 1 (templates were read as at line 1; they and
   `read-string` data have no lines now); `apply` takes any collection last; `(parse-int s base)`, and an out-of-range
   number raises :overflow; `bit-not`, `bit-test`, `true?`, `false?`.

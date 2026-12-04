@@ -1,0 +1,22 @@
+; AoC 2015 day 9: shortest and longest route through every city (no permutations built in:
+; all-results with *choose* gives each order)
+(defn parse [l]
+  (let [[a b d] (peg-match '(* (<- :a+) " to " (<- :a+) " = " (number :d+)) l)] [a b d]))
+
+(defn route-lengths [dist cities]
+  (all-results
+    (fn [*choose*]
+      ((fn walk [here left len]
+         (if (empty? left) len
+           (let [nxt (*choose* (vec left))]
+             (walk nxt (disj left nxt) (+ len (dist [here nxt]))))))
+       nil cities 0))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/09.txt")
+        edges (map parse (str/split-lines (str/trim (*slurp* path))))
+        dist (into {} (mapcat (fn [[a b d]] [[[a b] d] [[b a] d] [[nil a] 0] [[nil b] 0]]) edges))
+        cities (set (mapcat (fn [[a b _]] [a b]) edges))
+        lens (route-lengths dist cities)]
+    (*println* "part1" (apply min lens))
+    (*println* "part2" (apply max lens))))

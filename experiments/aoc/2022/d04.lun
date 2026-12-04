@@ -1,0 +1,8 @@
+; AoC 2022 day 4: section ranges.
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/04.txt")
+        pairs (map ints (filter #(not (str/blank? %)) (str/split-lines (*slurp* path))))]
+    (*println* "part1" (count (filter (fn [[a b c d]] (or (<= a c d b) (<= c a b d))) pairs)))
+    (*println* "part2" (count (filter (fn [[a b c d]] (and (<= a d) (<= c b))) pairs)))))

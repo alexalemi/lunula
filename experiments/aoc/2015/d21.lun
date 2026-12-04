@@ -1,0 +1,22 @@
+; AoC 2015 day 21: RPG shop. Try every loadout; the player wins when the boss dies first.
+(def weapons [[8 4 0] [10 5 0] [25 6 0] [40 7 0] [74 8 0]])            ; [cost damage armor]
+(def armors [[0 0 0] [13 0 1] [31 0 2] [53 0 3] [75 0 4] [102 0 5]])
+(def rings [[25 1 0] [50 2 0] [100 3 0] [20 0 1] [40 0 2] [80 0 3]])
+
+(defn ring-sets []
+  (into [[]] (concat (map vector rings)
+                     (for [i (range 6) j (range (inc i) 6)] [(rings i) (rings j)]))))
+
+(defn turns-to-kill [hp dmg armor] (let [d (max 1 (- dmg armor))] (quot (+ hp d -1) d)))
+
+(defn wins? [[_ dmg armor] [bhp bdmg barmor]]
+  (<= (turns-to-kill bhp dmg barmor) (turns-to-kill 100 bdmg armor)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/21.txt")
+        boss (peg-match '(any (+ (number :d+) 1)) (*slurp* path))
+        loadouts (for [w weapons a armors rs (ring-sets)]
+                   (apply mapv + w a rs))
+        {true won false lost} (group-by #(wins? % boss) loadouts)]
+    (*println* "part1" (apply min (map first won)))
+    (*println* "part2" (apply max (map first lost)))))

@@ -1,0 +1,44 @@
+; AoC 2022 day 16: valves. Distances between the valves that matter (BFS), then a DFS over
+; orders of opening that records the best pressure for each set opened (a bitmask).
+; Part 2: best over subsets for each mask, then two disjoint masks.
+(defn parse-line [l] (peg-match '(any (+ (<- (* :u :u)) (number :d+) 1)) l))
+
+(defn bfs [tunnels from]
+  ((fn again [queue i dist]
+     (if (= i (count queue)) dist
+       (let [v (queue i) new (filter #(not (contains? dist %)) (tunnels v))]
+         (again (into queue new) (inc i) (reduce #(assoc %1 %2 (inc (dist v))) dist new)))))
+   [from] 0 {from 0}))
+
+; best: map mask -> best pressure, threaded through the search
+(defn search [dist rates n pos time mask pressure best]
+  (reduce (fn [best j]
+            (let [t (- time ((dist pos) j) 1)]
+              (if (or (<= t 0) (not= 0 (bit-and mask (bit-shift-left 1 j)))) best
+                (search dist rates n j t (bit-or mask (bit-shift-left 1 j)) (+ pressure (* t (rates j))) best))))
+          (assoc best mask (max pressure (get best mask 0)))
+          (range n)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/16.txt")
+        rows (map parse-line (filter #(not (str/blank? %)) (str/split-lines (*slurp* path))))
+        tunnels (into {} (map (fn [[v _ & ts]] [v ts]) rows))
+        useful (vec (for [[v r] rows :when (> r 0)] v))
+        n (count useful)
+        rates (vec (map (into {} (map (fn [[v r]] [v r]) rows)) useful))
+        ; dist: index (0..n-1, n for AA) -> vector of distances to useful valve j
+        nodes (conj useful "AA")
+        dist (vec (map (fn [v] (let [d (bfs tunnels v)] (vec (map d useful)))) nodes))
+        p1 (apply max (vals (search dist rates n n 30 0 0 {})))
+        best (search dist rates n n 26 0 0 {})
+        full (dec (bit-shift-left 1 n))
+        ; sub m: the best over all subsets of m
+        sub (reduce (fn [sub j]
+                      (reduce (fn [sub m]
+                                (if (= 0 (bit-and m (bit-shift-left 1 j))) sub
+                                  (assoc sub m (max (sub m) (sub (bit-xor m (bit-shift-left 1 j)))))))
+                              sub (range (inc full))))
+                    (vec (map #(get best % 0) (range (inc full)))) (range n))
+        p2 (apply max (map (fn [[m p]] (+ p (sub (bit-xor full m)))) best))]
+    (*println* "part1" p1)
+    (*println* "part2" p2)))

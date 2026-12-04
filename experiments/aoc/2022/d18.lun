@@ -1,0 +1,19 @@
+; AoC 2022 day 18: lava cubes. Part 2 flood-fills the air around the droplet in a box one larger.
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn nbrs [[x y z]] [[(inc x) y z] [(dec x) y z] [x (inc y) z] [x (dec y) z] [x y (inc z)] [x y (dec z)]])
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/18.txt")
+        cubes (set (map ints (filter #(not (str/blank? %)) (str/split-lines (*slurp* path)))))
+        lo (dec (apply min (mapcat identity cubes)))
+        hi (inc (apply max (mapcat identity cubes)))
+        inside? (fn [p] (every? #(<= lo % hi) p))
+        outside ((fn again [todo seen]
+                   (if (empty? todo) seen
+                     (let [new (filter #(and (inside? %) (not (contains? seen %)) (not (contains? cubes %)))
+                                       (nbrs (peek todo)))]
+                       (again (into (pop todo) new) (into seen new)))))
+                 [[lo lo lo]] #{[lo lo lo]})]
+    (*println* "part1" (count (for [c cubes n (nbrs c) :when (not (contains? cubes n))] n)))
+    (*println* "part2" (count (for [c cubes n (nbrs c) :when (contains? outside n)] n)))))

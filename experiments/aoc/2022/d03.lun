@@ -1,0 +1,11 @@
+; AoC 2022 day 3: rucksacks. Set intersection of halves / of groups of three.
+(defn prio [ch]
+  (let [c (ord ch)] (if (>= c (ord "a")) (+ 1 (- c (ord "a"))) (+ 27 (- c (ord "A"))))))
+
+(defn common [& strs] (first (vec (apply intersection (map set strs)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/03.txt")
+        sacks (filter #(not (str/blank? %)) (str/split-lines (*slurp* path)))]
+    (*println* "part1" (sum (map (fn [s] (let [h (quot (count s) 2)] (prio (common (subs s 0 h) (subs s h))))) sacks)))
+    (*println* "part2" (sum (map #(prio (apply common %)) (partition 3 sacks))))))

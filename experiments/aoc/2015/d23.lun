@@ -1,0 +1,22 @@
+; AoC 2015 day 23: a two-register machine
+(defn parse [l]
+  (let [[op & args] (str/split (str/replace l "," "") " ")]
+    (into [(keyword op)] (map #(if (#{"a" "b"} %) (keyword %) (parse-int %)) args))))
+
+(defn run-prog [prog regs]
+  ((fn exec [pc regs]
+     (if (>= pc (count prog)) regs
+       (match (prog pc)
+         [:hlf r] (exec (inc pc) (update regs r quot 2))
+         [:tpl r] (exec (inc pc) (update regs r * 3))
+         [:inc r] (exec (inc pc) (update regs r inc))
+         [:jmp off] (exec (+ pc off) regs)
+         [:jie r off] (exec (if (even? (regs r)) (+ pc off) (inc pc)) regs)
+         [:jio r off] (exec (if (= 1 (regs r)) (+ pc off) (inc pc)) regs))))
+   0 regs))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/23.txt")
+        prog (mapv parse (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (:b (run-prog prog {:a 0 :b 0})))
+    (*println* "part2" (:b (run-prog prog {:a 1 :b 0})))))

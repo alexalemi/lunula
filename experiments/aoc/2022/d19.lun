@@ -1,0 +1,43 @@
+; AoC 2022 day 19: robot blueprints. DFS over "which robot to build next" (waiting as long as
+; needed), never more robots of a kind than any recipe can spend per minute, and cut off a branch
+; when even a new geode robot every minute could not beat the best so far (held in *best*).
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn ceil-div [a b] (if (<= a 0) 0 (quot (+ a b -1) b)))
+
+(defn search [bp t ore clay obs geo rore rclay robs]
+  (let [[_ co cc cbo cbc cgo cgb] bp
+        max-ore (max co cc cbo cgo)
+]
+    (when (> geo @*best*) (reset! *best* geo))
+    (when (> (+ geo (quot (* t (dec t)) 2)) @*best*)
+      ; geode robot: its geodes are counted at once (t - wait - 1 minutes of output)
+      (when (> robs 0)
+        (let [w (inc (max (ceil-div (- cgo ore) rore) (ceil-div (- cgb obs) robs)))]
+          (when (< w t)
+            (search bp (- t w) (- (+ ore (* w rore)) cgo) (+ clay (* w rclay)) (- (+ obs (* w robs)) cgb)
+                    (+ geo (- t w)) rore rclay robs))))
+      (when (and (> rclay 0) (< robs cgb))
+        (let [w (inc (max (ceil-div (- cbo ore) rore) (ceil-div (- cbc clay) rclay)))]
+          (when (< w t)
+            (search bp (- t w) (- (+ ore (* w rore)) cbo) (- (+ clay (* w rclay)) cbc) (+ obs (* w robs))
+                    geo rore rclay (inc robs)))))
+      (when (< rclay cbc)
+        (let [w (inc (ceil-div (- cc ore) rore))]
+          (when (< w t)
+            (search bp (- t w) (- (+ ore (* w rore)) cc) (+ clay (* w rclay)) (+ obs (* w robs))
+                    geo rore (inc rclay) robs))))
+      (when (< rore max-ore)
+        (let [w (inc (ceil-div (- co ore) rore))]
+          (when (< w t)
+            (search bp (- t w) (- (+ ore (* w rore)) co) (+ clay (* w rclay)) (+ obs (* w robs))
+                    geo (inc rore) rclay robs)))))))
+
+(defn geodes [bp t]
+  (hold 0 (fn [*best*] (search bp t 0 0 0 0 1 0 0) @*best*)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/19.txt")
+        bps (map ints (filter #(not (str/blank? %)) (str/split-lines (*slurp* path))))]
+    (*println* "part1" (sum (map #(* (first %) (geodes % 24)) bps)))
+    (*println* "part2" (apply * (map #(geodes % 32) (take 3 bps))))))

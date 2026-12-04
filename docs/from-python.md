@@ -447,12 +447,12 @@ class hierarchy with `isinstance` checks or method overriding:
 (map area [#circle {:r 1} #rect {:w 2 :h 3}])  ;; => [3.14159 6]
 ```
 
-`check` validates shapes of data where it crosses a boundary, the role of a dataclass's
+`ensure` validates shapes of data where it crosses a boundary, the role of a dataclass's
 types or a pydantic model (tour §7):
 
 ```lunula
-(check {:name :string :age :int} {:name "Ada" :age 36})       ;; => {:name "Ada" :age 36}
-(try (check {:name :string :age :int} {:name "Ada" :age "36"})
+(ensure {:name :string :age :int} {:name "Ada" :age 36})       ;; => {:name "Ada" :age 36}
+(try (ensure {:name :string :age :int} {:name "Ada" :age "36"})
   (catch e (e :path)))                                        ;; => [:age]
 ```
 

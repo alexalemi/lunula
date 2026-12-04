@@ -77,8 +77,9 @@ The consequences:
 - `reduce` with an early exit uses a run instead of `reduced`.
 - `rest` and `drop` share the vector they come from, so walking a vector with `first` and
   `rest` costs what a list would. `(cons x v)` copies.
-- The built-in names cannot be redefined: `(defn map ...)` is an error. The built-in
-  functions call one another, and would change with it.
+- A built-in that other built-ins use cannot be redefined: `(defn map ...)` is an error,
+  since they would change with it. One nothing else uses, such as `gcd` or `sum`, a
+  program may define for itself.
 
 ```lunula
 (map #(+ 2 (* 3 %)) (range 4))     ;; => [2 5 8 11]
@@ -309,7 +310,7 @@ Polymorphism comes from data:
 - **Maps of functions** replace protocol instances.
 - **Earmuffed names** replace `binding`: `*ask*` in a function is an argument every call
   passes for you, so the caller decides what it means (below).
-- **Contracts** (`check`) replace spec: shapes are data, maps are open, function
+- **Contracts** (`ensure`) replace spec: shapes are data, maps are open, function
   contracts blame the caller or the function (tour §7).
 
 ```lunula
@@ -323,8 +324,8 @@ Polymorphism comes from data:
 (def shapes {:square {:area (fn [s] (* s s))}})
 (((shapes :square) :area) 4)                      ;; => 16
 
-(check {:x :int :tags [:keyword]} {:x 1 :tags [:a] :extra "fine"}) ;; => {:x 1 :tags [:a] :extra "fine"}
-(try (check {:x :int} {:x "1"}) (catch e (e :path)))               ;; => [:x]
+(ensure {:x :int :tags [:keyword]} {:x 1 :tags [:a] :extra "fine"}) ;; => {:x 1 :tags [:a] :extra "fine"}
+(try (ensure {:x :int} {:x "1"}) (catch e (e :path)))               ;; => [:x]
 ```
 
 There is no metadata: no `meta`, `with-meta` or `^` hints.

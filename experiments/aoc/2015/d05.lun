@@ -1,0 +1,17 @@
+; AoC 2015 day 5: nice strings
+(defn nice1? [s]
+  (let [cs (vec s)]
+    (and (>= (count (filter #{"a" "e" "i" "o" "u"} cs)) 3)
+         (some identity (map = cs (rest cs)))
+         (not (some #(str/includes? s %) ["ab" "cd" "pq" "xy"])))))
+
+(defn nice2? [s]
+  (let [n (count s)]
+    (and (some (fn [i] (str/includes? (subs s (+ i 2)) (subs s i (+ i 2)))) (range (- n 3)))
+         (some (fn [i] (= (subs s i (inc i)) (subs s (+ i 2) (+ i 3)))) (range (- n 2))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/05.txt")
+        words (str/split-lines (str/trim (*slurp* path)))]
+    (*println* "part1" (count (filter nice1? words)))
+    (*println* "part2" (count (filter nice2? words)))))

@@ -1,0 +1,31 @@
+; AoC 2022 day 21: monkey math. Part 2 walks down from root, undoing each operation on the
+; side that contains humn.
+(defn parse [l]
+  (let [[name expr] (str/split l ": ") parts (str/split expr " ")]
+    [name (if (= 1 (count parts)) (parse-int expr) parts)]))
+
+(defn ev [jobs m]
+  (let [j (jobs m)]
+    (if (int? j) j
+      (let [[a op b] j x (ev jobs a) y (ev jobs b)]
+        (case op "+" (+ x y) "-" (- x y) "*" (* x y) "/" (quot x y))))))
+
+(defn has-humn? [jobs m]
+  (or (= m "humn") (let [j (jobs m)] (and (vector? j) (or (has-humn? jobs (j 0)) (has-humn? jobs (j 2)))))))
+
+; the value humn must have for monkey m to yield target
+(defn solve [jobs m target]
+  (if (= m "humn") target
+    (let [[a op b] (jobs m)]
+      (if (has-humn? jobs a)
+        (let [y (ev jobs b)]
+          (solve jobs a (case op "+" (- target y) "-" (+ target y) "*" (quot target y) "/" (* target y))))
+        (let [x (ev jobs a)]
+          (solve jobs b (case op "+" (- target x) "-" (- x target) "*" (quot target x) "/" (quot x target))))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/21.txt")
+        jobs (into {} (map parse (filter #(not (str/blank? %)) (str/split-lines (*slurp* path)))))
+        [a _ b] (jobs "root")]
+    (*println* "part1" (ev jobs "root"))
+    (*println* "part2" (if (has-humn? jobs a) (solve jobs a (ev jobs b)) (solve jobs b (ev jobs a))))))

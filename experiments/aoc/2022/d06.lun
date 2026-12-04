@@ -1,0 +1,9 @@
+; AoC 2022 day 6: first position after n distinct characters.
+(defn marker [s n]
+  ((fn again [i] (if (= n (count (set (subs s (- i n) i)))) i (again (inc i)))) n))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/06.txt")
+        s (str/trim (*slurp* path))]
+    (*println* "part1" (marker s 4))
+    (*println* "part2" (marker s 14))))

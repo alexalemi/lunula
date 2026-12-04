@@ -1,0 +1,21 @@
+; AoC 2022 day 8: tree heights. Grid as a vector of vectors of ints.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/08.txt")
+        g (vec (for [l (str/split-lines (*slurp* path)) :when (not (str/blank? l))]
+                 (vec (map parse-int (vec l)))))
+        n (count g) m (count (g 0))
+        at (fn [r c] ((g r) c))
+        ; the trees seen looking from (r c) in direction (dr dc), nearest first
+        ray (fn [r c dr dc]
+              ((fn again [r c acc]
+                 (if (and (< -1 r n) (< -1 c m)) (again (+ r dr) (+ c dc) (conj acc (at r c))) acc))
+               (+ r dr) (+ c dc) []))
+        dirs [[-1 0] [1 0] [0 -1] [0 1]]
+        cells (for [r (range n) c (range m)] [r c])
+        visible? (fn [[r c]] (some (fn [[dr dc]] (every? #(< % (at r c)) (ray r c dr dc))) dirs))
+        view (fn [h trees] ((fn again [i] (cond (= i (count trees)) i
+                                                 (>= (trees i) h) (inc i)
+                                                 :else (again (inc i)))) 0))
+        score (fn [[r c]] (apply * (map (fn [[dr dc]] (view (at r c) (ray r c dr dc))) dirs)))]
+    (*println* "part1" (count (filter visible? cells)))
+    (*println* "part2" (apply max (map score cells)))))

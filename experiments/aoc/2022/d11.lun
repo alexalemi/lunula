@@ -1,0 +1,34 @@
+; AoC 2022 day 11: monkeys passing items. Part 2 keeps worry modulo the product of the divisors.
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn parse-monkey [block]
+  (let [ls (str/split-lines block)
+        [a op b] (str/split (str/trim (second (str/split (ls 2) "="))) " ")
+        f (if (= op "+") + *)]
+    {:items (ints (ls 1))
+     :op (if (= b "old") (fn [x] (f x x)) (let [k (parse-int b)] (fn [x] (f x k))))
+     :div (first (ints (ls 3)))
+     :yes (first (ints (ls 4)))
+     :no (first (ints (ls 5)))}))
+
+(defn turn [relief [ms counts] i]
+  (let [{:keys [items op div yes no]} (ms i)
+        ms (reduce (fn [ms x]
+                     (let [w (relief (op x))]
+                       (update-in ms [(if (= 0 (mod w div)) yes no) :items] conj w)))
+                   (assoc-in ms [i :items] []) items)]
+    [ms (update counts i + (count items))]))
+
+(defn business [ms rounds relief]
+  (let [n (count ms)
+        [_ counts] (reduce (fn [st _] (reduce (partial turn relief) st (range n)))
+                           [ms (vec (repeat n 0))] (range rounds))
+        [a b] (sort > counts)]
+    (* a b)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/11.txt")
+        ms (vec (map parse-monkey (str/split (str/trim (*slurp* path)) "\n\n")))
+        m (apply * (map :div ms))]
+    (*println* "part1" (business ms 20 #(quot % 3)))
+    (*println* "part2" (business ms 10000 #(mod % m)))))

@@ -1,0 +1,23 @@
+; AoC 2015 day 6: a 1000x1000 grid of lights, as one flat vector updated in place.
+; 41M cell updates, ~40 ns each. A row as a self-calling loop: 1.7 s; (reduce ... (range x0 (inc x1))) was ~20% slower.
+(def parse-line
+  (fn [l] (peg-match '(* (+ (* "turn on" (constant :on)) (* "turn off" (constant :off)) (* "toggle" (constant :toggle)))
+                         " " (number :d+) "," (number :d+) " through " (number :d+) "," (number :d+))
+                     l)))
+
+(defn apply-all [instrs grid f]          ; f: op, old value -> new value
+  (reduce (fn [g [op x0 y0 x1 y1]]
+            (reduce (fn [g y]
+                      ((fn row [g i end] (if (> i end) g (row (assoc g i (f op (g i))) (inc i) end)))
+                       g (+ (* y 1000) x0) (+ (* y 1000) x1)))
+                    g (range y0 (inc y1))))
+          grid instrs))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/06.txt")
+        instrs (map parse-line (str/split-lines (str/trim (*slurp* path))))
+        off (vec (repeat 1000000 0))
+        g1 (apply-all instrs off (fn [op v] (case op :on 1 :off 0 :toggle (- 1 v))))
+        g2 (apply-all instrs off (fn [op v] (case op :on (inc v) :off (max 0 (dec v)) :toggle (+ v 2))))]
+    (*println* "part1" (sum g1))
+    (*println* "part2" (sum g2))))

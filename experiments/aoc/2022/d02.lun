@@ -1,0 +1,9 @@
+; AoC 2022 day 2: rock paper scissors. Shapes as 0..2; (mod (- b a) 3) is 1 for a win.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/02.txt")
+        rounds (for [l (str/split-lines (*slurp* path)) :when (not (str/blank? l))]
+                 [(- (ord (subs l 0 1)) (ord "A")) (- (ord (subs l 2 3)) (ord "X"))])
+        score (fn [a b] (+ 1 b (* 3 (mod (+ 1 (- b a)) 3))))]
+    (*println* "part1" (sum (map (fn [[a x]] (score a x)) rounds)))
+    ; x: 0 lose, 1 draw, 2 win
+    (*println* "part2" (sum (map (fn [[a x]] (score a (mod (+ a x 2) 3))) rounds)))))

@@ -1,0 +1,21 @@
+; AoC 2022 day 13: distress signal packets, read with read-string (commas are whitespace).
+(defn cmp [a b]
+  (cond
+    (and (int? a) (int? b)) (compare a b)
+    (int? a) (cmp [a] b)
+    (int? b) (cmp a [b])
+    :else ((fn again [i]
+             (cond (and (= i (count a)) (= i (count b))) 0
+                   (= i (count a)) -1
+                   (= i (count b)) 1
+                   :else (let [c (cmp (a i) (b i))] (if (= c 0) (again (inc i)) c))))
+           0)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/13.txt")
+        packets (map read-string (filter #(not (str/blank? %)) (str/split-lines (*slurp* path))))
+        pairs (partition 2 packets)
+        dividers [[[2]] [[6]]]
+        sorted (sort cmp (into packets dividers))]
+    (*println* "part1" (sum (keep-indexed (fn [i [a b]] (when (< (cmp a b) 0) (inc i))) pairs)))
+    (*println* "part2" (apply * (keep-indexed (fn [i p] (when (some #(= p %) dividers) (inc i))) sorted)))))

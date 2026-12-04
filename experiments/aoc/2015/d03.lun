@@ -1,0 +1,16 @@
+; AoC 2015 day 3: houses visited by Santa (and Robo-Santa)
+(def moves {"^" [0 1] "v" [0 -1] ">" [1 0] "<" [-1 0]})
+
+(defn visit [steps]
+  (:seen (reduce (fn [{:pos [x y] :seen seen} s]
+                   (let [[dx dy] (moves s) p [(+ x dx) (+ y dy)]]
+                     {:pos p :seen (conj seen p)}))
+                 {:pos [0 0] :seen #{[0 0]}} steps)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/03.txt")
+        steps (vec (str/trim (*slurp* path)))
+        evens (keep-indexed (fn [i s] (when (even? i) s)) steps)
+        odds (keep-indexed (fn [i s] (when (odd? i) s)) steps)]
+    (*println* "part1" (count (visit steps)))
+    (*println* "part2" (count (union (visit evens) (visit odds))))))

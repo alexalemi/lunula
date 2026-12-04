@@ -1,0 +1,10 @@
+; AoC 2015 day 2: wrapping paper and ribbon
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/02.txt")
+        boxes (map #(sort (ints %)) (str/split-lines (str/trim (*slurp* path))))
+        paper (fn [[a b c]] (+ (* 2 (+ (* a b) (* b c) (* a c))) (* a b)))
+        ribbon (fn [[a b c]] (+ (* 2 (+ a b)) (* a b c)))]
+    (*println* "part1" (sum (map paper boxes)))
+    (*println* "part2" (sum (map ribbon boxes)))))

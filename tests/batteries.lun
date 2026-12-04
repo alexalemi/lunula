@@ -56,6 +56,7 @@
 (is (try (%ar 1 2 3) (catch e (e :message))) "%ar: no arity takes 3 arguments")
 (is (try (eval '(fn ([x] x) ([y] y))) (catch e (e :error))) :syntax)
 
+(defn %bad-in-hold [x] (+ x nil))
 (defn main []
 (is [(< -1 (rand-int 10) 10) (sort (shuffle (range 5))) (parse-long "12") (parse-long "x") (parse-double "2.5")] [true [0 1 2 3 4] 12 nil 2.5])
 (is [(with-out-str (prn [1 "a"]) (*print* 1 "a") (*print* (format "|%d" 3)))] ["[1 \"a\"]\n1 a|3"])
@@ -90,4 +91,8 @@
 (is [(first-result (fn [*choose*] (*choose* [])) :none) (first-result (fn [*choose*] (*choose* [3 4])))] [:none 3])
 (is [(try (eval '(defn map [f x] x)) (catch e (e :error))) (try (peg-match '(/ (<- 1) ~inc) "1") (catch e (e :error)))] [:type :invalid])
 (is (str/starts-with? (%doc-of 'first) "first: (first c)") true)
+(is [(apply + #{1 2}) (apply str "ab") (parse-int "ff" 16) (bit-not 0) (bit-test 5 2) (true? 1) (false? false)] [3 "ab" 255 -1 true false true])
+(is [(try (parse-int "99999999999999999999") (catch e (e :error))) (bit-and 7 6 4) (bit-xor 1 2 4) (bit-shift-right 8 64) (bit-shift-right -8 70) (bit-shift-left 0 70)] [:overflow 4 7 0 -1 0])
+(is [(get-in [[1 2]] [0 5] :d) (get-in {:a nil} [:a] :d) (get-in {:a {:b 3}} [:a :b]) (update [1 2] 2 (fnil inc 0))] [:d nil 3 [1 2 1]])
+(is (try (hold 0 (fn [*s*] (%bad-in-hold 1))) (catch e (str/includes? (e :message) "not a number"))) true)
 (*println* "batteries: ok"))

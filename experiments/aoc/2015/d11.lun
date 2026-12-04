@@ -1,0 +1,25 @@
+; AoC 2015 day 11: next password, as a vector of letter codes incremented from the right
+(def a-code (ord "a"))
+(def banned (set (map ord ["i" "o" "l"])))
+
+(defn incr [pw]
+  ((fn carry [pw i]
+     (let [c (inc (pw i))]
+       (cond (> c (ord "z")) (carry (assoc pw i a-code) (dec i))
+             (banned c) (into (conj (slice pw 0 i) (inc c)) (repeat (- (count pw) i 1) a-code))
+             :else (assoc pw i c))))
+   pw (dec (count pw))))
+
+(defn valid? [pw]
+  (and (some (fn [[a b c]] (and (= b (inc a)) (= c (inc b)))) (map vector pw (rest pw) (rest (rest pw))))
+       (not (some banned pw))
+       (>= (count (set (keep (fn [[a b]] (when (= a b) a)) (map vector pw (rest pw))))) 2)))
+
+(defn next-valid [pw] ((fn again [pw] (if (valid? pw) pw (again (incr pw)))) (incr pw)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/11.txt")
+        pw (mapv ord (vec (str/trim (*slurp* path))))
+        p1 (next-valid pw)]
+    (*println* "part1" (apply str (map char p1)))
+    (*println* "part2" (apply str (map char (next-valid p1))))))

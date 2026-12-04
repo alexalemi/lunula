@@ -5,7 +5,7 @@
               (-> m (update (str a c) (fnil + 0) n) (update (str c b) (fnil + 0) n))))
           {} pairs))
 
-(defn answer [tmpl rules n]
+(defn score [tmpl rules n]
   (let [pairs (frequencies (map str (vec tmpl) (rest (vec tmpl))))
         pairs (reduce (fn [p _] (step rules p)) pairs (range n))
         counts (reduce (fn [m [p k]] (update m (first (vec p)) (fnil + 0) k))
@@ -16,5 +16,5 @@
   (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/14.txt")
         [tmpl rs] (str/split (str/trim (*slurp* path)) "\n\n")
         rules (into {} (map #(str/split % " -> ") (str/split-lines rs)))]
-    (*println* "part1" (answer tmpl rules 10))
-    (*println* "part2" (answer tmpl rules 40))))
+    (*println* "part1" (score tmpl rules 10))
+    (*println* "part2" (score tmpl rules 40))))

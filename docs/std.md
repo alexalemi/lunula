@@ -25,6 +25,7 @@ implicit arguments, so no call writes them. A test can answer them itself, with
 | [std/http](#stdhttp) | an HTTP server with a router, and a client through curl |
 | [std/csv](#stdcsv) | CSV read and write |
 | [std/base64](#stdbase64) | Base64 encode and decode |
+| [std/comb](#stdcomb) | Permutations, combinations, subsets |
 | [std/heap](#stdheap) | A priority queue |
 | [std/html](#stdhtml) | HTML from hiccup-style data |
 | [std/time](#stdtime) | UTC dates, ISO 8601, strftime-style formatting |
@@ -134,7 +135,7 @@ A leading map holds options: `:dir`, `:in`, and `:env` (added to the environment
 - `(shell ...)` prints the program's output and raises `{:error :process}` on a non-zero exit. `{:out :string}` keeps the output in the result instead; `{:continue true}` does not raise.
 - `(out ...)` gives the trimmed stdout and raises on failure. `(lines ...)` gives the lines.
 - `(ok? ...)` says whether the program exited 0.
-- `check`, `tokenize` and `escape` (quote a string for `sh -c`) are there too.
+- `check` (a result that failed raises), `tokenize` and `escape` (quote a string for `sh -c`) are there too.
 
 ```clojure
 (p/shell "git status --short")
@@ -202,6 +203,20 @@ RFC 4180 CSV.
 
 - `(encode s)` and `(encode s {:url true})`. The URL alphabet has no padding.
 - `(decode s)` accepts either alphabet, with or without padding, and gives any bytes back as a string.
+
+## std/comb
+
+Every way to choose from a collection, as a vector of vectors, in order.
+
+- `(permutations c)`, `(combinations c k)` (the `k`-item choices, keeping order), `(subsets c)`.
+- All are made at once: there are n! permutations, so keep n small. To stop at the first choice that fits, ask with
+  `*choose*` under `first-result` instead.
+
+```clojure
+(import "std/comb" :as comb)
+[(comb/permutations [1 2 3]) (comb/combinations [1 2 3] 2) (comb/subsets [1 2])]
+; [[[1 2 3] [1 3 2] [2 1 3] [2 3 1] [3 1 2] [3 2 1]] [[1 2] [1 3] [2 3]] [[] [1] [2] [1 2]]]
+```
 
 ## std/heap
 

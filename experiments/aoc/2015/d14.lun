@@ -1,0 +1,17 @@
+; AoC 2015 day 14: reindeer race over 2503 seconds
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn distance [[speed fly rest] t]
+  (let [cycle (+ fly rest)]
+    (* speed (+ (* fly (quot t cycle)) (min fly (rem t cycle))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/14.txt")
+        deer (map ints (str/split-lines (str/trim (*slurp* path))))
+        T 2503
+        points (reduce (fn [pts t]
+                         (let [ds (map #(distance % t) deer) lead (apply max ds)]
+                           (map (fn [p d] (if (= d lead) (inc p) p)) pts ds)))
+                       (map (fn [_] 0) deer) (range 1 (inc T)))]
+    (*println* "part1" (apply max (map #(distance % T) deer)))
+    (*println* "part2" (apply max points))))

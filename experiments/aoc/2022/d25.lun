@@ -1,0 +1,14 @@
+; AoC 2022 day 25: SNAFU numbers, base 5 with digits -2..2.
+(def digit {"=" -2 "-" -1 "0" 0 "1" 1 "2" 2})
+
+(defn from-snafu [s] (reduce (fn [n ch] (+ (* n 5) (digit ch))) 0 (vec s)))
+
+(defn to-snafu [n]
+  (if (= n 0) ""
+    (let [r (mod n 5)]
+      (str (to-snafu (quot (+ n 2) 5)) (["0" "1" "2" "=" "-"] r)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/25.txt")
+        total (sum (map from-snafu (filter #(not (str/blank? %)) (str/split-lines (*slurp* path)))))]
+    (*println* "part1" (to-snafu total))))

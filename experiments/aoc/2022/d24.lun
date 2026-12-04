@@ -1,0 +1,29 @@
+; AoC 2022 day 24: blizzard basin. BFS minute by minute over the set of reachable cells.
+; A blizzard is never stored as it moves: cell (r c) is hit at minute t when the row or column
+; has a blizzard that started t cells upwind. Coordinates are inside the walls.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/24.txt")
+        lines (vec (filter #(not (str/blank? %)) (str/split-lines (*slurp* path))))
+        inner (vec (map #(subs % 1 (dec (count %))) (slice lines 1 (dec (count lines)))))
+        h (count inner) w (count (inner 0))
+        at (fn [r c] (subs (inner r) c (inc c)))
+        clear? (fn [r c t]
+                 (or (= r -1) (= r h)      ; the start and the goal are never hit
+                     (not (or (= ">" (at r (mod (- c t) w))) (= "<" (at r (mod (+ c t) w)))
+                              (= "v" (at (mod (- r t) h) c)) (= "^" (at (mod (+ r t) h) c))))))
+        ok? (fn [r c] (or (and (< -1 r h) (< -1 c w)) (= [r c] [-1 0]) (= [r c] [h (dec w)])))
+        cross (fn [from to t0]
+                ((fn again [front t]
+                   (if (contains? front to) t
+                     (let [t (inc t)]
+                       (again (set (for [[r c] front [dr dc] [[0 0] [1 0] [-1 0] [0 1] [0 -1]]
+                                         :let [nr (+ r dr) nc (+ c dc)]
+                                         :when (and (ok? nr nc) (clear? nr nc t))]
+                                     [nr nc]))
+                              t))))
+                 #{from} t0))
+        start [-1 0] goal [h (dec w)]
+        t1 (cross start goal 0)
+        t3 (cross start goal (cross goal start t1))]
+    (*println* "part1" t1)
+    (*println* "part2" t3)))

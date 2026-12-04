@@ -1,0 +1,22 @@
+; AoC 2022 day 9: rope knots. The rope is a vector of [x y]; each knot follows the one before.
+(defn follow [[hx hy] [tx ty]]
+  (if (and (<= (abs (- hx tx)) 1) (<= (abs (- hy ty)) 1)) [tx ty]
+    [(+ tx (compare hx tx)) (+ ty (compare hy ty))]))
+
+(def step {"U" [0 1] "D" [0 -1] "L" [-1 0] "R" [1 0]})
+
+(defn simulate [moves n]
+  (second
+    (reduce (fn [[rope seen] [dx dy]]
+              (let [[hx hy] (rope 0)
+                    rope (reduce (fn [r i] (assoc r i (follow (r (dec i)) (r i))))
+                                 (assoc rope 0 [(+ hx dx) (+ hy dy)]) (range 1 n))]
+                [rope (conj seen (peek rope))]))
+            [(vec (repeat n [0 0])) #{[0 0]}] moves)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/09.txt")
+        moves (vec (mapcat (fn [l] (let [[d k] (str/split l " ")] (repeat (parse-int k) (step d))))
+                           (filter #(not (str/blank? %)) (str/split-lines (*slurp* path)))))]
+    (*println* "part1" (count (simulate moves 2)))
+    (*println* "part2" (count (simulate moves 10)))))

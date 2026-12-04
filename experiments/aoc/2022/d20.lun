@@ -1,0 +1,25 @@
+; AoC 2022 day 20: mixing a circular list. ring holds original indices in current order;
+; each move finds the index, cuts it out and puts it back (slice and into).
+; (first (keep-indexed ...)), the idiom the error hint suggests, took 15.5 s in all: it never stops early
+(defn index-of [v x] ((fn again [i] (if (= (v i) x) i (again (inc i)))) 0))
+
+(defn mix [nums ring]
+  (let [n (count nums)]
+    (reduce (fn [ring i]
+              (let [p (index-of ring i)
+                    without (into (slice ring 0 p) (slice ring (inc p)))
+                    q (mod (+ p (nums i)) (dec n))]
+                (into (conj (slice without 0 q) i) (slice without q))))
+            ring (range n))))
+
+(defn coords [nums ring]
+  (let [vals (map nums ring) z (index-of vals 0) n (count nums)]
+    (sum (map #(vals (mod (+ z %) n)) [1000 2000 3000]))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/20.txt")
+        nums (vec (map parse-int (filter #(not (str/blank? %)) (str/split-lines (*slurp* path)))))
+        ring (vec (range (count nums)))
+        big (vec (map #(* % 811589153) nums))]
+    (*println* "part1" (coords nums (mix nums ring)))
+    (*println* "part2" (coords big (reduce (fn [r _] (mix big r)) ring (range 10))))))

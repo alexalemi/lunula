@@ -1,0 +1,33 @@
+; AoC 2022 day 15: beacon exclusion zones (Manhattan diamonds).
+; Part 1: merge the intervals the diamonds cover on one row.
+; Part 2: the gap lies just outside some diamonds' edges; try the crossings of those edge lines.
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn merge-intervals [ivs]
+  (reduce (fn [acc [a b]]
+            (let [[pa pb] (peek acc)]
+              (if (and pa (<= a (inc pb))) (conj (pop acc) [pa (max pb b)]) (conj acc [a b]))))
+          [] (sort ivs)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/15.txt")
+        row (if (second *args*) (parse-int (second *args*)) 2000000)
+        lim (* 2 row)
+        sensors (for [l (str/split-lines (*slurp* path)) :when (not (str/blank? l))
+                      :let [[sx sy bx by] (ints l)]]
+                  [sx sy (+ (abs (- sx bx)) (abs (- sy by))) bx by])
+        ivs (merge-intervals (for [[sx sy r] sensors :let [w (- r (abs (- sy row)))] :when (>= w 0)]
+                               [(- sx w) (+ sx w)]))
+        beacons-on-row (count (set (for [[_ _ _ bx by] sensors :when (= by row)] bx)))
+        p1 (- (sum (map (fn [[a b]] (inc (- b a))) ivs)) beacons-on-row)
+        ; edges just outside: y - x = sy - sx +- (r+1), y + x = sy + sx +- (r+1)
+        as (set (for [[sx sy r] sensors s [-1 1]] (+ (- sy sx) (* s (inc r)))))
+        bs (set (for [[sx sy r] sensors s [-1 1]] (+ sy sx (* s (inc r)))))
+        free? (fn [x y] (every? (fn [[sx sy r]] (> (+ (abs (- sx x)) (abs (- sy y))) r)) sensors))
+        p2 (some (fn [[a b]]
+                   (when (even? (+ a b))
+                     (let [x (quot (- b a) 2) y (quot (+ a b) 2)]
+                       (when (and (<= 0 x lim) (<= 0 y lim) (free? x y)) (+ (* x 4000000) y)))))
+                 (for [a as b bs] [a b]))]
+    (*println* "part1" p1)
+    (*println* "part2" p2)))

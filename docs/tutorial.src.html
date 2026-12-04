@@ -313,14 +313,14 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
  (match 5 0 :zero n (* n 10))
  (match -2 (n :when (neg? n)) :negative n :other)
  [(tag #point [1 2]) (untag #point [1 2])]]</lun>
-<p><code>check</code> returns the value if it fits the contract, and raises an error otherwise. The error says where in the value the problem is (<code>:path</code>) and who is to blame:</p>
-<lun>[(check {:x :int :tags [:keyword]} {:x 1 :tags [:a :b] :extra "fine"})
- (try (check {:x :int :tags [:keyword]} {:x 1 :tags [:a "b"]})
+<p><code>ensure</code> returns the value if it fits the contract, and raises an error otherwise. The error says where in the value the problem is (<code>:path</code>) and who is to blame:</p>
+<lun>[(ensure {:x :int :tags [:keyword]} {:x 1 :tags [:a :b] :extra "fine"})
+ (try (ensure {:x :int :tags [:keyword]} {:x 1 :tags [:a "b"]})
    (catch e [(e :path) (e :message)]))]</lun>
 <p>A contract on a function wraps it. Bad arguments blame the caller, and a bad result blames the function:</p>
-<lun>(def half (check [:=&gt; [:int] :int] (fn [x] (quot x 2))))
+<lun>(def half (ensure [:=&gt; [:int] :int] (fn [x] (quot x 2))))
 [(half 10) (try (half "ten") (catch e (e :blame)))]</lun>
-<lun error>(check [:int] [1 2 "3"])</lun>
+<lun error>(ensure [:int] [1 2 "3"])</lun>
 <h3 class="try">Try it</h3>
 <p>Add a <code>#square</code> case to <code>area</code> (a square with side <code>s</code>) and call it on <code>#square 3</code>.</p>
 <lun>(area #square 3)</lun>

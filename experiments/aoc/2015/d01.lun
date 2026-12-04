@@ -1,0 +1,9 @@
+; AoC 2015 day 1: parentheses floors
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/01.txt")
+        steps (map #(if (= % "(") 1 -1) (str/trim (*slurp* path)))
+        p2 (escape (fn [*return*]
+                     (reduce (fn [[f i] s] (if (< (+ f s) 0) (*return* (inc i)) [(+ f s) (inc i)]))
+                             [0 0] steps)))]
+    (*println* "part1" (sum steps))
+    (*println* "part2" p2)))

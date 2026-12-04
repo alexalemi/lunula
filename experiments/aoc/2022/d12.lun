@@ -1,0 +1,19 @@
+; AoC 2022 day 12: hill climbing. One BFS backwards from E gives both answers.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/12.txt")
+        rows (filter #(not (str/blank? %)) (str/split-lines (*slurp* path)))
+        g (into {} (for [[r l] (map-indexed vector rows) [c ch] (map-indexed vector (vec l))] [[r c] ch]))
+        find (fn [x] (some (fn [[p ch]] (when (= ch x) p)) g))
+        start (find "S") end (find "E")
+        height (fn [p] (ord (case (g p) "S" "a" "E" "z" (g p))))
+        ; dist from end, moving to q from p is allowed (backwards) when h(p) <= h(q) + 1
+        dist ((fn again [queue i dist]
+                (if (= i (count queue)) dist
+                  (let [[r c :as p] (queue i) d (dist p)
+                        new (filter #(and (contains? g %) (not (contains? dist %))
+                                          (<= (height p) (inc (height %))))
+                                    [[(dec r) c] [(inc r) c] [r (dec c)] [r (inc c)]])]
+                    (again (into queue new) (inc i) (reduce #(assoc %1 %2 (inc d)) dist new)))))
+              [end] 0 {end 0})]
+    (*println* "part1" (dist start))
+    (*println* "part2" (apply min (keep (fn [[p ch]] (when (= (height p) (ord "a")) (dist p))) g)))))

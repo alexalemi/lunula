@@ -1,0 +1,26 @@
+;; std/comb: choosing from a vector, every way (as vectors, in order).
+;;
+;;   (import "std/comb" :as comb)
+;;   (comb/permutations [1 2 3])     ; [[1 2 3] [1 3 2] [2 1 3] [2 3 1] [3 1 2] [3 2 1]]
+;;   (comb/combinations [1 2 3] 2)   ; [[1 2] [1 3] [2 3]]
+;;   (comb/subsets [1 2])            ; [[] [1] [2] [1 2]]
+;;
+;; Each returns all of them at once: n! permutations, so keep n small (10! is 3.6 million).
+;; To stop at the first that fits, ask with *choose* under first-result instead.
+
+(defn %without [v i] (into (take i v) (drop (+ i 1) v)))
+
+(defn permutations [c]
+  (let [v (vec c)]
+    (if (empty? v) [[]]
+      (mapcat (fn [i] (map (fn [p] (into [(v i)] p)) (permutations (%without v i)))) (range (count v))))))
+
+(defn combinations [c k]
+  (let [v (vec c) n (count v)]
+    (cond (= k 0) [[]]
+          (> k n) []
+          :else (into (map (fn [p] (into [(v 0)] p)) (combinations (rest v) (- k 1)))
+                      (combinations (rest v) k)))))
+
+(defn subsets [c]
+  (reduce (fn [acc x] (into acc (map (fn [s] (conj s x)) acc))) [[]] (vec c)))

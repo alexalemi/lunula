@@ -1,0 +1,36 @@
+; AoC 2022 day 14: falling sand. Blocked cells are a set of [x y].
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn rocks [lines]
+  (set (for [l lines
+             [[x1 y1] [x2 y2]] (let [ps (partition 2 (ints l))] (map vector ps (rest ps)))
+             x (range (min x1 x2) (inc (max x1 x2)))
+             y (range (min y1 y2) (inc (max y1 y2)))]
+         [x y])))
+
+; where one grain comes to rest, or nil when it falls past the floorless bottom
+(defn drop-grain [blocked bottom floor?]
+  ((fn fall [x y]
+     (cond
+       (and (not floor?) (> y bottom)) nil
+       (and floor? (= y (inc bottom))) [x y]
+       (not (contains? blocked [x (inc y)])) (fall x (inc y))
+       (not (contains? blocked [(dec x) (inc y)])) (fall (dec x) (inc y))
+       (not (contains? blocked [(inc x) (inc y)])) (fall (inc x) (inc y))
+       :else [x y]))
+   500 0))
+
+(defn pour [blocked floor?]
+  (let [bottom (apply max (map second blocked))]
+    ((fn again [blocked n]
+       (let [p (drop-grain blocked bottom floor?)]
+         (cond (nil? p) n
+               (= p [500 0]) (inc n)
+               :else (again (conj blocked p) (inc n)))))
+     blocked 0)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/14.txt")
+        blocked (rocks (filter #(not (str/blank? %)) (str/split-lines (*slurp* path))))]
+    (*println* "part1" (pour blocked false))
+    (*println* "part2" (pour blocked true))))

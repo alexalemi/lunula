@@ -1,0 +1,43 @@
+; AoC 2015 day 22: wizard duel, least mana to win. Depth-first search over spell choices,
+; pruned by the best total found so far (kept in a hold).
+(def spells [{:name :missile :cost 53} {:name :drain :cost 73} {:name :shield :cost 113 :timer :shield :turns 6}
+             {:name :poison :cost 173 :timer :poison :turns 6} {:name :recharge :cost 229 :timer :recharge :turns 5}])
+
+(defn effects [s]                       ; apply active effects, count timers down
+  (let [s (if (> (:poison s) 0) (update s :boss - 3) s)
+        s (if (> (:recharge s) 0) (update s :mana + 101) s)]
+    (reduce (fn [s t] (if (> (s t) 0) (update s t dec) s)) s [:shield :poison :recharge])))
+
+(defn cast [s {:name name :cost cost :timer timer :turns turns}]
+  (let [s (-> s (update :mana - cost) (update :spent + cost))]
+    (case name
+      :missile (update s :boss - 4)
+      :drain (-> s (update :boss - 2) (update :hp + 2))
+      (assoc s timer turns))))
+
+(defn search [s bdmg hard?]
+  (let [s (if hard? (update s :hp dec) s)]
+    (when (and (> (:hp s) 0) (< (:spent s) @*best*))
+      (let [s (effects s)]
+        (if (<= (:boss s) 0) (swap! *best* min (:spent s))
+          (doseq [sp spells
+                  :when (and (<= (:cost sp) (:mana s)) (not (and (:timer sp) (> (s (:timer sp)) 0))))]
+            (let [s (cast s sp)]
+              (if (<= (:boss s) 0) (swap! *best* min (:spent s))
+                (let [s (effects s)]
+                  (if (<= (:boss s) 0) (swap! *best* min (:spent s))
+                    (let [armor (if (> (:shield s) 0) 7 0)
+                          s (update s :hp - (max 1 (- bdmg armor)))]
+                      (search s bdmg hard?))))))))))))
+
+(defn least-mana [boss bdmg hard?]
+  (hold 1000000000
+        (fn [*best*]
+          (search {:hp 50 :mana 500 :boss boss :spent 0 :shield 0 :poison 0 :recharge 0} bdmg hard?)
+          @*best*)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/22.txt")
+        [boss bdmg] (peg-match '(any (+ (number :d+) 1)) (*slurp* path))]
+    (*println* "part1" (least-mana boss bdmg false))
+    (*println* "part2" (least-mana boss bdmg true))))

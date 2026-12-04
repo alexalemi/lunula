@@ -1,0 +1,24 @@
+; AoC 2015 day 24: split packages into k equal groups; the smallest first group, least product.
+; Group sizes are tried from 1 up; subsets come from all-results over the sorted weights.
+; (Like most solutions, it does not check that the rest can be split too.)
+(defn subsets-summing [ws target size]   ; every size-element subset of ws summing to target
+  (all-results
+    (fn [*choose*]
+      ((fn pick [i left n acc]
+         (cond (and (= left 0) (= n 0)) acc
+               (or (<= left 0) (= n 0) (= i (count ws))) (*choose* [])
+               (*choose* [true false]) (pick (inc i) (- left (ws i)) (dec n) (conj acc (ws i)))
+               :else (pick (inc i) left n acc)))
+       0 target size []))))
+
+(defn best-qe [ws k]
+  (let [target (quot (sum ws) k)]
+    (some (fn [size] (let [groups (subsets-summing ws target size)]
+                       (when (not-empty groups) (apply min (map #(apply * %) groups)))))
+          (range 1 (inc (count ws))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/24.txt")
+        ws (vec (sort > (map parse-int (str/split-lines (str/trim (*slurp* path))))))]
+    (*println* "part1" (best-qe ws 3))
+    (*println* "part2" (best-qe ws 4))))

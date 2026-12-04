@@ -1,0 +1,21 @@
+; AoC 2015 day 20: first house with at least N presents, by a sieve over the elves.
+; Elf e visits e, 2e, ... (part 2: only its first 50), so a flat vector of house totals
+; updated in place. Houses up to N/10 suffice for part 1 (house N/10 gets >= N from elf N/10 alone).
+(defn sieve [limit per max-visits]
+  ((fn elf [e houses]
+     (if (> e limit) houses
+       (let [last-h (min limit (* e max-visits))]
+         (elf (inc e)
+              ((fn visit [h houses] (if (> h last-h) houses (visit (+ h e) (assoc houses h (+ (houses h) (* per e))))))
+               e houses)))))
+   1 (vec (repeat (inc limit) 0))))
+
+(defn first-house [houses target]
+  ((fn find [h] (if (>= (houses h) target) h (find (inc h)))) 1))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/20.txt")
+        target (parse-int (str/trim (*slurp* path)))
+        limit (quot target 10)]
+    (*println* "part1" (first-house (sieve limit 10 limit) target))
+    (*println* "part2" (first-house (sieve limit 11 50) target))))

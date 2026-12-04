@@ -1,0 +1,33 @@
+; AoC 2015 day 7: a circuit of 16-bit gates. Each wire is evaluated once, cached in a hold.
+(defn parse [l]
+  (let [[expr out] (str/split l " -> ")
+        ws (str/split expr " ")]
+    [out (case (count ws)
+           1 [:id (ws 0)]
+           2 [:not (ws 1)]
+           3 [(keyword (str/lower-case (ws 1))) (ws 0) (ws 2)])]))
+
+(defn signal [circuit w]
+  (if (re-digits? w) (parse-int w)
+    (or (get @*cache* w)
+        (let [[op a b] (circuit w)
+              v (case op
+                  :id (signal circuit a)
+                  :not (bit-xor (signal circuit a) 0xffff)
+                  :and (bit-and (signal circuit a) (signal circuit b))
+                  :or (bit-or (signal circuit a) (signal circuit b))
+                  :lshift (bit-and (bit-shift-left (signal circuit a) (parse-int b)) 0xffff)
+                  :rshift (bit-shift-right (signal circuit a) (parse-int b)))]
+          (swap! *cache* assoc w v)
+          v))))
+
+(defn re-digits? [w] (some? (peg-match '(* :d+ -1) w)))
+
+(defn wire-a [circuit] (hold {} (fn [*cache*] (signal circuit "a"))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/07.txt")
+        circuit (into {} (map parse (str/split-lines (str/trim (*slurp* path)))))
+        a (wire-a circuit)]
+    (*println* "part1" a)
+    (*println* "part2" (wire-a (assoc circuit "b" [:id (str a)])))))

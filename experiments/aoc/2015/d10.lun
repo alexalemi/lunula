@@ -1,0 +1,10 @@
+; AoC 2015 day 10: look-and-say, 40 and 50 rounds, on a vector of digits
+(defn say [ds] (vec (mapcat (fn [run] [(count run) (first run)]) (partition-by identity ds))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/10.txt")
+        start (mapv parse-int (vec (str/trim (*slurp* path))))
+        rounds (fn [ds n] (reduce (fn [ds _] (say ds)) ds (range n)))
+        d40 (rounds start 40)]
+    (*println* "part1" (count d40))
+    (*println* "part2" (count (rounds d40 10)))))
