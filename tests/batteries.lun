@@ -56,6 +56,7 @@
 (is (try (%ar 1 2 3) (catch e (e :message))) "%ar: no arity takes 3 arguments")
 (is (try (eval '(fn ([x] x) ([y] y))) (catch e (e :error))) :syntax)
 
+(defn identical-vec? [v] (= (%copies) (do (vec v) (%copies))))
 (defn %bad-in-hold [x] (+ x nil))
 (defn main []
 (is [(< -1 (rand-int 10) 10) (sort (shuffle (range 5))) (parse-long "12") (parse-long "x") (parse-double "2.5")] [true [0 1 2 3 4] 12 nil 2.5])
@@ -98,4 +99,5 @@
 (is (try (eval '(do (defn gcd [a b] :mine) [(gcd 1 2) (lcm 4 6)])) (catch e (e :error))) [:mine 12])
 (is [(try (eval '(defn take [n c] c)) (catch e (e :error))) (try (eval '(defn inc [x] x)) (catch e (e :error)))] [:type :type])
 (is (let [v (drop 1 (vec (range 20)))] [(count (update v (count v) (fn [x] 1))) (count v) (update (rest [1 2]) 1 (fn [x] 3))]) [20 19 [2 3]])
+(is [(str/md5 "abc") (subs (str/sha256 "abc") 0 8) (bit-set 0 5) (bit-clear 63 0) (ord "abc" 1) (let [v [1 2]] (identical-vec? v))] ["900150983cd24fb0d6963f7d28e17f72" "ba7816bf" 32 62 98 true])
 (*println* "batteries: ok"))

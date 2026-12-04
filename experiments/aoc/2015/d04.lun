@@ -1,78 +1,11 @@
 ; AoC 2015 day 4: lowest number whose MD5 (with the key) starts with 00000 / 000000.
-; There is no MD5 in the standard library: written here (RFC 1321) with bit ops on 32-bit ints.
-(def M32 0xffffffff)
-(def S [7 12 17 22 7 12 17 22 7 12 17 22 7 12 17 22
-        5 9 14 20 5 9 14 20 5 9 14 20 5 9 14 20
-        4 11 16 23 4 11 16 23 4 11 16 23 4 11 16 23
-        6 10 15 21 6 10 15 21 6 10 15 21 6 10 15 21])
-(def K (mapv #(int (floor (* (abs (sin (inc %))) 4294967296.0))) (range 64)))
-(def G (mapv (fn [i] (cond (< i 16) i
-                           (< i 32) (mod (+ (* 5 i) 1) 16)
-                           (< i 48) (mod (+ (* 3 i) 5) 16)
-                           :else (mod (* 7 i) 16)))
-             (range 64)))
-
-(defn rotl [x c]
-  (bit-or (bit-shift-left (bit-and x (bit-shift-right M32 c)) c)
-          (bit-shift-right x (- 32 c))))
-
-(defn bnot [x] (bit-xor x M32))
-
-(defn mix [i b c d]
-  (cond (< i 16) (bit-or (bit-and b c) (bit-and (bnot b) d))
-        (< i 32) (bit-or (bit-and d b) (bit-and (bnot d) c))
-        (< i 48) (bit-xor (bit-xor b c) d)
-        :else (bit-xor c (bit-or b (bnot d)))))
-
-(defn block [[a0 b0 c0 d0] w]          ; w: 16 little-endian words
-  ((fn step [i a b c d]
-     (if (= i 64)
-       [(bit-and (+ a0 a) M32) (bit-and (+ b0 b) M32) (bit-and (+ c0 c) M32) (bit-and (+ d0 d) M32)]
-       (let [f (bit-and (+ (mix i b c d) a (K i) (w (G i))) M32)]
-         (step (inc i) d (bit-and (+ b (rotl f (S i))) M32) b c))))
-   0 a0 b0 c0 d0))
-
-(defn le-bytes [n k] (mapv #(bit-and (bit-shift-right n (* 8 %)) 255) (range k)))
-
-(defn md5 [s]                           ; hex digest of a string's bytes
-  (let [bs (mapv #(ord (subs s % (inc %))) (range (count s)))
-        n (count bs)
-        padded (-> bs (conj 128) (into (repeat (mod (- 55 n) 64) 0)) (into (le-bytes (* 8 n) 8)))
-        words (fn [off] (mapv (fn [j] (reduce (fn [acc k] (+ (* acc 256) (padded (+ off (* 4 j) (- 3 k))))) 0 (range 4)))
-                              (range 16)))
-        state (reduce (fn [st off] (block st (words off))) [0x67452301 0xefcdab89 0x98badcfe 0x10325476]
-                      (range 0 (count padded) 64))]
-    (apply str (map #(format "%02x" %) (mapcat #(le-bytes % 4) state)))))
-
-;; Tuned search: one block (the message is under 56 bytes), and only the first digest word, whose low 3 bytes are the first 6 hex digits.
-(defn words1 [s]                        ; the one padded block of a short string, as 16 words
-  (let [n (count s)
-        at (fn [k] (cond (< k n) (ord (subs s k (inc k))) (= k n) 128 :else 0))]
-    (assoc (mapv (fn [j] (let [k (* 4 j)]
-                           (+ (at k) (* 256 (at (+ k 1))) (* 65536 (at (+ k 2))) (* 16777216 (at (+ k 3))))))
-                 (range 16))
-           14 (* 8 n))))
-
-;; first-word: the first digest word only. Step i's new b becomes the final a three steps
-;; later, so the loop stops after step 60. (An earlier version with one loop per round, the
-;; round's mix passed as a closure, was 20% slower.)
-(defn first-word [w]
-  ((fn step [i a b c d]
-     (if (= i 61) (bit-and (+ b 0x67452301) M32)
-       (let [f (cond (< i 16) (bit-or (bit-and b c) (bit-and (bit-xor b M32) d))
-                     (< i 32) (bit-or (bit-and d b) (bit-and (bit-xor d M32) c))
-                     (< i 48) (bit-xor (bit-xor b c) d)
-                     :else (bit-xor c (bit-or b (bit-xor d M32))))
-             x (bit-and (+ f a (K i) (w (G i))) M32)]
-         (step (inc i) d (bit-and (+ b (rotl x (S i))) M32) b c))))
-   0 0x67452301 0xefcdab89 0x98badcfe 0x10325476))
-
-(defn mine [key mask start]
-  ((fn again [i] (if (= 0 (bit-and (first-word (words1 (str key i))) mask)) i (again (inc i)))) start))
+; (An MD5 written in Lunula is in this file's history, commit 4d0e5b1: 42 s; str/md5 came after.)
+(defn mine [key zeros start]
+  ((fn again [i] (if (str/starts-with? (str/md5 (str key i)) zeros) i (again (inc i)))) start))
 
 (defn main []
   (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/04.txt")
         key (str/trim (*slurp* path))
-        p1 (mine key 0xf0ffff 1)]
+        p1 (mine key "00000" 1)]
     (*println* "part1" p1)
-    (*println* "part2" (mine key 0xffffff p1))))
+    (*println* "part2" (mine key "000000" p1))))

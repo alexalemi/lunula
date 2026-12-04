@@ -1,0 +1,3 @@
+;; an error in an imported file names the file
+(import "lib.lun" :as l)
+(defn main [] (l/g 1))

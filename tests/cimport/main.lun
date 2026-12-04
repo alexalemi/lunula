@@ -1,3 +1,4 @@
 ;; lunula -c carries the files a program imports
 (import "lib.lun" :as l)
+(*println* "c-import top")
 (defn main [] (*println* "c-import:" (l/f 1)))

@@ -277,9 +277,10 @@ list comprehension, with `:when` for the condition and `:let` for a local:
 | `s.startswith(p)`, `p in s` | `(str/starts-with? s p)`, `(str/includes? s p)` |
 | `s.find(p)` | `(str/index-of s p)`, `nil` if absent |
 | `s.replace(a, b)` | `(str/replace s a b)` |
-| `s.splitlines()` | `(str/split-lines s)` or `(str/split-lines s)` |
+| `s.splitlines()` | `(str/split-lines s)` |
 | `s[1:3]`, `len(s)` | `(subs s 1 3)`, `(count s)` |
 | `list(s)` | `(str/split s "")` |
+| `ord(s[i])` (`s` ASCII), `hashlib.md5(s).hexdigest()` | `(ord s i)`, `(str/md5 s)`; also `str/sha256` |
 | `ord(c)`, `chr(n)` | `(ord c)`, `(char n)` |
 | `re.findall`, `re.sub` | PEGs: `peg-match`, `peg-replace-all` (tour §8) |
 

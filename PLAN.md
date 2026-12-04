@@ -169,6 +169,19 @@ Each removed name gives a hint naming what replaces it.
 - `condp`, `while`, `cond->`, `cond->>`, `some->>` go (`match`/`cond`, a self-calling function, `let`).
 - `*eprint*`, `pr`, `printf` go: `*eprintln*`, `(*print* (pr-str x))`, `(*print* (format ...))`.
 
+### Older AoC years, and the rest of the open list (user asked "tackle the open things and do the older years", 2026-12-04)
+
+- `str/md5`, `str/sha256` (of a string's bytes, hex; `digest` stays the identity of a value), `bit-set`, `bit-clear`,
+  `(ord s i)` (the character at byte i). 2015 day 4 with `str/md5`: 42 s -> 3.4 s.
+- No `insert-at`/`remove-at`/`index-of` for vectors (Clojure has none either): their names give the idiom as a hint.
+- `(vec v)` of a vector is v (was a copy).
+- An error in an imported file names it: the trace says `line N of lib.lun`; one found while compiling it shows the
+  file's line (`srcs[]` keeps each imported text, since compiled code points into it; `eloc_*` keeps where a compile
+  error was found, as the import puts the program's text back before the error is shown). `renm` keeps form lines.
+- `lunula -c` compiles a program's top level with the host in scope, as it runs (`*println*` there was refused).
+- Kept: `partition-by` allocates a vector per run; 3M items, 2M runs take 170 ms, so a hand loop that counts runs
+  without making them stays ~2x faster. `-O` slower on 2022 days 16/20: not reproducible beyond noise (5% either way).
+
 ### The open warts, tackled (user asked "tackle the open things", 2026-12-04)
 
 - **`rest` and `drop` share.** A vector view: an overlay (`Ov`) with an offset `off` into its base and no changes
