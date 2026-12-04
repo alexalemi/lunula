@@ -1,17 +1,6 @@
 ; AoC 2019 day 22: slam shuffle. A shuffle maps a card's position x to a*x + b (mod the deck size), so
 ; shuffles compose as linear maps, and 10^14 shuffles are a power. The deck size needs 47 bits, so
-; a product needs 94: mulmod works in 12-bit pieces to stay inside Lunula's 61-bit integers.
-(defn mulmod [a b m]
-  ((fn again [r shift]
-     (if (< shift 0) r
-       (again (mod (+ (* r 4096) (* a (bit-and (bit-shift-right b shift) 4095))) m) (- shift 12))))
-   0 48))
-
-(defn powmod [a e m]
-  (cond (= e 0) 1
-        (even? e) (let [h (powmod a (quot e 2) m)] (mulmod h h m))
-        :else (mulmod a (powmod a (dec e) m) m)))
-
+; a product needs 94: the built-in mulmod and powmod take it in 128 bits.
 ; [a b]: position x goes to a*x + b
 (defn technique [m line]
   (let [n (parse-int (last (str/split line " ")))]
