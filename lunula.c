@@ -662,9 +662,9 @@ static V form(const char*src,V*sub_,int n){Rd r={src,src+strlen(src),0}; /* line
 static void used(const char*n){if(!booting){int g=gsym(n);gl[g].inlined=true;}}
 static Node*inreduce(Fc*f,V x,Sc*at){Vec*v=VEC(x);if(v->o.n!=4||!intact("reduce"))return 0;Sc*save=f->sc;Sc*base=anew(sizeof*base);*base=(Sc){0,0,0,0,0,0};
  Sc*F=bindform(base,SYM("%F"),v->d[1],at),*C=bindform(0,s_fn,v->d[3],at);bool pf=purefn(f,v->d[1],at);
- bool lit=isfn(F->form)||(ISSYM(F->form)&&!local(f,F->at,F->form)&&gfind(F->form)>=0);if(!lit)return 0;
+ bool lit=isfn(F->form)||(ISSYM(F->form)&&!local(f,F->at,F->form)&&gfind(F->form)>=0);if(!lit||(ISSYM(F->form)&&!isfn(F->form)&&impn(gfind(F->form))))return 0; /* one that takes names from here is wrapped where it is named */
  struct{int k;V fn;Sc*at;}st[8];int ns=0;V c=C->form;Sc*ca=C->at;
- for(;ns<8&&pf;){int g=gcall(f,ca,c);if(g<0||OBJ(c)->n!=3||gl[g].src==NIL||gl[g].user)break;const char*nm_=nm(gl[g].sym);int k=!strcmp(nm_,"map")?1:!strcmp(nm_,"filter")?2:!strcmp(nm_,"remove")?3:0;if(!k||!purefn(f,VEC(c)->d[1],ca))break;used(nm_);
+ for(;ns<8&&pf;){int g=gcall(f,ca,c);if(g<0||OBJ(c)->n!=3||gl[g].src==NIL||gl[g].user)break;const char*nm_=nm(gl[g].sym);int k=!strcmp(nm_,"map")?1:!strcmp(nm_,"filter")?2:!strcmp(nm_,"remove")?3:0;if(!k||!purefn(f,VEC(c)->d[1],ca))break;{Sc*z=bindform(0,s_fn,VEC(c)->d[1],ca);if(ISSYM(z->form)&&!local(f,z->at,z->form)){int h=gfind(z->form);if(h>=0&&impn(h))break;}}used(nm_);
   st[ns].k=k;st[ns].fn=VEC(c)->d[1];st[ns++].at=ca;Sc*z=bindform(0,s_fn,VEC(c)->d[2],ca);c=z->form;ca=z->at;}
  int g=gcall(f,ca,c);bool rng=g>=0&&OBJ(c)->n==2&&!strcmp(nm(gl[g].sym),"range")&&gl[g].std;
  used("reduce");if(rng)gl[g].inlined|=!booting;
@@ -1885,7 +1885,7 @@ static const char prelude[]=
 "(defmacro cond [& cs] (if (empty? cs) nil `(if ~(first cs) ~(nth cs 1) (cond ~@(slice cs 2)))))\n"
 "(defmacro and [& xs] (if (empty? xs) true (if (= 1 (count xs)) (first xs) (let [x (first xs)] (if (if (= (type x) :list) (contains? #{(quote <) (quote >) (quote <=) (quote >=) (quote =) (quote not=) (quote not) (quote nil?) (quote some?) (quote empty?) (quote zero?) (quote pos?) (quote neg?) (quote even?) (quote odd?) (quote contains?)} (first x)) false) `(if ~x (and ~@(rest xs)) false) `(let [x# ~x] (if x# (and ~@(rest xs)) x#)))))))\n"
 "(defmacro or [& xs] (if (empty? xs) nil (if (= 1 (count xs)) (first xs) `(let [x# ~(first xs)] (if x# x# (or ~@(rest xs)))))))\n"
-"(defn partition [n & more] (let [step (if (= 2 (count more)) (first more) n) xs (last more) v (if (vector? xs) xs (into [] xs)) m (count v)] (%loop [i 0 o []] (if (> (+ i n) m) o (%recur (+ i step) (conj o (slice v i (+ i n))))))))\n"
+"(defn partition [n & more] (when (> (count more) 2) (raise {:error :arity :message \"partition takes n, an optional step, and a collection; there is no pad: (partition n step (into xs pad))\"})) (let [step (if (= 2 (count more)) (first more) n) xs (last more) v (if (vector? xs) xs (into [] xs)) m (count v)] (%loop [i 0 o []] (if (> (+ i n) m) o (%recur (+ i step) (conj o (slice v i (+ i n))))))))\n"
 "(defmacro -> [x & fs] (if (empty? fs) x (let [f (first fs)] `(-> ~(if (= :list (type f)) (concat (list (first f) x) (rest f)) (list f x)) ~@(rest fs)))))\n"
 "(defmacro ->> [x & fs] (if (empty? fs) x (let [f (first fs)] `(->> ~(if (= :list (type f)) (concat f (list x)) (list f x)) ~@(rest fs)))))\n"
 "(defmacro as-> [x name & fs] `(let [~name ~x ~@(into [] (mapcat (fn [f] [name f]) fs))] ~name))\n"
@@ -2553,7 +2553,7 @@ static int compile_file(const char*in,const char*out){FILE*f=fopen(in,"rb");if(!
  char p[600],q[600],d[600],cmd[4000];cpath(q,sizeof q,out);snprintf(p,sizeof p,"%s.c",q);spew(p,c.s,c.n);const char*h=getenv("LN_HOME");if(h)cpath(d,sizeof d,h);else{ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)err("compile: set LN_HOME to where lunula.c is");d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[700];snprintf(t,sizeof t,"%s/lunula.c",d);if(access(t,R_OK)){snprintf(t,sizeof t,"%s/../share/lunula",d);snprintf(d,sizeof d,"%s",t);}cpath(cmd,sizeof cmd,d);}
  Buf x={0};bput(&x,"",0);for(int i=0;i<ncmods;i++){Buf t=ctext(i);char cp[640];snprintf(cp,sizeof cp,"%s.%d.c",q,i);Buf w={0};bput(&w,"",0);bfmt(&w,"#define ln_fns ln_fns_%d\n#define ln_rt ln_rt_%d\n",i,i);bput(&w,t.s,t.n);spew(cp,w.s,w.n);bfmt(&x," '%s'",cp);}
  for(int i=0;i<ncmods;i++)bfmt(&x," %s",STR(cpart(i,1))->s);
- snprintf(cmd,sizeof cmd,"%s -std=gnu11 -O2 -w -DLN_AOT -I'%s' -o '%s' '%s' '%s/lunula.c' %s %s -lm",ccmd(),d,q,p,d,x.s,getenv("LN_CFLAGS")?getenv("LN_CFLAGS"):"");need_ok(system(cmd),0);return 0;}
+ snprintf(cmd,sizeof cmd,"%s -std=gnu11 -O2 -fomit-frame-pointer -falign-functions=64 -w -DLN_AOT -I'%s' -o '%s' '%s' '%s/lunula.c' %s %s -lm",ccmd(),d,q,p,d,x.s,getenv("LN_CFLAGS")?getenv("LN_CFLAGS"):"");need_ok(system(cmd),0);return 0;}
 
 // ───── lunula --nrepl [port]: an nREPL server (bencode over TCP, one client at a time) for Conjure, CIDER and friends.
 // Writes .nrepl-port. Code arrives as Lunula; the few Clojure forms editors send on their own are answered or skipped.

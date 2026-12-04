@@ -220,6 +220,13 @@ Each removed name gives a hint naming what replaces it.
     VM (150 ms vs 29 ms for the same loop) and `std/comb` names were undefined. `import` now runs while compiling,
     from the program's folder. Intcode days 7/11/13/15/25 under `-c` agree with the interpreter.
   - `(/ a b c)` and `(/ x)`; `reduce-kv` over a vector gives indices.
+  - `reduce` (and the `map`/`filter` chain it fuses) is not inlined over a function that takes implicit names either.
+  - `(partition n step pad coll)` is an :arity error with the `into` idiom (it silently dropped the step).
+  - `-c` builds with `-fomit-frame-pointer -falign-functions=64`, as the Makefile builds `lunula`: 2016 d18 3.9 ->
+    3.6 s, 2017 d22 2.1 -> 1.9 s, others even.
+  - Still open from the 2016-2020 reports: `swap!`/`update` on a map in `hold` copies (carried as an argument it
+    does not); no `mulmod`/128-bit multiply (2019 d22 splits into 12-bit pieces); no `take-nth`; a failing tail call
+    drops the caller from the trace; `(memoize (fn ...))` cannot call itself through the cache.
   - Kept: `(v k)` (calling a vector) before an `assoc` makes the update copy where `(get v k)` does not (holds.md
     ruling 11 counts only `get`/`nth`); `native` of a huge unrolled function makes a
     huge C file (the bit ops are calls); nested `match` patterns cost ~2x flat ones; a local recursive fn under
