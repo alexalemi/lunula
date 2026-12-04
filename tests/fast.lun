@@ -20,6 +20,11 @@
 (is [(down 0) (down 1000) (down 40000)] [0 1000 40000])
 (is (kind (fn [] (down 10000000))) :depth)
 (is (down 40000) 40000)
+; the deepest that works is the same every way (with 2^17 frames), also from 3000 calls down
+(defn ok? [n] (try (do (down n) true) (catch e false)))
+(defn deepen [k n] (if (= k 0) (ok? n) (let [r (deepen (- k 1) n)] r)))
+(defn bsearch [f lo hi] (if (>= (+ lo 1) hi) lo (let [m (quot (+ lo hi) 2)] (if (f m) (bsearch f m hi) (bsearch f lo m)))))
+(is [(bsearch ok? 1 2000000) (bsearch (fn [n] (deepen 3000 n)) 1 2000000)] [131062 128062])
 ; calls between fast functions, a tail call to another one, mutual recursion
 (defn ev [n] (if (= n 0) 1 (od (- n 1)))) (defn od [n] (if (= n 0) 0 (ev (- n 1))))
 (is [(ev 10) (ev 7) (od 100001)] [1 0 1])

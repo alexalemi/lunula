@@ -138,9 +138,9 @@ ran 4x faster (146 -> 36 ms).
    off; `tests/c.lun` checks). A usual-code call to a fast function does the same at the call site, checking the
    callee too, and keeps the result as an unboxed int. After a give-up an entry waits 2, 4, 8 ... entries before
    trying again; after a stack give-up, 2^20.
-5. **Depth.** Fast code goes no deeper than the usual way could from where it starts (each level takes a frame, fewer
-   than the module's largest register count, and at least 16 bytes of C stack) and no deeper than 4 MB of C stack, so a
-   recursion too deep fails with `:depth` exactly as before.
+5. **Depth.** Fast code goes no deeper than the usual way could from where it starts (each level takes a frame and
+   fewer than the module's largest register count), counted in an argument (a tail call does not count it, as it takes
+   no frame the usual way), and no deeper than 4 MB of C stack, so a recursion too deep fails with `:depth` as before.
 6. **`native` fixed.** `(native f)` for a defined function compiled nothing: its argument is a value, and only
    functions written inside the form got code. It now compiles the function's definition again with code (equal by
    content, so the global and everything equal to it keep working), with every user function it names.
@@ -149,7 +149,9 @@ ran 4x faster (146 -> 36 ms).
    interpreter and with the compiled code without it.
 
 Measured (`bench/compare`, ms, best of 5): `-c` fib 152 -> 40 (C 16), loop 115 -> 109, a loop calling a small int
-helper 17.3 -> 2.9, a recursion 40,000 deep 3.2 -> 1.2. A recursion too deep, which fails, costs one fast attempt more.
+helper (the whole loop fast) 17.3 -> 4.3, a loop over a vector calling it (only the helper fast) 7.9 -> 5.4,
+a recursion 40,000 deep 3.2 -> 1.2. Every way gives up at the same depth (131,062 levels from a top-level test, with
+clang and with gcc; gcc turns `(+ 1 (down (- n 1)))` into a loop, which is why the depth is an argument). A recursion too deep, which fails, costs one fast attempt more.
 
 ## Revision 13 (2026-12-03, branch kernel): implicit arguments
 

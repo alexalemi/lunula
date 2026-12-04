@@ -537,12 +537,13 @@ startup included):
 | CPython 3.12 | 17 | 1150 | 2052 | 652 | 527 | 527 |
 | PyPy | 46 | 130 | 131 | 170 | 220 | 275 |
 
-In `bench/compare`, the interpreter is 2–8× faster than CPython on function calls, integer
-loops, allocation and hash-map updates, and a little faster on the sieve, a tight loop over
-one big vector (430 against 527 ms). PyPy's JIT is faster than the interpreter except on
-`map`. `lunula -c`, which compiles a program to a native executable through C, is faster
-than PyPy on all five: `fib` takes 40 ms against 130, since a function of ints becomes
-plain C. Startup is 2 ms against CPython's 17.
+In `bench/compare` (one machine, the same hour), the interpreter is 2–7× faster than CPython
+on function calls, integer loops, allocation and hash-map updates, and about as fast on the
+sieve, a tight loop over one big vector (428 against 488 ms). PyPy's JIT is faster than the
+interpreter, by little on `map` (206 against 213 ms). `lunula -c`, which compiles a program
+to a native executable through C, is faster than PyPy on all five, by 10–20% except on
+`fib`: 39 ms against 114, since a function of ints becomes plain C. Startup is 2 ms
+against CPython's 17.
 
 What makes Lunula code fast or slow:
 

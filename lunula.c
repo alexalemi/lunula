@@ -2103,8 +2103,8 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
   case OP_TAKE:espill(e,b,&c);espill(e,cc,&c);esee(e,pc,&c);EM("R.take(r,code+%d);",pc);c.t[a]=0;break;
   case OP_CALL:case OP_CALLG:{bool g=q->op==OP_CALLG;int me=-1;if(g){V f=gl[q->k].v;if(IS(f,T_FN)&&FN(f)->p->sig==cc)for(int i=0;i<e->nall;i++)if(e->all[i]==FN(f)->p)me=i;}
    if(g&&me>=0&&efastset&&efastset[me]){bool fl=false;for(int i=1;i<=cc;i++)fl|=c.t[a+i]=='F';
-    if(!fl){EM("if(fzskip%d==0&&({V f=GLOB(%d);ISFN(f)&&FNP(f)->nat==fn%d;})",me,q->k,me);for(int i=1;i<=cc;i++)if(!c.t[a+i])EM("&&ISINT(r[%d])",a+i);EM("&&fzok%d()){fzat(r,fs);i64 v=fz%d(",me,me);
-     for(int i=1;i<=cc;i++){if(c.t[a+i])EM("%si%d",i>1?",":"",a+i);else EM("%s(i64)r[%d]",i>1?",":"",a+i);}
+    if(!fl){EM("if(fzskip%d==0&&({V f=GLOB(%d);ISFN(f)&&FNP(f)->nat==fn%d;})",me,q->k,me);for(int i=1;i<=cc;i++)if(!c.t[a+i])EM("&&ISINT(r[%d])",a+i);EM("&&fzok%d()){i64 v=fz%d(fzat(r,fs)",me,me);
+     for(int i=1;i<=cc;i++){if(c.t[a+i])EM(",i%d",a+i);else EM(",(i64)r[%d]",a+i);}
      EM(");if(LIKELY(!(v&7))){i%d=v;",a);Ctx x=c;for(int i=1;i<=cc;i++)x.t[a+i]=0;x.t[a]='I';ego(e,pc+1,x,false);
      EM("fzmiss%d++;fzskip%d=v==9?1u<<20:1u<<(fzmiss%d<20?fzmiss%d:20);}\n",me,me,me,me);}} /* the fast tier straight from here: no frame, and the result stays an int */
    for(int i=g?1:0;i<=cc;i++)espill(e,a+i,&c);EM("{V f=");if(g)EM("GLOB(%d)",q->k);else EM("r[%d]",a);EM(";Pr*p;");
@@ -2125,7 +2125,7 @@ static void eproto(Buf*b,Proto*p,int id,Proto**all,int nall){Em E={b,p,0,0,0,cal
  bfmt(b,"static V fn%d(V*r,Fr*fs,V*K,int e){const Ins*code=((Pr*)K[-1])->code;int t;(void)t;",id);
  for(int i=0;i<p->nreg;i++)bfmt(b,"i64 i%d;double f%d;(void)i%d;(void)f%d;",i,i,i,i);
  bfmt(b,"\nif(UN(e==0&&(r+%d>R.stk_end||fs+4>R.fr_end||*R.cstack-(char*)__builtin_frame_address(0)>4000000)))return leave(code+1,r,fs,K);\n",p->nreg+600);
- if(efastset&&efastset[id]){bfmt(b,"if(e==0&&(fzskip%d==0||(fzskip%d--,0))",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,"&&ISINT(r[%d])",i);bfmt(b,"&&fzok%d()){fzat(r,fs);i64 x=fz%d(",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,"%s(i64)r[%d]",i>1?",":"",i);bfmt(b,");if(LIKELY(!(x&7))){fzmiss%d=0;return (V)x;}fzmiss%d++;fzskip%d=x==9?1u<<20:1u<<(fzmiss%d<20?fzmiss%d:20);}\n",id,id,id,id,id);}
+ if(efastset&&efastset[id]){bfmt(b,"if(e==0&&(fzskip%d==0||(fzskip%d--,0))",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,"&&ISINT(r[%d])",i);bfmt(b,"&&fzok%d()){i64 x=fz%d(fzat(r,fs)",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,",(i64)r[%d]",i);bfmt(b,");if(LIKELY(!(x&7))){fzmiss%d=0;return (V)x;}fzmiss%d++;fzskip%d=x==9?1u<<20:1u<<(fzmiss%d<20?fzmiss%d:20);}\n",id,id,id,id,id);}
  bfmt(b,"switch(e){");
  for(int i=0;i<ne;i++){cnorm(e,ent[i],&z);bfmt(b,"case %d:if(UN(r+%d>R.stk_end||fs+4>R.fr_end)){at(code+%d,r,fs,K);R.err(\"stack overflow\");}goto L%d;",ent[i],p->nreg+600,ent[i],version(e,ent[i],&z));} /* entered mid-function (a loop head, after a call): the stacks may be full too */bfmt(b,"default:__builtin_unreachable();}\n");
  bput(b,body.s,body.n);bfmt(b,"}\n");free(body.s);free(e->v);free(e->join);}
@@ -2160,12 +2160,12 @@ static bool fastshape(Proto*p,const bool*fast,Proto**all,int nall){if(p->ncap||p
  #undef WR
  return true;}
 static void efast(Buf*b,Proto*p,int id,Proto**all,int nall){
- bfmt(b,"static i64 fz%d(",id);for(int i=1;i<=p->npar;i++)bfmt(b,"%si64 x%d",i>1?",":"",i);bfmt(b,"){");for(int i=0;i<p->nreg;i++)if(i<1||i>p->npar)bfmt(b,"i64 x%d;(void)x%d;",i,i);
- bfmt(b,"int t;(void)t;\nP0:if(UN((char*)__builtin_frame_address(0)<fzlim))return 9;\n");
+ bfmt(b,"static i64 fz%d(i64 d",id);for(int i=1;i<=p->npar;i++)bfmt(b,",i64 x%d",i);bfmt(b,"){");for(int i=0;i<p->nreg;i++)if(i<1||i>p->npar)bfmt(b,"i64 x%d;(void)x%d;",i,i);
+ bfmt(b,"int t;(void)t;\nP0:if(UN(d<=0||(char*)__builtin_frame_address(0)<fzlim))return 9;\n");
  for(int pc=1;pc<p->ncode;pc++){const Ins*q=p->code+pc;int a=q->a,bb=q->b,c=q->c;bfmt(b,"P%d:;",pc);switch(q->op){
   case OP_ENTER:break;
-  case OP_LOADV:bfmt(b,"x%d=%lldll;",a,(long long)(i64)q->k);break;
-  case OP_LOADK:bfmt(b,"x%d=%lldll;",a,(long long)(i64)p->k[q->k]);break;
+  case OP_LOADV:bfmt(b,"x%d=(i64)%#llxull;",a,(unsigned long long)(i64)q->k);break;
+  case OP_LOADK:bfmt(b,"x%d=(i64)%#llxull;",a,(unsigned long long)p->k[q->k]);break;
   case OP_MOV:case OP_COPY:bfmt(b,"x%d=x%d;",a,bb);break;
   case OP_DROP:break;
   case OP_ADD:case OP_SUB:case OP_MUL:{static const char*nm3[]={"add","sub","mul"};int op=q->op-OP_ADD;bfmt(b,"if(UN(__builtin_%s_overflow(x%d%s,x%d,&x%d)))return 1;",nm3[op],bb,op==2?">>3":"",c,a);break;}
@@ -2179,7 +2179,7 @@ static void efast(Buf*b,Proto*p,int id,Proto**all,int nall){
    else bfmt(b,"x%d=x%d%sx%d?x%d:x%d;",a,bb+1,n==4?"<":">",bb,bb+1,bb);break;}
   case OP_CALLG:case OP_TCALLG:{int j=fastcallee(q,all,nall);bool self=q->op==OP_TCALLG&&all[j]==p;
    if(self){bs(b,"{");for(int i=1;i<=c;i++)bfmt(b,"i64 a%d=x%d;",i,a+i);for(int i=1;i<=c;i++)bfmt(b,"x%d=a%d;",i,i);bs(b,"goto P0;}");break;}
-   bfmt(b,"%s fz%d(",q->op==OP_TCALLG?"return":"{i64 v=",j);for(int i=1;i<=c;i++)bfmt(b,"%sx%d",i>1?",":"",a+i);bfmt(b,q->op==OP_TCALLG?");":");if(UN(v&7))return v;x%d=v;}",a);break;}
+   bfmt(b,"%s fz%d(%s",q->op==OP_TCALLG?"return":"{i64 v=",j,q->op==OP_TCALLG?"d":"d-1");for(int i=1;i<=c;i++)bfmt(b,",x%d",a+i); /* a tail call takes no frame the usual way either */bfmt(b,q->op==OP_TCALLG?");":");if(UN(v&7))return v;x%d=v;}",a);break;}
   case OP_RET:bfmt(b,"return x%d;",a);break;
   default:bs(b,"return 1;");break;}
   bs(b,"\n");}
@@ -2199,10 +2199,10 @@ static Buf emitc(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Writ
  qsort(ps,(size_t)m,sizeof*ps,digcmp);int k=0;for(int i=0;i<m;i++)if(!k||memcmp(digest(ps[k-1]),digest(ps[i]),32))ps[k++]=ps[i];m=k;
  for(int i=0;i<m;i++)bfmt(&b,"static V fn%d(V*,Fr*,V*,int);",i);bs(&b,"\n");
  bool*fast=calloc((size_t)m+1,1);if(!getenv("LN_NOFAST")){for(int i=0;i<m;i++)fast[i]=true;for(bool ch=true;ch;){ch=false;for(int i=0;i<m;i++)if(fast[i]&&!fastshape(ps[i],fast,ps,m)){fast[i]=false;ch=true;}}} /* assume all, drop what fails, until nothing changes */
- for(int i=0;i<m;i++)if(fast[i]){bfmt(&b,"static i64 fz%d(",i);for(int j=1;j<=ps[i]->npar;j++)bfmt(&b,"%si64",j>1?",":"");bfmt(&b,");static int fzok%d(void);static unsigned fzmiss%d,fzskip%d;",i,i,i);}int nrm=1;for(int i=0;i<m;i++)if(fast[i]&&ps[i]->nreg>nrm)nrm=ps[i]->nreg;
- /* No deeper than the usual way could go from here (each level takes a frame, fewer than nrm registers and at least 16
-    bytes of C stack), so a recursion too deep for it fails the same way, and no deeper than 4 MB of C stack. */
- bfmt(&b,"static char*fzlim;static __attribute__((unused,noinline)) void fzat(V*r,Fr*fs){long nf=(long)(R.fr_end-fs)-8,nr=((long)(R.stk_end-r)-%d)/%d,d=nf<nr?nf:nr;if(d<0)d=0;char*h=(char*)__builtin_frame_address(0)-d*16,*c=*R.cstack-4000000;fzlim=h>c?h:c;}\n",nrm+700,nrm);
+ for(int i=0;i<m;i++)if(fast[i]){bfmt(&b,"static i64 fz%d(i64",i);for(int j=1;j<=ps[i]->npar;j++)bfmt(&b,",i64");bfmt(&b,");static int fzok%d(void);static unsigned fzmiss%d,fzskip%d;",i,i,i);}int nrm=1;for(int i=0;i<m;i++)if(fast[i]&&ps[i]->nreg>nrm)nrm=ps[i]->nreg;
+ /* No deeper than the usual way could go from here (each of its levels takes a frame and fewer than nrm registers),
+    counted in an argument d, so a recursion too deep for it fails the same way; and no deeper than 4 MB of C stack. */
+ bfmt(&b,"static char*fzlim;static __attribute__((unused,noinline)) i64 fzat(V*r,Fr*fs){long nf=(long)(R.fr_end-fs)-8,nr=((long)(R.stk_end-r)-%d)/%d,d=nf<nr?nf:nr;fzlim=*R.cstack-4000000;return d;}\n",nrm+700,nrm);
  for(int i=0;i<m;i++)if(fast[i]){efast(&b,ps[i],i,ps,m);efastok(&b,ps[i],i,fast,ps,m);}
  efastset=fast;for(int i=0;i<m;i++)eproto(&b,ps[i],i,ps,m);efastset=0;free(fast);
  bs(&b,"static const struct LnAotE es[]={");for(int i=0;i<m;i++){bs(&b,"{\"");const u8*d=digest(ps[i]);for(int j=0;j<32;j++)bfmt(&b,"\\%03o",d[j]);bfmt(&b,"\",fn%d},",i);}bs(&b,"{\"\",0}};\n");

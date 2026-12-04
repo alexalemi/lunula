@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as d:
     open(f, 'w').write(text)
     env = {**os.environ, 'ASAN_OPTIONS': 'detect_leaks=0'}
     c = subprocess.run([root + '/lunula', '-c', f], capture_output=True, text=True, timeout=200, env=env).stdout
-    nf = len(re.findall(r'static i64 fz\d+\(i64 x', c))
+    nf = len(re.findall(r'static i64 fz\d+\(i64 d,', c))
     a = subprocess.run([root + '/lunula-asan', f], capture_output=True, text=True, timeout=300, env=env)
     b = subprocess.run([root + '/tests/native', f], capture_output=True, text=True, timeout=300, env=env)
     s = subprocess.run([root + '/tests/native', f], capture_output=True, text=True, timeout=300, env={**env, 'LN_NOFAST': '1'})
