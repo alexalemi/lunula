@@ -24,6 +24,8 @@ want "a runtime error's lines" "$(./lunula "$d/tr.lun" 2>&1)" '    2 |   (+ x ni
   called from main, line 5'
 printf '(defn f [n] (*println* "f" n) n)\n(def f (memoize f))\n(f 2)\n(f 2)\n' > "$d/mi.lun"
 want "memoize of a fn that takes *names*" "$(./lunula "$d/mi.lun" 2>&1)" 'f 2'
+printf '(defn fib [n] (*println* n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))\n(def fib (memoize fib))\n(*println* :r (fib 5))\n' > "$d/mr.lun"
+want "memoize of a recursive fn that takes *names*" "$(./lunula "$d/mr.lun" 2>&1)" ':r 5'
 want "-e prints no nil" "$(./lunula -e '(*println* 1)' 2>&1)" '1'
 [ "$(./lunula -e '(*println* 1)' 2>&1)" = 1 ] || { echo "host: -e printed more than 1"; bad=1; }
 want "#t" "$(./lunula -e '#t' 2>&1)" "write true"

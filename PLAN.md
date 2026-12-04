@@ -213,6 +213,18 @@ Open, and recorded here rather than fixed:
 - No priority queue or sorted collection: Dijkstra uses a sorted vector or a map of buckets.
 - `lunula -c` was slower than the interpreter on some tuned AoC code; not looked at yet.
 - `first-result` gives nil for "no solution" and for a nil solution.
+- Also open from the reports: `match` with a quoted-list pattern says "undefined"; a quoted PEG holding `~f` parses
+  wrongly without a word; `doc` on a built-in gives only its arity; the overflow hint is written infix; a memoized
+  function used as a key in its own cache is never found; maps print with commas, which the guides leave out.
+- Run labels share the cell counter (`labels`, 28 bits, wraps): two live labels could meet after 2^28 runs.
+- Costs measured against the commit before (same zig build): `first`/`second`/`last` are the same (a native `%nth0`
+  with a vector fast path in QGET and NATIVE); `zero?` is ~15% slower in a loop of nothing else (it checks `0.0`
+  too); a raise caught at once is ~15% slower (the trace is taken when raised).
+- Rulings made here without asking: `split`/`lines` removed; `pow` of integers is an integer; `-e` hides a nil
+  result; `'` inside a name is part of it; `#t`/`#f` cannot be tags; a q kept from two runs of the same f is no longer
+  `=` to the other (each run's label is its own), while paused runs still are.
+- `(def f (memoize f))` for f that takes *names* defines `f%self` (the value, with the names in scope where it is
+  made) and f as a function taking the same names, which calls it: the calls already compiled inside f still fit.
 
 ## Revision 17 (2026-12-03, branch kernel): the pieces over `run`
 
