@@ -1,0 +1,192 @@
+;; num.lun: numerical tools on plain floats and vectors of floats.
+;; quadrature (adaptive Gauss-Kronrod), Brent's 1-D minimizer, Nelder-Mead, Dormand-Prince 5(4) ODE integration,
+;; root finding, and small dense linear algebra.
+
+;; ───── vectors ─────
+(defn v+ [a b] (mapv + a b))
+(defn v- [a b] (mapv - a b))
+(defn v* [s a] (mapv (fn [x] (* s x)) a))
+(defn vdot [a b] (reduce + 0.0 (map * a b)))
+(defn vnorm [a] (sqrt (vdot a a)))
+;; a + s*b
+(defn vaxpy [a s b] (mapv (fn [x y] (+ x (* s y))) a b))
+
+;; ───── quadrature: adaptive 15-point Gauss-Kronrod ─────
+(def %gk-x [0.991455371120812639 0.949107912342758525 0.864864423359769073 0.741531185599394440
+            0.586087235467691130 0.405845151377397167 0.207784955007898468 0.0])
+(def %gk-wk [0.022935322010529225 0.063092092629978553 0.104790010322250184 0.140653259715525919
+             0.169004726639267903 0.190350578064785410 0.204432940075298892 0.209482141084727828])
+(def %gk-wg [0.129484966168869693 0.279705391489276668 0.381830050505118945 0.417959183673469388])
+(defn %gk15 [f a b]
+  (let [c (* 0.5 (+ a b)) h (* 0.5 (- b a))
+        fc (f c)
+        [k g] (reduce (fn [[k g] i]
+                        (let [dx (* h (%gk-x i)) f1 (f (- c dx)) f2 (f (+ c dx)) s (+ f1 f2)
+                              g (if (odd? i) (+ g (* (%gk-wg (quot i 2)) s)) g)]
+                          [(+ k (* (%gk-wk i) s)) g]))
+                      [(* fc (%gk-wk 7)) (* fc (%gk-wg 3))] (range 7))]
+    [(* h k) (abs (* h (- k g)))]))
+(defn definite-integral
+  ([f a b] (definite-integral f a b 1e-11))
+  ([f a b tol]
+   ((fn go [a b tol depth]
+      (let [[v err] (%gk15 f a b)]
+        (if (or (< err (max tol (* 1e-14 (abs v)))) (> depth 40)) v
+          (let [m (* 0.5 (+ a b))] (+ (go a m (* 0.5 tol) (+ depth 1)) (go m b (* 0.5 tol) (+ depth 1)))))))
+    (double a) (double b) tol 0)))
+
+;; ───── 1-D minimization: Brent ─────
+;; (brent f a b) -> [x f(x) evaluations], searching [a b]
+(defn brent
+  ([f a b] (brent f a b 1e-10))
+  ([f a b tol]
+   (let [cg 0.3819660112501051
+         x0 (+ a (* cg (- b a)))
+         f0 (f x0)]
+     ((fn again [a b x w v fx fw fv d e n]
+        (let [xm (* 0.5 (+ a b)) tol1 (+ (* tol (abs x)) 1e-12) tol2 (* 2 tol1)]
+          (if (or (<= (abs (- x xm)) (- tol2 (* 0.5 (- b a)))) (> n 200)) [x fx n]
+            (let [[d e] (if (> (abs e) tol1)
+                          (let [r (* (- x w) (- fx fv)) q (* (- x v) (- fx fw))
+                                p (- (* (- x v) q) (* (- x w) r)) q (* 2.0 (- q r))
+                                p (if (> q 0) (- p) p) q (abs q)]
+                            (if (or (>= (abs p) (abs (* 0.5 q e))) (<= p (* q (- a x))) (>= p (* q (- b x))))
+                              (let [e (if (>= x xm) (- a x) (- b x))] [(* cg e) e])
+                              (let [dd (/ p q) u (+ x dd)]
+                                [(if (or (< (- u a) tol2) (< (- b u) tol2)) (if (< x xm) tol1 (- tol1)) dd) d])))
+                          (let [e (if (>= x xm) (- a x) (- b x))] [(* cg e) e]))
+                  u (if (>= (abs d) tol1) (+ x d) (+ x (if (> d 0) tol1 (- tol1))))
+                  fu (f u)]
+              (if (<= fu fx)
+                (let [[a b] (if (>= u x) [x b] [a x])]
+                  (again a b u x w fu fx fw d e (+ n 1)))
+                (let [[a b] (if (< u x) [u b] [a u])]
+                  (cond (or (<= fu fw) (= w x)) (again a b x u w fx fu fw d e (+ n 1))
+                        (or (<= fu fv) (= v x) (= v w)) (again a b x w u fx fw fu d e (+ n 1))
+                        :else (again a b x w v fx fw fv d e (+ n 1)))))))))
+      (double a) (double b) x0 x0 x0 f0 f0 f0 0.0 0.0 0))))
+
+;; ───── Nelder-Mead ─────
+;; (nelder-mead f x0) -> [x f(x) iterations]; f takes a vector of floats
+(defn nelder-mead
+  ([f x0] (nelder-mead f x0 {}))
+  ([f x0 opts]
+   (let [n (count x0)
+         step (get opts :step 0.1)
+         tol (get opts :tol 1e-10)
+         maxit (get opts :max 20000)
+         simplex (into [x0] (map (fn [i] (update (vec x0) i (fn [x] (+ x (if (zero? x) step (* step (max 1.0 (abs x)))))))) (range n)))
+         pts (sort-by second compare (map (fn [x] [x (f x)]) simplex))]
+     ((fn again [pts it]
+        (let [best (first pts) worst (last pts) second-worst (nth pts (- n 1))
+              fb (second best) fw (second worst)]
+          (if (or (> it maxit) (<= (abs (- fw fb)) (* tol (+ (abs fb) (abs fw) 1e-20))))
+            [(first best) fb it]
+            (let [cen (v* (/ 1.0 n) (reduce v+ (vec (repeat n 0.0)) (map first (butlast pts))))
+                  xw (first worst)
+                  xr (vaxpy cen 1.0 (v- cen xw)) fr (f xr)
+                  keep (vec (butlast pts))
+                  ins (fn [p] (vec (sort-by second compare (conj keep p))))]
+              (cond (< fr fb)
+                    (let [xe (vaxpy cen 2.0 (v- cen xw)) fe (f xe)]
+                      (again (ins (if (< fe fr) [xe fe] [xr fr])) (+ it 1)))
+                    (< fr (second second-worst)) (again (ins [xr fr]) (+ it 1))
+                    :else
+                    (let [xc (if (< fr fw) (vaxpy cen 0.5 (v- xr cen)) (vaxpy cen 0.5 (v- xw cen))) fc (f xc)]
+                      (if (< fc (min fr fw)) (again (ins [xc fc]) (+ it 1))
+                        ;; shrink toward the best
+                        (let [xb (first best)]
+                          (again (vec (sort-by second compare (into [best] (map (fn [[x _]] (let [y (vaxpy xb 0.5 (v- x xb))] [y (f y)])) (rest pts)))))
+                                 (+ it 1))))))))))
+      (vec pts) 0))))
+
+;; ───── roots ─────
+(defn bisect [f a b tol]
+  (let [fa (f a)]
+    ((fn again [a b fa n]
+       (let [m (* 0.5 (+ a b)) fm (f m)]
+         (if (or (< (abs (- b a)) tol) (> n 200)) m
+           (if (= (< fa 0) (< fm 0)) (again m b fm (+ n 1)) (again a m fa (+ n 1))))))
+     (double a) (double b) fa 0)))
+
+;; ───── linear algebra on rows of floats ─────
+(defn mat-vec [m v] (mapv (fn [r] (vdot r v)) m))
+(defn mat-mul [a b] (let [bt (apply mapv vector b)] (mapv (fn [r] (mapv (fn [c] (vdot r c)) bt)) a)))
+(defn transpose [m] (apply mapv vector m))
+;; solve m x = v by Gaussian elimination with partial pivoting
+(defn solve [m v]
+  (let [n (count m)
+        a (mapv (fn [r x] (conj (vec r) x)) m v)
+        a ((fn elim [a k]
+             (if (= k n) a
+               (let [p (reduce (fn [p i] (if (> (abs ((a i) k)) (abs ((a p) k))) i p)) k (range k n))
+                     a (if (= p k) a (assoc a k (a p) p (a k)))
+                     rk (a k) piv (rk k)
+                     a (reduce (fn [a i] (let [ri (a i) f (/ (ri k) piv)] (assoc a i (mapv (fn [x y] (- x (* f y))) ri rk))))
+                               a (range (+ k 1) n))]
+                 (elim a (+ k 1)))))
+           a 0)]
+    ((fn back [i x]
+       (if (< i 0) x
+         (let [r (a i) s (reduce (fn [s j] (- s (* (r j) (x j)))) (r n) (range (+ i 1) n))]
+           (back (- i 1) (assoc x i (/ s (r i)))))))
+     (- n 1) (vec (repeat n 0.0)))))
+
+;; ───── ODE: Dormand-Prince 5(4), adaptive ─────
+;; f: (f t y) -> dy/dt, y a vector of floats.
+(def %dp-c [0.0 0.2 0.3 0.8 (/ 8.0 9.0) 1.0 1.0])
+(def %dp-a [[] [0.2] [(/ 3.0 40) (/ 9.0 40)] [(/ 44.0 45) (/ -56.0 15) (/ 32.0 9)]
+            [(/ 19372.0 6561) (/ -25360.0 2187) (/ 64448.0 6561) (/ -212.0 729)]
+            [(/ 9017.0 3168) (/ -355.0 33) (/ 46732.0 5247) (/ 49.0 176) (/ -5103.0 18656)]
+            [(/ 35.0 384) 0.0 (/ 500.0 1113) (/ 125.0 192) (/ -2187.0 6784) (/ 11.0 84)]])
+(def %dp-b [(/ 35.0 384) 0.0 (/ 500.0 1113) (/ 125.0 192) (/ -2187.0 6784) (/ 11.0 84) 0.0])
+(def %dp-e [(- (/ 35.0 384) (/ 5179.0 57600)) 0.0 (- (/ 500.0 1113) (/ 7571.0 16695)) (- (/ 125.0 192) (/ 393.0 640))
+            (- (/ -2187.0 6784) (/ -92097.0 339200)) (- (/ 11.0 84) (/ 187.0 2100)) (- 0.0 (/ 1.0 40))])
+
+;; one trial step: [y-new err-norm k7] (k7 = f at the new point, first-same-as-last)
+(defn %dp-step [f t y h k1 atol rtol]
+  (let [ks (reduce (fn [ks i]
+                     (let [ai (%dp-a i)
+                           yi (reduce (fn [acc j] (let [c (ai j)] (if (= c 0.0) acc (vaxpy acc (* h c) (ks j))))) y (range i))]
+                       (conj ks (f (+ t (* h (%dp-c i))) yi))))
+                   [k1] (range 1 7))
+        y5 (reduce (fn [acc j] (let [c (%dp-b j)] (if (= c 0.0) acc (vaxpy acc (* h c) (ks j))))) y (range 7))
+        err (reduce (fn [acc j] (vaxpy acc (* h (%dp-e j)) (ks j))) (vec (repeat (count y) 0.0)) (range 7))
+        en (sqrt (/ (reduce + 0.0 (map (fn [e a b] (let [sc (+ atol (* rtol (max (abs a) (abs b))))] (* (/ e sc) (/ e sc)))) err y y5))
+                    (count y)))]
+    [y5 en (ks 6)]))
+
+;; integrate from t0 to t1; returns [y h-next]
+(defn ode-step-to [f t0 y0 t1 opts]
+  (let [atol (get opts :atol 1e-12) rtol (get opts :rtol 1e-12)
+        dir (if (>= t1 t0) 1.0 -1.0)]
+    ((fn again [t y h k1 n]
+       (if (>= (* dir (- t t1)) (- (* 1e-13 (+ 1.0 (abs t1))))) [y h n]
+         (let [h (if (> (* dir (- (+ t h) t1)) 0.0) (- t1 t) h)
+               [y5 en k7] (%dp-step f t y h k1 atol rtol)
+               fac (min 5.0 (max 0.2 (* 0.9 (pow (max en 1e-10) -0.2))))]
+           (if (<= en 1.0)
+             (again (+ t h) y5 (* h fac) k7 (+ n 1))
+             (again t y (* h (max 0.2 fac)) k1 (+ n 1))))))
+     (double t0) y0 (* dir (get opts :h0 (* 0.01 (max 1e-6 (abs (- t1 t0)))))) (f (double t0) y0) 0)))
+
+;; values at each of the times ts (sorted): [[t y] ...]
+(defn ode-solve [f t0 y0 ts opts]
+  (first (reduce (fn [[out t y h] t1]
+                   (let [[y1 h1 _] (ode-step-to f t y t1 (if h (assoc opts :h0 (abs h)) opts))] [(conj out [t1 y1]) t1 y1 h1]))
+                 [[] t0 y0 nil] ts)))
+
+;; ───── surfaces of section ─────
+;; Points where y[k] crosses 0 with y[k] increasing (dir 1) or decreasing (dir -1). The flow is sampled every dt;
+;; a crossing is then located exactly by Henon's trick: integrate dY/ds = f(Y)/f_k(Y) in s = Y[k] from its value
+;; to 0. f is (f t y) with y[0] the time. Gives up to n crossing states, stopping at t-max.
+(defn henon-to-section [f k y opts]
+  (let [g (fn [s Y] (let [d (f (Y 0) Y) dk (d k)] (mapv (fn [x] (/ x dk)) d)))]
+    (first (ode-step-to g (y k) y 0.0 opts))))
+(defn section-crossings [f y0 k dir dt n t-max opts]
+  ((fn again [t y h out]
+     (if (or (>= (count out) n) (> t t-max)) out
+       (let [[y1 h1 _] (ode-step-to f t y (+ t dt) (assoc opts :h0 (abs h)))
+             crossed (if (> dir 0) (and (< (y k) 0.0) (>= (y1 k) 0.0)) (and (> (y k) 0.0) (<= (y1 k) 0.0)))]
+         (again (+ t dt) y1 h1 (if crossed (conj out (henon-to-section f k y opts)) out)))))
+   (double (y0 0)) y0 (* 0.1 dt) []))

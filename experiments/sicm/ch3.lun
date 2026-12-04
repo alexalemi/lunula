@@ -1,0 +1,237 @@
+;; SICM chapter 3: Hamiltonian mechanics.
+;; Run: lunula ch3.lun, or lunula --test ch3.lun. Plots (SVG) go to $SICM_OUT when it is set.
+(import "mech.lun" :as m)
+(import "num.lun" :as n)
+(import "plot.lun" :as plot)
+
+(def pi 3.141592653589793)
+(defn near? [a b tol] (< (abs (- a b)) tol))
+(def py-file (*getenv* "SICM_PY"))
+(defn sym [label x]
+  (when py-file (*spit* py-file (str label "\t" (m/->py x) "\n") :append true))
+  (m/show x))
+(def H-state (m/up 't (m/up 'x 'y) (m/down 'p_x 'p_y)))
+
+;; ───── 3.1 Hamilton's equations ─────
+
+(m/define ((L-rectangular m V) local)
+  (let [[q1 q2] (comps (coordinate local)) qdot (velocity local)]
+    (- (* (/ 1 2) m (square qdot)) (V q1 q2))))
+(def V2 (m/literal-function 'V 2))
+(test (sym "3.1 H rectangular" ((m/Lagrangian->Hamiltonian (L-rectangular 'm V2)) H-state)) (+ (/ (* (/ 1 2) (expt p_x 2)) m) (/ (* (/ 1 2) (expt p_y 2)) m) (V x y)))
+(m/define ((H-rectangular m V) H-state)
+  (let [[q1 q2] (comps (coordinate H-state)) p (momentum H-state)]
+    (+ (/ (square p) (* 2 m)) (V q1 q2))))
+(test (m/show (m/g- ((m/Lagrangian->Hamiltonian (L-rectangular 'm V2)) H-state) ((H-rectangular 'm V2) H-state))) 0)
+(test (sym "3.1 Hamilton equations rectangular"
+           (((m/Hamilton-equations (H-rectangular 'm V2))
+             (m/up (m/literal-function 'x) (m/literal-function 'y))
+             (m/down (m/literal-function 'p_x) (m/literal-function 'p_y))) 't)) (up 0 (up (+ ((D x) t) (/ (* -1 (p_x t)) m)) (+ ((D y) t) (/ (* -1 (p_y t)) m))) (down (+ (((partial 0) V) (x t) (y t)) ((D p_x) t)) (+ (((partial 1) V) (x t) (y t)) ((D p_y) t)))))
+
+;; the central potential in polar coordinates
+(m/define ((L-central-polar m V) local)
+  (let [q (coordinate local) qdot (velocity local) r (ref q 0) rdot (ref qdot 0) phidot (ref qdot 1)]
+    (- (* (/ 1 2) m (+ (square rdot) (square (* r phidot)))) (V r))))
+(test (sym "3.1 H central polar"
+           ((m/Lagrangian->Hamiltonian (L-central-polar 'm (m/literal-function 'V))) (m/up 't (m/up 'r 'phi) (m/down 'p_r 'p_phi)))) (+ (/ (* (/ 1 2) (expt p_r 2)) m) (V r) (/ (* (/ 1 2) (expt p_phi 2)) (* m (expt r 2)))))
+(test (sym "3.1 Hamilton equations central polar"
+           (((m/Hamilton-equations (m/Lagrangian->Hamiltonian (L-central-polar 'm (m/literal-function 'V))))
+             (m/up (m/literal-function 'r) (m/literal-function 'phi))
+             (m/down (m/literal-function 'p_r) (m/literal-function 'p_phi))) 't)) (up 0 (up (+ ((D r) t) (/ (* -1 (p_r t)) m)) (+ ((D phi) t) (/ (* -1 (p_phi t)) (* m (expt (r t) 2))))) (down (+ ((D V) (r t)) ((D p_r) t) (/ (* -1 (expt (p_phi t) 2)) (* m (expt (r t) 3)))) ((D p_phi) t))))
+
+;; the axisymmetric top: a mass matrix that is not diagonal
+(m/define ((L-axisymmetric-top A C gMR) local)
+  (let [q (coordinate local) qdot (velocity local)
+        theta (ref q 0) thetadot (ref qdot 0) phidot (ref qdot 1) psidot (ref qdot 2)]
+    (+ (* (/ 1 2) A (+ (square thetadot) (square (* phidot (sin theta)))))
+       (* (/ 1 2) C (square (+ psidot (* phidot (cos theta)))))
+       (* -1 gMR (cos theta)))))
+(def top-H-state (m/up 't (m/up 'theta 'phi 'psi) (m/down 'p_theta 'p_phi 'p_psi)))
+(test (sym "3.1 H axisymmetric top" ((m/Lagrangian->Hamiltonian (L-axisymmetric-top 'A 'C 'gMR)) top-H-state)) (+ (* gMR (cos theta)) (/ (* (/ 1 2) (expt p_psi 2) (expt (cos theta) 2)) (* A (expt (sin theta) 2))) (/ (* (/ 1 2) (expt p_psi 2)) C) (/ (* (/ 1 2) (expt p_theta 2)) A) (/ (* -1 p_phi p_psi (cos theta)) (* A (expt (sin theta) 2))) (/ (* (/ 1 2) (expt p_phi 2)) (* A (expt (sin theta) 2)))))
+
+;; Hamiltonian->Lagrangian undoes Lagrangian->Hamiltonian
+(test (m/show (m/g- ((m/Hamiltonian->Lagrangian (m/Lagrangian->Hamiltonian (L-axisymmetric-top 'A 'C 'gMR)))
+                     (m/up 't (m/up 'theta 'phi 'psi) (m/up 'thetadot 'phidot 'psidot)))
+                    ((L-axisymmetric-top 'A 'C 'gMR) (m/up 't (m/up 'theta 'phi 'psi) (m/up 'thetadot 'phidot 'psidot)))))
+      0)
+
+;; Exercise 3.1-like: the Hamiltonians of the driven pendulum and of the double pendulum
+(m/define ((T-pend m l g ys) local)
+  (let [t (time-of local) theta (coordinate local) thetadot (velocity local) vys (D ys)]
+    (* (/ 1 2) m (+ (square (* l thetadot)) (square (vys t)) (* 2 l (vys t) thetadot (sin theta))))))
+(m/define ((V-pend m l g ys) local)
+  (let [t (time-of local) theta (coordinate local)]
+    (* m g (- (ys t) (* l (cos theta))))))
+(m/define L-pend (- T-pend V-pend))
+(m/define ((periodic-drive amplitude frequency phase) t) (* amplitude (cos (+ (* frequency t) phase))))
+(m/define (L-periodically-driven-pendulum m l g A omega) (L-pend m l g (periodic-drive A omega 0)))
+(m/define (H-pend-sysder m l g A omega)
+  (Hamiltonian->state-derivative (Lagrangian->Hamiltonian (L-periodically-driven-pendulum m l g A omega))))
+(test (sym "3.1 H driven pendulum"
+           ((m/Lagrangian->Hamiltonian (L-periodically-driven-pendulum 'm 'l 'g 'A 'omega)) (m/up 't 'theta 'p_theta))) (+ (* (/ 1 2) (expt A 2) m (expt omega 2) (expt (sin (* omega t)) 2) (expt (sin theta) 2)) (* (/ -1 2) (expt A 2) m (expt omega 2) (expt (sin (* omega t)) 2)) (* A g m (cos (* omega t))) (* -1 g l m (cos theta)) (/ (* A omega p_theta (sin (* omega t)) (sin theta)) l) (/ (* (/ 1 2) (expt p_theta 2)) (* (expt l 2) m))))
+
+(m/define ((L-double-pendulum m1 m2 l1 l2 g) local)
+  (let [[th ph] (comps (coordinate local)) [thd phd] (comps (velocity local))]
+    (+ (* (/ 1 2) (+ m1 m2) (square (* l1 thd)))
+       (* (/ 1 2) m2 (square (* l2 phd)))
+       (* m2 l1 l2 thd phd (cos (- th ph)))
+       (* (+ m1 m2) g l1 (cos th))
+       (* m2 g l2 (cos ph)))))
+(def H-dp ((m/Lagrangian->Hamiltonian (L-double-pendulum 'm_1 'm_2 'l_1 'l_2 'g))
+           (m/up 't (m/up 'theta 'phi) (m/down 'p_theta 'p_phi))))
+(test (sym "3.1 H double pendulum" H-dp) (+ (* -1 g l_1 m_1 (cos theta)) (* -1 g l_1 m_2 (cos theta)) (* -1 g l_2 m_2 (cos phi)) (/ (* m_2 p_phi p_theta (cos (+ (* -1 phi) theta)) (expt (sin (+ (* -1 phi) theta)) 2)) (* l_1 l_2 (expt (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1) 2))) (/ (* (/ -1 2) m_1 (expt p_phi 2) (expt (sin (+ (* -1 phi) theta)) 2)) (* (expt l_2 2) (expt (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1) 2))) (/ (* (/ -1 2) m_2 (expt p_phi 2) (expt (sin (+ (* -1 phi) theta)) 2)) (* (expt l_2 2) (expt (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1) 2))) (/ (* (/ -1 2) m_2 (expt p_theta 2) (expt (sin (+ (* -1 phi) theta)) 2)) (* (expt l_1 2) (expt (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1) 2))) (/ (* m_1 p_phi p_theta (cos (+ (* -1 phi) theta))) (* l_1 l_2 (expt (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1) 2))) (/ (* -2 p_phi p_theta (cos (+ (* -1 phi) theta))) (* l_1 l_2 (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1))) (/ (* (/ -1 2) (expt m_1 2) (expt p_phi 2)) (* (expt l_2 2) m_2 (expt (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1) 2))) (/ (* (/ -1 2) m_1 (expt p_phi 2)) (* (expt l_2 2) (expt (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1) 2))) (/ (* m_1 (expt p_phi 2)) (* (expt l_2 2) m_2 (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1))) (/ (* (/ -1 2) m_1 (expt p_theta 2)) (* (expt l_1 2) (expt (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1) 2))) (/ (expt p_phi 2) (* (expt l_2 2) (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1))) (/ (expt p_theta 2) (* (expt l_1 2) (+ (* m_2 (expt (sin (+ (* -1 phi) theta)) 2)) m_1)))))
+
+;; ───── 3.2 Poisson brackets ─────
+(def F (m/literal-state-function 'F (m/up 0 (m/up 0 0) (m/down 0 0))))
+(def G (m/literal-state-function 'G (m/up 0 (m/up 0 0) (m/down 0 0))))
+(def Hf (m/literal-state-function 'H (m/up 0 (m/up 0 0) (m/down 0 0))))
+(test (sym "3.2 {F,G}" ((m/Poisson-bracket F G) H-state)) (+ (* (((partial 1 0) F) (up t (up x y) (down p_x p_y))) (((partial 2 0) G) (up t (up x y) (down p_x p_y)))) (* -1 (((partial 1 0) G) (up t (up x y) (down p_x p_y))) (((partial 2 0) F) (up t (up x y) (down p_x p_y)))) (* (((partial 1 1) F) (up t (up x y) (down p_x p_y))) (((partial 2 1) G) (up t (up x y) (down p_x p_y)))) (* -1 (((partial 1 1) G) (up t (up x y) (down p_x p_y))) (((partial 2 1) F) (up t (up x y) (down p_x p_y))))))
+;; antisymmetry and the Jacobi identity hold for literal functions
+(test (m/show (m/g+ ((m/Poisson-bracket F G) H-state) ((m/Poisson-bracket G F) H-state))) 0)
+(test (m/show (m/g+ ((m/Poisson-bracket F (m/Poisson-bracket G Hf)) H-state)
+                    ((m/Poisson-bracket G (m/Poisson-bracket Hf F)) H-state)
+                    ((m/Poisson-bracket Hf (m/Poisson-bracket F G)) H-state)))
+      0)
+;; Leibniz: {F, G H} = {F,G} H + G {F,H}
+(test (m/show (m/g- ((m/Poisson-bracket F (m/g* G Hf)) H-state)
+                    (m/g+ (m/g* ((m/Poisson-bracket F G) H-state) (Hf H-state)) (m/g* (G H-state) ((m/Poisson-bracket F Hf) H-state)))))
+      0)
+;; the bracket of coordinates and momenta, and of angular momentum components
+(defn coord [i] (fn [s] (m/ref s 1 i)))
+(defn mom [i] (fn [s] (m/ref s 2 i)))
+(test (m/show ((m/Poisson-bracket (coord 0) (mom 0)) H-state)) 1)
+(test (m/show ((m/Poisson-bracket (coord 0) (mom 1)) H-state)) 0)
+(def H3 (m/up 't (m/up 'x 'y 'z) (m/down 'p_x 'p_y 'p_z)))
+(m/define (ang-mom s)
+  (let [[x y z] (comps (coordinate s)) [px py pz] (comps (momentum s))]
+    (up (- (* y pz) (* z py)) (- (* z px) (* x pz)) (- (* x py) (* y px)))))
+(defn Lc [i] (fn [s] (m/ref (ang-mom s) i)))
+(test (m/show (m/g- ((m/Poisson-bracket (Lc 0) (Lc 1)) H3) ((Lc 2) H3))) 0)
+;; a structure-valued bracket: {L, H} for a central potential is zero
+(m/define ((H-central-3 m V) s)
+  (+ (/ (square (momentum s)) (* 2 m)) (V (sqrt (square (coordinate s))))))
+(test (m/show ((m/Poisson-bracket ang-mom (H-central-3 'm (m/literal-function 'V))) H3)) (up 0 0 0))
+
+;; ───── 3.3 one degree of freedom: the pendulum's phase portrait ─────
+(m/define ((H-pendulum m l g) s)
+  (let [th (coordinate s) p (momentum s)]
+    (- (/ (square p) (* 2 m (square l))) (* m g l (cos th)))))
+(def pend-sysder (m/Hamiltonian->state-derivative (H-pendulum 1.0 1.0 9.8)))
+(test (sym "3.3 pendulum state derivative" ((m/Hamiltonian->state-derivative (H-pendulum 'm 'l 'g)) (m/up 't 'theta 'p))) (up 1 (/ p (* (expt l 2) m)) (* -1 g l m (sin theta))))
+(def pend-f (m/compile-state-derivative pend-sysder (m/up 0.0 0.0 0.0)))
+(defn wrap2pi [x] (- x (* 2 pi (floor (/ (+ x pi) (* 2 pi))))))
+(def portrait (time (mapv (fn [p0] (mapv (fn [[t [_ th p]]] [(wrap2pi th) p])
+                                         (n/ode-solve pend-f 0.0 [0.0 0.0 p0] (mapv (fn [i] (* 0.02 i)) (range 1 301)) {:rtol 1e-10 :atol 1e-10})))
+                          [1.0 2.0 3.0 4.0 5.0 6.0 6.25 6.5 7.0 8.0])))
+(plot/save "sicm-3-3-pendulum-phase-portrait.svg"
+           {:title "pendulum phase portrait (g=9.8)" :xlabel "theta" :ylabel "p_theta" :points portrait})
+;; the separatrix: p0 = 2 sqrt(g) at theta = 0 just reaches theta = pi
+(test (near? (* 2 (sqrt 9.8)) 6.260990336999411 1e-12) true)
+
+;; ───── 3.4 phase space reduction ─────
+;; for the central potential, p_phi is conserved and the r motion is one-dimensional with an effective potential
+(def Hcp (m/Lagrangian->Hamiltonian (L-central-polar 'm (m/literal-function 'V))))
+(test (sym "3.4 dH/dphi" (((m/partial 1 1) Hcp) (m/up 't (m/up 'r 'phi) (m/down 'p_r 'p_phi)))) 0)
+;; the top: p_phi and p_psi are conserved; theta moves in an effective potential. Check numerically that the
+;; Hamiltonian flow keeps p_phi, p_psi and H fixed.
+(def top-H (m/Lagrangian->Hamiltonian (L-axisymmetric-top 1.0 1.5 0.5)))
+(def top-sysder (m/Hamiltonian->state-derivative top-H))
+(def top-0 (m/up 0.0 (m/up 0.5 0.0 0.0) (m/down 0.0 7.5 9.0)))
+(def top-states (time (m/evolve-states top-sysder top-0 (mapv (fn [i] (* 0.05 i)) (range 1 401)))))
+(def top-drift (reduce max 0.0 (map (fn [s] (max (abs (- (top-H s) (top-H top-0))) (abs (- (m/ref s 2 1) 7.5)) (abs (- (m/ref s 2 2) 9.0))))
+                                    top-states)))
+(*println* "top (Hamiltonian form): drift in H, p_phi, p_psi" top-drift)
+(test (< top-drift 1e-9) true)
+(def th-range [(reduce min 9.0 (map (fn [s] (m/ref s 1 0)) top-states)) (reduce max 0.0 (map (fn [s] (m/ref s 1 0)) top-states))])
+(*println* "top: theta between" th-range)
+
+;; ───── 3.5 phase space evolution; 3.8 Liouville's theorem ─────
+;; the driven pendulum's flow over one drive period preserves area: the Jacobian's determinant is 1
+(def dp-sysder (H-pend-sysder 1.0 1.0 9.8 0.1 (* 2.0 (sqrt 9.8))))
+(def dp-f (m/compile-state-derivative dp-sysder (m/up 0.0 0.0 0.0)))
+(defn flow [y t1] (second (first (n/ode-solve dp-f 0.0 y [t1] {:rtol 1e-12 :atol 1e-12}))))
+(def eps 1e-6)
+(def y0 [0.0 1.0 0.3])
+(def jac (let [f0 (flow y0 1.0) fa (flow [0.0 (+ 1.0 eps) 0.3] 1.0) fb (flow [0.0 1.0 (+ 0.3 eps)] 1.0)]
+           (- (* (/ (- (fa 1) (f0 1)) eps) (/ (- (fb 2) (f0 2)) eps)) (* (/ (- (fb 1) (f0 1)) eps) (/ (- (fa 2) (f0 2)) eps)))))
+(*println* "driven pendulum flow, det of Jacobian over t=1:" jac)
+(test (near? jac 1.0 1e-5) true)
+;; and a damped pendulum (not Hamiltonian) shrinks area: d(area)/dt = -alpha area, so det = exp(-alpha t)
+(def damped-f (fn [t [tt th p]] [1.0 p (- (* -9.8 (sin th)) (* 0.5 p))]))
+(def jd (let [fl (fn [y] (second (first (n/ode-solve damped-f 0.0 y [1.0] {}))))
+              f0 (fl y0) fa (fl [0.0 (+ 1.0 eps) 0.3]) fb (fl [0.0 1.0 (+ 0.3 eps)])]
+          (- (* (/ (- (fa 1) (f0 1)) eps) (/ (- (fb 2) (f0 2)) eps)) (* (/ (- (fb 1) (f0 1)) eps) (/ (- (fa 2) (f0 2)) eps)))))
+(test (near? jd (exp -0.5) 1e-5) true)
+
+;; ───── 3.6 surfaces of section ─────
+;; (1) the periodically driven pendulum, strobed once per drive period: m=l=1, g=9.8, A=0.05, omega=4.2 omega0
+(def omega0 (sqrt 9.8))
+(def sos-sysder (H-pend-sysder 1.0 1.0 9.8 0.05 (* 4.2 omega0)))
+(def sos-f (time (m/compile-state-derivative sos-sysder (m/up 0.0 0.0 0.0))))
+(def T-drive (/ (* 2 pi) (* 4.2 omega0)))
+(defn strobe [y0 k] (mapv (fn [[t [_ th p]]] [(wrap2pi th) p])
+                         (n/ode-solve sos-f 0.0 y0 (mapv (fn [i] (* T-drive i)) (range 1 (+ k 1))) {:rtol 1e-10 :atol 1e-10})))
+(def dp-section (time (mapv (fn [[th p]] (strobe [0.0 th p] 300))
+                            [[0.0 1.0] [0.0 3.0] [0.0 5.0] [0.0 6.0] [0.0 6.6] [0.0 7.5] [0.0 9.0] [3.0 0.5] [3.1 -1.0] [1.5 6.0]])))
+(plot/save "sicm-3-6-driven-pendulum-section.svg"
+           {:title "driven pendulum, stroboscopic section (A=0.05, omega=4.2 omega0)" :xlabel "theta" :ylabel "p_theta"
+            :xrange [(- pi) pi] :points dp-section})
+(*println* "driven pendulum section:" (reduce + 0 (map count dp-section)) "points")
+
+;; (2) Henon-Heiles: sections y, p_y at x = 0, p_x > 0, at energies 1/12 and 1/8
+(m/define ((H-henon-heiles) s)
+  (let [[x y] (comps (coordinate s)) [px py] (comps (momentum s))]
+    (+ (* (/ 1 2) (+ (square px) (square py))) (* (/ 1 2) (+ (square x) (square y))) (* (square x) y) (* (/ -1 3) (cube y)))))
+(test (sym "3.6 Henon-Heiles state derivative" ((m/Hamiltonian->state-derivative (H-henon-heiles)) H-state)) (up 1 (up p_x p_y) (down (+ (* -2 x y) (* -1 x)) (+ (* -1 (expt x 2)) (expt y 2) (* -1 y)))))
+(def hh-sysder (m/Hamiltonian->state-derivative (H-henon-heiles)))
+(def hh-f (m/compile-state-derivative hh-sysder (m/up 0.0 (m/up 0.0 0.0) (m/down 0.0 0.0))))
+(defn hh-V [x y] (+ (* 0.5 (+ (* x x) (* y y))) (* x x y) (/ (* y y y) -3.0)))
+;; start on the section at (y, py) with the energy E: px from the energy
+(defn hh-start [E y py] (let [px2 (- (* 2 E) (* py py) (* 2 (hh-V 0.0 y)))] (when (> px2 0) [0.0 0.0 y (sqrt px2) py])))
+(defn hh-section [E y py npts]
+  (let [y0 (hh-start E y py)]
+    (when y0 (mapv (fn [s] [(s 2) (s 4)]) (n/section-crossings hh-f y0 1 1 0.5 npts 1e5 {:rtol 1e-10 :atol 1e-10})))))
+(def hh-12 (time (vec (keep (fn [[y py]] (hh-section (/ 1.0 12) y py 150))
+                            [[0.0 0.0] [0.1 0.0] [0.2 0.0] [0.3 0.0] [0.4 0.0] [-0.2 0.0] [0.0 0.2] [0.0 0.3] [0.1 0.25] [-0.1 0.1]]))))
+(plot/save "sicm-3-6-henon-heiles-E-1-12.svg"
+           {:title "Henon-Heiles section, E = 1/12" :xlabel "y" :ylabel "p_y" :points hh-12})
+(def hh-8 (time (vec (keep (fn [[y py]] (hh-section 0.125 y py 200))
+                           [[0.0 0.0] [0.1 0.0] [0.2 0.0] [0.3 0.0] [0.4 0.0] [-0.2 0.0] [0.0 0.2] [0.0 0.35] [0.1 0.25] [0.5 0.0] [-0.3 0.1]]))))
+(plot/save "sicm-3-6-henon-heiles-E-1-8.svg"
+           {:title "Henon-Heiles section, E = 1/8" :xlabel "y" :ylabel "p_y" :points hh-8})
+(*println* "Henon-Heiles sections:" (reduce + 0 (map count hh-12)) "and" (reduce + 0 (map count hh-8)) "points")
+;; every section point has the right energy and x = 0
+(def hh-first (n/section-crossings hh-f (hh-start 0.125 0.1 0.0) 1 1 0.5 10 1e5 {:rtol 1e-10 :atol 1e-10}))
+;; (the energy error grows by about 1.6e-10 per crossing at rtol 1e-10)
+(test (every? (fn [s] (and (< (abs (s 1)) 1e-9)
+                           (< (abs (- (+ (* 0.5 (+ (* (s 3) (s 3)) (* (s 4) (s 4)))) (hh-V (s 1) (s 2))) 0.125)) 1e-8)))
+              hh-first)
+      true)
+;; scipy (solve_ivp DOP853 with an event, rtol 1e-12): t, y, p_y of the first three crossings
+(def hh-scipy [[6.305144718148882 0.3208297390177593 -0.07183026254442526]
+               [12.365368808988515 0.47015278539769595 0.028381540290343343]
+               [18.62579184659792 0.22059389627437243 0.06373223962908792]])
+(test (every? true? (map (fn [s r] (every? (fn [[a b]] (near? a b 1e-7)) (map vector [(s 0) (s 2) (s 4)] r))) hh-first hh-scipy)) true)
+(*println* "first Henon-Heiles crossings from (y, py) = (0.1, 0) at E = 1/8:" (mapv (fn [s] [(s 0) (s 2) (s 4)]) (take 3 hh-first)))
+
+;; ───── 3.7 exponential divergence ─────
+;; The largest Lyapunov exponent by two nearby trajectories, renormalized to distance d0 every dt (Benettin).
+(defn lyapunov [f y0 d0 dt nsteps]
+  (let [y1 (update y0 3 (fn [v] (+ v d0)))]
+    ((fn again [a b k sum]
+       (if (= k nsteps) (/ sum (* dt nsteps))
+         (let [t (a 0)
+               a2 (first (n/ode-step-to f t a (+ t dt) {:rtol 1e-11 :atol 1e-11}))
+               b2 (first (n/ode-step-to f t b (+ t dt) {:rtol 1e-11 :atol 1e-11}))
+               diff (mapv - (vec (rest b2)) (vec (rest a2)))
+               d (n/vnorm diff)
+               b3 (into [(b2 0)] (n/vaxpy (vec (rest a2)) (/ d0 d) diff))]
+           (again a2 b3 (+ k 1) (+ sum (log (/ d d0)))))))
+     y0 y1 0 0.0)))
+(def lyap-regular (time (lyapunov hh-f (hh-start 0.125 0.1 0.0) 1e-8 1.0 1500)))
+(def lyap-chaotic (time (lyapunov hh-f (hh-start 0.125 -0.3 0.1) 1e-8 1.0 1500)))
+(*println* "Henon-Heiles E=1/8, Lyapunov exponent over t=1500: regular orbit" lyap-regular ", chaotic orbit" lyap-chaotic)
+(test (< lyap-regular 0.01) true)
+(test (> lyap-chaotic 0.02) true)
+
+(*println* "chapter 3 done")

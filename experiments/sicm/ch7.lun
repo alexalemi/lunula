@@ -1,0 +1,103 @@
+;; SICM chapter 7: canonical perturbation theory.
+;; Run: lunula ch7.lun, or lunula --test ch7.lun. Plots (SVG) go to $SICM_OUT when it is set.
+(import "mech.lun" :as m)
+(import "num.lun" :as n)
+(import "plot.lun" :as plot)
+
+(def pi 3.141592653589793)
+(def py-file (*getenv* "SICM_PY"))
+(defn sym [label x]
+  (when py-file (*spit* py-file (str label "\t" (m/->py x) "\n") :append true))
+  (m/show x))
+(defn near? [a b tol] (< (abs (- a b)) tol))
+(def state (m/up 't 'theta 'p))
+
+;; ───── 7.1-7.2 the pendulum as a perturbed rotor ─────
+;; H = H0 + eps H1, H0 = p^2/(2 alpha), H1 = -beta cos theta
+(m/define ((H0 alpha) s) (/ (square (momentum s)) (* 2 alpha)))
+(m/define ((H1 beta) s) (* -1 beta (cos (coordinate s))))
+(m/define ((H-pert alpha beta eps) s) (+ ((H0 alpha) s) (* eps ((H1 beta) s))))
+
+;; first order: choose W1 with {H0, W1} = -H1 (the Lie transform's order-eps term then vanishes)
+;; {H0, W} = -(p/alpha) dW/dtheta, so W1 = -(alpha beta / p) sin theta
+(m/define ((W1 alpha beta) s) (* -1 (/ (* alpha beta) (momentum s)) (sin (coordinate s))))
+(test (m/show (m/g+ ((m/Poisson-bracket (H0 'alpha) (W1 'alpha 'beta)) state) ((H1 'beta) state))) 0)
+
+;; H' = exp(eps L_W1) H to second order in eps
+(def H2nd ((m/Lie-transform (W1 'alpha 'beta) 'epsilon 2) (H-pert 'alpha 'beta 'epsilon)))
+(def H2 (m/simplify (H2nd state)))
+(test (sym "7.1 order 0" (m/series-coefficient H2 'epsilon 0)) (/ (* (/ 1 2) (expt p 2)) alpha))
+(test (sym "7.1 order 1" (m/series-coefficient H2 'epsilon 1)) 0)
+;; order 2 still depends on theta: alpha beta^2 sin^2 theta / (2 p^2)
+(test (sym "7.1 order 2 (first-order W)" (m/series-coefficient H2 'epsilon 2)) (/ (* (/ 1 2) alpha (expt beta 2) (expt (sin theta) 2)) (expt p 2)))
+
+;; second order: add eps^2 W2 removing the oscillating part, W2 = -(alpha^2 beta^2 / (8 p^3)) sin 2 theta;
+;; with W = eps W1 + eps^2 W2 the transformed Hamiltonian is p^2/(2 alpha) + eps^2 alpha beta^2/(4 p^2) + O(eps^3)
+(m/define ((W2 alpha beta) s)
+  (* -1 (/ (* (square alpha) (square beta)) (* 8 (cube (momentum s))))
+     (* 2 (sin (coordinate s)) (cos (coordinate s)))))
+(m/define ((W12 alpha beta eps) s) (+ (* eps ((W1 alpha beta) s)) (* (square eps) ((W2 alpha beta) s))))
+(def Hp ((m/Lie-transform (W12 'alpha 'beta 'epsilon) 1 2) (H-pert 'alpha 'beta 'epsilon)))
+(def Hps (m/simplify (Hp state)))
+(def Hp-to-2 (m/g+ (m/series-coefficient Hps 'epsilon 0) (m/g* 'epsilon (m/series-coefficient Hps 'epsilon 1))
+                   (m/g* (m/square 'epsilon) (m/series-coefficient Hps 'epsilon 2))))
+(test (sym "7.2 H' to second order" Hp-to-2) (+ (/ (* (/ 1 4) alpha (expt beta 2) (expt epsilon 2)) (expt p 2)) (/ (* (/ 1 2) (expt p 2)) alpha)))
+
+;; the prediction: at energy E the rotation frequency is dH'/dp' where H'(p') = E,
+;;   H'(p) = p^2/(2 alpha) + eps^2 alpha beta^2/(4 p^2),  omega = p/alpha - eps^2 alpha beta^2/(2 p^3).
+;; Exact: the period is the integral of alpha dtheta / sqrt(2 alpha (E + eps beta cos theta)) over a turn.
+(defn predicted-omega [alpha beta eps E]
+  (let [Hp (fn [p] (+ (/ (* p p) (* 2 alpha)) (/ (* eps eps alpha beta beta) (* 4 p p))))
+        p (n/bisect (fn [p] (- (Hp p) E)) (sqrt (* 2 alpha E 0.5)) (sqrt (* 2 alpha E 2.0)) 1e-15)]
+    [(/ p alpha) (- (/ p alpha) (/ (* eps eps alpha beta beta) (* 2 p p p)))]))
+(defn exact-omega [alpha beta eps E]
+  (/ (* 2 pi) (n/definite-integral (fn [th] (/ alpha (sqrt (* 2 alpha (+ E (* eps beta (cos th))))))) 0.0 (* 2 pi) 1e-13)))
+(def freq-table
+  (mapv (fn [eps] (let [E 2.0 [w0 w2] (predicted-omega 1.0 1.0 eps E) we (exact-omega 1.0 1.0 eps E)]
+                    [eps we w0 w2 (- we w0) (- we w2)]))
+        [0.05 0.1 0.2 0.4]))
+(*println* "rotation frequency at E=2 (alpha=beta=1): [eps exact zeroth second err0 err2]")
+(doseq [r freq-table] (*println* "  " r))
+;; the second-order result is far better than the unperturbed rotor, and its error falls as eps^4
+(test (every? (fn [[eps we w0 w2 e0 e2]] (< (abs e2) (* 0.05 (abs e0)))) freq-table) true)
+(test (let [[a b] [(abs ((freq-table 0) 5)) (abs ((freq-table 1) 5))]] (< 12.0 (/ b a) 20.0)) true)
+;; the exact frequencies agree with scipy's quad to 1e-15 (eps = 0.1: 1.9990616565054318)
+(test (near? ((freq-table 1) 1) 1.9990616565054318 1e-13) true)
+(*println* "exact omega at eps=0.1:" ((freq-table 1) 1))
+
+;; numerically: the integrated pendulum's rotation time agrees with the exact period
+(def pend-f (fn [t [tt th p]] [1.0 p (* -0.1 (sin th))]))
+;; start at theta = -2 pi (the same as 0) with E = 2; the crossing of theta = 0 is one full turn
+(def turn (first (n/section-crossings pend-f [0.0 (* -2 pi) (sqrt 4.2)] 1 1 0.05 1 100.0 {:rtol 1e-12 :atol 1e-12})))
+(def num-period (turn 0))
+(*println* "integrated period at eps=0.1:" num-period "exact:" (/ (* 2 pi) ((freq-table 1) 1)))
+(test (near? num-period (/ (* 2 pi) ((freq-table 1) 1)) 1e-8) true)
+
+;; ───── 7.3-7.4 resonance: the pendulum approximation ─────
+;; A driven rotor H = p^2/2 - eps (cos theta + cos(theta - t)) has resonances at p = 0 and p = 1. Near each,
+;; averaging gives a pendulum with half-width 2 sqrt(eps) in p. Chirikov: the islands touch when
+;; 2 sqrt(eps) + 2 sqrt(eps) = 1, eps = 1/16. A surface of section at eps = 0.02 and 0.08 shows the islands.
+(defn rotor-f [eps] (fn [t [tt th p]] [1.0 p (* -1.0 eps (+ (sin th) (sin (- th t))))]))
+(defn wrap2pi [x] (- x (* 2 pi (floor (/ (+ x pi) (* 2 pi))))))
+(defn rotor-section [eps]
+  (let [f (rotor-f eps)]
+    (mapv (fn [p0] (mapv (fn [[t [_ th p]]] [(wrap2pi th) p])
+                         (n/ode-solve f 0.0 [0.0 0.0 p0] (mapv (fn [k] (* 2 pi k)) (range 1 151)) {:rtol 1e-10 :atol 1e-10})))
+          [-0.2 -0.1 0.05 0.15 0.25 0.35 0.45 0.55 0.65 0.75 0.85 0.95 1.1 1.2])))
+(def rs-02 (time (rotor-section 0.02)))
+(plot/save "sicm-7-resonances-eps-0.02.svg" {:title "two resonances, eps = 0.02" :xlabel "theta" :ylabel "p" :xrange [(- pi) pi] :points rs-02})
+(def rs-08 (time (rotor-section 0.08)))
+(plot/save "sicm-7-resonances-eps-0.08.svg" {:title "two resonances, eps = 0.08 (overlap)" :xlabel "theta" :ylabel "p" :xrange [(- pi) pi] :points rs-08})
+;; the p = 0 island's half-width from the section: the largest |p| of an orbit started at (0, p0) inside it
+;; that stays librating, compared with the pendulum approximation 2 sqrt(eps)
+;; an orbit started at (theta, p) = (0, p0) librates if its (unwrapped) theta stays within (-pi, pi) over 40
+;; drive periods, sampled ten times a period
+(defn librates0? [eps p0]
+  (let [pts (mapv (fn [[t [_ th p]]] th) (n/ode-solve (rotor-f eps) 0.0 [0.0 0.0 p0] (mapv (fn [k] (* 0.2 pi k)) (range 1 401)) {:rtol 1e-10 :atol 1e-10}))]
+    (every? (fn [th] (< (abs th) pi)) pts)))
+(def width (let [eps 0.02 ps (mapv (fn [i] (* 0.005 i)) (range 1 80))] (reduce max 0.0 (filter (fn [p] (librates0? eps p)) ps))))
+(*println* "p=0 island half-width at eps=0.02: measured" width "pendulum approximation" (* 2 (sqrt 0.02)))
+;; (the measured edge, 0.25, is inside the pendulum approximation's 0.283: the separatrix layer is chaotic)
+(test (near? width (* 2 (sqrt 0.02)) 0.04) true)
+
+(*println* "chapter 7 done")

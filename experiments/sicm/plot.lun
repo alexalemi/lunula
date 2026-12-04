@@ -1,0 +1,45 @@
+;; plot.lun: line and point plots as SVG text. (*spit* path (svg {...})) writes one.
+;; {:title :xlabel :ylabel :series [[[x y] ...] ...] :points [[[x y] ...] ...] :xrange [a b] :yrange [a b]}
+;; :series are drawn as lines, :points as dots (surfaces of section).
+
+(def %colors ["#1f5fa8" "#c0392b" "#2a8a3a" "#8e44ad" "#d4860b" "#16a0a0" "#555555"])
+
+(defn %fmt [x] (format "%.4g" x))
+(defn %range [ps] (let [xs (filter (fn [x] (and (number? x) (< (abs x) 1e300))) ps)]
+                    (if (empty? xs) [0.0 1.0]
+                      (let [a (reduce min (first xs) xs) b (reduce max (first xs) xs)]
+                        (if (= a b) [(- a 1.0) (+ b 1.0)] [a b])))))
+
+(defn svg [spec]
+  (let [W 640 H 480 ml 70 mr 20 mt 40 mb 50
+        lines (get spec :series [])
+        dots (get spec :points [])
+        allp (apply concat (concat lines dots))
+        [x0 x1] (get spec :xrange (%range (map first allp)))
+        [y0 y1] (get spec :yrange (%range (map second allp)))
+        sx (fn [x] (+ ml (* (- W ml mr) (/ (- x x0) (- x1 x0)))))
+        sy (fn [y] (- H mb (* (- H mt mb) (/ (- y y0) (- y1 y0)))))
+        inside (fn [[x y]] (and (<= x0 x x1) (<= y0 y y1)))
+        path (fn [i ps] (str "<polyline fill=\"none\" stroke=\"" (%colors (mod i 7)) "\" stroke-width=\"1.2\" points=\""
+                             (str/join " " (map (fn [[x y]] (format "%.2f,%.2f" (sx x) (sy y))) ps)) "\"/>\n"))
+        dot (fn [i ps] (str "<g fill=\"" (%colors (mod i 7)) "\">"
+                            (str/join "" (map (fn [[x y]] (format "<rect x=\"%.2f\" y=\"%.2f\" width=\"1.2\" height=\"1.2\"/>" (sx x) (sy y)))
+                                              (filter inside ps)))
+                            "</g>\n"))
+        ticks (fn [a b] (map (fn [i] (+ a (* i (/ (- b a) 4.0)))) (range 5)))]
+    (str "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" W "\" height=\"" H "\" font-family=\"sans-serif\" font-size=\"12\">\n"
+         "<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n"
+         "<text x=\"" (/ W 2) "\" y=\"22\" text-anchor=\"middle\" font-size=\"15\">" (get spec :title "") "</text>\n"
+         (format "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fill=\"none\" stroke=\"black\"/>\n" ml mt (- W ml mr) (- H mt mb))
+         (str/join "" (map (fn [x] (format "<text x=\"%.1f\" y=\"%d\" text-anchor=\"middle\">%s</text>\n" (sx x) (- H 30) (%fmt x))) (ticks x0 x1)))
+         (str/join "" (map (fn [y] (format "<text x=\"%d\" y=\"%.1f\" text-anchor=\"end\">%s</text>\n" (- ml 5) (+ (sy y) 4) (%fmt y))) (ticks y0 y1)))
+         "<text x=\"" (/ W 2) "\" y=\"" (- H 8) "\" text-anchor=\"middle\">" (get spec :xlabel "") "</text>\n"
+         "<text x=\"16\" y=\"" (/ H 2) "\" text-anchor=\"middle\" transform=\"rotate(-90 16 " (/ H 2) ")\">" (get spec :ylabel "") "</text>\n"
+         (str/join "" (map-indexed path lines))
+         (str/join "" (map-indexed dot dots))
+         "</svg>\n")))
+
+;; write a plot to $SICM_OUT/name when SICM_OUT is set (nothing is written otherwise); gives the path or nil
+(defn save [name spec]
+  (let [dir (*getenv* "SICM_OUT")]
+    (when dir (let [p (str dir "/" name)] (*spit* p (svg spec)) p))))

@@ -1,0 +1,183 @@
+;; SICM chapter 2: rigid bodies.
+;; Run: lunula ch2.lun, or lunula --test ch2.lun. Plots (SVG) go to $SICM_OUT when it is set.
+(import "mech.lun" :as m)
+(import "num.lun" :as n)
+(import "plot.lun" :as plot)
+
+(def pi 3.141592653589793)
+(defn near? [a b tol] (< (abs (- a b)) tol))
+(def py-file (*getenv* "SICM_PY"))
+(defn sym [label x]
+  (when py-file (*spit* py-file (str label "\t" (m/->py x) "\n") :append true))
+  (m/show x))
+
+;; ───── 2.1-2.5 kinetic energy, inertia tensor, principal moments ─────
+;; The inertia tensor of point masses, and its principal moments (Jacobi eigenvalues of a symmetric 3x3).
+(defn inertia-tensor [masses]
+  (let [I (fn [i j] (reduce + 0.0 (map (fn [[mass [x y z]]]
+                                          (let [r [x y z] r2 (+ (* x x) (* y y) (* z z))]
+                                            (* mass (- (if (= i j) r2 0.0) (* (r i) (r j))))))
+                                        masses)))]
+    (mapv (fn [i] (mapv (fn [j] (I i j)) (range 3))) (range 3))))
+
+;; cyclic Jacobi rotations; gives the eigenvalues, sorted
+(defn sym-eigenvalues [a]
+  (let [n (count a)
+        off (fn [a] (reduce + 0.0 (for [i (range n) j (range n) :when (not= i j)] (* ((a i) j) ((a i) j)))))
+        rot (fn [a p q]
+              (if (< (abs ((a p) q)) 1e-300) a
+                (let [th (/ (- ((a q) q) ((a p) p)) (* 2.0 ((a p) q)))
+                      t (/ (if (>= th 0) 1.0 -1.0) (+ (abs th) (sqrt (+ (* th th) 1.0))))
+                      c (/ 1.0 (sqrt (+ (* t t) 1.0))) s (* t c)
+                      J (mapv (fn [i] (mapv (fn [j] (cond (and (= i p) (= j p)) c (and (= i q) (= j q)) c
+                                                          (and (= i p) (= j q)) s (and (= i q) (= j p)) (- s)
+                                                          (= i j) 1.0 :else 0.0)) (range n))) (range n))]
+                  (n/mat-mul (n/transpose J) (n/mat-mul a J)))))]
+    ((fn again [a k]
+       (if (or (< (off a) 1e-26) (> k 50)) (vec (sort (map (fn [i] ((a i) i)) (range n))))
+         (again (reduce (fn [a [p q]] (rot a p q)) a [[0 1] [0 2] [1 2]]) (+ k 1))))
+     a 0)))
+
+;; eight unit masses at the corners of a unit cube, about one corner: I = 10*identity - 2*ones, so the
+;; principal moments are 4 (about the diagonal through that corner) and 10 twice.
+(def cube-masses (for [x [0.0 1.0] y [0.0 1.0] z [0.0 1.0]] [1.0 [x y z]]))
+(def cube-I (inertia-tensor cube-masses))
+(*println* "inertia tensor of a cube of corner masses about a corner:" cube-I)
+(test (mapv (fn [x] (/ (round (* x 1e9)) 1e9)) (sym-eigenvalues cube-I)) [4.0 10.0 10.0])
+
+;; ───── 2.6-2.7 angular velocity from the orientation; Euler angles ─────
+
+(def euler-path (m/up (m/literal-function 'theta) (m/literal-function 'phi) (m/literal-function 'psi)))
+
+(m/define (Euler-state->omega-body local)
+  (let [q (coordinate local) qdot (velocity local)
+        theta (ref q 0) psi (ref q 2)
+        thetadot (ref qdot 0) phidot (ref qdot 1) psidot (ref qdot 2)]
+    (up (+ (* thetadot (cos psi)) (* phidot (sin theta) (sin psi)))
+        (+ (* -1 thetadot (sin psi)) (* phidot (sin theta) (cos psi)))
+        (+ (* phidot (cos theta)) psidot))))
+
+;; the body components of omega, derived from Euler->M by differentiating the rotation matrix
+(def omega-body-path (((m/M-of-q->omega-body-of-t m/Euler->M) euler-path) 't))
+(test (sym "2.7 omega body from M" omega-body-path) (up (+ (* ((D phi) t) (sin (psi t)) (sin (theta t))) (* ((D theta) t) (cos (psi t)))) (+ (* ((D phi) t) (cos (psi t)) (sin (theta t))) (* -1 ((D theta) t) (sin (psi t)))) (+ (* ((D phi) t) (cos (theta t))) ((D psi) t))))
+;; equal to the closed form along the path
+(test (m/show (m/g- omega-body-path (Euler-state->omega-body ((m/Gamma euler-path) 't)))) (up 0 0 0))
+;; the space components, and M->omega on a local tuple
+(test (sym "2.7 omega space" (((m/M-of-q->omega-of-t m/Euler->M) euler-path) 't)) (up (+ (* ((D psi) t) (sin (phi t)) (sin (theta t))) (* ((D theta) t) (cos (phi t)))) (+ (* -1 ((D psi) t) (cos (phi t)) (sin (theta t))) (* ((D theta) t) (sin (phi t)))) (+ (* ((D psi) t) (cos (theta t))) ((D phi) t))))
+(def Euler-local (m/up 't (m/up 'theta 'phi 'psi) (m/up 'thetadot 'phidot 'psidot)))
+(test (m/show (m/g- ((m/M->omega-body m/Euler->M) Euler-local) (Euler-state->omega-body Euler-local))) (up 0 0 0))
+
+(m/define ((T-rigid-body A B C) local)
+  (let [omega-body (Euler-state->omega-body local)]
+    (* (/ 1 2) (+ (* A (square (ref omega-body 0))) (* B (square (ref omega-body 1))) (* C (square (ref omega-body 2)))))))
+(m/define ((Euler-state->L-body A B C) local)
+  (let [omega-body (Euler-state->omega-body local)]
+    (up (* A (ref omega-body 0)) (* B (ref omega-body 1)) (* C (ref omega-body 2)))))
+(m/define ((Euler-state->L-space A B C) local)
+  (* (Euler->M (coordinate local)) ((Euler-state->L-body A B C) local)))
+
+;; ───── 2.8 vector angular momentum ─────
+(test (sym "2.8 T rigid body" ((T-rigid-body 'A 'B 'C) Euler-local)) (+ (* (/ 1 2) A (expt phidot 2) (expt (sin psi) 2) (expt (sin theta) 2)) (* (/ 1 2) B (expt phidot 2) (expt (cos psi) 2) (expt (sin theta) 2)) (* A phidot thetadot (cos psi) (sin psi) (sin theta)) (* -1 B phidot thetadot (cos psi) (sin psi) (sin theta)) (* (/ 1 2) A (expt thetadot 2) (expt (cos psi) 2)) (* (/ 1 2) B (expt thetadot 2) (expt (sin psi) 2)) (* (/ 1 2) C (expt phidot 2) (expt (cos theta) 2)) (* C phidot psidot (cos theta)) (* (/ 1 2) C (expt psidot 2))))
+;; the z component of L in space is the momentum conjugate to phi
+(def Lz (m/ref ((Euler-state->L-space 'A 'B 'C) Euler-local) 2))
+(def p-phi (m/ref (((m/partial 2) (T-rigid-body 'A 'B 'C)) Euler-local) 1))
+(test (m/show (m/g- Lz p-phi)) 0)
+(test (sym "2.8 L-space z" Lz) (+ (* A phidot (expt (sin psi) 2) (expt (sin theta) 2)) (* B phidot (expt (cos psi) 2) (expt (sin theta) 2)) (* A thetadot (cos psi) (sin psi) (sin theta)) (* -1 B thetadot (cos psi) (sin psi) (sin theta)) (* C phidot (expt (cos theta) 2)) (* C psidot (cos theta))))
+
+;; ───── 2.9 motion of the free rigid body ─────
+;; the book's run: A=1 B=sqrt 2 C=2, (up 0 (up 1 0 0) (up 0.1 0.1 0.1)), to t=100 by 0.1, watching the
+;; errors in energy and angular momentum.
+(def A 1.0) (def B (sqrt 2.0)) (def C 2.0)
+(def rigid-sysder (m/Lagrangian->state-derivative (T-rigid-body A B C)))
+(def rb-0 (m/up 0.0 (m/up 1.0 0.0 0.0) (m/up 0.1 0.1 0.1)))
+(def rb-compiled (time (m/compile-state-derivative rigid-sysder rb-0)))
+(def rb-states (time (m/evolve-states rigid-sysder rb-0 (mapv (fn [i] (* 0.1 i)) (range 1 1001)) {:compiled rb-compiled})))
+(def E0 ((T-rigid-body A B C) rb-0))
+(def L0 ((Euler-state->L-space A B C) rb-0))
+(defn rel [a b] (/ (- a b) b))
+(def E-err (mapv (fn [s] [(m/ref s 0) (rel ((T-rigid-body A B C) s) E0)]) rb-states))
+(def L-err (mapv (fn [s] (let [L ((Euler-state->L-space A B C) s)]
+                           [(m/ref s 0) (/ (sqrt (reduce + 0.0 (map (fn [a b] (* (- a b) (- a b))) (m/comps L) (m/comps L0))))
+                                           (sqrt (reduce + 0.0 (map (fn [a] (* a a)) (m/comps L0)))))]))
+                 rb-states))
+(def max-E-err (reduce max 0.0 (map (fn [[_ e]] (abs e)) E-err)))
+(def max-L-err (reduce max 0.0 (map second L-err)))
+(*println* "free rigid body to t=100: max relative energy error" max-E-err ", angular momentum" max-L-err)
+(test (< max-E-err 1e-9) true)
+(test (< max-L-err 1e-9) true)
+(*println* "rigid body state at t=100:" (m/show (last rb-states)))
+(plot/save "sicm-2-9-rigid-body-energy-error.svg"
+           {:title "free rigid body: relative energy error" :xlabel "t" :ylabel "dE/E" :series [E-err]})
+(plot/save "sicm-2-9-rigid-body-L-error.svg"
+           {:title "free rigid body: relative angular momentum error" :xlabel "t" :ylabel "|dL|/|L|" :series [L-err]})
+
+;; ───── 2.10 Euler's equations ─────
+;; Along solutions, d/dt L_body = L_body x omega_body. Checked at a sample state through the chain rule:
+;; d/dt L(t, q, qdot) = dL/dq . qdot + dL/dqdot . qddot, with qddot from the Lagrange equations.
+(defn cross [a b]
+  (let [[a1 a2 a3] (m/comps a) [b1 b2 b3] (m/comps b)]
+    (m/up (m/g- (m/g* a2 b3) (m/g* a3 b2)) (m/g- (m/g* a3 b1) (m/g* a1 b3)) (m/g- (m/g* a1 b2) (m/g* a2 b1)))))
+(def s0 (m/up 0.0 (m/up 0.7 0.3 -0.4) (m/up 0.2 -0.5 0.9)))
+(def acc0 ((m/Lagrangian->acceleration (T-rigid-body A B C)) s0))
+(def Lb (Euler-state->L-body A B C))
+(def dLb (m/g+ (m/g* (((m/partial 1) Lb) s0) (m/velocity s0)) (m/g* (((m/partial 2) Lb) s0) acc0)))
+(def euler-rhs (cross (Lb s0) (Euler-state->omega-body s0)))
+(*println* "dL_body/dt" (m/show dLb) "L x omega" (m/show euler-rhs))
+(test (< (reduce max 0.0 (map (fn [a b] (abs (- a b))) (m/s-flatten dLb) (m/s-flatten euler-rhs))) 1e-12) true)
+
+;; ───── 2.11 the axisymmetric top ─────
+(m/define ((L-axisymmetric-top A C gMR) local)
+  (let [q (coordinate local) qdot (velocity local)
+        theta (ref q 0) thetadot (ref qdot 0) phidot (ref qdot 1) psidot (ref qdot 2)]
+    (+ (* (/ 1 2) A (+ (square thetadot) (square (* phidot (sin theta)))))
+       (* (/ 1 2) C (square (+ psidot (* phidot (cos theta)))))
+       (* -1 gMR (cos theta)))))
+(test (sym "2.11 top equations" (((m/Lagrange-equations (L-axisymmetric-top 'A 'C 'gMR)) euler-path) 't)) (down (+ (* -1 A (expt ((D phi) t) 2) (cos (theta t)) (sin (theta t))) (* C (expt ((D phi) t) 2) (cos (theta t)) (sin (theta t))) (* C ((D phi) t) ((D psi) t) (sin (theta t))) (* A (((expt D 2) theta) t)) (* -1 gMR (sin (theta t)))) (+ (* 2 A ((D phi) t) ((D theta) t) (cos (theta t)) (sin (theta t))) (* -2 C ((D phi) t) ((D theta) t) (cos (theta t)) (sin (theta t))) (* A (((expt D 2) phi) t) (expt (sin (theta t)) 2)) (* C (((expt D 2) phi) t) (expt (cos (theta t)) 2)) (* -1 C ((D psi) t) ((D theta) t) (sin (theta t))) (* C (((expt D 2) psi) t) (cos (theta t)))) (+ (* -1 C ((D phi) t) ((D theta) t) (sin (theta t))) (* C (((expt D 2) phi) t) (cos (theta t))) (* C (((expt D 2) psi) t)))))
+;; with A = B the rigid body's kinetic energy is the top's (without gravity)
+(test (m/show (m/g- ((T-rigid-body 'A 'A 'C) Euler-local) ((L-axisymmetric-top 'A 'C 0) Euler-local))) 0)
+;; the top's energy is conserved numerically; theta stays between turning points
+(def top-sysder (m/Lagrangian->state-derivative (L-axisymmetric-top 1.0 1.5 0.5)))
+(def top-0 (m/up 0.0 (m/up 0.5 0.0 0.0) (m/up 0.0 0.0 6.0)))
+(def top-states (m/evolve-states top-sysder top-0 (mapv (fn [i] (* 0.05 i)) (range 1 401))))
+(def top-E (m/Lagrangian->energy (L-axisymmetric-top 1.0 1.5 0.5)))
+(def top-dE (reduce max 0.0 (map (fn [s] (abs (- (top-E s) (top-E top-0)))) top-states)))
+(*println* "top: energy drift" top-dE)
+(test (< top-dE 1e-9) true)
+(plot/save "sicm-2-11-top-nutation.svg"
+           {:title "axisymmetric top: theta(t)" :xlabel "t" :ylabel "theta"
+            :series [(mapv (fn [s] [(m/ref s 0) (m/ref s 1 0)]) top-states)]})
+
+;; ───── 2.11.? spin-orbit coupling ─────
+;; A moon with moments A < B < C in a fixed Keplerian orbit (eccentricity e, mean motion n = 1) rotating about
+;; its C axis. With theta the angle of the long axis and f, R the orbit's true anomaly and radius:
+;;   C theta'' = -(3/2) (B - A) (GM / R^3) sin 2(theta - f)
+;; written as a Lagrangian with a time-dependent potential, and strobed once per orbit (at periapse).
+(defn kepler-E [M e] ((fn again [E k] (let [E2 (- E (/ (- E (* e (sin E)) M) (- 1.0 (* e (cos E)))))] (if (or (< (abs (- E2 E)) 1e-15) (> k 50)) E2 (again E2 (+ k 1))))) M 0))
+(defn orbit [e t] (let [E (kepler-E t e) R (- 1.0 (* e (cos E)))
+                        f (* 2.0 (atan (* (sqrt (/ (+ 1.0 e) (- 1.0 e))) (tan (/ E 2.0)))))] [R f]))
+(defn spin-orbit-f [eps e]
+  (fn [t [th thd]]
+    (let [[R f] (orbit e t)] [thd (* -1.5 eps (/ 1.0 (* R R R)) (sin (* 2.0 (- th f))))])))
+(defn strobe [f y0 norbits]
+  (n/ode-solve f 0.0 y0 (mapv (fn [k] (* 2.0 pi k)) (range 1 (+ norbits 1))) {:rtol 1e-10 :atol 1e-10}))
+(defn wrap-pi [x] (- x (* pi (floor (/ (+ x (/ pi 2)) pi)))))
+;; Hyperion-like: e = 0.1, (B-A)/C = 0.26 (so eps = 0.26)
+(def so-f (spin-orbit-f 0.26 0.1))
+(def so-pts (time (vec (mapcat (fn [[th thd]] (map (fn [[t [a b]]] [(wrap-pi a) b]) (strobe so-f [th thd] 120)))
+                               [[0.0 0.5] [0.0 0.8] [0.0 1.0] [0.0 1.2] [0.0 1.5] [0.0 1.8] [0.0 2.2] [1.0 1.0] [0.5 1.3]]))))
+(*println* "spin-orbit section:" (count so-pts) "points")
+(plot/save "sicm-2-spin-orbit-section.svg"
+           {:title "spin-orbit coupling, e=0.1: thetadot vs theta at periapse" :xlabel "theta" :ylabel "thetadot"
+            :xrange [(- (/ pi 2)) (/ pi 2)] :points [so-pts]})
+;; the strobe map preserves area: a check on the integration (the Jacobian of one orbit's map has determinant 1)
+(defn one-orbit [y] (second (first (strobe so-f y 1))))
+(def h 1e-6)
+(def y* [0.3 1.1])
+(def J (let [f0 (one-orbit y*)
+             fx (one-orbit [(+ (y* 0) h) (y* 1)]) fy (one-orbit [(y* 0) (+ (y* 1) h)])]
+         [[(/ (- (fx 0) (f0 0)) h) (/ (- (fy 0) (f0 0)) h)] [(/ (- (fx 1) (f0 1)) h) (/ (- (fy 1) (f0 1)) h)]]))
+(def detJ (- (* ((J 0) 0) ((J 1) 1)) (* ((J 0) 1) ((J 1) 0))))
+(*println* "spin-orbit strobe map Jacobian determinant:" detJ)
+(test (near? detJ 1.0 1e-4) true)
+
+(*println* "chapter 2 done")

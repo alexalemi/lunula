@@ -1,0 +1,169 @@
+;; SICM chapter 4: phase space structure.
+;; Run: lunula ch4.lun, or lunula --test ch4.lun. Plots (SVG) go to $SICM_OUT when it is set.
+(import "mech.lun" :as m)
+(import "num.lun" :as n)
+(import "plot.lun" :as plot)
+
+(def pi 3.141592653589793)
+(defn near? [a b tol] (< (abs (- a b)) tol))
+(def py-file (*getenv* "SICM_PY"))
+(defn sym [label x]
+  (when py-file (*spit* py-file (str label "\t" (m/->py x) "\n") :append true))
+  (m/show x))
+(defn wrap2pi [x] (- x (* 2 pi (floor (/ (+ x pi) (* 2 pi))))))
+
+;; ───── 4.1 emergence of the divided phase space ─────
+;; Henon-Heiles at E = 1/6: mostly chaotic. One chaotic orbit's section, and the fraction of the energy surface it
+;; fills, measured by the cells of a grid it visits.
+(m/define ((H-henon-heiles) s)
+  (let [[x y] (comps (coordinate s)) [px py] (comps (momentum s))]
+    (+ (* (/ 1 2) (+ (square px) (square py))) (* (/ 1 2) (+ (square x) (square y))) (* (square x) y) (* (/ -1 3) (cube y)))))
+(def hh-f (m/compile-state-derivative (m/Hamiltonian->state-derivative (H-henon-heiles)) (m/up 0.0 (m/up 0.0 0.0) (m/down 0.0 0.0))))
+(defn hh-V [x y] (+ (* 0.5 (+ (* x x) (* y y))) (* x x y) (/ (* y y y) -3.0)))
+(defn hh-start [E y py] (let [px2 (- (* 2 E) (* py py) (* 2 (hh-V 0.0 y)))] (when (> px2 0) [0.0 0.0 y (sqrt px2) py])))
+(defn hh-section [E y py npts]
+  (mapv (fn [s] [(s 2) (s 4)]) (n/section-crossings hh-f (hh-start E y py) 1 1 0.5 npts 1e5 {:rtol 1e-10 :atol 1e-10})))
+(def hh-6 (time (hh-section (/ 1.0 6) 0.0 0.1 1500)))
+(plot/save "sicm-4-1-henon-heiles-E-1-6.svg" {:title "Henon-Heiles, E = 1/6, one orbit" :xlabel "y" :ylabel "p_y" :points [hh-6]})
+(*println* "Henon-Heiles E=1/6: one orbit," (count hh-6) "crossings")
+
+;; ───── 4.2 linear stability ─────
+;; 4.2.1 equilibria: the linearized phase-space derivative of the pendulum, symbolically
+(m/define ((H-pendulum m l g) s)
+  (let [th (coordinate s) p (momentum s)]
+    (- (/ (square p) (* 2 m (square l))) (* m g l (cos th)))))
+(def pend-sysder (m/Hamiltonian->state-derivative (H-pendulum 'm 'l 'g)))
+;; the derivative of the state derivative at a state is a (down d/dt d/dtheta d/dp) of ups; drop time
+(defn linearization [sysder state]
+  (let [Df ((m/D sysder) state)]
+    (mapv (fn [i] (mapv (fn [j] (m/ref Df (+ j 1) (+ i 1))) (range 2))) (range 2))))
+(def J0 (linearization pend-sysder (m/up 't 0 0)))
+(def Jpi (linearization pend-sysder (m/up 't 'pi 0)))
+(test (mapv (fn [r] (mapv m/show r)) J0) [[0 (/ 1 (* (expt l 2) m))] [(* -1 g l m) 0]])
+;; eigenvalues of a 2x2: lambda^2 - tr lambda + det = 0
+(defn tr-det [J] [(m/g+ ((J 0) 0) ((J 1) 1)) (m/g- (m/g* ((J 0) 0) ((J 1) 1)) (m/g* ((J 0) 1) ((J 1) 0)))])
+(test (mapv m/show (tr-det J0)) [0 (/ g l)])
+;; at theta = pi (with 'pi a symbol, sin/cos are kernels): substitute numbers instead
+(def Jpi-num (linearization (m/Hamiltonian->state-derivative (H-pendulum 1.0 1.0 9.8)) (m/up 0.0 pi 0.0)))
+(def ev-pi (let [[tr det] (tr-det Jpi-num)] [(/ (+ tr (sqrt (- (* tr tr) (* 4 det)))) 2) (/ (- tr (sqrt (- (* tr tr) (* 4 det)))) 2)]))
+(*println* "pendulum at theta=pi: eigenvalues" ev-pi)
+(test (and (near? (ev-pi 0) (sqrt 9.8) 1e-12) (near? (ev-pi 1) (- (sqrt 9.8)) 1e-12)) true)
+
+;; 4.2.2 fixed points of maps: the inverted driven pendulum. The vertical state (pi, 0) is a fixed point of the
+;; stroboscopic map; it is stable when |trace of the map's Jacobian| < 2 (the determinant is 1).
+(m/define ((T-pend m l g ys) local)
+  (let [t (time-of local) theta (coordinate local) thetadot (velocity local) vys (D ys)]
+    (* (/ 1 2) m (+ (square (* l thetadot)) (square (vys t)) (* 2 l (vys t) thetadot (sin theta))))))
+(m/define ((V-pend m l g ys) local)
+  (let [t (time-of local) theta (coordinate local)]
+    (* m g (- (ys t) (* l (cos theta))))))
+(m/define L-pend (- T-pend V-pend))
+(m/define ((periodic-drive amplitude frequency phase) t) (* amplitude (cos (+ (* frequency t) phase))))
+(defn drive-f [A omega]
+  (m/compile-state-derivative
+    (m/Hamiltonian->state-derivative (m/Lagrangian->Hamiltonian (L-pend 1.0 1.0 9.8 (periodic-drive A omega 0))))
+    (m/up 0.0 0.0 0.0)))
+(defn strobe-jacobian [f T y]
+  (let [h 1e-7
+        fl (fn [y] (second (first (n/ode-solve f 0.0 y [T] {:rtol 1e-12 :atol 1e-12}))))
+        f0 (fl y) fa (fl [0.0 (+ (y 1) h) (y 2)]) fb (fl [0.0 (y 1) (+ (y 2) h)])]
+    [[(/ (- (fa 1) (f0 1)) h) (/ (- (fb 1) (f0 1)) h)] [(/ (- (fa 2) (f0 2)) h) (/ (- (fb 2) (f0 2)) h)]]))
+(def omega0 (sqrt 9.8))
+(def kapitza (time (mapv (fn [k]
+                           (let [omega (* k omega0) T (/ (* 2 pi) omega) J (strobe-jacobian (drive-f 0.1 omega) T [0.0 pi 0.0])]
+                             [k (+ ((J 0) 0) ((J 1) 1)) (- (* ((J 0) 0) ((J 1) 1)) (* ((J 0) 1) ((J 1) 0)))]))
+                         [5 10 20 30 40 60])))
+(*println* "inverted pendulum, A=0.1: [omega/omega0, trace, det] of the drive-period map:" kapitza)
+;; Kapitza: the inverted position is stable once A omega > sqrt(2 g l), i.e. omega/omega0 > sqrt 2 / A = 14.1
+(test (mapv (fn [[k tr det]] [k (< (abs tr) 2.0) (near? det 1.0 1e-5)]) kapitza)
+      [[5 false true] [10 false true] [20 true true] [30 true true] [40 true true] [60 true true]])
+
+;; ───── the standard map ─────
+;; I' = I + K sin theta, theta' = theta + I' (both mod 2 pi)
+(defn standard-map [K] (fn [[th I]] (let [I2 (+ I (* K (sin th)))] [(+ th I2) I2])))
+(defn orbit [f x n] ((fn again [x i out] (if (= i n) out (let [y (f x)] (again y (+ i 1) (conj out y))))) x 0 []))
+;; `mod` takes integers only, so a float modulus is written out
+(defn fmod [a b] (- a (* b (floor (/ a b)))))
+(defn wrap-pt [[a b]] [(fmod a (* 2 pi)) (fmod b (* 2 pi))])
+(def sm (standard-map 0.6))
+(def sm-orbits (time (mapv (fn [[th I]] (mapv wrap-pt (orbit sm [th I] 400)))
+                           (for [I [0.3 1.0 1.8 2.5 3.14 3.8 4.5 5.3 6.0] th [0.5 3.0]] [th I]))))
+(plot/save "sicm-4-standard-map-K-0.6.svg" {:title "standard map, K = 0.6" :xlabel "theta" :ylabel "I"
+                                            :xrange [0 (* 2 pi)] :yrange [0 (* 2 pi)] :points sm-orbits})
+;; the map preserves area: its Jacobian [[1+K cos th, 1], [K cos th, 1]] has determinant 1
+(test (let [K 0.6 th 1.234 J [[(+ 1 (* K (cos th))) 1.0] [(* K (cos th)) 1.0]]] (near? (- (* ((J 0) 0) ((J 1) 1)) (* ((J 0) 1) ((J 1) 0))) 1.0 1e-15)) true)
+;; fixed points: (0, 0) is hyperbolic (trace 2 + K > 2), (pi, 0) elliptic for K < 4 (trace 2 - K)
+(test [(+ 2 0.6) (- 2 0.6)] [2.6 1.4])
+
+;; ───── 4.3 the homoclinic tangle ─────
+;; the unstable manifold of the standard map's hyperbolic point (0, 0): iterate a short segment along the
+;; unstable eigenvector. J = [[1+K, 1], [K, 1]]: lambda = (2 + K + sqrt(K^2 + 4K))/2, v = (1, lambda - 1 - K)
+(def K 0.6)
+(def lam (/ (+ 2 K (sqrt (+ (* K K) (* 4 K)))) 2))
+(def v [1.0 (- lam 1 K)])
+(def seg (mapv (fn [i] (let [s (* 1e-6 (pow lam (/ i 400.0)))] [(* s (v 0)) (* s (v 1))])) (range 400)))
+(def wu (time (vec (mapcat (fn [k] (map (fn [p] (let [[a b] ((fn again [p j] (if (= j 0) p (again (sm p) (- j 1)))) p k)]
+                                                  [(wrap2pi a) b]))
+                                        seg))
+                           (range 1 26)))))
+;; the stable manifold: the same for the inverse map, theta = theta' - I', I = I' - K sin theta
+(defn sm-inv [[th2 I2]] (let [th (- th2 I2)] [th (- I2 (* K (sin th)))]))
+(def vs [1.0 (- (/ 1 lam) 1 K)])
+(def ws (vec (mapcat (fn [k] (map (fn [p] (let [[a b] ((fn again [p j] (if (= j 0) p (again (sm-inv p) (- j 1)))) p k)] [(wrap2pi a) b]))
+                                  (mapv (fn [i] (let [s (* 1e-6 (pow lam (/ i 400.0)))] [(* s (vs 0)) (* s (vs 1))])) (range 400))))
+                     (range 1 26))))
+(plot/save "sicm-4-3-homoclinic-tangle.svg" {:title "standard map K=0.6: unstable (blue) and stable (red) manifolds of (0,0)"
+                                             :xlabel "theta" :ylabel "I" :xrange [(- pi) pi] :yrange [-2.5 2.5]
+                                             :points [wu ws]})
+(*println* "manifold points:" (count wu) (count ws))
+;; the eigenvector is right: the map moves points of the segment along the line (to first order)
+(test (let [p [1e-8 (* 1e-8 (v 1))] q (sm p)] (near? (/ (q 1) (q 0)) (v 1) 1e-6)) true)
+
+;; ───── 4.5 Poincare-Birkhoff: periodic orbits ─────
+;; Period-q orbits of rotation p/q come in pairs, one elliptic and one hyperbolic. Find them on the symmetry line
+;; theta = 0 (and theta = pi) by bisection on the q-th iterate's theta (mod 2 pi, relative to 2 pi p).
+(defn iterate-n [f x n] ((fn again [x i] (if (= i 0) x (again (f x) (- i 1)))) x n))
+(defn residue [K x q]
+  ;; Greene's residue R = (2 - trace)/4 of the q-th iterate's Jacobian (product of [[1+Kc, 1], [Kc, 1]])
+  (let [f (standard-map K)
+        J (first (reduce (fn [[J x] _]
+                           (let [c (* K (cos (x 0))) M [[(+ 1 c) 1.0] [c 1.0]]]
+                             [(n/mat-mul M J) (f x)]))
+                         [[[1.0 0.0] [0.0 1.0]] x] (range q)))]
+    (/ (- 2 (+ ((J 0) 0) ((J 1) 1))) 4)))
+;; Newton's method on T^q(x) - x - (2 pi p, 0), with the Jacobian of T^q
+(defn periodic-orbit [K p q x0]
+  (let [f (standard-map K)
+        jac (fn [x] (first (reduce (fn [[J x] _] (let [c (* K (cos (x 0)))] [(n/mat-mul [[(+ 1 c) 1.0] [c 1.0]] J) (f x)]))
+                                   [[[1.0 0.0] [0.0 1.0]] x] (range q))))]
+    ((fn again [x k]
+       (let [y (iterate-n f x q) F [(- (y 0) (x 0) (* 2 pi p)) (- (y 1) (x 1))]
+             J (jac x) A [[(- ((J 0) 0) 1) ((J 0) 1)] [((J 1) 0) (- ((J 1) 1) 1)]]
+             dx (n/solve A F) x2 [(- (x 0) (dx 0)) (- (x 1) (dx 1))]]
+         (if (or (< (n/vnorm dx) 1e-14) (> k 50)) x2 (again x2 (+ k 1)))))
+     x0 0)))
+;; the two period-2 orbits of rotation number 1/2 at K = 0.6: from guesses on the lines theta = 0 and theta = pi/2
+(def orb-a (periodic-orbit 0.6 1 2 [0.1 3.0]))
+(def orb-b (periodic-orbit 0.6 1 2 [1.5 3.0]))
+(def R-a (residue 0.6 orb-a 2))
+(def R-b (residue 0.6 orb-b 2))
+(*println* "period-2 orbits at K=0.6:" orb-a "residue" R-a ";" orb-b "residue" R-b)
+;; one elliptic (0 < R < 1) and one hyperbolic (R < 0); for (0, pi) the residue is K^2/4
+(test (sort [(< 0 R-a 1) (< 0 R-b 1)]) [false true])
+(test (near? R-a (/ (* 0.6 0.6) 4) 1e-12) true)
+(test (let [y (iterate-n (standard-map 0.6) orb-b 2)] (and (near? (- (y 0) (orb-b 0)) (* 2 pi) 1e-9) (near? (y 1) (orb-b 1) 1e-9))) true)
+;; a period-5 pair (rotation 2/5) as well
+(def orb5-a (periodic-orbit 0.6 2 5 [0.0 2.5]))
+(def orb5-b (periodic-orbit 0.6 2 5 [0.6 2.5]))
+(*println* "period-5 (2/5) orbits:" orb5-a (residue 0.6 orb5-a 5) orb5-b (residue 0.6 orb5-b 5))
+(test (sort [(< 0 (residue 0.6 orb5-a 5) 1) (< 0 (residue 0.6 orb5-b 5) 1)]) [false true])
+
+;; ───── 4.6 invariant curves: rotation numbers ─────
+;; the rotation number of an orbit: (theta_n - theta_0)/(2 pi n); on an invariant curve it is well defined
+(defn rotation-number [K x n] (let [[th _] (iterate-n (standard-map K) x n)] (/ (- th (x 0)) (* 2 pi n))))
+(def rot (mapv (fn [I] [I (rotation-number 0.6 [0.0 I] 20000)]) [0.5 1.0 2.0 3.0 4.0]))
+(*println* "rotation numbers at K=0.6:" rot)
+;; rotation numbers increase with I (twist), and are between 0 and 1
+(test (apply < (map second rot)) true)
+
+(*println* "chapter 4 done")

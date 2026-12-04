@@ -1,0 +1,111 @@
+;; SICM chapter 5: canonical transformations.
+;; Run: lunula ch5.lun, or lunula --test ch5.lun.
+(import "mech.lun" :as m)
+(import "num.lun" :as n)
+
+(def py-file (*getenv* "SICM_PY"))
+(defn sym [label x]
+  (when py-file (*spit* py-file (str label "\t" (m/->py x) "\n") :append true))
+  (m/show x))
+(defn near? [a b tol] (< (abs (- a b)) tol))
+
+;; ───── 5.1 point transformations ─────
+(m/define (p->r s)
+  (let [[r phi] (comps (coordinate s))]
+    (up (* r (cos phi)) (* r (sin phi)))))
+(def polar-state (m/up 't (m/up 'r 'phi) (m/down 'p_r 'p_phi)))
+(test (sym "5.1 F->CT polar" ((m/F->CT p->r) polar-state)) (up t (up (* r (cos phi)) (* r (sin phi))) (down (+ (* p_r (cos phi)) (/ (* -1 p_phi (sin phi)) r)) (+ (* p_r (sin phi)) (/ (* p_phi (cos phi)) r)))))
+
+(m/define ((H-central m V) s)
+  (let [x (coordinate s) p (momentum s)]
+    (+ (/ (square p) (* 2 m)) (V (sqrt (square x))))))
+;; H o C is the polar Hamiltonian
+(test (sym "5.1 H central in polar" ((m/compose (H-central 'm (m/literal-function 'V)) (m/F->CT p->r)) polar-state)) (+ (/ (* (/ 1 2) (expt p_r 2)) m) (V r) (/ (* (/ 1 2) (expt p_phi 2)) (* m (expt r 2)))))
+(m/define ((H-central-polar m V) s)
+  (let [[r phi] (comps (coordinate s)) [pr pphi] (comps (momentum s))]
+    (+ (/ (+ (square pr) (/ (square pphi) (square r))) (* 2 m)) (V r))))
+;; and the transformation is canonical: the flows agree
+(test (m/show ((m/canonical? (m/F->CT p->r) (H-central 'm (m/literal-function 'V)) (H-central-polar 'm (m/literal-function 'V)))
+               polar-state))
+      (up 0 (up 0 0) (down 0 0)))
+
+;; ───── 5.2 general canonical transformations ─────
+(m/define ((polar-canonical alpha) s)
+  (let [t (time-of s) theta (coordinate s) I (momentum s)
+        x (* (sqrt (/ (* 2 I) alpha)) (sin theta))
+        p (* (sqrt (* 2 alpha I)) (cos theta))]
+    (up t x p)))
+(test (sym "5.2 polar-canonical" ((polar-canonical 'alpha) (m/up 't 'theta 'I))) (up t (/ (* (sqrt 2) (sqrt I) (sin theta)) (sqrt alpha)) (* (sqrt 2) (sqrt I) (sqrt alpha) (cos theta))))
+(m/define ((H-harmonic m k) s)
+  (let [x (coordinate s) p (momentum s)]
+    (+ (/ (square p) (* 2 m)) (* (/ 1 2) k (square x)))))
+;; with alpha = sqrt(k m) the oscillator's Hamiltonian is omega I
+(test (sym "5.2 H harmonic in action-angle"
+           ((m/compose (H-harmonic 'm 'k) (polar-canonical (m/g-sqrt (m/g* 'k 'm)))) (m/up 't 'theta 'I))) (/ (* I (sqrt k)) (sqrt m)))
+(m/define ((H-action m k) s) (* (sqrt (/ k m)) (momentum s)))
+(test (m/show ((m/canonical? (polar-canonical (m/g-sqrt (m/g* 'k 'm))) (H-harmonic 'm 'k) (H-action 'm 'k)) (m/up 't 'theta 'I)))
+      (up 0 0 0))
+;; symplectic: M^T J M = J for the Jacobian M of (theta, I) -> (x, p)
+(test (m/symplectic-residual (polar-canonical 'alpha) (m/up 't 'theta 'I)) [[0 0] [0 0]])
+(test (m/symplectic-residual (m/F->CT p->r) polar-state) [[0 0 0 0] [0 0 0 0] [0 0 0 0] [0 0 0 0]])
+;; a transformation that is not canonical: p' = 2 p
+(m/define (double-p s) (up (time-of s) (coordinate s) (* 2 (momentum s))))
+(test (m/symplectic-residual double-p (m/up 't 'x 'p)) [[0 1] [-1 0]])
+;; exchanging coordinates and momenta (with a sign) is canonical
+(m/define (exchange s) (up (time-of s) (momentum s) (* -1 (coordinate s))))
+(test (m/symplectic-residual exchange (m/up 't 'x 'p)) [[0 0] [0 0]])
+
+;; time-dependent: rotating coordinates for a free particle. C takes rotating (x', y', p') to inertial; the
+;; Hamiltonian in the rotating frame is K = p'^2/2m - Omega (x' p_y' - y' p_x').
+(m/define ((C-rotating Omega) s)
+  (let [t (time-of s) [xp yp] (comps (coordinate s)) [pxp pyp] (comps (momentum s))
+        c (cos (* Omega t)) sn (sin (* Omega t))]
+    (up t (up (- (* c xp) (* sn yp)) (+ (* sn xp) (* c yp)))
+        (down (- (* c pxp) (* sn pyp)) (+ (* sn pxp) (* c pyp))))))
+(m/define ((H-free m) s) (/ (square (momentum s)) (* 2 m)))
+(m/define ((K-rotating m Omega) s)
+  (let [[xp yp] (comps (coordinate s)) [pxp pyp] (comps (momentum s))]
+    (- (/ (square (momentum s)) (* 2 m)) (* Omega (- (* xp pyp) (* yp pxp))))))
+(test (m/show ((m/canonical? (C-rotating 'Omega) (H-free 'm) (K-rotating 'm 'Omega)) (m/up 't (m/up 'x 'y) (m/down 'p_x 'p_y))))
+      (up 0 (up 0 0) (down 0 0)))
+;; the free Hamiltonian alone is not the right one in the rotating frame
+(test (sym "5.2 rotating, wrong K" ((m/canonical? (C-rotating 'Omega) (H-free 'm) (H-free 'm)) (m/up 't (m/up 'x 'y) (m/down 'p_x 'p_y)))) (up 0 (up (+ (* Omega x (sin (* Omega t))) (* Omega y (cos (* Omega t)))) (+ (* -1 Omega x (cos (* Omega t))) (* Omega y (sin (* Omega t))))) (down (+ (* Omega p_x (sin (* Omega t))) (* Omega p_y (cos (* Omega t)))) (+ (* -1 Omega p_x (cos (* Omega t))) (* Omega p_y (sin (* Omega t)))))))
+
+;; ───── 5.3 invariants: Poisson brackets ─────
+;; {x, p} computed in (theta, I) through the transformation is 1
+(test (m/show ((m/Poisson-bracket (m/compose m/coordinate (polar-canonical 'alpha)) (m/compose m/momentum (polar-canonical 'alpha)))
+               (m/up 't 'theta 'I)))
+      1)
+(test (m/show ((m/Poisson-bracket (m/compose (fn [s] (m/ref s 1 0)) (m/F->CT p->r)) (m/compose (fn [s] (m/ref s 2 1)) (m/F->CT p->r)))
+               polar-state))
+      0)
+(test (m/show ((m/Poisson-bracket (m/compose (fn [s] (m/ref s 1 1)) (m/F->CT p->r)) (m/compose (fn [s] (m/ref s 2 1)) (m/F->CT p->r)))
+               polar-state))
+      1)
+
+;; ───── 5.4 generating functions ─────
+;; F1(t, x, theta) = (alpha/2) x^2 cot theta generates polar-canonical: p = dF1/dx, I = -dF1/dtheta
+(m/define ((F1-polar alpha) t x theta) (* (/ 1 2) alpha (square x) (/ (cos theta) (sin theta))))
+(def x-of (m/g* (m/g-sqrt (m/g/ (m/g* 2 'I) 'alpha)) (m/g-sin 'theta)))
+(test (sym "5.4 F1 p - p(theta,I)" (m/g- (((m/partial 1) (F1-polar 'alpha)) 't x-of 'theta) (m/ref ((polar-canonical 'alpha) (m/up 't 'theta 'I)) 2))) 0)
+(test (sym "5.4 F1 I" (m/g- 'I (m/negate (((m/partial 2) (F1-polar 'alpha)) 't x-of 'theta)))) 0)
+;; F2(t, q, p') = p' . f(t, q) generates the point transformation q' = f(q), p = p' (D f)
+(m/define ((F2-point f) t q pp) (* pp (f (up t q pp))))
+;; the rectangular state from the polar one by F->CT; p_polar must be dF2/dq at it
+(def rect (m/F->CT p->r))
+(def rs (rect polar-state))
+(test (m/show (m/g- (((m/partial 1) (F2-point p->r)) 't (m/ref polar-state 1) (m/ref rs 2)) (m/ref polar-state 2))) (down 0 0))
+(test (m/show (m/g- (((m/partial 2) (F2-point p->r)) 't (m/ref polar-state 1) (m/ref rs 2)) (m/ref rs 1))) (up 0 0))
+
+;; ───── 5.5 extended phase space ─────
+;; time as a coordinate: H_ext(s, (t, q), (p_t, p)) = H(t, q, p) + p_t; Hamilton's equations give dt/ds = 1
+(m/define ((H-ext H) s)
+  (let [[tt q] (comps (coordinate s)) [pt p] (comps (momentum s))]
+    (+ (H (up tt q p)) pt)))
+(m/define ((H-driven-osc m k A w) s)
+  (let [t (time-of s) x (coordinate s) p (momentum s)]
+    (+ (/ (square p) (* 2 m)) (* (/ 1 2) k (square x)) (* -1 A x (cos (* w t))))))
+(test (sym "5.5 extended phase space derivative"
+           ((m/Hamiltonian->state-derivative (H-ext (H-driven-osc 'm 'k 'A 'w))) (m/up 's (m/up 't 'x) (m/down 'p_t 'p)))) (up 1 (up 1 (/ p m)) (down (* -1 A w x (sin (* t w))) (+ (* A (cos (* t w))) (* -1 k x)))))
+
+(*println* "chapter 5 done")

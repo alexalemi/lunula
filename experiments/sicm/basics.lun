@@ -1,0 +1,91 @@
+;; The library's foundations, tested on their own: exact rationals, the canonical form, structures, differentials
+;; (nested D, perturbation confusion), operators, literal functions and the book-notation macros.
+;; Run: lunula --test basics.lun
+(import "mech.lun" :as m)
+
+;; ───── rationals ─────
+(test (m/show (m/g/ 1 2)) (/ 1 2))
+(test (m/show (m/g+ (m/g/ 1 2) (m/g/ 1 3))) (/ 5 6))
+(test (m/show (m/g* (m/g/ 2 3) (m/g/ 3 2))) 1)
+(test (m/show (m/g+ (m/g/ 1 2) 0.25)) 0.75)
+(test (m/show (m/expt (m/g/ 4 9) (m/g/ 1 2))) (/ 2 3))
+(test (m/show (m/g-sqrt 2)) (sqrt 2))
+(test (m/show (m/g* (m/g-sqrt 2) (m/g-sqrt 2))) 2)
+
+;; ───── the canonical form ─────
+(test (m/show (m/g- (m/g+ 'a 'b) 'b)) a)
+(test (m/show (m/g* (m/g+ 'a 'b) (m/g- 'a 'b))) (+ (expt a 2) (* -1 (expt b 2))))
+(test (m/show (m/g/ (m/g* 'x 'y) 'x)) y)
+(test (m/show (m/g/ 'x (m/g+ 'a 'b))) (/ x (+ a b)))
+;; a power of a sum stays a kernel until its exponent is a positive integer again
+(test (m/show (m/g* (m/g-sqrt (m/g+ 'a 'b)) (m/g-sqrt (m/g+ 'a 'b)))) (+ a b))
+(test (m/show (m/g/ (m/g+ (m/g* 2 'a) (m/g* 2 'b)) (m/g+ 'a 'b))) (+ (/ (* 2 a) (+ a b)) (/ (* 2 b) (+ a b))))
+;; the content of a sum comes out: (2a + 2b)^(-1) is (1/2)(a + b)^(-1)
+(test (m/show (m/g- (m/invert (m/g+ (m/g* 2 'a) (m/g* 2 'b))) (m/g* (m/g/ 1 2) (m/invert (m/g+ 'a 'b))))) 0)
+(test (m/show (m/g+ (m/square (m/g-sin 'x)) (m/square (m/g-cos 'x)))) 1)
+(test (m/show (m/g- (m/g* 'r 'r (m/square (m/g-cos 'p))) (m/g* 'r 'r))) (* -1 (expt r 2) (expt (sin p) 2)))
+(test (m/show (m/g-sqrt (m/g+ (m/square (m/g* 'r (m/g-cos 'p))) (m/square (m/g* 'r (m/g-sin 'p)))))) r)
+(test (m/show (m/g-sin 0)) 0)
+(test (m/show (m/g-cos (m/g* 0 'x))) 1)
+
+;; ───── structures ─────
+(test (m/show (m/g+ (m/up 1 2) (m/up 'a 'b))) (up (+ a 1) (+ b 2)))
+(test (m/show (m/g* (m/down 'a 'b) (m/up 'x 'y))) (+ (* a x) (* b y)))
+(test (m/show (m/g* 2 (m/up 'x (m/down 'y 'z)))) (up (* 2 x) (down (* 2 y) (* 2 z))))
+(test (m/show (m/g* (m/up 1 2) (m/up 3 4))) (up (up 3 6) (up 4 8)))
+(test (m/show (m/square (m/up 'a 'b))) (+ (expt a 2) (expt b 2)))
+;; a symmetric metric and its inverse
+(def M (m/down (m/down 'a 0) (m/down 0 'b)))
+(test (m/show (m/invert M)) (up (up (/ 1 a) 0) (up 0 (/ 1 b))))
+;; (/ p S) solves (* x S) = p, for a structure S that is not symmetric
+(def S (m/down (m/up 1 2) (m/up 3 5)))
+(def p (m/down 7 11))
+(test (m/show (m/g* (m/g/ p S) S)) (down 7 11))
+
+;; ───── derivatives ─────
+(test (m/show ((m/D m/square) 'x)) (* 2 x))
+(test (m/show ((m/D (m/D m/cube)) 'x)) (* 6 x))
+(test (m/show ((m/D m/g-sin) 'x)) (cos x))
+(test (m/show ((m/D (fn [x] (m/g/ 1 x))) 'x)) (/ -1 (expt x 2)))
+(test (m/show ((m/D m/g-sqrt) 'x)) (/ (/ 1 2) (sqrt x)))
+(test (m/show ((m/D (fn [x] (m/g-atan 'y x))) 'x)) (/ (* -1 y) (+ (expt x 2) (expt y 2))))
+;; perturbation confusion: d/dx (x * d/dy (x + y)) at 1 is 1, not 2
+(test ((m/D (fn [x] (m/g* x ((m/D (fn [y] (m/g+ x y))) 1)))) 1) 1)
+;; nested derivatives with the same variable, and a mixed partial
+(test (m/show ((m/D (fn [x] ((m/D (fn [y] (m/g* x x y y))) x))) 'a)) (* 6 (expt a 2)))
+(test (m/show (((m/partial 0) ((m/partial 1) (fn [x y] (m/g* (m/cube x) (m/square y))))) 'a 'b)) (* 6 (expt a 2) b))
+;; the gradient of a function of a structure is a structure of the other orientation
+(test (m/show ((m/D (fn [v] (m/g* (m/ref v 0) (m/ref v 1)))) (m/up 'a 'b))) (down b a))
+(test (m/show ((m/D (fn [x y] (m/g* x x y))) 'a 'b)) (down (* 2 a b) (expt a 2)))
+;; the derivative of a function returning a function
+(test (m/show (((m/D (fn [a] (fn [x] (m/g* a a x)))) 'a) 'x)) (* 2 a x))
+
+;; ───── literal functions ─────
+(def f (m/literal-function 'f))
+(test (m/show ((m/D f) 't)) ((D f) t))
+(test (m/show ((m/D (m/D f)) 't)) (((expt D 2) f) t))
+(test (m/show ((m/D (m/compose f m/g-sin)) 't)) (* ((D f) (sin t)) (cos t)))
+(def V (m/literal-function 'V 2))
+(test (m/show ((m/D V) 'x 'y)) (down (((partial 0) V) x y) (((partial 1) V) x y)))
+(test (m/show (((m/partial 0) ((m/partial 1) V)) 'x 'y)) (((* (partial 0) (partial 1)) V) x y))
+;; mixed partials commute
+(test (m/show (m/g- (((m/partial 0) ((m/partial 1) V)) 'x 'y) (((m/partial 1) ((m/partial 0) V)) 'x 'y))) 0)
+
+;; ───── operators ─────
+;; D and (partial i) are plain functions; D-op and (partial-op i) are operators, which compose under * and expt
+(test (m/show (m/ap (m/expt m/D-op 2) m/cube 'x)) (* 6 x))
+(test (m/show (m/ap (m/g* m/D-op m/D-op) m/g-sin 'x)) (* -1 (sin x)))
+(test (m/show (m/ap (m/g- m/D-op 1) m/g-exp 'x)) 0)
+(test (m/show (m/ap (m/g+ m/D-op (m/g* 2 m/D-op)) m/square 'x)) (* 6 x))
+(test (m/show (m/ap (m/expt m/D-op 2) f 't)) (((expt D 2) f) t))
+(test (m/show (m/expt m/D-op 2)) (expt D 2))
+(test (m/show (m/ap (m/g* (m/partial-op 0) (m/partial-op 1)) (fn [x y] (m/g* x x y y)) 'a 'b)) (* 4 a b))
+
+;; ───── the book notation ─────
+(m/define ((f-curried a) b) (+ a (* b b)))
+(test (m/show ((f-curried 'p) 'q)) (+ (expt q 2) p))
+(m/define (g1 x) (expt (sin x) 2))
+(test (m/show (g1 'u)) (expt (sin u) 2))
+(test (macroexpand-1 '(m/define ((h a) b) (+ a b))) (defn h [a] (fn [b] (m/g+ a b))))
+;; quoted data is left alone
+(test (m/sicm '(+ a b)) (+ a b))

@@ -1,0 +1,340 @@
+;; SICM chapter 1: Lagrangian mechanics.
+;; Run: lunula ch1.lun (prints; stops at the first failing test), or lunula --test ch1.lun.
+;; Plots (SVG) go to $SICM_OUT when it is set.
+(import "mech.lun" :as m)
+(import "num.lun" :as n)
+(import "plot.lun" :as plot)
+
+(def pi 3.141592653589793)
+(defn near? [a b tol] (< (abs (- a b)) tol))
+;; (sym "label" expr): the simplified expression; with SICM_PY set, also appends "label<TAB>sympy text" to that
+;; file, which the sympy checker reads.
+(def py-file (*getenv* "SICM_PY"))
+(defn sym [label x]
+  (when py-file (*spit* py-file (str label "\t" (m/->py x) "\n") :append true))
+  (m/show x))
+
+;; ───── 1.4 Computing actions ─────
+
+(m/define ((L-free-particle mass) local)
+  (let [v (velocity local)]
+    (* (/ 1 2) mass (square v))))
+
+(m/define (test-path t)
+  (up (+ (* 4 t) 7) (+ (* 3 t) 5) (+ (* 2 t) 1)))
+
+;; the book: (Lagrangian-action (L-free-particle 3.0) test-path 0.0 10.0) => 435.
+(test (m/Lagrangian-action (L-free-particle 3.0) test-path 0.0 10.0) 435.0)
+
+;; varied paths: q + eps*eta, eta vanishing at the ends
+(m/define ((make-eta nu t1 t2) t)
+  (* (- t t1) (- t t2) (nu t)))
+(m/define ((varied-free-particle-action mass q nu t1 t2) eps)
+  (let [eta (make-eta nu t1 t2)]
+    (Lagrangian-action (L-free-particle mass) (+ q (* eps eta)) t1 t2)))
+
+;; the book: 436.29121428571153
+(def va ((varied-free-particle-action 3.0 test-path (m/up m/g-sin m/g-cos m/square) 0.0 10.0) 0.001))
+(*println* "varied action at eps=0.001:" va)
+(test (near? va 436.29121428571153 1e-9) true)
+;; minimizing over eps: the book gets eps ~ 0, action 435.
+(def vmin (n/brent (varied-free-particle-action 3.0 test-path (m/up m/g-sin m/g-cos m/square) 0.0 10.0) -2.0 1.0))
+(*println* "minimum over eps:" vmin)
+(test (and (near? (vmin 0) 0.0 1e-6) (near? (vmin 1) 435.0 1e-9)) true)
+
+;; Exercise 1.4 is analytic. Exercise 1.5: the harmonic oscillator's path found by minimizing the action.
+(m/define ((L-harmonic m k) local)
+  (let [q (coordinate local) v (velocity local)]
+    (- (* (/ 1 2) m (square v)) (* (/ 1 2) k (square q)))))
+
+(def found (do (m/find-path (L-harmonic 1.0 1.0) 0.0 1.0 (/ pi 2) 0.0 3)))
+(def found-path (found 0))
+(*println* "find-path: action" (found 1) "after" (found 2) "simplex steps")
+;; the true path is cos t; with three intermediate points the polynomial path is within ~1e-4 (the book's figure)
+(def path-err (reduce max 0.0 (map (fn [i] (let [t (* i (/ pi 2 100))] (abs (- (m/ap found-path t) (cos t))))) (range 101))))
+(*println* "max |q(t) - cos t| =" path-err)
+(test (< path-err 2e-3) true)
+(plot/save "sicm-1-4-find-path-error.svg" {:title "find-path error q(t) - cos t" :xlabel "t" :ylabel "error"
+                   :series [(mapv (fn [i] (let [t (* i (/ pi 2 200))] [t (- (m/ap found-path t) (cos t))])) (range 201))]})
+
+;; ───── 1.5 Lagrange equations ─────
+
+(test (sym "1.5 free test-path" (((m/Lagrange-equations (L-free-particle 'm)) test-path) 't)) (down 0 0 0))
+(test (sym "1.5 free x" (((m/Lagrange-equations (L-free-particle 'm)) (m/literal-function 'x)) 't)) (* m (((expt D 2) x) t)))
+
+(m/define (proposed-solution t) (* 'a (cos (+ (* 'omega t) 'phi))))
+(test (sym "1.5 harmonic proposed" (((m/Lagrange-equations (L-harmonic 'm 'k)) proposed-solution) 't)) (+ (* -1 a m (expt omega 2) (cos (+ (* omega t) phi))) (* a k (cos (+ (* omega t) phi)))))
+
+;; 1.5.2 orbital motion
+(m/define ((L-uniform-acceleration m g) local)
+  (let [q (coordinate local) v (velocity local) y (ref q 1)]
+    (- (* (/ 1 2) m (square v)) (* m g y))))
+(test (sym "1.5 uniform acceleration"
+           (((m/Lagrange-equations (L-uniform-acceleration 'm 'g)) (m/up (m/literal-function 'x) (m/literal-function 'y))) 't)) (down (* m (((expt D 2) x) t)) (+ (* g m) (* m (((expt D 2) y) t)))))
+
+(m/define ((L-central-rectangular m U) local)
+  (let [q (coordinate local) v (velocity local)]
+    (- (* (/ 1 2) m (square v)) (U (sqrt (square q))))))
+(test (sym "1.5 central rectangular"
+           (((m/Lagrange-equations (L-central-rectangular 'm (m/literal-function 'U)))
+             (m/up (m/literal-function 'x) (m/literal-function 'y))) 't)) (down (+ (* m (((expt D 2) x) t)) (/ (* ((D U) (sqrt (+ (expt (x t) 2) (expt (y t) 2)))) (x t)) (sqrt (+ (expt (x t) 2) (expt (y t) 2))))) (+ (* m (((expt D 2) y) t)) (/ (* ((D U) (sqrt (+ (expt (x t) 2) (expt (y t) 2)))) (y t)) (sqrt (+ (expt (x t) 2) (expt (y t) 2)))))))
+
+;; Exercise 1.9 (Lagrange equations of three systems)
+;; (a) the ideal planar pendulum
+(m/define ((L-pendulum m l g) local)
+  (let [th (coordinate local) thd (velocity local)]
+    (+ (* (/ 1 2) m (square (* l thd))) (* m g l (cos th)))))
+(test (sym "ex1.9a pendulum" (((m/Lagrange-equations (L-pendulum 'm 'l 'g)) (m/literal-function 'theta)) 't)) (+ (* (expt l 2) m (((expt D 2) theta) t)) (* g l m (sin (theta t)))))
+;; (b) a particle in the Henon-Heiles potential
+(m/define ((L-henon-heiles m) local)
+  (let [[x y] (m/comps (coordinate local)) v (velocity local)]
+    (- (* (/ 1 2) m (square v))
+       (+ (* (/ 1 2) (+ (square x) (square y))) (* (square x) y) (* (/ -1 3) (cube y))))))
+(test (sym "ex1.9b henon-heiles"
+           (((m/Lagrange-equations (L-henon-heiles 'm)) (m/up (m/literal-function 'x) (m/literal-function 'y))) 't)) (down (+ (* 2 (x t) (y t)) (* m (((expt D 2) x) t)) (x t)) (+ (* m (((expt D 2) y) t)) (expt (x t) 2) (* -1 (expt (y t) 2)) (y t))))
+;; (c) a free particle on a sphere of radius R, in colatitude theta and longitude phi
+(m/define ((L-sphere m R) local)
+  (let [[th ph] (m/comps (coordinate local)) [thd phd] (m/comps (velocity local))]
+    (* (/ 1 2) m (square R) (+ (square thd) (square (* (sin th) phd))))))
+(test (sym "ex1.9c sphere"
+           (((m/Lagrange-equations (L-sphere 'm 'R)) (m/up (m/literal-function 'theta) (m/literal-function 'phi))) 't)) (down (+ (* -1 (expt R 2) m (expt ((D phi) t) 2) (cos (theta t)) (sin (theta t))) (* (expt R 2) m (((expt D 2) theta) t))) (+ (* 2 (expt R 2) m ((D phi) t) ((D theta) t) (cos (theta t)) (sin (theta t))) (* (expt R 2) m (((expt D 2) phi) t) (expt (sin (theta t)) 2)))))
+
+;; Exercise 1.10: a Lagrangian depending on acceleration, L = 1/2 m x'' x - ... ; the Lagrange equations of
+;; higher order are sum_i (-1)^(i+1) D^i (partial_{i+1} L) o Gamma[q] = 0 (the sign of Lagrange-equations).
+(defn lagrange-equations-n [L n]
+  (fn [q]
+    (reduce (fn [acc i]
+              (let [term ((fn again [f j] (if (= j 0) f (again (m/D f) (- j 1))))
+                          (m/compose ((m/partial (+ i 1)) L) (m/Gamma q (+ n 1))) i)]
+                (m/g+ acc (if (odd? i) term (m/negate term)))))
+            0 (range n))))
+(m/define ((L-acc m k) local)
+  (let [x (ref local 1) a (ref local 3)]
+    (- (* (/ -1 2) m x a) (* (/ 1 2) k (square x)))))
+;; with L = -1/2 m x x'' - 1/2 k x^2 the equation is again m x'' + k x = 0 (an integration by parts away from 1/2 m v^2)
+(test (sym "ex1.10 acceleration lagrangian" (((lagrange-equations-n (L-acc 'm 'k) 3) (m/literal-function 'x)) 't)) (+ (* k (x t)) (* m (((expt D 2) x) t))))
+
+;; ───── 1.6 How to find Lagrangians ─────
+
+(m/define (p->r local)
+  (let [polar (coordinate local) r (ref polar 0) phi (ref polar 1)]
+    (up (* r (cos phi)) (* r (sin phi)))))
+(test (sym "1.6 F->C p->r" ((m/F->C p->r) (m/up 't (m/up 'r 'phi) (m/up 'rdot 'phidot)))) (up t (up (* r (cos phi)) (* r (sin phi))) (up (+ (* -1 phidot r (sin phi)) (* rdot (cos phi))) (+ (* phidot r (cos phi)) (* rdot (sin phi))))))
+(m/define (L-central-polar m U) (compose (L-central-rectangular m U) (F->C p->r)))
+(test (sym "1.6 L-central-polar" ((L-central-polar 'm (m/literal-function 'U)) (m/up 't (m/up 'r 'phi) (m/up 'rdot 'phidot)))) (+ (* (/ 1 2) m (expt phidot 2) (expt r 2)) (* (/ 1 2) m (expt rdot 2)) (* -1 (U r))))
+(test (sym "1.6 central polar equations"
+           (((m/Lagrange-equations (L-central-polar 'm (m/literal-function 'U)))
+             (m/up (m/literal-function 'r) (m/literal-function 'phi))) 't)) (down (+ (* -1 m (expt ((D phi) t) 2) (r t)) (* m (((expt D 2) r) t)) ((D U) (r t))) (+ (* m (((expt D 2) phi) t) (expt (r t) 2)) (* 2 m ((D phi) t) ((D r) t) (r t)))))
+
+;; 1.6.2 rotating coordinates
+(m/define ((rotating->rectangular Omega) local)
+  (let [t (time-of local) q (coordinate local) [xr yr zr] (m/comps q)]
+    (up (- (* (cos (* Omega t)) xr) (* (sin (* Omega t)) yr))
+        (+ (* (sin (* Omega t)) xr) (* (cos (* Omega t)) yr))
+        zr)))
+(m/define (L-rotating m Omega) (compose (L-free-particle m) (F->C (rotating->rectangular Omega))))
+(test (sym "1.6 L-rotating" ((L-rotating 'm 'Omega) (m/up 't (m/up 'x_r 'y_r 'z_r) (m/up 'xp_r 'yp_r 'zp_r)))) (+ (* (/ 1 2) (expt Omega 2) m (expt x_r 2)) (* (/ 1 2) (expt Omega 2) m (expt y_r 2)) (* Omega m x_r yp_r) (* -1 Omega m xp_r y_r) (* (/ 1 2) m (expt xp_r 2)) (* (/ 1 2) m (expt yp_r 2)) (* (/ 1 2) m (expt zp_r 2))))
+(test (sym "1.6 rotating equations"
+           (((m/Lagrange-equations (L-rotating 'm 'Omega))
+             (m/up (m/literal-function 'x_r) (m/literal-function 'y_r) (m/literal-function 'z_r))) 't)) (down (+ (* -1 (expt Omega 2) m (x_r t)) (* -2 Omega m ((D y_r) t)) (* m (((expt D 2) x_r) t))) (+ (* -1 (expt Omega 2) m (y_r t)) (* 2 Omega m ((D x_r) t)) (* m (((expt D 2) y_r) t))) (* m (((expt D 2) z_r) t))))
+
+;; 1.6.3 constraints: the pendulum driven at the pivot
+(m/define ((T-pend m l g ys) local)
+  (let [t (time-of local) theta (coordinate local) thetadot (velocity local) vys (D ys)]
+    (* (/ 1 2) m (+ (square (* l thetadot)) (square (vys t)) (* 2 l (vys t) thetadot (sin theta))))))
+(m/define ((V-pend m l g ys) local)
+  (let [t (time-of local) theta (coordinate local)]
+    (* m g (- (ys t) (* l (cos theta))))))
+(m/define L-pend (- T-pend V-pend))
+(test (sym "1.6 driven pendulum"
+           (((m/Lagrange-equations (L-pend 'm 'l 'g (m/literal-function 'y_s))) (m/literal-function 'theta)) 't)) (+ (* (expt l 2) m (((expt D 2) theta) t)) (* g l m (sin (theta t))) (* l m (((expt D 2) y_s) t) (sin (theta t)))))
+;; the same Lagrangian from the free particle in a uniform field and a coordinate transformation
+(m/define ((dp-coordinates l ys) local)
+  (let [t (time-of local) theta (coordinate local)]
+    (up (* l (sin theta)) (- (ys t) (* l (cos theta))))))
+(m/define (L-pend2 m l g ys) (compose (L-uniform-acceleration m g) (F->C (dp-coordinates l ys))))
+(test (sym "1.6 driven pendulum by F->C"
+           ((L-pend2 'm 'l 'g (m/literal-function 'y_s)) (m/up 't 'theta 'thetadot))) (+ (* (/ 1 2) (expt l 2) m (expt thetadot 2)) (* l m thetadot ((D y_s) t) (sin theta)) (* g l m (cos theta)) (* -1 g m (y_s t)) (* (/ 1 2) m (expt ((D y_s) t) 2))))
+(test (m/show (m/g- ((L-pend2 'm 'l 'g (m/literal-function 'y_s)) (m/up 't 'theta 'thetadot))
+                    ((L-pend 'm 'l 'g (m/literal-function 'y_s)) (m/up 't 'theta 'thetadot))))
+      0)
+
+;; Exercise 1.17 (bead on a helical wire), as recalled: a helix of radius R and pitch h about the vertical axis.
+(m/define ((L-helix m g R h) local)
+  (let [phi (coordinate local) phid (velocity local)]
+    (- (* (/ 1 2) m (+ (square (* R phid)) (square (* h phid)))) (* m g h phi))))
+(test (sym "ex helix" (((m/Lagrange-equations (L-helix 'm 'g 'R 'h)) (m/literal-function 'phi)) 't)) (+ (* (expt R 2) m (((expt D 2) phi) t)) (* (expt h 2) m (((expt D 2) phi) t)) (* g h m)))
+;; Exercise (bead on a rotating hoop): a hoop of radius R rotating at Omega about a vertical diameter
+(m/define ((L-hoop m g R Omega) local)
+  (let [th (coordinate local) thd (velocity local)]
+    (+ (* (/ 1 2) m (square R) (+ (square thd) (square (* Omega (sin th))))) (* m g R (cos th)))))
+(test (sym "ex rotating hoop" (((m/Lagrange-equations (L-hoop 'm 'g 'R 'Omega)) (m/literal-function 'theta)) 't)) (+ (* -1 (expt Omega 2) (expt R 2) m (cos (theta t)) (sin (theta t))) (* (expt R 2) m (((expt D 2) theta) t)) (* R g m (sin (theta t)))))
+;; Exercise 1.20 (sliding pendulum): a pendulum of mass m2, length b, hung from a block m1 sliding freely on a line
+(m/define ((L-sliding-pendulum m1 m2 b g) local)
+  (let [[x th] (m/comps (coordinate local)) [xd thd] (m/comps (velocity local))]
+    (+ (* (/ 1 2) (+ m1 m2) (square xd)) (* m2 b xd thd (cos th)) (* (/ 1 2) m2 (square b) (square thd))
+       (* m2 g b (cos th)))))
+(test (sym "ex1.20 sliding pendulum"
+           (((m/Lagrange-equations (L-sliding-pendulum 'm_1 'm_2 'b 'g)) (m/up (m/literal-function 'x) (m/literal-function 'theta))) 't)) (down (+ (* -1 b m_2 (expt ((D theta) t) 2) (sin (theta t))) (* b m_2 (((expt D 2) theta) t) (cos (theta t))) (* m_1 (((expt D 2) x) t)) (* m_2 (((expt D 2) x) t))) (+ (* (expt b 2) m_2 (((expt D 2) theta) t)) (* b g m_2 (sin (theta t))) (* b m_2 (((expt D 2) x) t) (cos (theta t))))))
+;; the double pendulum (exercise 1.39's system), from rectangular coordinates by F->C
+(m/define ((dp->r l1 l2) local)
+  (let [[t1 t2] (m/comps (coordinate local))
+        x1 (* l1 (sin t1)) y1 (- (* l1 (cos t1)))]
+    (up x1 y1 (+ x1 (* l2 (sin t2))) (- y1 (* l2 (cos t2))))))
+(m/define ((L-rect-2 m1 m2 g) local)
+  (let [[x1 y1 x2 y2] (m/comps (coordinate local)) [vx1 vy1 vx2 vy2] (m/comps (velocity local))]
+    (- (+ (* (/ 1 2) m1 (+ (square vx1) (square vy1))) (* (/ 1 2) m2 (+ (square vx2) (square vy2))))
+       (+ (* m1 g y1) (* m2 g y2)))))
+(m/define (L-double-pendulum m1 m2 l1 l2 g) (compose (L-rect-2 m1 m2 g) (F->C (dp->r l1 l2))))
+(test (sym "double pendulum L" ((L-double-pendulum 'm_1 'm_2 'l_1 'l_2 'g) (m/up 't (m/up 'theta 'phi) (m/up 'thetadot 'phidot)))) (+ (* l_1 l_2 m_2 phidot thetadot (cos phi) (cos theta)) (* l_1 l_2 m_2 phidot thetadot (sin phi) (sin theta)) (* (/ 1 2) (expt l_1 2) m_1 (expt thetadot 2)) (* (/ 1 2) (expt l_1 2) m_2 (expt thetadot 2)) (* (/ 1 2) (expt l_2 2) m_2 (expt phidot 2)) (* g l_1 m_1 (cos theta)) (* g l_1 m_2 (cos theta)) (* g l_2 m_2 (cos phi))))
+(test (sym "double pendulum equations"
+           (((m/Lagrange-equations (L-double-pendulum 'm_1 'm_2 'l_1 'l_2 'g))
+             (m/up (m/literal-function 'theta) (m/literal-function 'phi))) 't)) (down (+ (* l_1 l_2 m_2 (expt ((D phi) t) 2) (cos (phi t)) (sin (theta t))) (* -1 l_1 l_2 m_2 (expt ((D phi) t) 2) (cos (theta t)) (sin (phi t))) (* l_1 l_2 m_2 (((expt D 2) phi) t) (cos (phi t)) (cos (theta t))) (* l_1 l_2 m_2 (((expt D 2) phi) t) (sin (phi t)) (sin (theta t))) (* (expt l_1 2) m_1 (((expt D 2) theta) t)) (* (expt l_1 2) m_2 (((expt D 2) theta) t)) (* g l_1 m_1 (sin (theta t))) (* g l_1 m_2 (sin (theta t)))) (+ (* -1 l_1 l_2 m_2 (expt ((D theta) t) 2) (cos (phi t)) (sin (theta t))) (* l_1 l_2 m_2 (expt ((D theta) t) 2) (cos (theta t)) (sin (phi t))) (* l_1 l_2 m_2 (((expt D 2) theta) t) (cos (phi t)) (cos (theta t))) (* l_1 l_2 m_2 (((expt D 2) theta) t) (sin (phi t)) (sin (theta t))) (* (expt l_2 2) m_2 (((expt D 2) phi) t)) (* g l_2 m_2 (sin (phi t))))))
+
+;; 1.6.4 total time derivatives: adding Dt F, F a function of (t, q), does not change the Lagrange equations
+(def F-tq (m/literal-function 'F [(m/up 0 0)]))
+(m/define ((L-plus-Dt L F) local) (+ (L local) ((Dt F) local)))
+(test (m/show (m/g- (((m/Lagrange-equations (L-plus-Dt (L-harmonic 'm 'k) (fn [local] (F-tq (m/up* (take 2 (m/comps local)))))))
+                      (m/literal-function 'x)) 't)
+                    (((m/Lagrange-equations (L-harmonic 'm 'k)) (m/literal-function 'x)) 't)))
+      0)
+;; Galilean invariance: the free particle seen from a frame moving at velocity u differs by a total time derivative,
+;; L(x + u t, v + u) - L(x, v) = Dt (m u x + m u^2 t / 2)
+(m/define ((galilean u) local) (+ (coordinate local) (* u (time-of local))))
+(m/define (F-gal m u) (fn [local] (+ (* m u (coordinate local)) (* (/ 1 2) m (square u) (time-of local)))))
+(test (m/show (m/g- ((m/compose (L-free-particle 'm) (m/F->C (galilean 'u))) (m/up 't 'x 'v))
+                    ((L-free-particle 'm) (m/up 't 'x 'v))
+                    ((m/Dt (F-gal 'm 'u)) (m/up 't 'x 'v))))
+      0)
+
+;; central force in spherical coordinates (exercise, as recalled): L from rectangular coordinates by F->C
+(m/define (s->r local)
+  (let [[r theta phi] (comps (coordinate local))]
+    (up (* r (sin theta) (cos phi)) (* r (sin theta) (sin phi)) (* r (cos theta)))))
+(m/define (L-central-spherical m U) (compose (L-central-rectangular m U) (F->C s->r)))
+(test (sym "ex central spherical L"
+           ((L-central-spherical 'm (m/literal-function 'U)) (m/up 't (m/up 'r 'theta 'phi) (m/up 'rdot 'thetadot 'phidot)))) (+ (* (/ 1 2) m (expt phidot 2) (expt r 2) (expt (sin theta) 2)) (* (/ 1 2) m (expt r 2) (expt thetadot 2)) (* (/ 1 2) m (expt rdot 2)) (* -1 (U r))))
+(test (sym "ex central spherical equations"
+           (((m/Lagrange-equations (L-central-spherical 'm (m/literal-function 'U)))
+             (m/up (m/literal-function 'r) (m/literal-function 'theta) (m/literal-function 'phi))) 't)) (down (+ (* -1 m (expt ((D phi) t) 2) (r t) (expt (sin (theta t)) 2)) (* -1 m (expt ((D theta) t) 2) (r t)) (* m (((expt D 2) r) t)) ((D U) (r t))) (+ (* -1 m (expt ((D phi) t) 2) (cos (theta t)) (expt (r t) 2) (sin (theta t))) (* m (((expt D 2) theta) t) (expt (r t) 2)) (* 2 m ((D r) t) ((D theta) t) (r t))) (+ (* 2 m ((D phi) t) ((D theta) t) (cos (theta t)) (expt (r t) 2) (sin (theta t))) (* m (((expt D 2) phi) t) (expt (r t) 2) (expt (sin (theta t)) 2)) (* 2 m ((D phi) t) ((D r) t) (r t) (expt (sin (theta t)) 2)))))
+
+;; the restricted three-body problem (exercise, as recalled): a particle in the frame rotating with two masses
+;; m0 at (-a0, 0) and m1 at (a1, 0), angular velocity Omega; G = 1. The Jacobi constant is the energy in this frame.
+(m/define ((L-r3b m Omega m0 m1 a0 a1) local)
+  (let [[x y] (comps (coordinate local)) [vx vy] (comps (velocity local))
+        r0 (sqrt (+ (square (+ x a0)) (square y))) r1 (sqrt (+ (square (- x a1)) (square y)))]
+    (+ (* (/ 1 2) m (+ (square vx) (square vy))) (* m Omega (- (* x vy) (* y vx))) (* (/ 1 2) m (square Omega) (+ (square x) (square y)))
+       (/ (* m0 m) r0) (/ (* m1 m) r1))))
+(test (sym "ex restricted three-body equations"
+           (((m/Lagrange-equations (L-r3b 'm 'Omega 'm_0 'm_1 'a_0 'a_1)) (m/up (m/literal-function 'x) (m/literal-function 'y))) 't)) (down (+ (* -1 (expt Omega 2) m (x t)) (* -2 Omega m ((D y) t)) (* m (((expt D 2) x) t)) (/ (* a_0 m m_0) (expt (+ (* 2 a_0 (x t)) (expt (x t) 2) (expt (y t) 2) (expt a_0 2)) (/ 3 2))) (/ (* -1 a_1 m m_1) (expt (+ (* -2 a_1 (x t)) (expt (x t) 2) (expt (y t) 2) (expt a_1 2)) (/ 3 2))) (/ (* m m_0 (x t)) (expt (+ (* 2 a_0 (x t)) (expt (x t) 2) (expt (y t) 2) (expt a_0 2)) (/ 3 2))) (/ (* m m_1 (x t)) (expt (+ (* -2 a_1 (x t)) (expt (x t) 2) (expt (y t) 2) (expt a_1 2)) (/ 3 2)))) (+ (* -1 (expt Omega 2) m (y t)) (* 2 Omega m ((D x) t)) (* m (((expt D 2) y) t)) (/ (* m m_0 (y t)) (expt (+ (* 2 a_0 (x t)) (expt (x t) 2) (expt (y t) 2) (expt a_0 2)) (/ 3 2))) (/ (* m m_1 (y t)) (expt (+ (* -2 a_1 (x t)) (expt (x t) 2) (expt (y t) 2) (expt a_1 2)) (/ 3 2))))))
+;; numerically: mu = 0.1 (m0 = 0.9, m1 = 0.1 at distance 1, Omega = 1); the Jacobi constant along an orbit
+(def r3b-L (L-r3b 1.0 1.0 0.9 0.1 0.1 0.9))
+(def r3b-0 (m/up 0.0 (m/up 0.5 0.0) (m/up 0.0 0.9)))
+(def r3b-states (time (m/evolve-states (m/Lagrangian->state-derivative r3b-L) r3b-0 (mapv (fn [i] (* 0.05 i)) (range 1 1001)))))
+(def jacobi (m/Lagrangian->energy r3b-L))
+(def jacobi-drift (reduce max 0.0 (map (fn [s] (abs (- (jacobi s) (jacobi r3b-0)))) r3b-states)))
+(*println* "restricted three-body: Jacobi constant" (jacobi r3b-0) "drift over t=50" jacobi-drift)
+(test (< jacobi-drift 1e-8) true)
+(plot/save "sicm-1-restricted-three-body-orbit.svg"
+           {:title "restricted three-body orbit, rotating frame (mu = 0.1)" :xlabel "x" :ylabel "y"
+            :series [(mapv (fn [s] [(m/ref s 1 0) (m/ref s 1 1)]) r3b-states)]
+            :points [[[-0.1 0.0]] [[0.9 0.0]]]})
+
+;; ───── 1.7 Evolution ─────
+
+(test (sym "1.7 harmonic state derivative"
+           ((m/Lagrangian->state-derivative (L-harmonic 'm 'k)) (m/up 't (m/up 'x 'y) (m/up 'v_x 'v_y)))) (up 1 (up v_x v_y) (up (/ (* -1 k x) m) (/ (* -1 k y) m))))
+(m/define (harmonic-state-derivative m k) (Lagrangian->state-derivative (L-harmonic m k)))
+
+;; the book: ((state-advancer harmonic-state-derivative 2. 1.) (up 0. (up 1. 2.) (up 3. 4.)) 10. 1e-12)
+(def adv ((m/state-advancer (harmonic-state-derivative 2.0 1.0)) (m/up 0.0 (m/up 1.0 2.0) (m/up 3.0 4.0)) 10.0))
+(*println* "harmonic advanced 10:" (m/show adv))
+(test (map (fn [x] (/ (round (* x 1e8)) 1e8)) (m/s-flatten adv)) [10.0 3.71279166 5.42062082 1.61480309 1.81891037])
+
+;; the periodically driven pendulum
+(m/define ((periodic-drive amplitude frequency phase) t)
+  (* amplitude (cos (+ (* frequency t) phase))))
+(m/define (L-periodically-driven-pendulum m l g A omega)
+  (let [ys (periodic-drive A omega 0)] (L-pend m l g ys)))
+(test (sym "1.7 periodically driven pendulum equations"
+           (((m/Lagrange-equations (L-periodically-driven-pendulum 'm 'l 'g 'A 'omega)) (m/literal-function 'theta)) 't)) (+ (* -1 A l m (expt omega 2) (cos (* omega t)) (sin (theta t))) (* (expt l 2) m (((expt D 2) theta) t)) (* g l m (sin (theta t)))))
+(test (sym "1.7 driven pendulum state derivative"
+           ((m/Lagrangian->state-derivative (L-periodically-driven-pendulum 'm 'l 'g 'A 'omega)) (m/up 't 'theta 'thetadot))) (up 1 thetadot (+ (/ (* A (expt omega 2) (cos (* omega t)) (sin theta)) l) (/ (* -1 g (sin theta)) l))))
+(m/define (pend-state-derivative m l g A omega)
+  (Lagrangian->state-derivative (L-periodically-driven-pendulum m l g A omega)))
+
+;; the book's run: m=1 l=1 g=9.8 A=0.1 omega=2 sqrt(9.8), from (up 0 1 0), t to 100 by 0.01
+(def pend-sysder (pend-state-derivative 1.0 1.0 9.8 0.1 (* 2.0 (sqrt 9.8))))
+(def pend-states (time (m/evolve-states pend-sysder (m/up 0.0 1.0 0.0) (mapv (fn [i] (* 0.01 i)) (range 1 10001)))))
+(def pend-final (last pend-states))
+(*println* "driven pendulum at t=100:" (m/show pend-final))
+;; The motion is chaotic: theta(100) changes with the tolerance (scipy's DOP853 gives 95.7, 74.1, 175.5 at rtol
+;; 1e-9, 1e-11, 1e-13), so the check is at t = 20 and 40, where scipy (rtol 1e-13) gives 1.38457652 and 1.5133104.
+(test (near? (m/ref (pend-states 1999) 1) 1.38457652 1e-6) true)
+(test (near? (m/ref (pend-states 3999) 1) 1.5133104 1e-5) true)
+(defn principal-value [x] (let [tp (* 2 pi)] (- x (* tp (floor (/ (+ x pi) tp))))))
+(plot/save "sicm-1-7-driven-pendulum-theta.svg" {:title "driven pendulum: theta(t)" :xlabel "t" :ylabel "theta"
+                   :points [(mapv (fn [s] [(m/ref s 0) (m/ref s 1)]) pend-states)]})
+(plot/save "sicm-1-7-driven-pendulum-theta-wrapped.svg" {:title "driven pendulum: theta(t), principal value" :xlabel "t" :ylabel "theta" :yrange [-3.2 3.2]
+                   :points [(mapv (fn [s] [(m/ref s 0) (principal-value (m/ref s 1))]) pend-states)]})
+(plot/save "sicm-1-7-driven-pendulum-phase.svg" {:title "driven pendulum: thetadot vs theta" :xlabel "theta" :ylabel "thetadot"
+                   :points [(mapv (fn [s] [(principal-value (m/ref s 1)) (m/ref s 2)]) pend-states)]})
+
+;; ───── 1.8 Conserved quantities ─────
+
+(test (sym "1.8 central polar energy"
+           ((m/Lagrangian->energy (L-central-polar 'm (m/literal-function 'V))) (m/up 't (m/up 'r 'phi) (m/up 'rdot 'phidot)))) (+ (* (/ 1 2) m (expt phidot 2) (expt r 2)) (* (/ 1 2) m (expt rdot 2)) (V r)))
+;; energy is conserved along the numerical solution of the undriven pendulum (A = 0)
+(def E-pend (m/Lagrangian->energy (L-periodically-driven-pendulum 1.0 1.0 9.8 0.0 1.0)))
+(def undriven (m/evolve-states (pend-state-derivative 1.0 1.0 9.8 0.0 1.0) (m/up 0.0 1.0 0.0) (mapv (fn [i] (* 1.0 i)) (range 1 101))))
+(def E-drift (reduce max 0.0 (map (fn [s] (abs (- (E-pend s) (E-pend (m/up 0.0 1.0 0.0))))) undriven)))
+(*println* "undriven pendulum energy drift over t=100:" E-drift)
+(test (< E-drift 1e-8) true)
+
+;; 1.8.4 Noether's theorem: rotations about three axes, for a central potential in three dimensions
+(m/define ((Rx angle) q)
+  (let [ca (cos angle) sa (sin angle) [x y z] (m/comps q)]
+    (up x (- (* ca y) (* sa z)) (+ (* sa y) (* ca z)))))
+(m/define ((Ry angle) q)
+  (let [ca (cos angle) sa (sin angle) [x y z] (m/comps q)]
+    (up (+ (* ca x) (* sa z)) y (- (* ca z) (* sa x)))))
+(m/define ((Rz angle) q)
+  (let [ca (cos angle) sa (sin angle) [x y z] (m/comps q)]
+    (up (- (* ca x) (* sa y)) (+ (* sa x) (* ca y)) z)))
+(m/define ((F-tilde angle-x angle-y angle-z) local)
+  ((compose (Rx angle-x) (Ry angle-y) (Rz angle-z) coordinate) local))
+(def L3 (L-central-rectangular 'm (m/literal-function 'U)))
+;; the book writes (define Noether-integral (* ((partial 2) L) ((D F-tilde) 0 0 0))) and applies it to a
+;; state; the product is a (down f g h) of functions, and a structure cannot be called: so `ap`
+(m/define Noether-integral (* ((partial 2) L3) ((D F-tilde) 0 0 0)))
+(test (sym "1.8 Noether integral" (m/ap Noether-integral (m/up 't (m/up 'x 'y 'z) (m/up 'vx 'vy 'vz)))) (down (+ (* -1 m vy z) (* m vz y)) (+ (* m vx z) (* -1 m vz x)) (+ (* -1 m vx y) (* m vy x))))
+
+;; ───── 1.9 Abstraction of path functions ─────
+
+(test (sym "1.9 Euler-Lagrange operator" ((m/Euler-Lagrange-operator (L-harmonic 'm 'k)) (m/up 't 'x 'v 'a))) (+ (* a m) (* k x)))
+(test (sym "1.9 E-L operator on a path"
+           ((m/compose (m/Euler-Lagrange-operator (L-harmonic 'm 'k)) (m/Gamma (m/literal-function 'x) 4)) 't)) (+ (* k (x t)) (* m (((expt D 2) x) t))))
+;; Gamma-bar: a path-dependent function f-bar made local, here f-bar(q) = D q
+(test (sym "1.9 Gamma-bar of D" ((m/Gamma-bar (fn [q] (m/D q))) (m/up 't 'x 'v 'a))) v)
+;; Dt of the energy along the harmonic oscillator's equations is zero on its solutions:
+(test (sym "1.9 Dt of energy" ((m/Dt (m/Lagrangian->energy (L-harmonic 'm 'k))) (m/up 't 'x 'v (m/g/ (m/g* -1 'k 'x) 'm)))) 0)
+
+;; ───── 1.10 Constrained motion ─────
+;; a pendulum as a particle in the plane held to a circle by a multiplier lambda (a third coordinate)
+(m/define ((L-constrained m g l) local)
+  (let [[x y lam] (m/comps (coordinate local)) [vx vy _] (m/comps (velocity local))]
+    (+ (* (/ 1 2) m (+ (square vx) (square vy))) (* -1 m g y) (* (/ 1 2) lam (- (+ (square x) (square y)) (square l))))))
+(def con-eqs (((m/Lagrange-equations (L-constrained 'm 'g 'l))
+               (m/up (m/literal-function 'x) (m/literal-function 'y) (m/literal-function 'lam))) 't))
+(test (sym "1.10 constrained pendulum" con-eqs) (down (+ (* -1 (lam t) (x t)) (* m (((expt D 2) x) t))) (+ (* -1 (lam t) (y t)) (* g m) (* m (((expt D 2) y) t))) (+ (* (/ -1 2) (expt (x t) 2)) (* (/ -1 2) (expt (y t) 2)) (* (/ 1 2) (expt l 2)))))
+;; on x = l sin theta, y = -l cos theta the x and y equations combine (x * eq_y - y * eq_x) into the pendulum equation
+(m/define (on-circle q-theta) (up (* 'l (sin q-theta)) (* -1 'l (cos q-theta)) 'lam))
+(def con-on (((m/Lagrange-equations (L-constrained 'm 'g 'l))
+              (m/up (m/compose (fn [th] (m/g* 'l (m/g-sin th))) (m/literal-function 'theta))
+                    (m/compose (fn [th] (m/g* -1 'l (m/g-cos th))) (m/literal-function 'theta))
+                    (m/literal-function 'lam))) 't))
+(test (sym "1.10 constrained, combined"
+           (m/g- (m/g* (m/g* 'l (m/g-sin ((m/literal-function 'theta) 't))) (m/ref con-on 1))
+                 (m/g* (m/g* -1 'l (m/g-cos ((m/literal-function 'theta) 't))) (m/ref con-on 0)))) (+ (* (expt l 2) m (((expt D 2) theta) t)) (* g l m (sin (theta t)))))
+
+(*println* "chapter 1 done")

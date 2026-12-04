@@ -1,0 +1,103 @@
+;; SICM chapter 6: canonical evolution (Hamilton-Jacobi, time evolution is canonical, Lie transforms and series).
+;; Run: lunula ch6.lun, or lunula --test ch6.lun.
+(import "mech.lun" :as m)
+(import "num.lun" :as n)
+
+(def py-file (*getenv* "SICM_PY"))
+(defn sym [label x]
+  (when py-file (*spit* py-file (str label "\t" (m/->py x) "\n") :append true))
+  (m/show x))
+(defn near? [a b tol] (< (abs (- a b)) tol))
+
+(m/define ((H-harmonic m k) s)
+  (let [x (coordinate s) p (momentum s)]
+    (+ (/ (square p) (* 2 m)) (* (/ 1 2) k (square x)))))
+
+;; ───── 6.1 the Hamilton-Jacobi equation ─────
+;; The oscillator's action from (x0, time 0) to (x, time t), S = m w ((x^2 + x0^2) cos wt - 2 x x0) / (2 sin wt), w^2 = k/m,
+;; solves dS/dt + H(x, dS/dx) = 0. Here w is a symbol and k = m w^2.
+(m/define ((S-harmonic m w x0) t x)
+  (/ (* m w (- (* (+ (square x) (square x0)) (cos (* w t))) (* 2 x x0))) (* 2 (sin (* w t)))))
+(def S (S-harmonic 'm 'omega 'x_0))
+(test (m/show (m/g+ (((m/partial 0) S) 't 'x)
+                    ((H-harmonic 'm (m/g* 'm (m/square 'omega))) (m/up 't 'x (((m/partial 1) S) 't 'x)))))
+      0)
+;; and -dS/dx0 is the initial momentum: the generating function gives the motion. With p0 = -dS/dx0, the
+;; trajectory x(t) = x0 cos wt + p0/(m w) sin wt:
+(def p0 (m/negate (((m/partial 2) (fn [t x x0] ((S-harmonic 'm 'omega x0) t x))) 't 'x 'x_0)))
+(test (sym "6.1 p0 from S" p0) (+ (/ (* -1 m omega x_0 (cos (* omega t))) (sin (* omega t))) (/ (* m omega x) (sin (* omega t)))))
+
+;; the Kepler problem in polar coordinates separates: W = p_phi phi + W_r(r) with
+;; (dW_r/dr)^2 / 2m + p_phi^2 / (2 m r^2) - mu/r = E. Check the separated equation is H = E:
+(m/define ((H-kepler-polar m mu) s)
+  (let [[r phi] (comps (coordinate s)) [pr pphi] (comps (momentum s))]
+    (+ (/ (+ (square pr) (/ (square pphi) (square r))) (* 2 m)) (* -1 (/ mu r)))))
+(def dWr (m/g-sqrt (m/g* 2 'm (m/g+ 'E (m/g/ 'mu 'r) (m/g/ (m/square 'p_phi) (m/g* -2 'm (m/square 'r)))))))
+(test (m/show (m/g- ((H-kepler-polar 'm 'mu) (m/up 't (m/up 'r 'phi) (m/down dWr 'p_phi))) 'E)) 0)
+
+;; ───── 6.2 time evolution is canonical ─────
+;; the exact flow of the oscillator over a time dt is symplectic, as an expression in dt
+(m/define ((harmonic-flow m w dt) s)
+  (let [x (coordinate s) p (momentum s)]
+    (up (+ (time-of s) dt)
+        (+ (* x (cos (* w dt))) (* (/ p (* m w)) (sin (* w dt))))
+        (- (* p (cos (* w dt))) (* m w x (sin (* w dt)))))))
+(test (m/symplectic-residual (harmonic-flow 'm 'omega 'dt) (m/up 't 'x 'p)) [[0 0] [0 0]])
+(test (m/show ((m/canonical? (harmonic-flow 'm 'omega 'dt) (H-harmonic 'm (m/g* 'm (m/square 'omega))) (H-harmonic 'm (m/g* 'm (m/square 'omega))))
+               (m/up 't 'x 'p)))
+      (up 0 0 0))
+;; numerically: the Henon-Heiles flow over t = 3, from the integrator; its 4x4 Jacobian M satisfies M^T J M = J
+(m/define ((H-henon-heiles) s)
+  (let [[x y] (comps (coordinate s)) [px py] (comps (momentum s))]
+    (+ (* (/ 1 2) (+ (square px) (square py))) (* (/ 1 2) (+ (square x) (square y))) (* (square x) y) (* (/ -1 3) (cube y)))))
+(def hh-f (m/compile-state-derivative (m/Hamiltonian->state-derivative (H-henon-heiles)) (m/up 0.0 (m/up 0.0 0.0) (m/down 0.0 0.0))))
+(defn hh-flow [y] (vec (rest (second (first (n/ode-solve hh-f 0.0 (into [0.0] y) [3.0] {:rtol 1e-13 :atol 1e-13}))))))
+(def y* [0.1 -0.2 0.3 0.25])
+(def h 1e-6)
+(def Mhh (let [f0 (hh-flow y*)
+               cols (mapv (fn [j] (let [f1 (hh-flow (update y* j (fn [v] (+ v h))))] (mapv (fn [a b] (/ (- a b) h)) f1 f0))) (range 4))]
+           (n/transpose cols)))
+(def Jsym [[0.0 0.0 1.0 0.0] [0.0 0.0 0.0 1.0] [-1.0 0.0 0.0 0.0] [0.0 -1.0 0.0 0.0]])
+(def sres (n/mat-mul (n/transpose Mhh) (n/mat-mul Jsym Mhh)))
+(def sym-err (reduce max 0.0 (map (fn [r j] (reduce max 0.0 (map (fn [a b] (abs (- a b))) r j))) sres Jsym)))
+(*println* "Henon-Heiles flow over t=3: max |M^T J M - J| =" sym-err)
+(test (< sym-err 1e-5) true)
+
+;; ───── 6.3-6.4 Lie transforms and Lie series ─────
+;; the time evolution of the oscillator as a Lie series: exp(dt L_H) applied to the coordinate
+(def osc-series ((m/Lie-transform (H-harmonic 'm 'k) 'dt 6) m/coordinate))
+(test (sym "6.4 oscillator Lie series" (osc-series (m/up 't 'x 'p))) (+ (/ (* (/ -1 720) (expt dt 6) (expt k 3) x) (expt m 3)) (/ (* (/ 1 24) (expt dt 4) (expt k 2) x) (expt m 2)) (/ (* (/ 1 120) (expt dt 5) (expt k 2) p) (expt m 3)) (/ (* (/ -1 2) (expt dt 2) k x) m) (/ (* (/ -1 6) (expt dt 3) k p) (expt m 2)) (/ (* dt p) m) x))
+;; it agrees with the Taylor series of x cos(w dt) + p/(m w) sin(w dt), w^2 = k/m, to dt^6
+(m/define (cos-taylor u2) (+ 1 (* (/ -1 2) u2) (* (/ 1 24) (square u2)) (* (/ -1 720) (cube u2))))
+(m/define (sinc-taylor u2) (+ 1 (* (/ -1 6) u2) (* (/ 1 120) (square u2))))
+(def osc-exact (m/g+ (m/g* 'x (cos-taylor (m/g* (m/g/ 'k 'm) (m/square 'dt))))
+                     (m/g* (m/g/ 'p 'm) 'dt (sinc-taylor (m/g* (m/g/ 'k 'm) (m/square 'dt))))))
+(test (m/show (m/g- (osc-series (m/up 't 'x 'p)) osc-exact)) 0)
+
+;; the pendulum: the Lie series of the angle to order 4
+(m/define ((H-pendulum alpha beta) s)
+  (let [th (coordinate s) p (momentum s)]
+    (- (/ (square p) (* 2 alpha)) (* beta (cos th)))))
+(def pend-series ((m/Lie-transform (H-pendulum 'alpha 'beta) 'dt 4) m/coordinate))
+(test (sym "6.4 pendulum Lie series" (pend-series (m/up 't 'theta 'p))) (+ (/ (* (/ 1 24) (expt beta 2) (expt dt 4) (cos theta) (sin theta)) (expt alpha 2)) (/ (* (/ 1 24) beta (expt dt 4) (expt p 2) (sin theta)) (expt alpha 3)) (/ (* (/ -1 6) beta (expt dt 3) p (cos theta)) (expt alpha 2)) (/ (* (/ -1 2) beta (expt dt 2) (sin theta)) alpha) (/ (* dt p) alpha) theta))
+;; and numerically, at dt = 0.05 from (theta, p) = (1, 0.3) with alpha = beta = 1, against the integrator
+(def series-val (m/sym-eval (pend-series (m/up 't 'theta 'p)) {'theta 1.0 'p 0.3 'alpha 1.0 'beta 1.0 'dt 0.05}))
+(def pend-f (fn [t [tt th p]] [1.0 p (- (sin th))]))
+(def num-val ((second (first (n/ode-solve pend-f 0.0 [0.0 1.0 0.3] [0.05] {:rtol 1e-13 :atol 1e-13}))) 1))
+(*println* "pendulum angle after 0.05: Lie series (order 4)" series-val ", integrator" num-val)
+(test (near? series-val num-val 1e-8) true)
+
+;; ───── 6.5 exponential identities ─────
+;; exp(e L_W) {F, G} = {exp(e L_W) F, exp(e L_W) G}, here to order 3 in e: the difference starts at e^4
+(def W (fn [s] (m/g* (m/square (m/coordinate s)) (m/momentum s))))
+(defn E3 [f] ((m/Lie-transform W 'e 3) f))
+(def Fq (fn [s] (m/g-sin (m/coordinate s))))
+(def Gp (fn [s] (m/square (m/momentum s))))
+(def lhs ((E3 (m/Poisson-bracket Fq Gp)) (m/up 't 'x 'p)))
+(def rhs ((m/Poisson-bracket (E3 Fq) (E3 Gp)) (m/up 't 'x 'p)))
+(test (> (m/lowest-power (m/simplify (m/g- lhs rhs)) 'e) 3) true)
+;; and exp(e L_W) (F G) = (exp(e L_W) F)(exp(e L_W) G) to the same order
+(test (> (m/lowest-power (m/simplify (m/g- ((E3 (m/g* Fq Gp)) (m/up 't 'x 'p)) (m/g* ((E3 Fq) (m/up 't 'x 'p)) ((E3 Gp) (m/up 't 'x 'p))))) 'e) 3)
+      true)
+
+(*println* "chapter 6 done")

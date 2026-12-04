@@ -1,0 +1,989 @@
+;; mech.lun: a small scmutils for SICM in Lunula.
+;;
+;; Values the generic arithmetic knows, innermost first:
+;;   numbers   Lunula ints and floats, and exact rationals #q [n d]
+;;   symbols   'm, 't: promoted to expressions when combined
+;;   #x P      a symbolic expression in canonical form: P maps a monomial to its coefficient; a monomial maps a
+;;             kernel to its exponent (a rational, may be negative). A kernel is a symbol, an application
+;;             (sin X) / ((D x) t) whose arguments are values, or [:pow Q], Q (a map like P) raised as a whole.
+;;   #d T      a differential: T maps a sorted vector of infinitesimal tags to a coefficient (anything above)
+;;   functions plain Lunula fns; arithmetic on them is pointwise
+;;   #op {...} an operator: arithmetic on them composes; apply with `ap`
+;;   #up / #down [..]  structures; always outermost
+;; `+`, `*`, `sin` are closed built-ins on numbers, so the generic ones are g+, g*, g-sin ...; the macros `define`
+;; and `sicm` (end of file) rewrite the book's `+`, `*`, `sin` to them.
+
+(import "num.lun" :as nm)
+
+;; ───── exact rationals ─────
+
+(defn %gcd [a b] (if (= b 0) (abs a) (%gcd b (rem a b))))
+(defn q? [x] (= (tag x) 'q))
+(defn make-q [n d]
+  (let [g (%gcd n d) s (if (< d 0) -1 1) n (* s (quot n g)) d (* s (quot d g))]
+    (if (= d 1) n (tagged 'q [n d]))))
+(defn num? [x] (or (number? x) (q? x)))
+(defn exact? [x] (or (int? x) (q? x)))
+(defn qn [x] (if (int? x) x ((untag x) 0)))
+(defn qd [x] (if (int? x) 1 ((untag x) 1)))
+(defn n->f [x] (cond (float? x) x (int? x) (double x) :else (let [[n d] (untag x)] (/ (double n) d))))
+
+(defn n+ [a b]
+  (cond (and (number? a) (number? b)) (+ a b)
+        (or (float? a) (float? b)) (+ (n->f a) (n->f b))
+        :else (make-q (+ (* (qn a) (qd b)) (* (qn b) (qd a))) (* (qd a) (qd b)))))
+(defn n* [a b]
+  (cond (and (number? a) (number? b)) (* a b)
+        (or (float? a) (float? b)) (* (n->f a) (n->f b))
+        :else (make-q (* (qn a) (qn b)) (* (qd a) (qd b)))))
+(defn n-neg [a] (if (number? a) (- a) (tagged 'q [(- (qn a)) (qd a)])))
+(defn n- [a b] (n+ a (n-neg b)))
+(defn n-inv [a]
+  (cond (float? a) (/ 1.0 a)
+        (= a 0) (raise {:error :divide :message "exact division by zero"})
+        :else (make-q (qd a) (qn a))))
+(defn n-div [a b] (n* a (n-inv b)))
+(defn n-zero? [a] (and (number? a) (zero? a)))
+(defn n-one? [a] (and (number? a) (== a 1)))
+(defn n< [a b] (if (and (number? a) (number? b)) (< a b) (< (n->f a) (n->f b))))
+(defn n-pos-int? [e] (and (int? e) (> e 0)))
+
+;; exact integer r-th root of n >= 0, or nil
+(defn %iroot [n r]
+  (if (< n 0) nil
+    (let [g (round (pow (double n) (/ 1.0 r)))
+          hit (first (filter (fn [c] (and (>= c 0) (= (pow c r) n))) [g (- g 1) (+ g 1)]))]
+      hit)))
+
+;; a^e for numbers; exact when it can be, nil when the exact answer is irrational
+(defn n-pow [a e]
+  (cond (int? e) (cond (>= e 0) (if (float? a) (pow a (double e)) (if (int? a) (pow a e) (make-q (pow (qn a) e) (pow (qd a) e))))
+                       :else (n-inv (n-pow a (- e))))
+        (or (float? a) (float? e)) (pow (n->f a) (n->f e))
+        :else (let [p (qn e) r (qd e)
+                    rn (%iroot (qn a) r) rd (%iroot (qd a) r)]
+                (if (and rn rd) (n-pow (make-q rn rd) p) nil))))
+
+;; ───── canonical polynomials (raw maps) ─────
+
+(defn pk? [k] (and (vector? k) (= (first k) :pow)))
+
+(defn pm-add [a b]
+  (if (< (count a) (count b)) (pm-add b a)
+    (reduce (fn [acc [m c]]
+              (let [c2 (n+ (get acc m 0) c)]
+                (if (n-zero? c2) (dissoc acc m) (assoc acc m c2))))
+            a b)))
+(defn pm-scale [P c]
+  (if (n-zero? c) {} (reduce (fn [acc [m x]] (assoc acc m (n* x c))) {} P)))
+(defn mono-mul [a b]
+  (if (< (count a) (count b)) (mono-mul b a)
+    (reduce (fn [acc [k e]]
+              (let [e2 (n+ (get acc k 0) e)]
+                (if (n-zero? e2) (dissoc acc k) (assoc acc k e2))))
+            a b)))
+
+;; c*M as a polynomial, multiplying out kernels [:pow Q] whose exponent became a positive integer
+(defn mono->pm [M c]
+  (let [nat (filter (fn [[k e]] (and (pk? k) (n-pos-int? e))) M)]
+    (if (empty? nat) {M c}
+      (reduce (fn [acc [k e]] (pm-mul acc (pm-ipow (second k) e)))
+              {(apply dissoc M (map first nat)) c} nat))))
+
+(defn pm-mul [A B]
+  (if (< (count A) (count B)) (pm-mul B A)
+    (reduce (fn [acc [m2 c2]]
+              (reduce (fn [acc [m1 c1]] (pm-add acc (mono->pm (mono-mul m1 m2) (n* c1 c2)))) acc A))
+            {} B)))
+(defn pm-ipow [P n]
+  (cond (= n 1) P
+        (even? n) (let [h (pm-ipow P (quot n 2))] (pm-mul h h))
+        :else (pm-mul P (pm-ipow P (- n 1)))))
+
+(defn pm-one [] {{} 1})
+(defn pm-const [c] (if (n-zero? c) {} {{} c}))
+
+;; c^e * M^e for one term
+(defn mono-pow [M c e]
+  (let [ce (n-pow c e)
+        cpart (cond (n-one? c) {{} 1}
+                    ce {{} ce}
+                    :else {{[:pow {{} c}] e} 1})
+        mpart (mono->pm (reduce (fn [acc [k x]] (assoc acc k (n* x e))) {} M) 1)]
+    (pm-mul cpart mpart)))
+
+;; P = c * M * Q with Q's coefficients coprime integers (when exact) and, if sign? , its leading term positive
+(defn %lead [P] (reduce (fn [best [m c]] (if (or (nil? best) (> (hash m) (hash (first best)))) [m c] best)) nil P))
+(defn pm-content [P sign?]
+  (let [cs (vals P)
+        exact (every? exact? cs)
+        g (if exact (make-q (reduce (fn [g c] (%gcd g (qn c))) 0 cs)
+                            (reduce (fn [l c] (let [d (qd c)] (quot (* l d) (%gcd l d)))) 1 cs))
+              1)
+        lead (second (%lead P))
+        g (if (and sign? (n< lead 0)) (n-neg g) g)
+        ks (distinct (mapcat keys (keys P)))
+        M (reduce (fn [acc k]
+                    (let [e (reduce (fn [lo m] (let [x (get m k 0)] (if (n< x lo) x lo))) (get (first (keys P)) k 0) (keys P))]
+                      (if (n-zero? e) acc (assoc acc k e))))
+                  {} ks)
+        Minv (reduce (fn [acc [k e]] (assoc acc k (n-neg e))) {} M)
+        Q (reduce (fn [acc [m c]] (assoc acc (mono-mul m Minv) (n-div c g))) {} P)]
+    [g M Q]))
+
+(defn pm-pow [P e]
+  (cond (n-zero? e) (pm-one)
+        (empty? P) (if (n< 0 e) {} (raise {:error :divide :message "zero to a negative power"}))
+        (= (count P) 1) (let [[M c] (first P)] (mono-pow M c e))
+        (n-pos-int? e) (pm-ipow P e)
+        :else (let [[g M Q] (pm-content P (int? e))]
+                (pm-mul (mono-pow M g e) {{[:pow Q] e} 1}))))
+
+;; ───── values ─────
+
+(defn sym? [x] (= (tag x) 'x))
+(defn ->pm [x]
+  (cond (num? x) (pm-const x)
+        (symbol? x) {{x 1} 1}
+        (sym? x) (untag x)
+        :else (raise {:error :type :message (str "not a scalar expression: " (pr-str x))})))
+(defn pm->v [P]
+  (cond (empty? P) 0
+        (and (= (count P) 1) (contains? P {})) (P {})
+        ;; a lone symbol is kept as the symbol itself, so kernels such as (cos phi) have one form
+        (and (= (count P) 1)
+             (let [[M c] (first P)] (and (= c 1) (= (count M) 1) (let [[k e] (first M)] (and (symbol? k) (= e 1))))))
+        (first (keys (first (keys P))))
+        :else (tagged 'x P)))
+(defn kernel [k] (tagged 'x {{k 1} 1}))
+
+(defn diff? [x] (= (tag x) 'd))
+(defn up? [x] (= (tag x) 'up))
+(defn down? [x] (= (tag x) 'down))
+(defn struct? [x] (let [t (tag x)] (or (= t 'up) (= t 'down))))
+(defn op? [x] (= (tag x) 'op))
+
+;; kind, for dispatch: :n number, :s symbolic, :d differential, :f function, :o operator, :t structure
+(defn kind [x]
+  (cond (number? x) :n
+        (fn? x) :f
+        (symbol? x) :s
+        :else (let [t (tag x)]
+                (cond (= t 'x) :s (= t 'q) :n (= t 'd) :d (= t 'up) :t (= t 'down) :t (= t 'op) :o (= t 'mat) :m
+                      (map? x) :f     ; a map is callable; not used
+                      :else (raise {:error :type :message (str "not a value of the generic arithmetic: " (pr-str x))})))))
+
+(defn zero-like? [x] (and (number? x) (zero? x)))
+
+;; ───── structures ─────
+
+(defn up [& xs]
+  (if (and (> (count xs) 0) (every? fn? xs))
+    ;; an up of functions is a function giving an up: tagged values cannot be called
+    (fn [& args] (tagged 'up (mapv (fn [f] (apply f args)) xs)))
+    (tagged 'up (vec xs))))
+(defn down [& xs] (tagged 'down (vec xs)))
+(defn up* [xs] (tagged 'up (vec xs)))
+(defn down* [xs] (tagged 'down (vec xs)))
+(defn comps [s] (untag s))
+(defn same-orient [s xs] (tagged (tag s) (vec xs)))
+(defn flip-orient [s xs] (tagged (if (up? s) 'down 'up) (vec xs)))
+(defn ref [s & is] (reduce (fn [s i] (if (struct? s) ((untag s) i) (s i))) s is))
+(defn s-count [s] (count (untag s)))
+(defn smap [f s] (same-orient s (map f (untag s))))
+(defn s-assoc-in [s path v]
+  (if (empty? path) v
+    (let [i (first path) xs (untag s)] (same-orient s (assoc xs i (s-assoc-in (xs i) (rest path) v))))))
+(defn s-get-in [s path] (if (empty? path) s (s-get-in ((untag s) (first path)) (rest path))))
+
+;; leaves of a structure, with their paths
+(defn s-leaves [s]
+  (if (struct? s) (vec (apply concat (map-indexed (fn [i x] (map (fn [[p v]] [(into [i] p) v]) (s-leaves x))) (untag s))))
+    [[[] s]]))
+(defn s-flatten [s] (mapv second (s-leaves s)))
+(defn s-unflatten [template xs]
+  ((fn go [t xs] (if (struct? t)
+                   (let [r (reduce (fn [[acc xs] c] (let [[v xs] (go c xs)] [(conj acc v) xs])) [[] xs] (untag t))]
+                     [(same-orient t (first r)) (second r)])
+                   [(first xs) (rest xs)]))
+   template xs))
+
+;; ───── matrices ─────
+;; #mat [[row] ...]; a column vector is an up
+(defn mat? [x] (= (tag x) 'mat))
+(defn matrix-by-rows [& rows] (tagged 'mat (mapv vec rows)))
+(defn mat-rows [m] (untag m))
+(defn mat-ref [m i j] (((untag m) i) j))
+(defn m:transpose [m] (tagged 'mat (apply mapv vector (untag m))))
+(defn mat-map [f m] (tagged 'mat (mapv (fn [r] (mapv f r)) (untag m))))
+(defn column-matrix [& xs] (tagged 'mat (mapv vector xs)))
+
+;; ───── differentials ─────
+
+(defn d-terms [x] (if (diff? x) (untag x) (if (zero-like? x) {} {[] x})))
+(defn d-norm [T]
+  (let [T (reduce (fn [acc [k c]] (if (zero-like? c) acc (assoc acc k c))) {} T)]
+    (cond (empty? T) 0
+          (and (= (count T) 1) (contains? T [])) (T [])
+          :else (tagged 'd T))))
+(defn max-tag [x] (reduce (fn [m [k _]] (reduce max m k)) -1 (untag x)))
+(defn new-tag [] (parse-long (subs (name (gensym)) 3)))
+;; x = a + b ε_t : [a b]
+(defn d-split [x t]
+  (let [T (d-terms x)
+        a (reduce (fn [acc [k c]] (if (some #{t} k) acc (assoc acc k c))) {} T)
+        b (reduce (fn [acc [k c]] (if (some #{t} k) (assoc acc (vec (remove #{t} k)) c) acc)) {} T)]
+    [(d-norm a) (d-norm b)]))
+;; b ε_t
+(defn d-eps [b t]
+  (d-norm (reduce (fn [acc [k c]] (assoc acc (vec (sort (conj k t))) c)) {} (d-terms b))))
+(defn tangent [v t]
+  (cond (diff? v) (second (d-split v t))
+        (struct? v) (smap (fn [x] (tangent x t)) v)
+        (mat? v) (mat-map (fn [x] (tangent x t)) v)
+        (fn? v) (fn [& a] (tangent (apply v a) t))
+        :else 0))
+
+;; ───── the generic arithmetic ─────
+
+(defn ap* [f args]
+  (cond (fn? f) (apply f args)
+        ;; (ap op g x ...) is ((op g) x ...)
+        (op? f) (let [r (((untag f) :f) (first args))] (if (empty? (rest args)) r (ap* r (rest args))))
+        (struct? f) (smap (fn [g] (ap* g args)) f)
+        (mat? f) (mat-map (fn [g] (ap* g args)) f)
+        (num? f) f
+        (or (symbol? f) (sym? f)) f
+        (diff? f) (d-norm (reduce (fn [acc [k c]] (assoc acc k (ap* c args))) {} (untag f)))
+        :else (raise {:error :type :message (str "cannot apply " (pr-str f))})))
+(defn ap [f & args] (ap* f args))
+
+(defn make-op [name f] (tagged 'op {:name name :f f}))
+(defn %as-op [x] (if (op? x) x (make-op x (fn [g] (mul2 x g)))))
+
+(defn add2 [a b]
+  (if (and (number? a) (number? b)) (+ a b)
+    (let [ka (kind a) kb (kind b)]
+      (cond (and (= ka :t) (= kb :t))
+            (if (and (= (tag a) (tag b)) (= (s-count a) (s-count b)))
+              (same-orient a (map add2 (comps a) (comps b)))
+              (raise {:error :type :message (str "adding structures of different shapes: " (pr-str (->sexp a)) " " (pr-str (->sexp b)))}))
+            (and (= ka :m) (= kb :m)) (tagged 'mat (mapv (fn [r s] (mapv add2 r s)) (untag a) (untag b)))
+            (= ka :m) (if (zero-like? b) a (raise {:error :type :message "adding a scalar to a matrix"}))
+            (= kb :m) (if (zero-like? a) b (raise {:error :type :message "adding a scalar to a matrix"}))
+            (= ka :t) (if (zero-like? b) a (raise {:error :type :message (str "adding a scalar to a structure: " (pr-str (->sexp b)))}))
+            (= kb :t) (if (zero-like? a) b (raise {:error :type :message (str "adding a scalar to a structure: " (pr-str (->sexp a)))}))
+            (or (= ka :o) (= kb :o))
+            (let [a (%as-op a) b (%as-op b)]
+              (make-op (list '+ ((untag a) :name) ((untag b) :name)) (fn [g] (add2 (ap a g) (ap b g)))))
+            (or (= ka :f) (= kb :f)) (fn [& xs] (add2 (ap* a xs) (ap* b xs)))
+            (or (= ka :d) (= kb :d))
+            (d-norm (reduce (fn [acc [k c]] (assoc acc k (add2 (get acc k 0) c))) (d-terms a) (d-terms b)))
+            (or (= ka :s) (= kb :s)) (pm->v (pm-add (->pm a) (->pm b)))
+            :else (n+ a b)))))
+
+(defn negate [a]
+  (case (kind a)
+    :n (n-neg a)
+    :s (pm->v (pm-scale (->pm a) -1))
+    :t (smap negate a)
+    :m (mat-map negate a)
+    :d (d-norm (reduce (fn [acc [k c]] (assoc acc k (negate c))) {} (untag a)))
+    :f (fn [& xs] (negate (ap* a xs)))
+    :o (make-op (list '- ((untag a) :name)) (fn [g] (negate (ap a g))))))
+
+(defn sub2 [a b] (if (and (number? a) (number? b)) (- a b) (add2 a (negate b))))
+
+(defn %contractible? [a b] (and (struct? a) (struct? b) (not= (tag a) (tag b)) (= (s-count a) (s-count b))))
+(defn d-mul [a b]
+  (d-norm (reduce (fn [acc [k1 c1]]
+                    (reduce (fn [acc [k2 c2]]
+                              (if (some (set k1) k2) acc
+                                (let [k (vec (sort (concat k1 k2)))] (assoc acc k (add2 (get acc k 0) (mul2 c1 c2))))))
+                            acc (d-terms b)))
+                  {} (d-terms a))))
+
+(defn mul2 [a b]
+  (if (and (number? a) (number? b)) (* a b)
+    (let [ka (kind a) kb (kind b)]
+      (cond (and (= ka :m) (= kb :m))
+            (let [bt (apply mapv vector (untag b))]
+              (tagged 'mat (mapv (fn [r] (mapv (fn [c] (reduce add2 0 (map mul2 r c))) bt)) (untag a))))
+            (and (= ka :m) (= kb :t)) (up* (map (fn [r] (reduce add2 0 (map mul2 r (comps b)))) (untag a)))
+            (= ka :m) (mat-map (fn [x] (mul2 x b)) a)
+            (= kb :m) (mat-map (fn [y] (mul2 a y)) b)
+            (and (= ka :t) (= kb :t))
+            (if (%contractible? a b)
+              (reduce add2 0 (map mul2 (comps a) (comps b)))
+              (smap (fn [y] (mul2 a y)) b))
+            (= kb :t) (smap (fn [y] (mul2 a y)) b)
+            (= ka :t) (smap (fn [x] (mul2 x b)) a)
+            (and (= ka :o) (= kb :o))
+            (make-op (list '* ((untag a) :name) ((untag b) :name)) (fn [g] (ap a (ap b g))))
+            (= ka :o) (if (= kb :f) (ap a b) (mul2 a (%as-op b)))
+            (= kb :o) (mul2 (%as-op a) b)
+            (or (= ka :f) (= kb :f)) (fn [& xs] (mul2 (ap* a xs) (ap* b xs)))
+            (or (= ka :d) (= kb :d)) (d-mul a b)
+            (or (= ka :s) (= kb :s))
+            (cond (zero-like? a) 0 (zero-like? b) 0
+                  (n-one? a) b (n-one? b) a
+                  :else (pm->v (pm-mul (->pm a) (->pm b))))
+            :else (n* a b)))))
+
+;; chain rule for a function of one differential argument: f(a + b ε) = f(a) + f'(a) b ε, t the newest tag
+(defn d-unary [f df x]
+  (let [t (max-tag x) [a b] (d-split x t)]
+    (add2 (f a) (mul2 (df a) (d-eps b t)))))
+
+(defn expt [a e]
+  (let [ka (kind a)]
+    (cond (and (exact? e) (= e 0) (not= ka :o)) 1
+          (and (exact? e) (= e 1)) a
+          (and (number? a) (int? e)) (if (and (int? a) (< e 0)) (n-pow a e) (n-pow a e))
+          (and (num? a) (num? e)) (or (n-pow a e) (pm->v (pm-pow (pm-const a) e)))
+          (not (num? e))
+          (cond (and (= ka :o) (int? e)) (reduce mul2 (make-op 'identity (fn [g] g)) (repeat e a))
+                :else (g-exp (mul2 e (g-log a))))   ; a^e for a symbolic exponent
+          (= ka :s) (pm->v (pm-pow (->pm a) e))
+          (= ka :d) (d-unary (fn [x] (expt x e)) (fn [x] (mul2 e (expt x (n- e 1)))) a)
+          (= ka :f) (fn [& xs] (expt (ap* a xs) e))
+          (= ka :o) (if (and (int? e) (>= e 0))
+                      (make-op (list 'expt ((untag a) :name) e)
+                               (fn [g] ((fn again [i g] (if (= i 0) g (again (- i 1) (ap a g)))) e g)))
+                      (raise {:error :type :message "operator to a non-integer power"}))
+          (= ka :t) (if (and (int? e) (> e 0)) (reduce mul2 a (repeat (- e 1) a)) (raise {:error :type :message "structure to a power"}))
+          :else (raise {:error :type :message (str "expt of " (pr-str a))}))))
+
+(defn invert [a]
+  (case (kind a)
+    :n (n-inv a)
+    :s (pm->v (pm-pow (->pm a) -1))
+    :d (d-unary invert (fn [x] (negate (expt x -2))) a)
+    :f (fn [& xs] (invert (ap* a xs)))
+    :t (s-inverse a)
+    :o (raise {:error :type :message "inverse of an operator"})))
+
+(defn div2 [a b]
+  (cond (and (number? a) (number? b) (or (float? a) (float? b))) (/ a b)
+        (struct? b) (mul2 a (s-inverse b))
+        :else (mul2 a (invert b))))
+
+(defn g+ [& xs] (reduce add2 0 xs))
+(defn g* [& xs] (reduce mul2 1 xs))
+(defn g- [a & xs] (if (empty? xs) (negate a) (sub2 a (reduce add2 0 xs))))
+(defn g/ [a & xs] (if (empty? xs) (invert a) (div2 a (reduce mul2 1 xs))))
+(defn square [x] (if (struct? x) (reduce add2 0 (map mul2 (comps x) (comps x))) (mul2 x x)))
+(defn cube [x] (mul2 x (mul2 x x)))
+
+;; ───── functions of one argument ─────
+;; (g-fn name numeric exact-cases derivative): on numbers it computes; on expressions it makes a kernel
+;; (name X); on a differential it applies the chain rule; on functions it composes.
+
+(defn %unary [name nf special df]
+  (fn self [x]
+    (let [k (kind x)]
+      (cond (number? x) (or (special x) (nf (n->f x)))
+            (= k :n) (nf (n->f x))
+            (= k :s) (kernel (list name x))
+            (= k :d) (d-unary self df x)
+            (= k :f) (fn [& xs] (self (ap* x xs)))
+            (= k :t) (smap self x)
+            :else (raise {:error :type :message (str name " of " (pr-str x))})))))
+
+(def g-sin (%unary 'sin sin (fn [x] (when (= x 0) 0)) (fn [x] (g-cos x))))
+(def g-cos (%unary 'cos cos (fn [x] (when (= x 0) 1)) (fn [x] (negate (g-sin x)))))
+(def g-exp (%unary 'exp exp (fn [x] (when (= x 0) 1)) (fn [x] (g-exp x))))
+(def g-log (%unary 'log log (fn [x] (when (= x 1) 0)) (fn [x] (invert x))))
+(defn g-tan [x] (div2 (g-sin x) (g-cos x)))
+(defn g-sqrt [x]
+  (cond (and (number? x) (float? x)) (sqrt x)
+        (num? x) (expt x (make-q 1 2))
+        :else (expt x (make-q 1 2))))
+(defn %atan1 [x] (atan x))
+(def g-atan1 (%unary 'atan %atan1 (fn [x] (when (= x 0) 0)) (fn [x] (invert (add2 1 (mul2 x x))))))
+(defn %asin [x] (atan2 x (sqrt (- 1.0 (* x x)))))
+(defn %acos [x] (atan2 (sqrt (- 1.0 (* x x))) x))
+(def g-asin (%unary 'asin %asin (fn [x] (when (= x 0) 0)) (fn [x] (invert (g-sqrt (sub2 1 (mul2 x x)))))))
+(def g-acos (%unary 'acos %acos (fn [x] nil) (fn [x] (negate (invert (g-sqrt (sub2 1 (mul2 x x))))))))
+(defn %sinh [x] (/ (- (exp x) (exp (- x))) 2.0))
+(defn %cosh [x] (/ (+ (exp x) (exp (- x))) 2.0))
+(def g-sinh (%unary 'sinh %sinh (fn [x] (when (= x 0) 0)) (fn [x] (g-cosh x))))
+(def g-cosh (%unary 'cosh %cosh (fn [x] (when (= x 0) 1)) (fn [x] (g-sinh x))))
+(defn g-abs [x] (if (num? x) (if (n< x 0) (n-neg x) x) ((%unary 'abs abs (fn [x] nil) (fn [x] (g-sgn x))) x)))
+(defn g-sgn [x] (cond (num? x) (cond (n< x 0) -1 (n< 0 x) 1 :else 0) :else (kernel (list 'sgn x))))
+
+;; atan of two arguments: (atan y x)
+(defn g-atan
+  ([y] (g-atan1 y))
+  ([y x]
+   (let [ky (kind y) kx (kind x)]
+     (cond (and (num? y) (num? x)) (if (and (exact? y) (= y 0) (exact? x) (n< 0 x)) 0 (atan2 (n->f y) (n->f x)))
+           (or (= ky :t) (= kx :t)) (raise {:error :type :message "atan of structures"})
+           (or (= ky :f) (= kx :f)) (fn [& xs] (g-atan (ap* y xs) (ap* x xs)))
+           (or (= ky :d) (= kx :d))
+           ;; d atan(y,x) = (x dy - y dx)/(x^2+y^2)
+           (let [t (max (if (diff? y) (max-tag y) -1) (if (diff? x) (max-tag x) -1))
+                 [ya yb] (d-split y t) [xa xb] (d-split x t)
+                 r2 (add2 (mul2 xa xa) (mul2 ya ya))]
+             (add2 (g-atan ya xa) (d-eps (div2 (sub2 (mul2 xa yb) (mul2 ya xb)) r2) t)))
+           :else (kernel (list 'atan y x))))))
+
+;; ───── structures: inverse and solving ─────
+
+;; a structure of structures as a matrix of rows (outer index = row) and back
+(defn s->rows [s] (mapv (fn [r] (if (struct? r) (vec (comps r)) [r])) (comps s)))
+
+;; determinant and inverse of a square matrix of generic values (rows are vectors)
+(defn m-minor [m i j] (mapv (fn [r] (vec (concat (subvec* r 0 j) (subvec* r (+ j 1) (count r))))) (concat (subvec* m 0 i) (subvec* m (+ i 1) (count m)))))
+(defn subvec* [v a b] (vec (take (- b a) (drop a v))))
+(defn m-det [m]
+  (let [n (count m)]
+    (cond (= n 1) ((m 0) 0)
+          (= n 2) (sub2 (mul2 ((m 0) 0) ((m 1) 1)) (mul2 ((m 0) 1) ((m 1) 0)))
+          :else (reduce add2 0 (map (fn [j] (let [c ((m 0) j)]
+                                              (if (zero-like? c) 0
+                                                (mul2 (if (even? j) c (negate c)) (m-det (m-minor m 0 j))))))
+                                    (range n))))))
+(defn m-inverse [m]
+  (let [n (count m) d (m-det m) di (invert d)]
+    (if (= n 1) [[di]]
+      (mapv (fn [i] (mapv (fn [j] (let [c (m-det (m-minor m j i))]
+                                    (mul2 (if (even? (+ i j)) c (negate c)) di)))
+                          (range n)))
+            (range n)))))
+
+;; The inverse of a structure S = (O1 (O2 ..) ..) with (* x (invert S)) undoing (* x S): it is
+;; (flip-O1 (flip-O2 ..)) with rows the transpose of the inverse of S's rows. So (/ p S), which is
+;; (* p (invert S)), solves (* x S) = p, as scmutils' `/` does. For a symmetric metric (down (down ..)) the
+;; inverse is the (up (up ..)) of the inverse matrix.
+(defn s-inverse [s]
+  (let [rows (s->rows s)
+        inner (first (comps s))]
+    (if (not (struct? inner))
+      (raise {:error :type :message "inverse of a structure of scalars"})
+      (let [inv (m-inverse rows)
+            invt (apply mapv vector inv)
+            o-out (if (up? s) 'down 'up)
+            o-in (if (up? inner) 'down 'up)]
+        (tagged o-out (mapv (fn [r] (tagged o-in r)) invt))))))
+;; solve (* M v) = u for v, M a structure (M v contracts M's outer index)
+(defn solve-linear-left [M u]
+  (if (struct? M)
+    (let [R (s->rows M) inner (first (comps M))
+          ;; (* M v) is the matrix transpose(R) applied to v
+          Minv (m-inverse (apply mapv vector R))
+          uu (s-flatten u)
+          v (mapv (fn [row] (reduce add2 0 (map mul2 row uu))) Minv)]
+      (flip-orient M v))
+    (div2 u M)))
+
+;; ───── composition and derivatives ─────
+
+(defn compose [& fs]
+  (if (empty? fs) (fn [x] x)
+    (let [fs (reverse fs)]
+      (fn [& args] (reduce (fn [v f] (ap f v)) (ap* (first fs) args) (rest fs))))))
+(defn identity* [x] x)
+
+;; the derivative of f at x (a scalar or structure): for a structure, a structure of the other orientation
+(defn grad1 [f x]
+  (if (struct? x)
+    (flip-orient x (map-indexed (fn [i xi] (grad1 (fn [y] (f (s-assoc-in x [i] y))) xi)) (comps x)))
+    (let [t (new-tag)]
+      (tangent (f (add2 x (d-eps 1 t))) t))))
+
+(defn %deriv [f args]
+  (if (= 1 (count args))
+    (grad1 (fn [y] (ap f y)) (first args))
+    (down* (map-indexed (fn [i a] (grad1 (fn [y] (ap* f (assoc (vec args) i y))) a)) args))))
+
+(defn D [f] (fn [& args] (%deriv f args)))
+
+(defn partial [& path]
+  (fn [f]
+    (fn [& args]
+      (let [args (vec args)
+            [a p] (if (= 1 (count args)) [0 (vec path)] [(first path) (vec (rest path))])]
+        (grad1 (fn [y] (ap* f (assoc args a (s-assoc-in (args a) p y)))) (s-get-in (args a) p))))))
+
+(def D-op (make-op 'D D))
+(defn partial-op [& path] (make-op (apply list 'partial path) (apply partial path)))
+
+;; ───── literal functions ─────
+;; A literal function's name is a symbol; its derivatives are literal functions whose name records the indices
+;; taken. `shape` is a template of its arguments: a vector with one entry per argument (0 for a real, or a
+;; structure of 0s).
+
+(defn %dname [base shape ds]
+  (cond (empty? ds) base
+        (and (= shape [0]) true)
+        (if (= (count ds) 1) (list 'D base) (list (list 'expt 'D (count ds)) base))
+        :else
+        (let [groups (map (fn [[p n]] (let [pd (apply list 'partial (if (= (count shape) 1) (vec (rest p)) p))]
+                                        (if (= n 1) pd (list 'expt pd n))))
+                          (sort (frequencies ds)))]
+          (list (if (= (count groups) 1) (first groups) (apply list '* groups)) base))))
+
+(defn %lit-apply [base shape ds args]
+  (let [leaves (s-leaves (down* args))
+        diffs (filter (fn [[_ v]] (diff? v)) leaves)]
+    (if (empty? diffs)
+      (kernel (apply list (%dname base shape ds) args))
+      (let [t (reduce max -1 (map (fn [[_ v]] (max-tag v)) diffs))
+            parts (map (fn [[p v]] [p (d-split v t)]) leaves)
+            prim (comps (first (s-unflatten (down* args) (map (fn [[_ [a _]]] a) parts))))
+            f0 (%lit-apply base shape ds prim)]
+        (reduce (fn [acc [p [_ b]]]
+                  (if (zero-like? b) acc
+                    (add2 acc (mul2 (%lit-apply base shape (vec (sort (conj ds p))) prim) (d-eps b t)))))
+                f0 parts)))))
+
+(defn literal-function
+  ([name] (literal-function name [0]))
+  ([name shape]
+   (let [shape (if (int? shape) (vec (repeat shape 0)) shape)]
+     (fn [& args] (%lit-apply name shape [] (vec args))))))
+
+;; (literal-function 'x) of time, and literal paths
+(defn coordinate-path [names] (apply up (map literal-function names)))
+
+;; ───── local tuples, paths, the Lagrangian machinery ─────
+
+(defn time-of [local] (ref local 0))
+(defn coordinate [local] (ref local 1))
+(defn velocity [local] (ref local 2))
+(defn acceleration [local] (ref local 3))
+(defn momentum [state] (ref state 2))
+
+(defn %fact [n] (if (< n 2) 1 (* n (%fact (- n 1)))))
+;; (Gamma q) is t -> (up t q(t) Dq(t)); (Gamma q n) has n entries
+(defn Gamma
+  ([q] (Gamma q 3))
+  ([q n]
+   (fn [t] (up* (into [t] (map (fn [i] (ap ((fn again [f i] (if (= i 0) f (again (D f) (- i 1)))) q i) t))
+                               (range (- n 1))))))))
+
+(defn Lagrange-equations [L]
+  (fn [q]
+    (g- (D (compose ((partial 2) L) (Gamma q)))
+        (compose ((partial 1) L) (Gamma q)))))
+
+(defn %->f [x] (if (num? x) (n->f x) (raise {:error :type :message (str "not a number: " (pr-str (show x)))})))
+(defn definite-integral
+  ([f a b] (nm/definite-integral (fn [t] (%->f (ap f t))) (%->f a) (%->f b)))
+  ([f a b tol] (nm/definite-integral (fn [t] (%->f (ap f t))) (%->f a) (%->f b) tol)))
+(defn Lagrangian-action
+  ([L q t1 t2] (definite-integral (compose L (Gamma q)) t1 t2))
+  ([L q t1 t2 tol] (definite-integral (compose L (Gamma q)) t1 t2 tol)))
+
+;; n values strictly between x0 and x1, evenly spaced (generic: x0, x1 may be structures)
+(defn linear-interpolants [x0 x1 n]
+  (mapv (fn [i] (g+ x0 (g* (g/ (+ i 1) (+ n 1)) (g- x1 x0)))) (range n)))
+(defn Lagrange-interpolation-function [ys xs]
+  (let [n (count xs)]
+    (fn [x]
+      (reduce add2 0
+              (map (fn [i] (mul2 (ys i)
+                                 (reduce mul2 1 (map (fn [j] (if (= i j) 1 (div2 (sub2 x (xs j)) (sub2 (xs i) (xs j))))) (range n)))))
+                   (range n))))))
+(defn make-path [t0 q0 t1 q1 qs]
+  (let [n (count qs) ts (into [t0] (conj (linear-interpolants t0 t1 n) t1))]
+    (Lagrange-interpolation-function (into [q0] (conj (vec qs) q1)) ts)))
+(defn parametric-path-action [L t0 q0 t1 q1]
+  (fn [qs] (Lagrangian-action L (make-path t0 q0 t1 q1 qs) t0 t1 1e-9)))
+;; minimize the action over paths given by n intermediate points; returns [path action iterations]
+(defn find-path [L t0 q0 t1 q1 n]
+  (let [qs0 (mapv %->f (linear-interpolants q0 q1 n))
+        [qs a it] (nm/nelder-mead (parametric-path-action L t0 q0 t1 q1) qs0 {:tol 1e-12})]
+    [(make-path t0 q0 t1 q1 qs) a it]))
+
+(defn Lagrangian->energy [L]
+  (let [P ((partial 2) L)]
+    (fn [local] (g- (g* (P local) (velocity local)) (L local)))))
+
+(defn Lagrangian->acceleration [L]
+  (let [P ((partial 2) L) F ((partial 1) L)]
+    (fn [local]
+      (solve-linear-left (((partial 2) P) local)
+                         (g- (F local) (g+ (((partial 0) P) local) (g* (((partial 1) P) local) (velocity local))))))))
+(defn Lagrangian->state-derivative [L]
+  (let [acc (Lagrangian->acceleration L)]
+    (fn [state] (up 1 (velocity state) (acc state)))))
+
+;; F->C: a coordinate transformation of local tuples, from F: local -> coordinates
+(defn F->C [F]
+  (fn [local]
+    (up (time-of local) (F local)
+        (g+ (((partial 0) F) local) (g* (((partial 1) F) local) (velocity local))))))
+
+;; 1.9: the osculating path of a local tuple, Gamma-bar, Dt and the Euler-Lagrange operator
+(defn osculating-path [local]
+  (let [t0 (ref local 0) k (s-count local)]
+    (fn [t]
+      (let [dt (g- t t0)]
+        (reduce add2 0 (map (fn [i] (g* (ref local (+ i 1)) (g/ (expt dt i) (%fact i)))) (range (- k 1))))))))
+(defn Gamma-bar [f-bar] (fn [local] (ap (f-bar (osculating-path local)) (time-of local))))
+(defn Dt [F]
+  (fn [state]
+    (let [n (s-count state)
+          DF-on-path (fn [q] (D (compose F (Gamma q (- n 1)))))]
+      ((Gamma-bar DF-on-path) state))))
+(defn trim [n] (fn [local] (up* (take n (comps local)))))
+(defn Euler-Lagrange-operator [L]
+  (fn [local] (g- ((Dt ((partial 2) L)) local) (((partial 1) L) (up* (take 3 (comps local)))))))
+
+;; ───── Hamiltonians (chapter 3) ─────
+
+;; a structure of zeros shaped like the dual of w (a down of momenta gives an up of velocities)
+(defn dual-zero [w] (if (struct? w) (flip-orient w (map dual-zero (comps w))) 0))
+(defn zero-like [w] (if (struct? w) (smap zero-like w) 0))
+
+;; the Legendre transform of a function F quadratic in its (structured) argument
+(defn Legendre-transform [F]
+  (let [w-of-v (D F)]
+    (fn [w]
+      (let [z (dual-zero w)
+            M ((D w-of-v) z)
+            b (w-of-v z)
+            v (solve-linear-left M (sub2 w b))]
+        (sub2 (mul2 w v) (F v))))))
+
+(defn Lagrangian->Hamiltonian [L]
+  (fn [H-state]
+    (let [t (time-of H-state) q (coordinate H-state) p (momentum H-state)]
+      ((Legendre-transform (fn [qdot] (L (up t q qdot)))) p))))
+(defn Hamiltonian->Lagrangian [H]
+  (fn [L-state]
+    (let [t (time-of L-state) q (coordinate L-state) qdot (velocity L-state)]
+      ((Legendre-transform (fn [p] (H (up t q p)))) qdot))))
+
+(defn ->H-state [t q p] (up t q p))
+(defn phase-space-derivative [H]
+  (fn [H-state] (up 1 (((partial 2) H) H-state) (negate (((partial 1) H) H-state)))))
+(def Hamiltonian->state-derivative phase-space-derivative)
+(defn qp->H-state-path [q p] (fn [t] (up t (ap q t) (ap p t))))
+(defn Hamilton-equations [H]
+  (fn [q p]
+    (let [path (qp->H-state-path q p)]
+      (g- (D path) (compose (phase-space-derivative H) path)))))
+
+;; the Poisson bracket of functions of an H-state; structure-valued functions bracket componentwise
+(defn Poisson-bracket [f g]
+  (fn [x]
+    (let [fx (f x) gx (g x)]
+      (cond (struct? fx) (smap (fn [i] ((Poisson-bracket (fn [y] (ref (f y) i)) g) x)) (same-orient fx (range (s-count fx))))
+            (struct? gx) (smap (fn [i] ((Poisson-bracket f (fn [y] (ref (g y) i))) x)) (same-orient gx (range (s-count gx))))
+            :else (sub2 (mul2 (((partial 1) f) x) (((partial 2) g) x))
+                        (mul2 (((partial 2) f) x) (((partial 1) g) x)))))))
+
+;; a literal function of an H-state shaped like `template` (e.g. (up 0 (up 0 0) (down 0 0)))
+(defn literal-state-function [name template] (literal-function name [template]))
+
+;; ───── canonical transformations (chapter 5) ─────
+
+;; a point transformation F (H-state -> new coordinates) extended to phase space: p' (D_q F) = p
+(defn F->CT [F]
+  (fn [H-state]
+    (up (time-of H-state) (F H-state) (div2 (momentum H-state) (((partial 1) F) H-state)))))
+;; C is canonical, taking H' to H, when the flows agree: (psd H) o C = DC . (psd H')
+(defn canonical? [C H Hp]
+  (g- (compose (phase-space-derivative H) C) (g* (D C) (phase-space-derivative Hp))))
+;; the Jacobian of C at a state as a matrix (rows: the new q and p leaves, columns: the old q and p leaves)
+(defn qp-jacobian [C state]
+  (let [DC ((D C) state)
+        cols (fn cols [d x] (if (struct? x) (mapcat (fn [di xi] (cols di xi)) (comps d) (comps x)) [d]))
+        colv (mapv (fn [d] (vec (rest (s-flatten d)))) (concat (cols (ref DC 1) (ref state 1)) (cols (ref DC 2) (ref state 2))))]
+    (apply mapv vector colv)))
+(defn symplectic-unit [n]
+  (mapv (fn [i] (mapv (fn [j] (cond (= j (+ i n)) 1 (= i (+ j n)) -1 :else 0)) (range (* 2 n)))) (range (* 2 n))))
+;; M^T J M - J, simplified: all zeros for a symplectic (canonical, time-independent) transformation
+(defn symplectic-residual [C state]
+  (let [M (qp-jacobian C state) n (quot (count M) 2) J (symplectic-unit n)
+        mm (fn [A B] (mapv (fn [r] (mapv (fn [c] (reduce add2 0 (map mul2 r c))) (apply mapv vector B))) A))
+        R (mm (apply mapv vector M) (mm J M))]
+    (mapv (fn [r j] (mapv (fn [x y] (show (sub2 x y))) r j)) R J)))
+
+;; evaluate an expression with symbols replaced by values (a map); known functions are applied again, so the
+;; values may be numbers, expressions or differentials
+(defn sym-eval [x env]
+  (case (kind x)
+    :n x
+    :s (if (symbol? x) (get env x x)
+         (reduce add2 0
+                 (map (fn [[M c]]
+                        (reduce (fn [acc [k e]]
+                                  (mul2 acc (expt (cond (symbol? k) (get env k k)
+                                                        (pk? k) (sym-eval (pm->v (second k)) env)
+                                                        :else (let [args (map (fn [a] (sym-eval a env)) (rest k))]
+                                                                (if (and (symbol? (first k)) (contains? %known-fns (first k)))
+                                                                  (apply (%known-fns (first k)) args)
+                                                                  (if (some diff? args)
+                                                                    (raise {:error :type :message (str "cannot differentiate through " (pr-str (first k)))})
+                                                                    (kernel (apply list (first k) args))))))
+                                                  e)))
+                                c M))
+                      (untag x))))
+    :t (smap (fn [y] (sym-eval y env)) x)
+    :m (mat-map (fn [y] (sym-eval y env)) x)
+    x))
+(def %known-fns {'sin g-sin 'cos g-cos 'exp g-exp 'log g-log 'atan g-atan 'asin g-asin 'acos g-acos 'sinh g-sinh 'cosh g-cosh 'abs g-abs})
+;; a function of a state, from an expression in the leaves of a template of symbols
+(defn expr->state-fn [expr sym-state]
+  (let [syms (s-flatten sym-state)]
+    (fn [state] (sym-eval expr (zipmap syms (s-flatten state))))))
+(defn %sym-state [template]
+  (first (s-unflatten template (mapv (fn [i] (symbol (str "%s" i))) (range (count (s-flatten template)))))))
+
+;; the Lie derivative of G along the flow of H: G -> {G, H}
+(defn Lie-derivative [H] (fn [G] (Poisson-bracket G H)))
+;; the terms L_H^k G, k = 0..order, as expressions in the leaves of a symbolic state shaped like template
+(defn Lie-terms [H G template order]
+  (let [S (%sym-state template)]
+    ((fn again [k f acc]
+       (let [e (simplify (f S))]
+         (if (= k order) (conj acc e)
+           (again (+ k 1) ((Lie-derivative H) (expr->state-fn e S)) (conj acc e)))))
+     0 G [])))
+;; exp(eps L_H) G to the given order, as a function of a state
+(defn Lie-transform [H eps order]
+  (fn [G]
+    (fn [state]
+      (let [S (%sym-state state)
+            terms (Lie-terms H G state order)
+            env (zipmap (s-flatten S) (s-flatten state))]
+        (reduce add2 0 (map-indexed (fn [k e] (mul2 (div2 (expt eps k) (%fact k)) (sym-eval e env))) terms))))))
+
+;; the coefficient of sym^k in an expression (a polynomial in sym), and the lowest power of sym present
+(defn series-coefficient [x sym k]
+  (if (not (sym? x)) (if (= k 0) x 0)
+    (pm->v (reduce (fn [acc [M c]]
+                     (if (= (get M sym 0) k) (pm-add acc {(dissoc M sym) c}) acc))
+                   {} (untag (simplify x))))))
+(defn lowest-power [x sym]
+  (cond (zero-like? x) nil
+        (not (sym? x)) (if (= x sym) 1 0)
+        :else (reduce min 1000000 (map (fn [[M _]] (get M sym 0)) (untag x)))))
+
+;; ───── rotations and rigid bodies (chapter 2) ─────
+
+(defn rotate-x-matrix [a]
+  (matrix-by-rows [1 0 0] [0 (g-cos a) (negate (g-sin a))] [0 (g-sin a) (g-cos a)]))
+(defn rotate-y-matrix [a]
+  (matrix-by-rows [(g-cos a) 0 (g-sin a)] [0 1 0] [(negate (g-sin a)) 0 (g-cos a)]))
+(defn rotate-z-matrix [a]
+  (matrix-by-rows [(g-cos a) (negate (g-sin a)) 0] [(g-sin a) (g-cos a) 0] [0 0 1]))
+(defn antisymmetric->column-matrix [m] (up (mat-ref m 2 1) (mat-ref m 0 2) (mat-ref m 1 0)))
+;; Euler angles (theta phi psi): M = Rz(phi) Rx(theta) Rz(psi)
+(defn Euler->M [angles]
+  (let [[theta phi psi] (comps angles)]
+    (g* (rotate-z-matrix phi) (rotate-x-matrix theta) (rotate-z-matrix psi))))
+;; the angular velocity in space and on the body, along a path q, from M(q)
+(defn M-of-q->omega-of-t [M-of-q]
+  (fn [q]
+    (let [M-on-path (compose M-of-q q)]
+      (fn [t] (antisymmetric->column-matrix (g* ((D M-on-path) t) (m:transpose (M-on-path t))))))))
+(defn M-of-q->omega-body-of-t [M-of-q]
+  (fn [q]
+    (fn [t] (g* (m:transpose (M-of-q (ap q t))) (((M-of-q->omega-of-t M-of-q) q) t)))))
+(defn M->omega [M-of-q] (Gamma-bar (M-of-q->omega-of-t M-of-q)))
+(defn M->omega-body [M-of-q] (Gamma-bar (M-of-q->omega-body-of-t M-of-q)))
+
+;; ───── turning a symbolic expression into a float function ─────
+;; (compile-state-function f template params) evaluates f on a structure of fresh symbols shaped like template,
+;; simplifies, and evals Lunula code taking [t y] with y the flat vector of leaves; the result is a flat vector.
+
+(defn sexp->code [s]
+  (cond (symbol? s) (let [n (name s)] (if (str/includes? n "/") (let [[a b] (str/split n "/")] (/ (parse-double a) (parse-double b))) s))
+        (int? s) (double s)
+        (float? s) s
+        (vector? s)
+        (let [h (first s) args (map sexp->code (rest s))]
+          (cond (= h 'expt) (let [[b e] args] (if (= e 2.0) (let [v (gensym)] `(let [~v ~b] (* ~v ~v))) `(pow ~b ~e)))
+                (= h 'atan) (if (= (count args) 2) `(atan2 ~@args) `(atan ~@args))
+                (= h 'up) `[~@args]
+                (= h 'down) `[~@args]
+                (some #{h} '[+ - * / sin cos tan exp log sqrt]) `(~h ~@args)
+                (= h 'asin) `(atan2 ~(first args) (sqrt (- 1.0 (* ~(first args) ~(first args)))))
+                (= h 'acos) `(atan2 (sqrt (- 1.0 (* ~(first args) ~(first args)))) ~(first args))
+                :else (raise {:error :compile :message (str "cannot compile " (pr-str s))})))
+        :else s))
+
+(defn compile-flat [f template]
+  (let [leaves (s-leaves template)
+        syms (mapv (fn [i] (symbol (str "y" i))) (range (count leaves)))
+        sstate (first (s-unflatten template syms))
+        out (s-flatten (simplify (f sstate)))
+        code `(fn [~'%t ~syms] [~@(map (fn [e] (sexp->code (->sexp e))) out)])]
+    (eval code)))
+
+;; a state derivative as a float function of [t y]; state's first leaf is time
+(defn compile-state-derivative [sysder template] (compile-flat sysder template))
+
+;; integrate a state derivative (a function of a state structure) from state0, giving the states at times ts
+(defn evolve-states
+  ([sysder state0 ts] (evolve-states sysder state0 ts {}))
+  ([sysder state0 ts opts]
+   (let [f (if (get opts :compiled) (get opts :compiled)
+             (if (get opts :generic)
+               (fn [t y] (mapv %->f (s-flatten (sysder (first (s-unflatten state0 y))))))
+               (compile-state-derivative sysder state0)))
+         y0 (mapv %->f (s-flatten state0))
+         sols (nm/ode-solve f (y0 0) y0 (mapv %->f ts) opts)]
+     (mapv (fn [[t y]] (first (s-unflatten state0 y))) sols))))
+
+(defn state-advancer [sysder & opts]
+  (fn [state dt] (last (evolve-states sysder state [(g+ (ref state 0) dt)] (or (first opts) {})))))
+
+;; ───── printing ─────
+
+(defn n->sexp [x] (if (q? x) (list (quote /) (qn x) (qd x)) x))
+(defn app-kernel? [k] (and (vector? k) (not (pk? k))))
+
+(defn %factor-key [s]
+  (cond (number? s) [0 ""]
+        (symbol? s) [1 (name s)]
+        (and (vector? s) (or (= (first s) 'expt) (= (first s) 'sqrt))) (let [[r k] (%factor-key (second s))] [r (str k " ")])
+        :else [2 (pr-str s)]))
+(defn %power-sexp [k e]
+  (let [b (kernel->sexp k)]
+    (cond (n-one? e) b
+          (= e (make-q 1 2)) (list 'sqrt b)
+          :else (list 'expt b (n->sexp e)))))
+(defn kernel->sexp [k]
+  (cond (symbol? k) k
+        (pk? k) (pm->sexp (second k))
+        :else (apply list (first k) (map ->sexp (rest k)))))
+(defn %prod [c fs] (let [fs (if (n-one? c) fs (into [(n->sexp c)] fs))]
+                     (cond (empty? fs) 1 (= (count fs) 1) (first fs) :else (apply list '* fs))))
+(defn term->sexp [M c]
+  (let [ps (sort-by %factor-key compare (map (fn [[k e]] (%power-sexp k e)) (filter (fn [[_ e]] (n< 0 e)) M)))
+        ns (sort-by %factor-key compare (map (fn [[k e]] (%power-sexp k (n-neg e))) (filter (fn [[_ e]] (n< e 0)) M)))]
+    (if (empty? ns) (%prod c ps)
+      (list '/ (%prod c ps) (%prod 1 ns)))))
+(defn %term-key [[M c]] [(- (reduce (fn [s [_ e]] (+ s (n->f e))) 0.0 M)) (pr-str (term->sexp M 1))])
+(defn pm->sexp [P]
+  (let [ts (map (fn [[M c]] (term->sexp M c)) (sort-by %term-key compare (vec P)))]
+    (cond (empty? ts) 0 (= (count ts) 1) (first ts) :else (apply list '+ ts))))
+
+(defn ->sexp [x]
+  (case (kind x)
+    :n (n->sexp x)
+    :s (if (symbol? x) x (pm->sexp (untag x)))
+    :t (apply list (tag x) (map ->sexp (comps x)))
+    :m (apply list 'matrix-by-rows (map (fn [r] (apply list 'list (map ->sexp r))) (untag x)))
+    :d (apply list '*diff* (map (fn [[k c]] [k (->sexp c)]) (untag x)))
+    :f '<function>
+    :o ((untag x) :name)))
+
+;; ───── simplification: sin^2 + cos^2 = 1 ─────
+
+(defn %trig-k? [k f] (and (app-kernel? k) (= (first k) f)))
+;; rewrite every (f u)^k, k >= 2, as (1 - (g u)^2) (f u)^(k-2), to a fixed point
+(defn %trig-swap [P f g]
+  (let [step (fn [P]
+               (reduce (fn [acc [M c]]
+                         (let [hit (first (filter (fn [[k e]] (and (%trig-k? k f) (int? e) (>= e 2))) M))]
+                           (if (nil? hit) (pm-add acc {M c})
+                             (let [[k e] hit
+                                   M2 (if (= e 2) (dissoc M k) (assoc M k (- e 2)))
+                                   gk (apply list g (rest k))]
+                               (pm-add acc (pm-mul {M2 c} {{} 1 {gk 2} -1}))))))
+                       {} P))]
+    ((fn again [P n] (let [P2 (step P)] (if (or (= P2 P) (> n 20)) P (again P2 (+ n 1))))) P 0)))
+(defn pm-trig [P]
+  (let [P (reduce (fn [acc [M c]] (pm-add acc (%resimplify-mono M c))) {} P)
+        has (fn [f] (some (fn [M] (some (fn [[k e]] (and (%trig-k? k f) (int? e) (>= e 2))) M)) (keys P)))]
+    (if (not (or (has 'sin) (has 'cos))) P
+      (let [a (%trig-swap P 'cos 'sin) b (%trig-swap P 'sin 'cos)]
+        (first (sort-by count compare [P a b]))))))
+;; simplify inside kernels too, and rebuild the monomial from the simplified kernels
+(defn %resimplify-mono [M c]
+  (reduce (fn [acc [k e]]
+            (pm-mul acc (cond (pk? k) (pm-pow (pm-trig (second k)) e)
+                              (app-kernel? k) (pm-pow (->pm (%app-kernel (first k) (map simplify (rest k)))) e)
+                              :else {{k e} 1})))
+          {{} c} M))
+;; an application kernel rebuilt from simplified arguments; known functions of numbers are evaluated
+(defn %app-kernel [f args]
+  (let [g (get %known-fns f)]
+    (if g (apply g args) (kernel (apply list f args)))))
+(defn simplify [x]
+  (case (kind x)
+    :s (if (symbol? x) x (pm->v (pm-trig (untag x))))
+    :t (smap simplify x)
+    :m (mat-map simplify x)
+    :d (d-norm (reduce (fn [acc [k c]] (assoc acc k (simplify c))) {} (untag x)))
+    x))
+(defn show [x] (->sexp (simplify x)))
+
+;; infix text for sympy (checking only)
+(defn %py-name [s] (str/replace (str/replace (str/replace (name s) "-" "_") "'" "p") "->" "_to_"))
+;; structure arguments of a function are spread out: F((up t (up x y))) is F(t, x, y)
+(defn %py-flat [args] (vec (mapcat (fn [a] (if (and (vector? a) (or (= (first a) 'up) (= (first a) 'down))) (%py-flat (rest a)) [a])) args)))
+(defn ->py [x]
+  ((fn py [s]
+     (cond (symbol? s) (let [n (name s)] (if (str/includes? n "/") (str "Rational(" (str/replace n "/" ",") ")") (%py-name s)))
+           (int? s) (str s)
+           (float? s) (str "Float('" s "')")
+           (vector? s)
+           (let [h (first s) args (rest s)]
+             (cond (= h '+) (str "(" (str/join " + " (map py args)) ")")
+                   (= h '*) (str "(" (str/join "*" (map py args)) ")")
+                   (= h '/) (str "(" (py (first args)) ")/(" (py (second args)) ")")
+                   (= h '-) (str "(-" (py (first args)) ")")
+                   (= h 'expt) (str "(" (py (first args)) ")**(" (py (second args)) ")")
+                   (= h 'sqrt) (str "sqrt(" (py (first args)) ")")
+                   (or (= h 'up) (= h 'down)) (str "[" (str/join ", " (map py args)) "]")
+                   (symbol? h) (str (%py-name h) "(" (str/join ", " (map py (%py-flat args))) ")")
+                   ;; ((D x) t), ((expt D n) x) t), ((partial i) f) args
+                   (and (vector? h) (= (first h) 'D)) (str "Subs(Derivative(" (py (list (second h) '_s)) ", _s), _s, " (py (first args)) ")")
+                   (and (vector? h) (vector? (first h)) (= (first (first h)) 'expt) (= (second (first h)) 'D))
+                   (str "Derivative(" (py (apply list (second h) args)) ", (" (py (first args)) ", " (nth (first h) 2) "))")
+                   :else (str "Function('" (str/replace (pr-str h) "'" "") "')(" (str/join ", " (map py (%py-flat args))) ")")))
+           :else (str s)))
+   (show x)))
+
+;; ───── the book's notation: macros that rewrite + to g+ ─────
+
+(defn %probe [] nil)
+;; (functions, not defs: under lunula -c a macro's helpers can call the library's functions but not read its defs)
+(defn %prefix [] (let [n (name `%probe)] (subs n 0 (- (count n) (count "%probe")))))
+(defn %q [s] (symbol (str (%prefix) (name s))))
+
+(defn %renames []
+  {'+ 'g+ '- 'g- '* 'g* '/ 'g/ 'sin 'g-sin 'cos 'g-cos 'tan 'g-tan 'exp 'g-exp 'log 'g-log 'sqrt 'g-sqrt
+   'atan 'g-atan 'abs 'g-abs 'asin 'g-asin 'acos 'g-acos 'sinh 'g-sinh 'cosh 'g-cosh})
+
+;; names of this library a book formula may use without the prefix
+(defn %exports []
+  '[g+ g- g* g/ g-sin g-cos g-tan g-exp g-log g-sqrt g-atan g-abs g-asin g-acos g-sinh g-cosh
+    square cube expt invert negate up down ref compose D partial D-op partial-op ap literal-function
+    simplify show make-op s-count time-of coordinate velocity acceleration momentum Gamma Lagrange-equations
+    definite-integral Lagrangian-action make-path find-path linear-interpolants Lagrangian->energy
+    Lagrangian->acceleration Lagrangian->state-derivative F->C osculating-path Gamma-bar Dt Euler-Lagrange-operator
+    evolve-states state-advancer coordinate-path matrix-by-rows m:transpose mat-ref column-matrix rotate-x-matrix
+    rotate-y-matrix rotate-z-matrix antisymmetric->column-matrix Euler->M M-of-q->omega-of-t M-of-q->omega-body-of-t
+    M->omega M->omega-body comps Legendre-transform Lagrangian->Hamiltonian Hamiltonian->Lagrangian ->H-state
+    phase-space-derivative Hamiltonian->state-derivative Hamilton-equations Poisson-bracket literal-state-function
+    dual-zero zero-like solve-linear-left F->CT canonical? qp-jacobian symplectic-residual Lie-derivative Lie-transform Lie-terms sym-eval expr->state-fn series-coefficient lowest-power])
+
+(defn %rw-sym [s]
+  (cond (contains? (%renames) s) (%q ((%renames) s))
+        (some #{s} (%exports)) (%q s)
+        :else s))
+
+(defn %walk [f]
+  (cond (and (vector? f) (= (type f) :list) (= (first f) 'quote)) f
+        (vector? f) (let [r (map %walk f)] (if (= (type f) :list) (apply list r) (vec r)))
+        (map? f) (into {} (map (fn [[k v]] [(%walk k) (%walk v)]) f))
+        (symbol? f) (%rw-sym f)
+        :else f))
+
+;; (define ((f a) b) body) is (defn f [a] (fn [b] body)); (define (f a) body) and (define x v) as in Scheme
+(defn %define [head body]
+  (cond (symbol? head) `(def ~head ~@body)
+        (symbol? (first head)) `(defn ~(first head) ~(vec (rest head)) ~@body)
+        :else (%define (first head) [`(fn ~(vec (rest head)) ~@body)])))
+(defmacro define [head & body] (%define head (map %walk body)))
+
+(defmacro sicm [& body] `(do ~@(map %walk body)))
