@@ -71,6 +71,13 @@
 (is (let [co (coroutine (fn [*yield*] (ticker))) [t1 x n1] (resume co) [t2 y n2] (resume n1 10) d (resume n2 20)]
       [t1 x t2 y d (slice (resume n1 5) 0 2) (slice (resume co) 0 2)])
     [:yield 1 :yield 11 [:done 30] [:yield 6] [:yield 1]])
+;; edges: no argument is nil; resume checks what it is given; a raise in a coroutine comes out of resume
+(is [(escape (fn [*return*] (*return*))) (attempt (fn [*fail*] (*fail*)) (fn [w] [:w w]))
+     (try (resume [:done 1]) (catch e (e :error))) (try (resume (coroutine (fn [*yield*] (raise :boom)))) (catch e e))]
+    [nil [:w nil] :type :boom])
+(is (map (fn [src] (try (eval (read-string src)) (catch e (e :error)))) ["(with [*x*] 1)" "(with 5 1)" "(with [*n* (cell)] 1)" "(with [*n* (cell 1 2)] 1)" "(cell 1)"])
+    [:syntax :syntax :syntax :syntax :syntax])
+(is (with [a 1 *n* (cell a)] (swap! *n* inc)) 2)
 ;; nested: each name belongs to its own function
 (is (escape (fn [*return*] (attempt (fn [*fail*] (do (*return* :out) (*fail* :no))) identity))) :out)
 (is (attempt (fn [*fail*] (escape (fn [*return*] (*fail* :inner)))) (fn [w] [:failed w])) [:failed :inner])
