@@ -1,6 +1,6 @@
 ;; SICP 3.5: streams, in Lunula.
-;; A stream is [head delayed-tail], the delayed tail a memoized thunk: this is the prelude's own
-;; representation (iterate, map, filter, take, rest), so SICP's cons-stream is a one-line macro.
+;; A stream is a sequence made as it is read: (lazy-cons a b) works b out when the rest is first read,
+;; once. map, filter, take, first and rest take it, so SICP's stream procedures are one-liners.
 
 (defn expect [label got want]
   (if (= got want) :ok
@@ -10,10 +10,10 @@
     (raise {:error :check :message (str label ": got " got ", wanted " want " +- " tol)})))
 
 ;; ───── 3.5.1 streams are delayed lists ─────
-(defmacro cons-stream [a b] `[~a (memoize (fn [] ~b))])
-(def the-empty-stream nil)
-(defn stream-null? [s] (nil? s))
-(defn stream-car [s] (nth s 0))
+(defmacro cons-stream [a b] `(lazy-cons ~a ~b))
+(def the-empty-stream [])
+(defn stream-null? [s] (empty? s))
+(defn stream-car [s] (first s))
 (defn stream-cdr [s] (rest s))            ; = (force (cdr s))
 (defn stream-ref [s n] (if (= n 0) (stream-car s) (stream-ref (stream-cdr s) (- n 1))))
 ;; the prelude's map takes one stream; SICP's stream-map (ex 3.50) takes several:

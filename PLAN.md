@@ -149,7 +149,20 @@ is memoize's, which already exists and is checked; a sequence adds no other muta
    `reduce` over `map`/`filter` chains is unchanged: over a sequence it reads it whole, which a `reduce` would.
    `err` no longer raises again from DEEP while it builds the error's value (a prelude too deep for the browser
    build looped there instead of reporting).
-8. Not done: fusing `(take n (map f (filter p (iterate g x))))` into a loop. The lazy path allocates a cell and a
+8. **A sequence is its items** for `=`, `hash` and `compare`: `(= (map inc g) [2 3 4])` is true, so a finite one
+   written back by `--accept` as `(2 3 4)` equals it. Two that never end are equal only when they are the same value.
+9. **Where an item is worked out.** `rest`, `drop`, `take`, `doseq` and the functions that make sequences work items
+   out in Lunula (`%snext`), so what an item's work asks (a `*return*`, a print `with-out-str` catches, a `hold`)
+   reaches the code around. The natives that read a sequence (`nth`, `count`, `sort`, `=`, printing) work items out
+   through `gen_safe`; there a question that would have to pause raises `:pause`, with a hint naming `first`, `rest`,
+   `take`, `doseq`. `rest` pays one `%seq?` call for this (about 7 ns); natives that only look (`%seq?`,
+   `%count-e`) are marked aware, so a view passed to them is not flattened (it was: `(map f (rest v))` copied).
+10. The tag is `" seq"`, which no reader writes: `#seq [...]` in a program is ordinary tagged data. `(tag s)` is nil,
+   `untag` refuses one, `(type s)` and its kind for methods are `:seq`.
+11. `(range)` and `(repeat x)` are found on the wrong-arity path of `range` and `repeat` (`arity_alt`), so their usual
+   calls cost nothing more; a variadic `range` made `(range a b)` 25% slower. `empty?` is `(= 0 (%count-e v))`,
+   the `COUNT` opcode with a flag that counts a sequence as 1 without reading it.
+12. Not done: fusing `(take n (map f (filter p (iterate g x))))` into a loop. The lazy path allocates a cell and a
    memo per item; the benchmarks are unchanged since vectors take the old path.
 
 ## Revision 19 (2026-12-04, branch kernel): generic functions, and numbers as a library

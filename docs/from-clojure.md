@@ -89,6 +89,10 @@ what you need from it, as in Clojure:
 - Each item is worked out once and kept, as Clojure's are, unless working it out asked something of the
   host (printing, say): then reading it again works it out again.
 - A sequence prints with parentheses, its first ten items and `...` if there are more: `(0 1 2 3 4 5 6 7 8 9 ...)`.
+- A sequence equals, hashes and sorts as its items, as in Clojure: `(= (map inc (take-while pos? xs)) [2 3])`.
+- What working an item out asks reaches the code around it when `first`, `rest`, `take`, `drop` or `doseq` read
+  it: a `*return*` inside a `map` over `(range)` returns from the `escape`. `nth`, `count` and `sort` read in the
+  runtime; there a `*return*` raises `:pause` (read it with `take` or `doseq` instead).
 - `reduce` with an early exit uses a run instead of `reduced`.
 - `rest` and `drop` share the vector they come from, so walking a vector with `first` and
   `rest` costs what a list would. `(cons x v)` copies.
