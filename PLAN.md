@@ -115,6 +115,30 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 21 (2026-12-04, branch kernel): integers of any size
+
+The user (2026-12-04): "we should have invisible big integers". Integers no longer raise on overflow.
+
+1. **One kind, two representations.** Integers up to 61 bits stay tagged immediates. A result past that is a `T_BIG`:
+   32-bit limbs (least significant first) with the sign in the object's flag. `(type x)` is `:int` for both, `int?`
+   and `number?` are true, and generic functions see the kind `int`. There is no BigInt type, no `N` literal, no `*'`.
+2. **One invariant.** A big never holds a value that fits 61 bits: every result goes through `bnorm`, which turns one
+   that does back into an immediate. So `=` compares limbs, the hash is the limbs', and an int never equals a big.
+3. **Where it costs nothing.** The fast paths are unchanged: the VM's `ADD`/`SUB`/`MUL` already left for `arith` on
+   overflow, and compiled code and the fast tier give up to the interpreter there. `arith` now builds a big instead of
+   raising (a product of two 61-bit ints goes through `__int128`). `bench/` and d17 are unchanged.
+4. **What takes bigs.** `+ - *`, `quot`/`rem`/`mod` (Knuth's division, in `mdiv`), `pow` (by squaring), comparisons and
+   `compare`, `min`/`max`, `abs`, `even?`/`odd?`, `gcd`, `/` (as a float), `double`, printing and `str`, the reader
+   (decimal and 0x literals of any length), `parse-int` (any base), `freeze`/`thaw` (`'B'`: flag, count,
+   limbs; thaw normalizes), `int`/`floor`/`ceil`/`round` (a whole float past 61 bits gives its exact integer: `(int 1e30)`
+   is 1000000000000000019884624838656; infinity and NaN still raise :type), `bit-shift-left` (past 61 bits gives a big).
+5. **What does not.** The other bit operations (`bit-and`, `bit-or`, `bit-xor`, `bit-not`, `bit-test`,
+   `bit-shift-right`), indices, counts, `mulmod`-style natives and `range` bounds take 61-bit ints and raise otherwise.
+   Two's-complement semantics on unbounded integers are a design of their own; nobody has asked for them.
+6. **The :overflow error is gone** (the errmap entry and its hint too). Guides, `std/ratio` (whose terms may now be big)
+   and the tests say so. `tests/bigint.py` checks `+ - * quot rem mod pow < = compare parse-int hash` against Python's
+   integers, around the 2^31/2^32/2^60/2^61/2^64 edges and with mixed signs, in the interpreter, `-O` and ASan.
+
 ## Revision 20 (2026-12-04, branch kernel): one kind of sequence
 
 The user (2026-12-04): "In the spirit of the invisible speed, I don't like that I have to keep track of the

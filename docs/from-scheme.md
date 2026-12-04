@@ -329,7 +329,7 @@ top-level form than its first use.
 
 | | Scheme | Lunula |
 |---|---|---|
-| Integers | exact, unbounded | 61-bit, from −2⁶⁰ to 2⁶⁰−1; overflow raises `:overflow` |
+| Integers | exact, unbounded | exact, unbounded (61-bit immediates, big past that, both `:int`); bit operations take 61 bits |
 | Rationals | `(/ 1 3)` is exact `1/3` | a library: `std/ratio`'s `(q/ratio 1 3)` is `#ratio [1 3]`, which `+`, `<`... take; `/` of numbers gives a float |
 | Floats | inexact reals | 64-bit doubles |
 | `(= 1 1.0)` | `#t` | `false`: an int and a float are different values |
@@ -343,7 +343,7 @@ top-level form than its first use.
 [(quot -7 2) (rem -7 2) (mod -7 2)]  ;; => [-3 -1 1]
 (= 1 1.0)                        ;; => false
 (< 1 1.5)                        ;; => true
-(* 1152921504606846975 2)        ;; raises :overflow
+(* 1152921504606846975 2)        ;; => 2305843009213693950
 (* 1152921504606846975.0 2)      ;; => 2305843009213693952.0
 [(floor 2.7) (round 2.5) (int -2.7)] ;; => [2 3 -2]
 (/ 1 0)                          ;; => ##Inf

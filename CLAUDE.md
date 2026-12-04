@@ -120,7 +120,9 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - A built-in that another built-in names (in the prelude text) cannot be redefined (`prelude_uses`); the others can.
   The contract checker is `ensure`.
 - Maps print in hash order, not insertion order.
-- Overflow raises; arithmetic on what is not a number raises a `:type` error.
+- Integers have no size limit (PLAN Revision 21): past 61 bits they are `T_BIG` (`ISBIG`; `bnorm` makes any that fits
+  61 bits an immediate again, so `=`/hash need no conversion), still `:int`. Bit operations take 61 bits. Arithmetic on
+  what is not a number raises a `:type` error.
 
 ## House rules
 

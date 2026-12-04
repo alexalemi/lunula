@@ -14,7 +14,7 @@
 (is (try 5 (catch e 6)) 5)
 (defn deep [n] (if (= n 0) (raise :deep) (+ 1 (deep (- n 1))))) (is (try (deep 1000) (catch e e)) :deep)
 (defn inf [n] (+ 1 (inf n))) (is (kind (fn [] (inf 1))) :depth)
-(is (kind (fn [] (+ 1 nil))) :type) (is (kind (fn [] (* 1000000000000 1000000000000))) :overflow) (is (kind (fn [] ([1 2] 2))) :range)
+(is (kind (fn [] (+ 1 nil))) :type) (is (kind (fn [] (* 1000000000000 1000000000000))) 1000000000000000000000000) (is (kind (fn [] ([1 2] 2))) :range)
 (is (kind (fn [] (ask))) :unhandled) (is (kind (fn [] (mod 1 0))) :divide) (is (kind (fn [] ((fn [a] a)))) :arity)
 (is (kind (fn [] (match 3 4 5))) :no-match) (is (try (raise 5) (catch {:error e} 1) (catch 5 :five)) :five)
 ; loops and locals around try

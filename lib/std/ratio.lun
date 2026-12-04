@@ -8,8 +8,8 @@
 ;;   (< (q/ratio 1 3) 0.5 (q/ratio 2 3)); true
 ;;
 ;; A ratio is #ratio [n d] in lowest terms with d > 1, so = compares ratios by value: (= (q/ratio 2 4) (q/ratio 1 2)).
-;; It is a :real, (isa? :ratio :number) is true; number? stays true of ints and floats only. Its terms are ints, so a
-;; result past 61 bits raises :overflow, as int arithmetic does. sqrt, sin and the other float functions take a ratio
+;; It is a :real, (isa? :ratio :number) is true; number? stays true of ints and floats only. Its terms are ints, of
+;; any size. sqrt, sin and the other float functions take a ratio
 ;; as the float it is near.
 
 (defn %gcd [a b] (if (= b 0) (abs a) (%gcd b (mod a b))))

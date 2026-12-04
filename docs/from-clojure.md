@@ -475,15 +475,17 @@ appends to a vector should carry it as an argument and `def` the result once.
 
 ## Integers and math
 
-Integers are 61-bit (up to 2⁶⁰−1) and overflow raises `:overflow`; there is no
-promotion to BigInt and no `*'`. `/` of numbers always returns a float; exact fractions are a library,
+Integers have no size limit: past 61 bits they become big integers on their own, with no
+`N` suffix, no `*'` and no separate BigInt type (`(type x)` is `:int` either way, and a big that shrinks back is a small
+one again, so `=` and hashing never see the difference). Bit operations take integers of 61 bits. `/` of numbers always returns a float; exact fractions are a library,
 `std/ratio` (`(q/ratio 1 2)`, no `1/2` literal), whose ratios `+`, `<` and the rest take through their methods. `quot`,
 `rem` and `mod` behave as in Clojure.
 
 ```lunula
 (/ 1 2)                          ;; => 0.5
 (/ 6 2)                          ;; => 3.0
-(* 1152921504606846975 2)        ;; raises :overflow
+(* 1152921504606846975 2)        ;; => 2305843009213693950
+(pow 2 100)                      ;; => 1267650600228229401496703205376
 [(quot -7 2) (rem -7 2) (mod -7 2)]  ;; => [-3 -1 1]
 ```
 

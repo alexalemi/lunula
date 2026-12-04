@@ -192,7 +192,7 @@ and `count` and `empty?` work. Priorities are compared with `compare`.
 Exact fractions that `+ - * / <` and the math functions take, through their methods (generic functions: see
 `defmethod`). A ratio is `#ratio [n d]` in lowest terms with `d > 1`, so `=` compares them by value; a whole one is an
 int. An int meeting a ratio becomes one; a ratio meeting a float becomes a float, and the float functions (`sqrt`,
-`sin`...) take it as the float it is near. Terms are ints, so a result past 61 bits raises `:overflow`.
+`sin`...) take it as the float it is near. Terms are ints, of any size.
 
 - `(ratio n d)`, `(numerator x)`, `(denominator x)`, `(ratio? x)`; `(rationalize x)` gives the exact ratio of a float.
 - `floor`, `ceil`, `round`, `int` and `pow` (to an integer power) stay exact. `number?` is false of a ratio;

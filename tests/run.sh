@@ -24,4 +24,5 @@ for t in effects ideas native state freeze fast; do tests/native tests/$t.lun & 
 ./lunula -c tests/cimport/main.lun "$LN_CACHE/ci" && (cd / && "$LN_CACHE/ci") | tr '\n' ' ' | grep -q "c-import top c-import: 2 {:status 3} {:dir 1} 4" && ./lunula tests/cimport/err.lun 2>&1 | grep -q "line 4 of lib.lun" && echo "c-import: ok" || { echo "c-import FAILED"; exit 1; }
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/native.py $s 25 & pids="$pids $!"; done; waitall
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/fast.py $s 40 & pids="$pids $!"; done; waitall
+for s in ${SEEDS:-1 2 3 4}; do python3 tests/bigint.py $s 300 & pids="$pids $!"; done; waitall
 ./tests/aoc.sh

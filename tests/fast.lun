@@ -6,13 +6,13 @@
 (def lo -1152921504606846976) (def hi 1152921504606846975)
 (defn fib [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 (is (fib 25) 75025) (is (fib 2.0) 1.0) (is (fib 10.0) 55.0) (is (kind (fn [] (fib nil))) :type)
-; overflow, and quot, rem, mod by 0 and by -1 at the lowest int
+; past 61 bits (a big), and quot, rem, mod by 0 and by -1 at the lowest int
 (defn add [a b] (+ a b)) (defn sub [a b] (- a b)) (defn mul [a b] (* a b)) (defn inc1 [a] (+ a 1))
 (is [(add hi 0) (sub lo 0) (mul 3 7) (inc1 41)] [hi lo 21 42])
-(is (map (fn [f] (kind f)) [(fn [] (add hi 1)) (fn [] (sub lo 1)) (fn [] (mul hi 2)) (fn [] (mul lo -1)) (fn [] (inc1 hi))]) [:overflow :overflow :overflow :overflow :overflow])
+(is (map (fn [f] (kind f)) [(fn [] (add hi 1)) (fn [] (sub lo 1)) (fn [] (mul hi 2)) (fn [] (mul lo -1)) (fn [] (inc1 hi))]) [1152921504606846976 -1152921504606846977 2305843009213693950 1152921504606846976 1152921504606846976])
 (defn q [a b] (quot a b)) (defn r [a b] (rem a b)) (defn m [a b] (mod a b))
 (is [(q 7 2) (q -7 2) (r -7 2) (m -7 2) (m 7 -2) (q lo 1) (r lo -1) (m lo -1)] [3 -3 -1 1 -1 lo 0 0])
-(is [(kind (fn [] (q 1 0))) (kind (fn [] (r 1 0))) (kind (fn [] (m 1 0))) (kind (fn [] (q lo -1)))] [:divide :divide :divide :overflow])
+(is [(kind (fn [] (q 1 0))) (kind (fn [] (r 1 0))) (kind (fn [] (m 1 0))) (kind (fn [] (q lo -1)))] [:divide :divide :divide 1152921504606846976])
 (defn mm [a b] [(min a b) (max a b)]) (defn mn [a b] (+ (min a b) (max a b)))
 (is [(mn 3 -4) (mn lo hi) (mn 2.5 1)] [-1 -1 3.5])
 ; deep recursion: as deep as the usual way goes, and the same error past it
@@ -39,7 +39,7 @@
 (is [(total [1 2 3]) (total [1 2.0 3]) (kind (fn [] (total [1 :x])))] [17 17.0 :type])
 ; a give-up deep inside, then the same functions again: still right, and fast again later
 (defn t [n x] (if (= n 0) (* x 100000000000) (+ (t (- n 1) x) (t (- n 1) (+ x 1)))))
-(is [(kind (fn [] (t 16 1000000))) (t 16 1) (t 3 1)] [:overflow 58982400000000000 2000000000000])
+(is [(kind (fn [] (t 16 1000000))) (t 16 1) (t 3 1)] [(* 65536 (+ 1000000 8) 100000000000) 58982400000000000 2000000000000])
 ;; vectors only one name holds, updated in place by compiled code ('U' in the emitter)
 (defn fill [n x] ((fn again [i v] (if (< i n) (again (+ i 1) (conj v x)) v)) 0 []))
 (defn mark [v i n] ((fn again [j v] (if (< j n) (again (+ j i) (assoc v j false)) v)) 0 v))

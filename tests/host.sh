@@ -30,6 +30,6 @@ want "-e prints no nil" "$(./lunula -e '(*println* 1)' 2>&1)" '1'
 [ "$(./lunula -e '(*println* 1)' 2>&1)" = 1 ] || { echo "host: -e printed more than 1"; bad=1; }
 want "#t" "$(./lunula -e '#t' 2>&1)" "write true"
 want "dotted pair" "$(./lunula -e "'(1 . 2)" 2>&1)" "there are no dotted pairs"
-want "integer literal" "$(./lunula -e '99999999999999999999' 2>&1)" "too large for an integer"
+want "integer literal" "$(./lunula -e '[99999999999999999999 0x1ffffffffffffffff (type 123456789012345678901234567890)]' 2>&1)" "[99999999999999999999 36893488147419103231 :int]"
 want "a Scheme name" "$(./lunula -e '(quotient 7 2)' 2>&1)" "use quot"
 [ $bad = 0 ] && echo "host: ok"; exit $bad

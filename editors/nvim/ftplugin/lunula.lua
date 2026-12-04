@@ -6,6 +6,24 @@ b["conjure#client#clojure#nrepl#connection#auto_repl#hidden"] = true
 b["conjure#client#clojure#nrepl#eval#pretty_print"] = false
 b["conjure#client#clojure#nrepl#eval#auto_require"] = false
 
+-- A .nrepl-port left by a server that is gone (killed, or an older Lunula that did not remove it) makes Conjure try that
+-- port, fail, and never start its own server. If nothing answers on the port Conjure would find, remove the file.
+local function stale_port_file()
+  for _, dir in ipairs({ vim.fn.expand("%:p:h"), vim.fn.getcwd() }) do
+    local f = vim.fs.find(".nrepl-port", { upward = true, path = dir, type = "file" })[1]
+    if f then return f end
+  end
+end
+local pf = stale_port_file()
+local port = pf and tonumber((vim.fn.readfile(pf, "", 1)[1] or ""):match("%d+") or "")
+if pf and port and vim.uv then
+  local tcp, state = vim.uv.new_tcp(), nil
+  tcp:connect("127.0.0.1", port, function(err) state = err and "dead" or "live" end)
+  vim.wait(300, function() return state ~= nil end, 10)
+  if not tcp:is_closing() then tcp:close() end
+  if state == "dead" then os.remove(pf) end
+end
+
 -- Conjure sets up its buffer commands and keys on FileType, for the filetypes it knew when it loaded. Lunula may be added
 -- after that (plugin/lunula.lua), so set this buffer up now if Conjure has not.
 local ok, mapping = pcall(require, "conjure.mapping")

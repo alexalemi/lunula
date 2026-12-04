@@ -329,15 +329,15 @@ with a `*print*` and `*println*` that keep what is printed, and gives that as a 
 
 ## Numbers
 
-Integers are 61-bit, up to 2⁶⁰−1 (about 1.15 × 10¹⁸). Unlike Python's unbounded ints,
-going past that raises `:overflow`; it never wraps round silently. Floats are 64-bit, as
+Integers are unbounded, as Python's are: small ones are 61-bit immediates and bigger ones
+are big integers, the change made on its own, both of type `:int`. Floats are 64-bit, as
 in Python. `/` always gives a float, like Python 3's `/`. `quot` truncates toward zero,
 so it is **not** `//` for negative numbers; `mod` matches Python's `%`.
 
 ```lunula
 [(/ 7 2) (/ 6 2) (quot 7 2)]           ;; => [3.5 3.0 3]
 [(quot -7 2) (floor (/ -7 2)) (mod -7 2)]  ;; => [-3 -4 1]
-(* 1152921504606846975 2)              ;; raises :overflow
+(* 1152921504606846975 2)              ;; => 2305843009213693950
 (= 1 1.0)                              ;; => false
 (pow 2 10)                             ;; => 1024
 (round 2.5)                            ;; => 3
@@ -370,7 +370,7 @@ pattern on the `:error` key:
 ```
 
 Uncaught errors print the message, the kind in brackets, the source line and often a
-hint. Common kinds: `:type`, `:range`, `:arity`, `:undefined`, `:overflow`, `:divide`,
+hint. Common kinds: `:type`, `:range`, `:arity`, `:undefined`, `:divide`,
 `:io`, `:unhandled`.
 
 ## Generators are runs

@@ -105,13 +105,13 @@ Because values cannot change, there are no cycles, and reference counting needs 
 tracing collector. Any value can be a map key, including vectors and maps, compared by
 content. Maps iterate in hash order, the same for equal maps.
 
-Numbers differ too. Janet numbers are doubles; Lunula has 61-bit integers, which raise
-`:overflow` instead of losing precision, and separate 64-bit floats. So `(= 1 1.0)`,
+Numbers differ too. Janet numbers are doubles; Lunula has exact integers of any size, which
+never lose precision, and separate 64-bit floats. So `(= 1 1.0)`,
 which is true in Janet, is false here. `/` always gives a float, as in Janet.
 
 ```lunula
 [(= 1 1.0) (/ 7 2) (quot 7 2) (type 1) (type 1.0)]   ;; => [false 3.5 3 :int :float]
-(* 1152921504606846975 2)                             ;; raises :overflow
+(* 1152921504606846975 2)                             ;; => 2305843009213693950
 ```
 
 Strings are immutable and byte-indexed, as Janet's are. The sequence
