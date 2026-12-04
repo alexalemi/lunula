@@ -75,9 +75,9 @@
 (is [(escape (fn [*return*] (*return*))) (attempt (fn [*fail*] (*fail*)) (fn [w] [:w w]))
      (try (resume [:done 1]) (catch e (e :error))) (try (resume (coroutine (fn [*yield*] (raise :boom)))) (catch e e))]
     [nil [:w nil] :type :boom])
-(is (map (fn [src] (try (eval (read-string src)) (catch e (e :error)))) ["(with [*x*] 1)" "(with 5 1)" "(hold 1)" "(cell 1)"])
-    [:syntax :syntax :arity :undefined])
-(is (with [a 1] (hold a (fn [*n*] (swap! *n* inc)))) 2)
+(is (map (fn [src] (try (eval (read-string src)) (catch e (e :error)))) ["(let [*x*] 1)" "(with [*x* 1] 1)" "(hold 1)" "(cell 1)"])
+    [:invalid :undefined :arity :undefined])
+(is (let [a 1] (hold a (fn [*n*] (swap! *n* inc)))) 2)
 ;; nested: each name belongs to its own function
 (is (escape (fn [*return*] (attempt (fn [*fail*] (do (*return* :out) (*fail* :no))) identity))) :out)
 (is (attempt (fn [*fail*] (escape (fn [*return*] (*fail* :inner)))) (fn [w] [:failed w])) [:failed :inner])
@@ -85,5 +85,5 @@
 (defn main []
   (is [(try (*slurp* "/nonexistent") (catch e (e :error)))
        (with-out-str (*print* (try (*slurp* "/nonexistent") (catch e (e :error)))))
-       (with [*getenv* (fn [k] (raise {:error :io}))] (with-out-str (*print* (try (*getenv* "HOME") (catch e (e :error))))))] [:io ":io" ":io"])
+       (let [*getenv* (fn [k] (raise {:error :io}))] (with-out-str (*print* (try (*getenv* "HOME") (catch e (e :error))))))] [:io ":io" ":io"])
   (*println* "kernel: ok"))

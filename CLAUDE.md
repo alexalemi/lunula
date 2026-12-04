@@ -100,7 +100,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   with `try`/`catch`; there is no `finally`.
 - Names in earmuffs are **implicit arguments**: a `defn` whose body uses `*x*`, or calls a function that needs it,
   takes it as a hidden leading parameter (sorted by name), and each call passes the caller's. Bind with
-  `(with [*x* v] ...)` (a `let`). Lexical, not dynamic. A function named as a value is wrapped with the ones in scope.
+  `let`, `(let [*x* v] ...)`. Lexical, not dynamic. A function named as a value is wrapped with the ones in scope.
   Redefining a function recompiles its callers when what it needs changes (`imp_def`, `imp_cascade` in lunula.c).
 - I/O is names in earmuffs the host gives: `*print*`, `*println*`, `*eprint*`, `*eprintln*`, `*slurp*`, `*spit*`,
   `*args*`, `*rand*` (built in the prelude's `%host-names` over the raw `(%host :op ...)`), and `*x*` for any other host

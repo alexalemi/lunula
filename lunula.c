@@ -449,7 +449,7 @@ static int newid(Fc*f,V s){if(f->nid>=255)err("function has too many locals");Sc
 static Node*konst(V v){Node*x=node(N_CONST,0);x->v=v;return x;}
 static Node*an(Fc*f,V x,bool tail);
 /* ───── Implicit arguments: a name like *seed* is an argument passed for you. A function's are the *names* it uses
-   free, and those of the functions it names; a call passes them from where it is written; (with [*seed* 42] ...) binds
+   free, and those of the functions it names; a call passes them from where it is written; (let [*seed* 42] ...) binds
    one. Worked out when code is compiled: each is one more parameter, in front, sorted by name. */
 static bool isear(V s){if(!ISSYM(s))return false;const char*c=nm(s);size_t n=strlen(c);return n>2&&c[0]=='*'&&c[n-1]=='*'&&c[1]!='*';}
 typedef struct{bool probe,collect;int n;V need[64];V uses;}ImpSt;static ImpSt imp;static int imp_busy;static V imp_skip;static bool no_imp;
@@ -726,7 +726,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
  if(ISSYM(x)){Node*l=lookup(f,x);if(l)return l;
   if(UN(isear(x))){if(imp.probe){imp_need(x);return konst(NIL);}if(io_vis){V h=hostget(x);if(h!=NIL)return konst(h);}
    {const char*h=earhint(x);if(h)err("%s is not given here: Lunula has no global %s; %s",nm(x),nm(x),h);}
-   {V h=hostget(x);bool hh=h!=NIL;dec(h);err("%s is not given here. It is an argument passed for you: bind it, as in (with [%s ...] ...)%s",nm(x),nm(x),hh?". The host gives it to a program's top level and main, but not to a library's top level: a library's functions take it from their callers":"");}}
+   {V h=hostget(x);bool hh=h!=NIL;dec(h);err("%s is not given here. It is an argument passed for you: bind it, as in (let [%s ...] ...)%s",nm(x),nm(x),hh?". The host gives it to a program's top level and main, but not to a library's top level: a library's functions take it from their callers":"");}}
   int g=gfind(x);
   if(g>=0&&impn(g)&&!gl[g].macro){ /* named as a value: a function that has been given its *names* here */
    V ia=SYM("%imp-args");V y=list(2,SYM("apply"),list(2,SYM("%gref"),x));Vec*iv=VEC(gl[g].imp);for(u32 i=0;i<iv->o.n;i++)y=vpush(y,iv->d[i]);y=vpush(y,ia);
@@ -754,7 +754,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==s_quote){if(n!=2)err("quote takes one form");return konst(immortal(data(v->d[1])));}
   if(h==s_if){if(n<3||n>4)err("if takes 2 or 3 forms");Node*r=node(N_IF,3);r->a[0]=an(f,v->d[1],false);r->a[1]=an(f,v->d[2],tail);r->a[2]=n>3?an(f,v->d[3],tail):konst(NIL);return r;}
   if(h==s_fn)return fnform(f,x,1,NIL,false);
-  if(h==s_def&&n==3&&isear(v->d[1]))err("%s names an argument passed for you, not a global: bind it with (with [%s ...] ...)",nm(v->d[1]),nm(v->d[1]));
+  if(h==s_def&&n==3&&isear(v->d[1]))err("%s names an argument passed for you, not a global: bind it with (let [%s ...] ...)",nm(v->d[1]),nm(v->d[1]));
   if(h==s_def&&x!=imp_defskip&&!no_imp&&!imp.probe&&n==3&&ISSYM(v->d[1])&&!f->up&&!f->sc&&isfnf(v->d[2]))return imp_def(f,x,tail);
   if(h==s_def){for(Fc*u=f;u;u=u->up)if(u->inrest)err("def does not belong in a handle whose clause resumes k");if(!top(f))err("def belongs at top level; let makes local names");if(n!=3||!ISSYM(v->d[1]))err("def takes a name and a value");int g=gslot(v->d[1]);gl[g].declared=true;if(gl[g].closed)err("%s is closed and cannot be redefined",nm(v->d[1]));if(x!=imp_defskip&&impn(g)){gl[g].imp=0;imp_mark(g);} /* no longer a fn that takes *names*: its callers are compiled again */if(gl[g].inlined)err("%s has been copied into earlier code: define it before its first use",nm(v->d[1]));gl[g].std=booting;gl[g].src=NIL;Node*r=node(N_DEF,1);r->id=g;
    if(optimise&&!f->up&&!f->sc&&copyable(v->d[2],v->d[1])){inc(v->d[2]);gl[g].src=immortal(v->d[2]);gl[g].user=true;}else gl[g].user=false;
@@ -1791,9 +1791,7 @@ static const struct{const char*s;Nat f;int lo,hi;}nats[]={{"%eval-with",f_evalio
 // ───── Prelude
 static const char prelude[]=
 "(defmacro quasiquote [x] (%qq x)) (defmacro do [& body] (%concat-list (quote (let [])) body)) (defmacro try [& forms] (%try-form forms))\n"
-"(defmacro with \"(with [*x* v ...] body...): body with *x* bound to v, passed for you to the functions that use it.\" [binds & body]\n"
-"  (if (if (= (type binds) :vector) (= 0 (rem (count binds) 2)) false) nil (raise {:error :syntax :message \"with: give a vector of names and values, in pairs: (with [*x* 1 *y* 2] body)\"}))\n"
-"  `(let ~binds ~@body))\n""(defmacro defn [name & more] (let [d (get more 0) b (if (= (type d) :string) (slice more 1) more) f (if (= (type (get b 0)) :list) `(fn ~name ~@b) `(fn ~@b))] (if (= (type d) :string) `(do (def ~name ~f) (%set-doc (quote ~name) ~d)) `(def ~name ~f))))\n"
+"(defmacro defn [name & more] (let [d (get more 0) b (if (= (type d) :string) (slice more 1) more) f (if (= (type (get b 0)) :list) `(fn ~name ~@b) `(fn ~@b))] (if (= (type d) :string) `(do (def ~name ~f) (%set-doc (quote ~name) ~d)) `(def ~name ~f))))\n"
 "(defmacro while [c & body] `(%loop [] (if ~c (do ~@body (%recur)) nil)))\n"
 "(defmacro when [c & body] `(if ~c (do ~@body)))\n"
 "(defn first [v] (get v 0)) (defn rest [v] (if (= 0 (count v)) v (slice v 1)))\n"
@@ -2009,7 +2007,7 @@ static const char prelude[]=
 "      (raise [e] (fn ([done ask] (raise e)) ([done ask failed] (failed e))))\n"
 "      (%question [i args] k (fn ([done ask] (apply ask k args)) ([done ask failed] (apply ask k args)))))))\n"
 "(defmacro with-out-str \"(with-out-str body...): what body printed with *print* and *println*, as a string.\" [& body]\n"
-"  `(hold \"\" (fn [acc#] (with [*print* (fn [& xs#] (swap! acc# str (str/join \" \" xs#))) *println* (fn [& xs#] (swap! acc# str (%line xs#)))] ~@body) @acc#)))\n""(defn answer \"(answer r f) answers every question of r with (f args...), and gives the value.\" [r f]\n"
+"  `(hold \"\" (fn [acc#] (let [*print* (fn [& xs#] (swap! acc# str (str/join \" \" xs#))) *println* (fn [& xs#] (swap! acc# str (%line xs#)))] ~@body) @acc#)))\n""(defn answer \"(answer r f) answers every question of r with (f args...), and gives the value.\" [r f]\n"
 "  ((fn step [r] (r identity (fn [k & args] (let [x (k (%in-place-each (apply f args) f)) d (%done-in-place x)] (if d (nth d 0) (step x)))))) r))\n"
 "(defn %state-step [s args] (if (empty? args) [s s] [nil (nth args 0)]))\n"
 "(defn %hold [s f]\n"
@@ -2350,7 +2348,7 @@ static int edist(const char*a,const char*b){int n=(int)strlen(a),m=(int)strlen(b
 static const char*ekind(void){if(IS(err_last,T_MAP)){V e=mget(err_last,vhash(kw("error")),kw("error"));if(ISKW(e))return nm(e);}return "error";}
 static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: ");
  if(u){const char*w=u+11;char best[3][64];int nb=0,bd=3;size_t wl=strcspn(w," \n");char word[64];snprintf(word,sizeof word,"%.*s",(int)(wl<63?wl:63),w);
-  static const char*alias[][2]={{"cons","(into [x] xs), or conj to add at the end"},{"seq","the collection itself: map, filter and reduce take any collection"},{"atom","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"with-state","(hold v (fn [*st*] body))"},{"cell","(hold v (fn [*st*] body)): state, a piece like escape and yields"},{"ref","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"volatile!","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"alone","a plain call (f): memoize and lazy keep only values that asked nothing of the code around them"},{"world","(hold v (fn [*st*] body)), state kept for the code inside it; there is no global state"},{"defun","defn"},{"lambda","fn"},{"setq","let, or state: (hold v (fn [*st*] body))"},{"progn","do"},{"begin","do"},{"println!","println"},
+  static const char*alias[][2]={{"cons","(into [x] xs), or conj to add at the end"},{"seq","the collection itself: map, filter and reduce take any collection"},{"atom","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"with-state","(hold v (fn [*st*] body))"},{"with","let: (let [*x* v] body) binds a name in earmuffs for the functions body calls"},{"cell","(hold v (fn [*st*] body)): state, a piece like escape and yields"},{"ref","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"volatile!","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"alone","a plain call (f): memoize and lazy keep only values that asked nothing of the code around them"},{"world","(hold v (fn [*st*] body)), state kept for the code inside it; there is no global state"},{"defun","defn"},{"lambda","fn"},{"setq","let, or state: (hold v (fn [*st*] body))"},{"progn","do"},{"begin","do"},{"println!","println"},
  {"throw","raise"},{"error","(raise {:error :kind :message \"...\"})"},{"car","first"},{"cdr","rest"},{"cadr","second"},{"call/cc","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks; for an escape, (escape (fn [*return*] ...))"},{"call/ec","(escape (fn [*return*] ... (*return* v)))"},{"let/ec","(escape (fn [*return*] ... (*return* v)))"},{"return","(escape (fn [*return*] ... (*return* v))): *return* is a name in earmuffs, passed for you"},{"break","(escape (fn [*return*] ... (*return* v)))"},{"amb","(all-results (fn [*choose*] ... (*choose* xs))), or first-result"},{"generator","(yields (fn [*yield*] ...)), or (coroutine (fn [*yield*] ...)) with resume"},{"fiber","(coroutine (fn [*yield*] ...)) and resume"},{"handle","escape, attempt, yields, coroutine, all-results, hold, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"defop","escape, attempt, yields, coroutine, all-results, hold, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"perform","escape, attempt, yields, coroutine, all-results, hold, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"resume","(k answer) in the ask function given to a run's r"},{"call-with-current-continuation","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks"},
  {"define","def, or defn for a function"},{"display","*print*"},{"newline","(*println*)"},{"let*","let: its bindings are already made in order"},{"letrec","defn at top level, or loop"},{"null?","empty? or nil?"},{"eq?","="},{"equal?","="},{"eqv?","="},{"length","count"},{"len","count"},
  {"string-append","str"},{"append","concat, or into"},{"list-ref","nth"},{"vector-ref","nth"},{"hash-table","a map: {}"},{"dict","a map: {}"},{"require","(import \"lib.lun\" :as m), or (import \"std/NAME\" :as m)"},{"ns","import: there are no namespaces"},{"assert","(when-not ok (raise {:error :assert :message \"...\"}))"},
@@ -2579,7 +2577,7 @@ static const char usage[]=
 /* A program is its definitions; the host then calls (main), when there is a main. */
 /* called, not compiled: code main loads (import, eval) does not see io */
 static int call_host(const char*name,V*args,int n){int g=gfind(SYM(name));if(g<0||gl[g].v==HOLE)return 0;V o=NIL;
- V b[64];int m=0;for(u32 i=0;i<impn(g);i++){V k=VEC(gl[g].imp)->d[i];V hv=hostget(k);if(hv==NIL){const char*h=earhint(k);if(h)fprintf(stderr,"error: %s needs %s, which Lunula does not have: %s\n",name,nm(k),h);else fprintf(stderr,"error: %s needs %s, which the host does not give: bind it inside %s, with (with [%s ...] ...), or check its spelling; (doc f) shows what a function f needs\n",name,nm(k),name,nm(k));for(int j=0;j<m;j++)dec(b[j]);return 1;}b[m++]=hv;}
+ V b[64];int m=0;for(u32 i=0;i<impn(g);i++){V k=VEC(gl[g].imp)->d[i];V hv=hostget(k);if(hv==NIL){const char*h=earhint(k);if(h)fprintf(stderr,"error: %s needs %s, which Lunula does not have: %s\n",name,nm(k),h);else fprintf(stderr,"error: %s needs %s, which the host does not give: bind it inside %s, with (let [%s ...] ...), or check its spelling; (doc f) shows what a function f needs\n",name,nm(k),name,nm(k));for(int j=0;j<m;j++)dec(b[j]);return 1;}b[m++]=hv;}
  for(int i=0;i<n&&m<64;i++)b[m++]=args[i];int e=ln_call(gl[g].v,b,m,&o);if(e==1){fprintf(stderr,"%s\n",errshow());return 1;}if(!e)dec(o);return e?1:0;}
 static int run_main(void){return call_host("main",0,0);}
 int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;

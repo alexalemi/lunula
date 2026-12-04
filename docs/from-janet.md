@@ -308,7 +308,7 @@ yours, is their outermost answer: it gives them to the file's top level and to
 `(defn main [] ...)`. The embedding program decides what they do, and the `lunula` binary
 answers with the obvious system calls. Like a Janet dynamic binding, such a name is not
 written at each call: a function that uses it takes it as an implicit argument, passed
-along by every call. Unlike `(dyn ...)` it is lexical, and `(with [*slurp* f] body)` gives
+along by every call. Unlike `(dyn ...)` it is lexical, and `(let [*slurp* f] body)` gives
 body another one, so a test can answer it.
 
 | Janet | Lunula |
@@ -329,7 +329,7 @@ body another one, so a test can answer it.
 (*sh* ["sh" "-c" "echo $V"] {:env {"V" "ok"}})          ;; => {:exit 0 :out "ok\n" :err ""}
 (*mkdir* "d") (*spit* "d/f" "1") (*rename* "d/f" "d/g") [(*list-dir* "d") ((*stat* "d/g") :size)] ;; => [["g"] 1]
 (*rm* "d/g") (*stat* "d/g")                                ;; => nil
-(with [*slurp* (fn [p] "mocked")] (*slurp* "/etc/hostname")) ;; => "mocked"
+(let [*slurp* (fn [p] "mocked")] (*slurp* "/etc/hostname")) ;; => "mocked"
 -->
 
 ## Modules: `import` with a hash instead of jpm

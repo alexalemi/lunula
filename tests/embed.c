@@ -13,7 +13,7 @@ static bool is(const char*src,const char*want){ln_value v=ev(src);char*p=ln_prin
 int main(void){ln_open();ln_defop("write",1,h_write,out);ln_defop("twice",2,h_twice,0);ln_defop("fail",0,h_fail,0);
  ln_unref(ev("(*println* \"hi\" [1 2])"));OK(!strcmp(out,"hi [1 2]\n"));
  OK(is("(*twice* (fn [x] (* x 10)) 4)","400"));OK(is("(try (*twice* (fn [x] (raise [:in x])) 4) (catch [:in x] (+ x 1)))","5"));
- OK(is("(try [1 (*fail*)] (catch {:host h} h))","7"));OK(is("((fn [v] (try (*twice* (fn [x] (raise [:in x])) v) (catch [:in x] x))) [1])","[1]"));OK(is("((fn [v] (try (*fail*) (catch {:host h} [v h]))) [2])","[[2] 7]"));OK(is("(apply *twice* [inc 1])","3"));OK(is("(with [*twice* (fn [& a] :mine)] (*twice* inc 1))",":mine"));
+ OK(is("(try [1 (*fail*)] (catch {:host h} h))","7"));OK(is("((fn [v] (try (*twice* (fn [x] (raise [:in x])) v) (catch [:in x] x))) [1])","[1]"));OK(is("((fn [v] (try (*fail*) (catch {:host h} [v h]))) [2])","[[2] 7]"));OK(is("(apply *twice* [inc 1])","3"));OK(is("(let [*twice* (fn [& a] :mine)] (*twice* inc 1))",":mine"));
  OK(is("(%defop ask []) (%handle (*twice* (fn [x] (+ x (ask))) 1) (ask [] 5))","11"));
  OK(is("(try (%handle (*twice* (fn [x] (ask)) 1) (ask [] k (k 1))) (catch {:error e} e))",":pause"));
  OK(is("(try (%handle (try (*twice* (fn [x] (ask)) 1) (catch e :inner)) (ask [] (raise :h))) (catch e [:outer e]))","[:outer :h]"));

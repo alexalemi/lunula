@@ -154,6 +154,8 @@ The author asked (2026-12-03): make `*println*` a starred name the runner provid
 - Rejected, after a prototype: a host `*cell*` (a box the host keeps, like a file). Searches would share it instead of
   forking it, it could not be frozen, a cell could not hold a paused program that holds it (a cycle reference counts
   cannot free; the Nim table in tests/ideas.lun does exactly that), and it would outlive its scope like an atom.
+- `with` is gone (user, 2026-12-04): once state left it, it was `let` with a pairs check. `let` binds earmuffed names
+  too, `(let [*slurp* f] body)`; `with` gives a hint pointing to `let`.
 
 ## Revision 17 (2026-12-03, branch kernel): the pieces over `run`
 

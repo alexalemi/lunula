@@ -14,7 +14,7 @@
 ;;   :out :string     (shell only) keep the output in the result instead of printing it
 ;;   :continue true   (shell only) do not raise on a non-zero exit
 ;; For a real shell line, (p/sh "sh" "-c" "ls | wc -l"). What runs a program is (*sh* argv opts), which the host gives,
-;; so a test can answer it: (with [*sh* (fn [argv opts] ...)] ...).
+;; so a test can answer it: (let [*sh* (fn [argv opts] ...)] ...).
 
 ;; (tokenize "a 'b c' \"d\\\"e\"") is ["a" "b c" "d\"e"]
 (def %token-peg

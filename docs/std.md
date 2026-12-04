@@ -13,7 +13,7 @@ sources are in `lib/std/`; each starts with a summary, and each function has a c
 
 For I/O the libraries use the names the host gives: `(*stat* p)`, `(*sh* argv opts)`, `(*slurp* p)`. They are
 implicit arguments, so no call writes them. A test can answer them itself, with
-`(with [*stat* (fn [p] ...)] ...)`, and an embedding app decides what a program may touch.
+`(let [*stat* (fn [p] ...)] ...)`, and an embedding app decides what a program may touch.
 
 | Library | What it is |
 |---|---|

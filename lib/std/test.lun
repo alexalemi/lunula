@@ -81,7 +81,7 @@
 ;; and what env does not have from the host
 (defn %call [f env & args]
   (if (symbol? f)
-    (apply (%global-raw f) (concat (map (fn [k] (if (contains? env k) (env k) (or (%host-get k) (raise {:error :invalid :message (str f " needs " k ", which neither the runner (" (str/join ", " (keys env)) ") nor the host gives; bind it inside, with (with [" k " ...] ...)")}))))
+    (apply (%global-raw f) (concat (map (fn [k] (if (contains? env k) (env k) (or (%host-get k) (raise {:error :invalid :message (str f " needs " k ", which neither the runner (" (str/join ", " (keys env)) ") nor the host gives; bind it inside, with (let [" k " ...] ...)")}))))
                                         (or (%implicits f) []))
                                    args))
     (apply f args)))

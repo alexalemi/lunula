@@ -40,4 +40,4 @@
 
 (t/deftest clock
   (t/is (int? (time/now)))
-  (t/is (= 5 (with [*now* (fn [] 15)] (time/since 10))) "(*now*) can be answered in a test"))
+  (t/is (= 5 (let [*now* (fn [] 15)] (time/since 10))) "(*now*) can be answered in a test"))

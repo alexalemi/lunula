@@ -9,7 +9,7 @@
 ;;
 ;; Paths are strings. What touches files is a name the host gives (to main, and main passes it on): *stat*,
 ;; *list-dir*, *mkdir*, *rm*, *rename*, *slurp*, *spit*, *cwd*, *getenv* and *rand*; so a test can fake a file system
-;; with (with [*stat* (fn [p] ...) *mkdir* (fn [p] ...)] ...), and an embedding app decides what may
+;; with (let [*stat* (fn [p] ...) *mkdir* (fn [p] ...)] ...), and an embedding app decides what may
 ;; be touched. Note: :stat follows symbolic links, so a link shows as what it points to, and a dangling link as
 ;; missing.
 

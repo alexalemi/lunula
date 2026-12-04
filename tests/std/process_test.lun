@@ -40,9 +40,9 @@
   (t/is (= "" (with-out-str (p/shell {:out :string} "echo kept")))))
 
 (t/deftest faked-by-answers
-  (t/is (= "abc" (with [*sh* (fn [argv opts] {:exit 0 :out "abc\n" :err ""})] (p/out "git rev-parse HEAD")))
+  (t/is (= "abc" (let [*sh* (fn [argv opts] {:exit 0 :out "abc\n" :err ""})] (p/out "git rev-parse HEAD")))
         "(sh argv opts) can be answered in a test")
-  (t/is (= "git rev-parse HEAD" (with [*sh* (fn [argv opts] {:exit 0 :out (str/join " " argv) :err ""})] (p/out "git rev-parse HEAD")))))
+  (t/is (= "git rev-parse HEAD" (let [*sh* (fn [argv opts] {:exit 0 :out (str/join " " argv) :err ""})] (p/out "git rev-parse HEAD")))))
 
 (t/deftest escaping
   (t/is (= "'it'\\''s'" (p/escape "it's")))

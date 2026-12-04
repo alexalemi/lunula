@@ -362,10 +362,10 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>Passing <code>*println*</code> by hand to every function that prints, and to every function that calls one, would be tiresome. So a name in earmuffs is an <em>implicit argument</em>. A function that uses <code>*println*</code>, or calls a function that does, takes it as a parameter without your writing it, and every call passes it along:</p></div>
 <lun>(defn report [x] (*println* "the value is" x) x)
 (report 42)</lun>
-<p>Any earmuffed name works the same way. <code>with</code> gives it a value for the code inside. Below, <code>greet</code> asks <code>*ask*</code> a question, and each caller answers differently:</p>
+<p>Any earmuffed name works the same way. <code>let</code> gives it a value for the code inside. Below, <code>greet</code> asks <code>*ask*</code> a question, and each caller answers differently:</p>
 <lun>(defn greet [] (str "Hello, " (*ask* "name?") "!"))
-[(with [*ask* (fn [q] "Ada")] (greet))
- (with [*ask* (fn [q] "Grace")] (greet))]</lun>
+[(let [*ask* (fn [q] "Ada")] (greet))
+ (let [*ask* (fn [q] "Grace")] (greet))]</lun>
 <p><code>doc</code> says what a function is passed for you:</p>
 <lun>(doc greet)</lun>
 <p>Code that calls <code>greet</code> with no <code>*ask*</code> in reach is an error, found before it runs:</p>
@@ -373,7 +373,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>This is dependency injection with no framework, and testing with no mocks. <code>with-out-str</code> runs its body with a <code>*print*</code> and <code>*println*</code> that keep what is written, and gives it back as a string; a test can answer <code>*slurp*</code> itself:</p>
 <lun>(defn word-count [path] (count (str/split (*slurp* path) " ")))
 [(with-out-str (report 1) (report 2))
- (with [*slurp* (fn [p] "three little words")] (word-count "/any/file.txt"))]</lun>
+ (let [*slurp* (fn [p] "three little words")] (word-count "/any/file.txt"))]</lun>
 <p>What the host gives:</p>
 <div class="tbl"><table>
 <thead><tr><th>Names</th><th>For</th></tr></thead>
@@ -758,7 +758,6 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>(do e…)</code></td><td>Run each expression, give the last</td><td><code>(let [] e…)</code></td></tr>
 <tr><td><code>`x</code> <code>~e</code> <code>~@e</code></td><td>A code template (chapter 6); <code>x#</code> makes a fresh name</td><td>Calls that build the list</td></tr>
 <tr><td><code>(try body… (catch pattern e…)…)</code></td><td>Catch errors</td><td>A form of the compiler's own, <code>%handle</code></td></tr>
-<tr><td><code>(with [*name* v…] body…)</code></td><td>Give earmuffed names for the body</td><td><code>(let [*name* v…] body…)</code></td></tr>
 <tr><td><code>(hold v (fn [*st*] body…))</code></td><td>Keep state for the body (chapter 11)</td><td>A <code>run</code> answered in place</td></tr>
 <tr><td><code>defn</code> <code>when</code> <code>cond</code> <code>and</code> <code>or</code> <code>while</code> <code>for</code> <code>match</code> <code>lazy</code> <code>with-out-str</code> <code>import</code> <code>defc</code></td><td>The rest of the everyday language</td><td>Use <code>macroexpand</code> to see</td></tr>
 </tbody></table></div>

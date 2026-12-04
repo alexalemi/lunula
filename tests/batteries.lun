@@ -65,7 +65,7 @@
 (is (*sh* ["sh" "-c" "cat; echo e >&2; exit 3"] {:in "hi" :env {"X" "1"}}) {:exit 3 :out "hi" :err "e\n"})
 (is ((*sh* ["sh" "-c" "echo $X"] {:env {"X" "1"}}) :out) "1\n")
 (is ((*sh* ["no-such-program-here"] nil) :exit) 127)
-(is (with [*rand* (fn [] 0.5)] (*rand*)) 0.5)
+(is (let [*rand* (fn [] 0.5)] (*rand*)) 0.5)
 (let [d (str "/tmp/lunula-bat-" (*getenv* "USER") "-" (int (* 1000000 (*rand*))))]
 (*mkdir* d) (*spit* (str d "/a") "x") (*rename* (str d "/a") (str d "/b"))
 (is [(*list-dir* d) ((*stat* (str d "/b")) :size)] [["b"] 1])

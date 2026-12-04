@@ -405,14 +405,13 @@ argument the caller gives once, and every call below passes it on.
 
 ```lunula
 (defn connect [] (str "connecting to " (*config* :host)))
-(with [*config* {:host "db.local"}] (connect))  ;; => "connecting to db.local"
+(let [*config* {:host "db.local"}] (connect))  ;; => "connecting to db.local"
 ```
 
 ## `with`: nothing to close
 
 Values never change and files are read and written whole (`*slurp*`, `*spit*`), so there is
-no file handle to close and no `__exit__`. (Lunula's own `with` binds earmuffed names,
-as above.) To do something after a body however it ends, catch the error, do it, and
+no file handle to close and no `__exit__`. To do something after a body however it ends, catch the error, do it, and
 raise it again:
 
 ```lunula
@@ -517,12 +516,12 @@ lists what is passed for you, so it shows which of the host's names a function u
 (json/encode {:a [1 2]})                 ;; => "{\"a\":[1,2]}"
 -->
 
-Because `*slurp*` is an argument, a test gives code another one with `with`, and no
+Because `*slurp*` is an argument, a test gives code another one with `let`, and no
 monkeypatching:
 
 ```lunula
 (defn word-count [path] (count (str/split (str/trim (*slurp* path)) " ")))
-(with [*slurp* (fn [p] "three little words")] (word-count "/any/file.txt"))   ;; => 3
+(let [*slurp* (fn [p] "three little words")] (word-count "/any/file.txt"))   ;; => 3
 ```
 
 An application that embeds Lunula answers them itself, and so decides what scripts may

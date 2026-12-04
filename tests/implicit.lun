@@ -6,29 +6,29 @@
 (defn step [s] (mod (+ (* s 1103515245) 12345) 2147483648))
 (defn draw [n] (mod (step *seed*) n))
 (defn play [] [(draw 6) (draw 100)])
-(is (with [*seed* 42] (play)) [3 27])
-(is (with [*seed* 7] (map (fn [_] (play)) [1 2])) [[0 16] [0 16]])
+(is (let [*seed* 42] (play)) [3 27])
+(is (let [*seed* 7] (map (fn [_] (play)) [1 2])) [[0 16] [0 16]])
 ; named as a value, a function is given its *names* where it is named
-(is (with [*seed* 1] (map draw [10 20])) [0 10])
-(is (let [f (with [*seed* 1] draw)] (f 10)) 0)
+(is (let [*seed* 1] (map draw [10 20])) [0 10])
+(is (let [f (let [*seed* 1] draw)] (f 10)) 0)
 ; mutual recursion: each needs what the other does
 (defn even-odd [n] (if (= n 0) *e* (odd-even (- n 1))))
 (defn odd-even [n] (if (= n 0) *o* (even-odd (- n 1))))
-(is (with [*e* :even *o* :odd] [(even-odd 4) (odd-even 4) (even-odd 3)]) [:even :odd :odd])
+(is (let [*e* :even *o* :odd] [(even-odd 4) (odd-even 4) (even-odd 3)]) [:even :odd :odd])
 ; lexical: an inner binding wins inside it, and a closure keeps the one it was made with
-(is (with [*k* 1] [*k* (with [*k* 2] *k*) *k*]) [1 2 1])
+(is (let [*k* 1] [*k* (let [*k* 2] *k*) *k*]) [1 2 1])
 (defn get-k [] *k*)
-(is (let [f (with [*k* :made] (fn [] (get-k)))] (with [*k* :called] (f))) :made)
+(is (let [f (let [*k* :made] (fn [] (get-k)))] (let [*k* :called] (f))) :made)
 ; a fn's own parameter may be an earmuff name
 (is ((fn [*k*] (get-k)) 9) 9)
 ; redefinition: callers are compiled again when what a function needs changes
 (defn leaf [] *k*)
 (defn mid [] [:mid (leaf)])
-(is (with [*k* 1] (mid)) [:mid 1])
+(is (let [*k* 1] (mid)) [:mid 1])
 (defn leaf [] 5)
 (is (mid) [:mid 5])
 (defn leaf [] [*k* *j*])
-(is (with [*k* 1 *j* 2] (mid)) [:mid [1 2]])
+(is (let [*k* 1 *j* 2] (mid)) [:mid [1 2]])
 ; doc says what is passed
 (is (%doc-of 'mid) "mid: a function of 0 arguments; passed for you: *j* *k*")
 (is (%doc-of 'draw) "draw: a function of 1 argument; passed for you: *seed*")
@@ -39,7 +39,7 @@
 (defn note [x] (*println* "log:" x) x)
 (is (%doc-of 'note) "note: a function of 1 argument; passed for you: *println*")
 (is (with-out-str (note 1) (note 2)) "log: 1\nlog: 2\n")
-(is (with [*slurp* (fn [& args] [:read args])] (*slurp* "f")) [:read ["f"]])
+(is (let [*slurp* (fn [& args] [:read args])] (*slurp* "f")) [:read ["f"]])
 ; a macro inside a function is expanded once, though the body is looked at more than once
 (def expansions 0)
 (defmacro counted [x] (eval '(def expansions (+ expansions 1))) x)
@@ -47,10 +47,10 @@
 (is expansions 1)
 ; a function defined by eval may call itself
 (eval '(defn eval-count [n] (if (= n 0) *k* (eval-count (- n 1)))))
-(is (with [*k* :end] (eval-count 3)) :end)
+(is (let [*k* :end] (eval-count 3)) :end)
 ;; an arity error counts only the arguments written
 (defn greet [who] [who *k*])
-(is (try (with [*k* 1] (greet)) (catch e (e :message))) "greet: expected 1 arguments, got 0")
+(is (try (let [*k* 1] (greet)) (catch e (e :message))) "greet: expected 1 arguments, got 0")
 ;; a local of the same name is not given anything
 (is (let [draw (fn [n] [:local n])] (draw 6)) [:local 6])
 (is ((fn [print] (print 1)) inc) 2)
@@ -65,9 +65,9 @@
 (is (h1) 7)
 ;; several arities, a docstring, destructured parameters
 (defn arities ([] *k*) ([a] [a *j*]))
-(is (with [*k* 1 *j* 2] [(arities) (arities 3)]) [1 [3 2]])
+(is (let [*k* 1 *j* 2] [(arities) (arities 3)]) [1 [3 2]])
 (defn shaped "doc" [{:keys [a]} [b c]] [a b c *k*])
-(is (with [*k* 1] (shaped {:a 0} [2 3])) [0 2 3 1])
+(is (let [*k* 1] (shaped {:a 0} [2 3])) [0 2 3 1])
 ;; a caller compiled again when what it calls changes does not expand its macros again
 (def seen 0)
 (defmacro counted2 [x] (eval '(def seen (+ seen 1))) x)

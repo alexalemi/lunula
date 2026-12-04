@@ -337,7 +337,7 @@ A name in earmuffs is an **implicit argument**: a function that uses one, or cal
 that does, takes it as a hidden first argument, and every call passes it along. So
 `(defn log [x] (*println* "log:" x))` is called `(log 1)`, and `(doc log)` says
 `passed for you: *println*`: the host names it uses. It is lexical, not dynamic like a
-Clojure `^:dynamic` var: `(with [*println* f] body)` gives `f` to the code in body and what
+Clojure `^:dynamic` var: `(let [*println* f] body)` gives `f` to the code in body and what
 it calls.
 
 | Clojure / Java | Lunula |
@@ -367,7 +367,7 @@ Since `*slurp*` is an argument, a test gives code a different one; that replaces
 
 ```lunula
 (defn config [] (str/trim (*slurp* "/etc/app.conf")))
-(with [*slurp* (fn [path] "  debug=1\n")] (config))           ;; => "debug=1"
+(let [*slurp* (fn [path] "  debug=1\n")] (config))           ;; => "debug=1"
 (with-out-str (*println* "noise") :quiet)             ;; => "noise\n"
 ```
 
@@ -384,7 +384,7 @@ is how a question reaches code deep inside:
 
 ```lunula
 (defn greet [] (str "Hello, " (*ask* :name)))
-[(with [*ask* {:name "Ada"}] (greet)) (with [*ask* {:name "Bo"}] (greet))]   ;; => ["Hello, Ada" "Hello, Bo"]
+[(let [*ask* {:name "Ada"}] (greet)) (let [*ask* {:name "Bo"}] (greet))]   ;; => ["Hello, Ada" "Hello, Bo"]
 
 ;; early exit from reduce: a question that is never resumed
 (escape (fn [*return*] (reduce (fn [a x] (if (> a 10) (*return* a) (+ a x))) 0 (range 100))))   ;; => 15
