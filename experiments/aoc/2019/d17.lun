@@ -1,0 +1,52 @@
+; AoC 2019 day 17: scaffolding. Part 1 reads the camera picture. Part 2 walks the scaffold to get the
+; path, splits it into a main routine over three functions A, B, C (each at most 20 characters) with
+; first-result, and gives that to the robot.
+(import "intcode.lun" :as ic)
+
+(def dirs {"^" [0 -1] ">" [1 0] "v" [0 1] "<" [-1 0]})
+(defn left [[dx dy]] [dy (- dx)])
+(defn right [[dx dy]] [(- dy) dx])
+(defn add [[x y] [dx dy]] [(+ x dx) (+ y dy)])
+
+; the path as [turn steps] pairs, going straight as long as possible
+(defn path [scaffold pos dir]
+  ((fn again [pos dir acc]
+     (let [turn (cond (scaffold (add pos (left dir))) "L" (scaffold (add pos (right dir))) "R")]
+       (if (nil? turn) acc
+         (let [dir (if (= turn "L") (left dir) (right dir))
+               n ((fn go [n] (if (scaffold (add pos (map #(* (inc n) %) dir))) (go (inc n)) n)) 0)]
+           (again (add pos (map #(* n %) dir)) dir (conj acc (str turn "," n)))))))
+   pos dir []))
+
+(defn text [segs] (str/join "," segs))
+
+; [main fns]: main a vector of indexes into fns, each fn a vector of path segments
+(defn split-path [segs]
+  (first-result (fn [*choose*]
+    ((fn again [i fns main]
+       (cond (= i (count segs)) (if (<= (count (text (map #(["A" "B" "C"] %) main))) 20) [main fns] (*choose* []))
+             :else
+             (let [j (*choose* (range (inc (count fns))))]
+               (if (< j (count fns))
+                 (let [f (fns j)]
+                   (if (= f (slice segs i (min (count segs) (+ i (count f))))) (again (+ i (count f)) fns (conj main j)) (*choose* [])))
+                 (if (= 3 (count fns)) (*choose* [])
+                   (let [len (*choose* (range 1 (inc (- (count segs) i))))
+                         f (vec (slice segs i (+ i len)))]
+                     (if (> (count (text f)) 20) (*choose* []) (again (+ i len) (conj fns f) (conj main j)))))))))
+     0 [] []))))
+
+(defn main []
+  (let [path-arg (or (first *args*) "/home/alemi/projects/advent/2019/input/17.txt")
+        prog (ic/load path-arg)
+        picture (apply str (map char (ic/outputs prog [])))
+        rows (filter #(not (str/blank? %)) (str/split-lines picture))
+        cells (into {} (for [[y row] (map-indexed vector rows) [x ch] (map-indexed vector (vec row))] [[x y] ch]))
+        scaffold (set (keep (fn [[p ch]] (when (not= ch ".") p)) cells))
+        crossings (filter (fn [p] (every? #(scaffold (add p %)) (vals dirs))) scaffold)
+        [start ch] (first (filter (fn [[p ch]] (dirs ch)) cells))
+        [main-r fns] (split-path (path scaffold start (dirs ch)))
+        lines [(str/join "," (map #(["A" "B" "C"] %) main-r)) (text (fns 0)) (text (get fns 1 [])) (text (get fns 2 [])) "n"]
+        input (mapv ord (vec (apply str (map #(str % "\n") lines))))]
+    (*println* "part1" (sum (map (fn [[x y]] (* x y)) crossings)))
+    (*println* "part2" (last (ic/outputs (assoc prog 0 2) input)))))

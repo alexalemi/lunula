@@ -1,0 +1,105 @@
+; The Intcode machine of AoC 2019, shared by days 2, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23 and 25.
+; Import it by path: (import "intcode.lun" :as ic).
+;
+; Two ways to drive it, over the same memory (a vector updated in place):
+;
+; 1. Code that asks. `exec` asks `(*in*)` for input and `(*out* x)` for output. They are implicit
+;    names, so a caller can answer them in place with plain functions (`outputs`), or make them
+;    questions of a run and get the rest of the machine as `k` each time it asks (`machine`).
+; 2. A plain value stepped until it needs input: `boot`, then `(resume st ins)`, which gives the
+;    state back with the outputs of that resume and :status :in (waiting for input) or :halt.
+
+(defn parse [s] (mapv parse-int (str/split (str/trim s) ",")))
+(defn load [path] (parse (*slurp* path)))
+
+; a write beyond the end grows memory (doubling); a read beyond it is 0: (get mem i 0)
+(defn wr [mem i x]
+  (let [n (count mem)]
+    (if (< i n) (assoc mem i x)
+      (wr (into mem (repeat (max n (- (inc i) n)) 0)) i x))))
+
+; the address of the parameter at ip, in mode m
+(defn pa [mem ip rb m]
+  (case m 0 (get mem ip 0) 1 ip (+ rb (get mem ip 0))))
+
+; 1. the machine that asks *in* and *out*. It gives its memory when it halts.
+(defn exec [mem ip rb]
+  (let [ins (get mem ip 0)
+        op (mod ins 100)
+        p1 (pa mem (+ ip 1) rb (mod (quot ins 100) 10))]
+    (case op
+      99 mem
+      3 (let [x (*in*)] (exec (wr mem p1 x) (+ ip 2) rb))
+      4 (do (*out* (get mem p1 0)) (exec mem (+ ip 2) rb))
+      9 (exec mem (+ ip 2) (+ rb (get mem p1 0)))
+      (let [a (get mem p1 0)
+            b (get mem (pa mem (+ ip 2) rb (mod (quot ins 1000) 10)) 0)]
+        (case op
+          5 (exec mem (if (not= 0 a) b (+ ip 3)) rb)
+          6 (exec mem (if (= 0 a) b (+ ip 3)) rb)
+          (exec (wr mem (pa mem (+ ip 3) rb (quot ins 10000))
+                    (case op 1 (+ a b) 2 (* a b) 7 (if (< a b) 1 0) 8 (if (= a b) 1 0)
+                      (raise {:error :intcode :message (str "bad opcode " ins " at " ip)})))
+                (+ ip 4) rb))))))
+
+; the outputs of a machine given the inputs ins, in order (*in* and *out* answered in place)
+(defn outputs [mem ins]
+  (hold ins (fn [*ins*]
+    (yields (fn [*yield*]
+      (let [*in* (fn [] (let [x (first @*ins*)] (swap! *ins* rest) x))
+            *out* *yield*]
+        (exec mem 0 0)))))))
+
+; the machine as a run: (r done ask) is (done mem) when it halts, (ask k :in) when it wants input
+; (go on with (k x)), (ask k :out x) when it gives x (go on with (k nil))
+(defn machine [mem]
+  (run (fn [q] (let [*in* (fn [] (q :in)) *out* (fn [x] (q :out x))] (exec mem 0 0)))))
+
+; a run's outputs up to its next request for input, conj'ed to outs: [outs k], k the machine waiting
+; for input (call (k x) to give it x), or nil when it halted
+; (The handlers only report what happened: a closure over outs would share it, and conj would copy.)
+(defn upto-in [r outs]
+  (let [[tag k x] (r (fn [mem] [:halt]) (fn [k tag & x] [tag k (first x)]))]
+    (case tag
+      :out (upto-in (k nil) (conj outs x))
+      :in [outs k]
+      [outs nil])))
+
+; the machine started, waiting for its first input: [outs k]
+(defn start [mem] (upto-in (machine mem) []))
+; give a waiting machine the inputs xs, one at a time: [outs k] as above
+(defn feed [k xs]
+  ((fn again [k i outs]
+     (if (and k (< i (count xs)))
+       (let [[outs k] (upto-in (k (xs i)) outs)] (again k (inc i) outs))
+       [outs k]))
+   k 0 []))
+
+; 2. the machine as a value
+(defn boot [mem] {:mem mem :ip 0 :rb 0 :out [] :status :in})
+
+; the same as exec, with input from ins (at i) and output conj'ed to outs
+(defn step [mem ip rb ins i outs]
+  (let [ins' (get mem ip 0)
+        op (mod ins' 100)
+        p1 (pa mem (+ ip 1) rb (mod (quot ins' 100) 10))]
+    (case op
+      99 {:mem mem :ip ip :rb rb :out outs :status :halt}
+      3 (if (< i (count ins))
+          (step (wr mem p1 (ins i)) (+ ip 2) rb ins (inc i) outs)
+          {:mem mem :ip ip :rb rb :out outs :status :in})
+      4 (step mem (+ ip 2) rb ins i (conj outs (get mem p1 0)))
+      9 (step mem (+ ip 2) (+ rb (get mem p1 0)) ins i outs)
+      (let [a (get mem p1 0)
+            b (get mem (pa mem (+ ip 2) rb (mod (quot ins' 1000) 10)) 0)]
+        (case op
+          5 (step mem (if (not= 0 a) b (+ ip 3)) rb ins i outs)
+          6 (step mem (if (= 0 a) b (+ ip 3)) rb ins i outs)
+          (step (wr mem (pa mem (+ ip 3) rb (quot ins' 10000))
+                    (case op 1 (+ a b) 2 (* a b) 7 (if (< a b) 1 0) 8 (if (= a b) 1 0)
+                      (raise {:error :intcode :message (str "bad opcode " ins' " at " ip)})))
+                (+ ip 4) rb ins i outs))))))
+
+; run st with the inputs ins until it wants more input or halts
+(defn resume [st ins]
+  (step (st :mem) (st :ip) (st :rb) (vec ins) 0 []))

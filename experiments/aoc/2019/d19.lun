@@ -1,0 +1,16 @@
+; AoC 2019 day 19: a tractor beam, one fresh machine per point. Part 2 walks down the beam's left
+; edge until the point 99 up and 99 right is also in the beam.
+(import "intcode.lun" :as ic)
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/19.txt")
+        prog (ic/load path)
+        beam? (fn [x y] (= 1 (first (ic/outputs prog [x y]))))
+        ; walk the left edge: for each row y, the first x in the beam, starting from the last one
+        corner ((fn again [x y]
+                  (cond (not (beam? x y)) (again (inc x) y)
+                        (beam? (+ x 99) (- y 99)) [x (- y 99)]
+                        :else (again x (inc y))))
+                0 100)]
+    (*println* "part1" (count (for [y (range 50) x (range 50) :when (beam? x y)] 1)))
+    (*println* "part2" (+ (* 10000 (first corner)) (second corner)))))

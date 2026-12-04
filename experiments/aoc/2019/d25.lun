@@ -1,0 +1,57 @@
+; AoC 2019 day 25: a text adventure. A paused machine is a value, so:
+; 1. the map is found by resuming the same paused droid once per door (no walking back);
+; 2. one walk picks up every item that is safe (the five deadly ones are known from the story);
+; 3. at the checkpoint each subset of items is tried on its own copy of the paused droid, by dropping
+;    the others and stepping on the floor.
+; Run with a second argument -v to print the commands of the winning walk.
+(import "intcode.lun" :as ic)
+(import "std/comb" :as comb)
+
+(def deadly #{"infinite loop" "giant electromagnet" "molten lava" "escape pod" "photons"})
+(def back {"north" "south" "south" "north" "east" "west" "west" "east"})
+
+(defn text [outs] (apply str (map char outs)))
+; give the waiting droid a command: [the text it prints, the droid waiting again]
+(defn say [k command]
+  (let [[outs k] (ic/feed k (mapv ord (vec (str command "\n"))))] [(text outs) k]))
+
+; {:name :doors :items} of the last room the text describes
+(defn room [t]
+  (let [part (last (str/split t "== "))
+        lines (str/split-lines part)
+        listed (fn [header] (map #(subs % 2) (take-while #(str/starts-with? % "- ") (rest (drop-while #(not= % header) lines)))))]
+    {:name (first (str/split part " ==")) :doors (listed "Doors here lead:") :items (listed "Items here:")}))
+
+; BFS over rooms: {name {:path [dirs from the start] :items [...]}} and [checkpoint path, floor door]
+(defn explore [k0 t0]
+  ((fn again [queue i rooms floor]
+     (if (= i (count queue)) [rooms floor]
+       (let [[k t path] (queue i)
+             {:name name :doors doors} (room t)
+             tries (for [d doors :let [[t2 k2] (say k d)]] [d t2 k2])
+             floor (or floor (some (fn [[d t2 _]] (when (= ((room t2) :name) name) [path d])) tries))
+             new (for [[d t2 k2] tries :let [r (room t2)] :when (not (contains? rooms (r :name)))]
+                   [k2 t2 (conj path d)])]
+         (again (into queue new) (inc i)
+                (reduce (fn [rooms [_ t2 p]] (let [r (room t2)] (assoc rooms (r :name) {:path p :items (r :items)}))) rooms new)
+                floor))))
+   [[k0 t0 []]] 0 {((room t0) :name) {:path [] :items ((room t0) :items)}} nil))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/25.txt")
+        [outs k] (ic/start (ic/load path))
+        [rooms [checkpoint floor]] (explore k (text outs))
+        items (for [[_ {:path p :items is}] rooms i is :when (not (deadly i))] [i p])
+        ; go to each item's room, take it, come back; then go to the checkpoint
+        walk (concat (mapcat (fn [[i p]] (concat p [(str "take " i)] (reverse (map back p)))) items) checkpoint)
+        k (reduce (fn [k c] (second (say k c))) k walk)
+        names (map first items)
+        ; the first subset that gets past the floor (some stops there; for would try them all)
+        [t commands] (some (fn [keep]
+                             (let [drops (map #(str "drop " %) (remove (set keep) names))
+                                   k2 (reduce (fn [k c] (second (say k c))) k drops)
+                                   [t _] (say k2 floor)]
+                               (when (not (str/includes? t "Alert!")) [t (concat walk drops [floor])])))
+                           (comb/subsets names))]
+    (*println* "part1" (first (peg-match '(* (any (if-not :d 1)) (<- :d+)) (last (str/split t "Analysis")))))
+    (when (= "-v" (second *args*)) (doseq [c commands] (*println* "cmd" c)))))

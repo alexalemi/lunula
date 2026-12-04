@@ -1,0 +1,23 @@
+; AoC 2019 day 3: two wires on a grid. Map each point of wire 1 to its first step count, then walk wire 2.
+(def dirs {"R" [1 0] "L" [-1 0] "U" [0 1] "D" [0 -1]})
+
+; every point a wire visits, in order (the start not included)
+(defn points [wire]
+  (reduce (fn [pts move]
+            (let [[dx dy] (dirs (subs move 0 1))
+                  n (parse-int (subs move 1))
+                  [x y] (or (peek pts) [0 0])]
+              (reduce (fn [pts i] (conj pts [(+ x (* i dx)) (+ y (* i dy))])) pts (range 1 (inc n)))))
+          [] (str/split wire ",")))
+
+(defn first-steps [pts]
+  (reduce (fn [m [i p]] (if (contains? m p) m (assoc m p (inc i)))) {} (map-indexed vector pts)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/03.txt")
+        [w1 w2] (str/split-lines (str/trim (*slurp* path)))
+        s1 (first-steps (points w1))
+        s2 (first-steps (points w2))
+        crossings (filter #(contains? s1 %) (keys s2))]
+    (*println* "part1" (apply min (map (fn [[x y]] (+ (abs x) (abs y))) crossings)))
+    (*println* "part2" (apply min (map #(+ (s1 %) (s2 %)) crossings)))))

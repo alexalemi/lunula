@@ -1,0 +1,40 @@
+; AoC 2019 day 22: slam shuffle. A shuffle maps a card's position x to a*x + b (mod the deck size), so
+; shuffles compose as linear maps, and 10^14 shuffles are a power. The deck size needs 47 bits, so
+; a product needs 94: mulmod works in 12-bit pieces to stay inside Lunula's 61-bit integers.
+(defn mulmod [a b m]
+  ((fn again [r shift]
+     (if (< shift 0) r
+       (again (mod (+ (* r 4096) (* a (bit-and (bit-shift-right b shift) 4095))) m) (- shift 12))))
+   0 48))
+
+(defn powmod [a e m]
+  (cond (= e 0) 1
+        (even? e) (let [h (powmod a (quot e 2) m)] (mulmod h h m))
+        :else (mulmod a (powmod a (dec e) m) m)))
+
+; [a b]: position x goes to a*x + b
+(defn technique [m line]
+  (let [n (parse-int (last (str/split line " ")))]
+    (cond (= line "deal into new stack") [(- m 1) (- m 1)]
+          (str/starts-with? line "cut") [1 (mod (- n) m)]
+          :else [(mod n m) 0])))
+
+; first f, then g
+(defn then [m [a b] [c d]] [(mulmod a c m) (mod (+ (mulmod c b m) d) m)])
+
+(defn shuffle-map [m lines] (reduce #(then m %1 (technique m %2)) [1 0] lines))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/22.txt")
+        lines (str/split-lines (str/trim (*slurp* path)))
+        m1 10007
+        [a b] (shuffle-map m1 lines)
+        m 119315717514047
+        k 101741582076661
+        [a2 b2] (shuffle-map m lines)
+        ; k shuffles: x -> A x + B, A = a^k, B = b (a^k - 1) / (a - 1)
+        A (powmod a2 k m)
+        B (mulmod b2 (mulmod (mod (- A 1) m) (powmod (mod (- a2 1) m) (- m 2) m) m) m)
+        inv-A (powmod A (- m 2) m)]
+    (*println* "part1" (mod (+ (* a 2019) b) m1))
+    (*println* "part2" (mulmod (mod (- 2020 B) m) inv-A m))))

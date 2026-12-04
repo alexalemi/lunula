@@ -1,0 +1,17 @@
+; AoC 2019 day 12: four moons. Part 2: each axis repeats on its own; the answer is the lcm of the periods.
+(defn step-axis [[ps vs]]
+  (let [vs (mapv (fn [p v] (+ v (sum (map #(compare % p) ps)))) ps vs)]
+    [(mapv + ps vs) vs]))
+
+(defn period [ps]
+  (let [start [ps (mapv (constantly 0) ps)]]
+    ((fn again [s n] (let [s (step-axis s)] (if (= s start) n (again s (inc n))))) start 1)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/12.txt")
+        moons (map #(mapv parse-int (peg-match '(any (+ (<- (* (? "-") :d+)) 1)) %)) (str/split-lines (str/trim (*slurp* path))))
+        axes (map (fn [a] (mapv #(% a) moons)) (range 3))
+        after (map (fn [ps] ((fn again [s n] (if (= n 0) s (again (step-axis s) (dec n)))) [ps (mapv (constantly 0) ps)] 1000)) axes)
+        energy (fn [i] (* (sum (map #(abs ((first %) i)) after)) (sum (map #(abs ((second %) i)) after))))]
+    (*println* "part1" (sum (map energy (range 4))))
+    (*println* "part2" (reduce lcm 1 (map period axes)))))

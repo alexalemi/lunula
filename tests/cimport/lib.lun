@@ -1,3 +1,4 @@
 (defn f [x] (inc x))
+(defn tag [m] {:status m})
 (defn g [x]
   (+ x nil))

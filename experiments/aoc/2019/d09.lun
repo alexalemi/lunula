@@ -1,0 +1,8 @@
+; AoC 2019 day 9: relative mode and big numbers; the BOOST program in test mode (1) and boost mode (2).
+(import "intcode.lun" :as ic)
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/09.txt")
+        prog (ic/load path)]
+    (*println* "part1" (str/join "," (ic/outputs prog [1])))
+    (*println* "part2" (first (ic/outputs prog [2])))))

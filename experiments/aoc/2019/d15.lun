@@ -1,0 +1,37 @@
+; AoC 2019 day 15: a repair droid in an unknown maze. A paused machine is a value, so the search
+; resumes the same droid once per direction: a breadth-first search over continuations, with no
+; walking back.
+(import "intcode.lun" :as ic)
+
+(def moves {1 [0 -1] 2 [0 1] 3 [-1 0] 4 [1 0]})
+
+; BFS over [pos k dist] from the start: {:open {pos dist} :oxygen pos}
+(defn explore [prog]
+  ((fn again [queue i open oxygen]
+     (if (= i (count queue)) {:open open :oxygen oxygen}
+       (let [[[x y] k d] (queue i)
+             found (for [[dir [dx dy]] moves
+                         :let [p [(+ x dx) (+ y dy)]]
+                         :when (not (contains? open p))
+                         :let [[[status] k2] (ic/feed k [dir])]
+                         :when (not= status 0)]
+                     [p k2 (inc d) status])]
+         (again (into queue (map #(vec (take 3 %)) found)) (inc i)
+                (reduce (fn [open [p _ d]] (assoc open p d)) open found)
+                (or oxygen (some (fn [[p _ _ s]] (when (= s 2) p)) found))))))
+   [[[0 0] (second (ic/start prog)) 0]] 0 {[0 0] 0} nil))
+
+(defn bfs [open from]
+  ((fn again [queue i dist]
+     (if (= i (count queue)) dist
+       (let [[x y] (queue i)
+             next (filter #(and (contains? open %) (not (contains? dist %)))
+                          (map (fn [[dx dy]] [(+ x dx) (+ y dy)]) (vals moves)))]
+         (again (into queue next) (inc i) (reduce #(assoc %1 %2 (inc (dist [x y]))) dist next)))))
+   [from] 0 {from 0}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/15.txt")
+        {:open open :oxygen oxygen} (explore (ic/load path))]
+    (*println* "part1" (open oxygen))
+    (*println* "part2" (apply max (vals (bfs open oxygen))))))

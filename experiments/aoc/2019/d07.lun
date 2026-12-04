@@ -1,0 +1,35 @@
+; AoC 2019 day 7: five amplifiers in a chain, then in a feedback loop.
+; Part 2 is solved twice, once per way of driving the machine (see intcode.lun), and both must agree.
+(import "intcode.lun" :as ic)
+(import "std/comb" :as comb)
+
+(defn chain [prog phases]
+  (reduce (fn [x phase] (first (ic/outputs prog [phase x]))) 0 phases))
+
+; machines as runs: an amp is the k of a machine waiting for input
+(defn feedback-run [prog phases]
+  ((fn again [amps i x]
+     (if-let [k (amps i)]
+       (let [[outs k] (ic/feed k [x])]
+         (if (empty? outs) x (again (assoc amps i k) (mod (inc i) 5) (first outs))))
+       x))
+   (mapv #(second (ic/feed (second (ic/start prog)) [%])) phases) 0 0))
+
+; machines as values (an amp's memory is shared with the vector while it runs: one overlay in all, not a
+; copy per resume, though each resume is ~0.3 us slower than with the amp taken out first)
+(defn feedback-state [prog phases]
+  ((fn again [amps i x]
+     (let [st (amps i)]
+       (if (= :halt (st :status)) x
+         (let [st (ic/resume st [x])]
+           (again (assoc amps i (assoc st :out [])) (mod (inc i) 5) (first (st :out)))))))
+   (mapv #(ic/resume (ic/boot prog) [%]) phases) 0 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/07.txt")
+        prog (ic/load path)
+        best (fn [f phases] (apply max (map #(f prog %) (comb/permutations phases))))
+        p2 (best feedback-run [5 6 7 8 9])]
+    (*println* "part1" (best chain [0 1 2 3 4]))
+    (when (not= p2 (best feedback-state [5 6 7 8 9])) (raise {:error :mismatch}))
+    (*println* "part2" p2)))

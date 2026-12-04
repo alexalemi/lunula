@@ -1,0 +1,44 @@
+; AoC 2019 day 23: fifty machines on a network, with a NAT. Rounds: each machine gets its queue
+; (or -1), its output triples are routed. Solved with both ways of driving the machine; they agree.
+(import "intcode.lun" :as ic)
+
+; machines as runs: a machine is the k waiting for input
+(def as-runs
+  {:boot (fn [prog addr] (second (ic/feed (second (ic/start prog)) [addr])))
+   :feed (fn [k xs] (ic/feed k xs))})
+; machines as values
+(def as-values
+  {:boot (fn [prog addr] (ic/resume (ic/boot prog) [addr]))
+   :feed (fn [st xs] (let [st (ic/resume st xs)] [(st :out) st]))})
+
+; [first y sent to 255, first y the NAT sends twice in a row]
+(defn network [prog {:boot boot :feed feed}]
+  ((fn again [ms queues nat first-y last-sent]
+     (let [[ms queues] ; one round: every machine runs on its queue
+           (reduce (fn [[ms queues] i]
+                     (let [q (queues i)
+                           m (ms i) ms (assoc ms i nil)
+                           [outs m] (feed m (if (empty? q) [-1] q))]
+                       [(assoc ms i m)
+                        (reduce (fn [queues [dest x y]] (update queues dest (fnil conj []) x y))
+                                (assoc queues i []) (partition 3 outs))]))
+                   [ms queues] (range 50))
+           packet (queues 255)
+           nat (if (empty? packet) nat (vec (take-last-2 packet)))
+           first-y (or first-y (when nat (nat 1)))
+           queues (assoc queues 255 [])
+           idle (every? #(empty? (queues %)) (range 50))]
+       (cond (not idle) (again ms queues nat first-y last-sent)
+             (= (nat 1) last-sent) [first-y last-sent]
+             :else (again ms (assoc queues 0 nat) nat first-y (nat 1)))))
+   (mapv #(boot prog %) (range 50)) (zipmap (conj (vec (range 50)) 255) (repeat 51 [])) nil nil nil))
+
+(defn take-last-2 [v] (slice v (- (count v) 2)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/23.txt")
+        prog (ic/load path)
+        [p1 p2] (network prog as-runs)]
+    (when (not= [p1 p2] (network prog as-values)) (raise {:error :mismatch}))
+    (*println* "part1" p1)
+    (*println* "part2" p2)))

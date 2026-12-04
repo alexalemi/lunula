@@ -1,0 +1,36 @@
+; AoC 2019 day 14: a nanofactory. Make chemicals in topological order (each once, in batches);
+; part 2 is a binary search on the fuel that a trillion ore buys.
+(defn parse-chem [s] (let [[n c] (str/split (str/trim s) " ")] [c (parse-int n)]))
+
+(defn parse [text]
+  (into {} (map (fn [l] (let [[ins out] (str/split l " => ") [c n] (parse-chem out)]
+                          [c {:n n :ins (mapv parse-chem (str/split ins ", "))}]))
+                (str/split-lines (str/trim text)))))
+
+; chemicals ordered so that each comes before everything it is made from
+(defn topo [rs]
+  (let [visit (fn visit [[order seen] c]
+                (if (or (seen c) (not (rs c))) [order seen]
+                  (let [[order seen] (reduce visit [order (conj seen c)] (map first ((rs c) :ins)))]
+                    [(conj order c) seen])))]
+    (reverse (first (visit [[] #{}] "FUEL")))))
+
+(defn ore-for [rs order fuel]
+  (let [need (reduce (fn [need c]
+                       (let [{:n n :ins ins} (rs c)
+                             batches (quot (+ (get need c 0) (dec n)) n)]
+                         (reduce (fn [need [i k]] (update need i (fnil + 0) (* k batches))) need ins)))
+                     {"FUEL" fuel} order)]
+    (need "ORE")))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/14.txt")
+        rs (parse (*slurp* path))
+        order (topo rs)
+        ore (fn [f] (ore-for rs order f))
+        trillion 1000000000000
+        ; the largest fuel in [lo, hi) whose ore fits
+        search (fn search [lo hi] (if (<= (- hi lo) 1) lo
+                                    (let [mid (quot (+ lo hi) 2)] (if (<= (ore mid) trillion) (search mid hi) (search lo mid)))))]
+    (*println* "part1" (ore 1))
+    (*println* "part2" (search 1 ((fn up [hi] (if (> (ore hi) trillion) hi (up (* 2 hi)))) 1)))))

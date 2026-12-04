@@ -1,0 +1,13 @@
+; AoC 2019 day 6: an orbit tree. Part 1 sums the depths; part 2 counts transfers from YOU to SAN.
+(defn ancestors [parent x]
+  ((fn again [x acc] (if-let [p (parent x)] (again p (conj acc p)) acc)) x []))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/06.txt")
+        parent (into {} (map (fn [l] (let [[a b] (str/split l ")")] [b a])) (str/split-lines (str/trim (*slurp* path)))))
+        you (ancestors parent "YOU")
+        san (ancestors parent "SAN")
+        common (set san)
+        meet (first (filter common you))]
+    (*println* "part1" (sum (map #(count (ancestors parent %)) (keys parent))))
+    (*println* "part2" (+ (count (take-while #(not= % meet) you)) (count (take-while #(not= % meet) san))))))

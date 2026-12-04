@@ -1,0 +1,31 @@
+; AoC 2019 day 11: a hull-painting robot. The machine's *in* and *out* are answered in place by
+; functions over the robot's state, kept in a hold: no run, no queue.
+(import "intcode.lun" :as ic)
+
+(def turns {[0 -1] [[-1 0] [1 0]] [1 0] [[0 -1] [0 1]] [0 1] [[1 0] [-1 0]] [-1 0] [[0 1] [0 -1]]})
+
+(defn paint [prog start]
+  (hold {:pos [0 0] :dir [0 -1] :hull {[0 0] start} :painting true}
+    (fn [*robot*]
+      (let [*in* (fn [] (get-in @*robot* [:hull (@*robot* :pos)] 0))
+            *out* (fn [x]
+                    (swap! *robot*
+                      (fn [{:pos [px py] :dir dir :hull hull :painting painting :as r}]
+                        (if painting
+                          (assoc r :hull (assoc hull [px py] x) :painting false)
+                          (let [[dx dy] ((turns dir) x)]
+                            (assoc r :dir [dx dy] :pos [(+ px dx) (+ py dy)] :painting true))))))]
+        (ic/exec prog 0 0)
+        (@*robot* :hull)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/11.txt")
+        prog (ic/load path)
+        hull (paint prog 1)
+        white (map first (filter #(= 1 (second %)) hull))
+        xs (map first white) ys (map second white)
+        lit (set white)]
+    (*println* "part1" (count (paint prog 0)))
+    (*println* "part2")
+    (doseq [y (range (apply min ys) (inc (apply max ys)))]
+      (*println* (apply str (map #(if (lit [% y]) "#" " ") (range (apply min xs) (inc (apply max xs)))))))))

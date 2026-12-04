@@ -212,6 +212,14 @@ Each removed name gives a hint naming what replaces it.
   - `(apropos "part")`: the globals whose names contain a string. `(int "12")` points at `parse-int`. The LN_CACHE
     mode error says to chmod 700. `~`/`~@` outside a backquote say so.
   - 2016 days 5/14/17 use `str/md5`: day 5 both parts 249 s (an MD5 in Lunula) -> 19 s; day 14 both parts 345 s -> 31 s.
+  - From AoC 2019: **`-c` with an import gave wrong keywords.** A symbol in compiled code is its intern number; the
+    compiler read the program's imports ahead of time, the runtime did not, so names after the first import were
+    numbered differently (`{:dir 1}` printed as `{:status 1}`). A compiled program now carries its name table
+    (`ln_names`) and interns it in order before running; a mismatch is an error asking to compile again. And `-c`
+    did not compile imported functions: under `defsonly` the `import` form was skipped, so imported code ran in the
+    VM (150 ms vs 29 ms for the same loop) and `std/comb` names were undefined. `import` now runs while compiling,
+    from the program's folder. Intcode days 7/11/13/15/25 under `-c` agree with the interpreter.
+  - `(/ a b c)` and `(/ x)`; `reduce-kv` over a vector gives indices.
   - Kept: `(v k)` (calling a vector) before an `assoc` makes the update copy where `(get v k)` does not (holds.md
     ruling 11 counts only `get`/`nth`); `native` of a huge unrolled function makes a
     huge C file (the bit ops are calls); nested `match` patterns cost ~2x flat ones; a local recursive fn under

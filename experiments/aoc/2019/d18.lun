@@ -1,0 +1,61 @@
+; AoC 2019 day 18: collect every key in a maze of doors. BFS from each start and key gives the
+; distance to every other key with the doors and keys on the way; then Dijkstra over
+; [positions, keys held as a bit mask].
+(import "std/heap" :as heap)
+
+(defn cell [rows [x y]] (get (rows y) x))
+(defn lower? [c] (and (<= (ord "a") (ord c)) (<= (ord c) (ord "z"))))
+(defn upper? [c] (and (<= (ord "A") (ord c)) (<= (ord c) (ord "Z"))))
+(defn bit [c] (bit-shift-left 1 (- (ord (str/lower-case c)) (ord "a"))))
+
+; from pos: {key [dist doors keys-passed]} for each key reachable
+(defn reach [rows pos]
+  ((fn again [queue i seen found]
+     (if (= i (count queue)) found
+       (let [[[x y] d doors keys] (queue i)
+             nexts (for [[dx dy] [[0 1] [0 -1] [1 0] [-1 0]]
+                         :let [p [(+ x dx) (+ y dy)] c (cell rows p)]
+                         :when (and (not= c "#") (not (seen p)))]
+                     [p (inc d) (if (upper? c) (bit-or doors (bit c)) doors) c])
+             new-found (keep (fn [[p d2 dr c]] (when (lower? c) [c [d2 dr keys]])) nexts)]
+         (again (into queue (map (fn [[p d2 dr c]] [p d2 dr (if (lower? c) (bit-or keys (bit c)) keys)]) nexts))
+                (inc i)
+                (into seen (map first nexts))
+                (into found new-found)))))
+   [[pos 0 0 0]] 0 #{pos} {}))
+
+(defn solve [rows starts]
+  (let [cells (for [[y row] (map-indexed vector rows) [x c] (map-indexed vector (vec row))] [[x y] c])
+        keys (keep (fn [[p c]] (when (lower? c) [c p])) cells)
+        all (reduce bit-or 0 (map #(bit (first %)) keys))
+        ; graph: node (a key letter, or a start index) -> {key [dist doors passed]}
+        graph (into (into {} (map (fn [[c p]] [c (reach rows p)]) keys))
+                    (map-indexed (fn [i p] [i (reach rows p)]) starts))]
+    ((fn again [h best]
+       (let [[d [at have]] (heap/peek h) h (heap/pop h)]
+         (cond (= have all) d
+               (< (get best [at have] d) d) (again h best)
+               :else
+               (let [moves (for [i (range (count at))
+                                 [k [dk doors passed]] (graph (at i))
+                                 :let [b (bit k)]
+                                 :when (and (= 0 (bit-and b have))
+                                            (= 0 (bit-and doors (bit-not have)))
+                                            (= 0 (bit-and passed (bit-not have))))
+                                 :let [s [(assoc at i k) (bit-or have b)] d2 (+ d dk)]
+                                 :when (< d2 (get best s 1152921504606846975))]
+                             [d2 s])]
+                 (again (reduce (fn [h [d2 s]] (heap/push h d2 s)) h moves)
+                        (reduce (fn [best [d2 s]] (assoc best s d2)) best moves))))))
+     (heap/push [] 0 [(vec (range (count starts))) 0]) {})))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/18.txt")
+        rows (vec (str/split-lines (str/trim (*slurp* path))))
+        [[sx sy]] (for [[y row] (map-indexed vector rows) [x c] (map-indexed vector (vec row)) :when (= c "@")] [x y])
+        ; part 2: the four robots, the centre walled off
+        rows2 (reduce (fn [rows [[x y] c]] (assoc rows y (str (subs (rows y) 0 x) c (subs (rows y) (inc x)))))
+                      rows
+                      (for [dy [-1 0 1] dx [-1 0 1]] [[(+ sx dx) (+ sy dy)] (if (or (= dx 0) (= dy 0)) "#" "@")]))]
+    (*println* "part1" (solve rows [[sx sy]]))
+    (*println* "part2" (solve rows2 (for [dy [-1 1] dx [-1 1]] [(+ sx dx) (+ sy dy)])))))

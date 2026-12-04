@@ -103,3 +103,4 @@
 (is [(apropos "bit-c") (try (int "12") (catch e (e :error))) (some odd? [2 3]) (every? odd? [1 3]) (inc 1) (dec 1) (zero? 0.0) (map inc [1 2])] [(quote [bit-clear]) :type true true 2 0 true [2 3]])
 (*println* "batteries: ok"))
 (is [(map + [1 2] [10 20 30]) (max-key count [1] [2]) (min-key count [1] [2]) (partition 2 1 [1 2 3]) (sort "cba") (try (< 1 "a") (catch e (e :error))) (try (eval '(fn [x x] x)) (catch e (e :error)))] [[11 22] [2] [2] [[1 2] [2 3]] ["a" "b" "c"] :type :invalid])
+(is [(/ 12 2 3) (/ 4) (reduce-kv (fn [a k v] (+ a k v)) 0 [10 20])] [2.0 0.25 31])

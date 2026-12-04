@@ -1,0 +1,18 @@
+; AoC 2019 day 21: springscript. The scripts are written by hand: jump when a hole is ahead and D is
+; ground (part 2: and after landing we can step to E or jump again to H).
+(import "intcode.lun" :as ic)
+
+(def walk ["NOT A J" "NOT B T" "OR T J" "NOT C T" "OR T J" "AND D J" "WALK"])
+(def run-script ["NOT A J" "NOT B T" "OR T J" "NOT C T" "OR T J" "AND D J"
+                 "NOT E T" "NOT T T" "OR H T" "AND T J" "RUN"])
+
+(defn damage [prog script]
+  (let [outs (ic/outputs prog (mapv ord (vec (apply str (map #(str % "\n") script)))))]
+    (if (> (last outs) 127) (last outs)
+      (raise {:error :fell :message (apply str (map char outs))}))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/21.txt")
+        prog (ic/load path)]
+    (*println* "part1" (damage prog walk))
+    (*println* "part2" (damage prog run-script))))

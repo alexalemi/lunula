@@ -1,0 +1,8 @@
+; AoC 2019 day 5: Intcode with input, output and jumps; the answer is the last output.
+(import "intcode.lun" :as ic)
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/05.txt")
+        prog (ic/load path)]
+    (*println* "part1" (last (ic/outputs prog [1])))
+    (*println* "part2" (last (ic/outputs prog [5])))))

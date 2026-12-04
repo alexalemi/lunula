@@ -1,0 +1,43 @@
+; AoC 2019 day 20: a donut maze with portals. Part 2: inner portals go a level down, outer ones up,
+; and only level 0 has the exits. Both are a BFS over [pos level].
+(defn letter? [c] (and c (<= (ord "A") (ord c)) (<= (ord c) (ord "Z"))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/20.txt")
+        rows (vec (remove str/blank? (str/split-lines (*slurp* path))))
+        h (count rows) w (apply max (map count rows))
+        at (fn [[x y]] (get (get rows y "") x " "))
+        ; [name dot outer?] for each label
+        labels (for [y (range h) x (range w)
+                     :let [c (at [x y])]
+                     :when (letter? c)
+                     [dx dy] [[1 0] [0 1]]
+                     :let [c2 (at [(+ x dx) (+ y dy)])]
+                     :when (letter? c2)
+                     :let [before [(- x dx) (- y dy)] after [(+ x dx dx) (+ y dy dy)]
+                           dot (if (= "." (at before)) before after)
+                           [px py] dot]
+                     :when (= "." (at dot))]
+                 [(str c c2) dot (or (= px 2) (= py 2) (= px (- w 3)) (= py (- h 3)))])
+        by-name (group-by first labels)
+        start (second (first (by-name "AA")))
+        goal (second (first (by-name "ZZ")))
+        ; dot -> [other dot, level change]
+        warp (into {} (for [[name [[_ a oa] [_ b ob]]] by-name :when b
+                            [from to outer] [[a b oa] [b a ob]]]
+                        [from [to (if outer -1 1)]]))
+        bfs (fn [recursive?]
+              ((fn again [queue i seen]
+                 (let [[[x y :as p] lvl d] (queue i)]
+                   (if (and (= p goal) (= lvl 0)) d
+                     (let [steps (concat (for [[dx dy] [[0 1] [0 -1] [1 0] [-1 0]]
+                                               :let [q [(+ x dx) (+ y dy)]]
+                                               :when (= "." (at q))] [q lvl])
+                                         (if-let [[q dl] (warp p)]
+                                           (let [l2 (if recursive? (+ lvl dl) lvl)] (if (>= l2 0) [[q l2]] []))
+                                           []))
+                           new (remove seen steps)]
+                       (again (into queue (map (fn [[q l]] [q l (inc d)]) new)) (inc i) (into seen new))))))
+               [[start 0 0]] 0 #{[start 0]}))]
+    (*println* "part1" (bfs false))
+    (*println* "part2" (bfs true))))

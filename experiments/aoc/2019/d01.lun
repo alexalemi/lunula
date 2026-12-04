@@ -1,0 +1,9 @@
+; AoC 2019 day 1: fuel for modules, then fuel for the fuel
+(defn fuel [m] (max 0 (- (quot m 3) 2)))
+(defn total-fuel [m] (let [f (fuel m)] (if (= f 0) 0 (+ f (total-fuel f)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/01.txt")
+        ms (map parse-int (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (sum (map fuel ms)))
+    (*println* "part2" (sum (map total-fuel ms)))))

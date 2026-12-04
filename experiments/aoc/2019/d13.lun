@@ -1,0 +1,26 @@
+; AoC 2019 day 13: Breakout. The machine's *out* collects triples into a hold; *in* moves the paddle
+; toward the ball. Both are answered in place: the game never pauses.
+(import "intcode.lun" :as ic)
+
+(defn play [prog]
+  (hold {:buf [] :ball 0 :paddle 0 :score 0 :tiles {}}
+    (fn [*game*]
+      (let [*in* (fn [] (let [{:ball b :paddle p} @*game*] (compare b p)))
+            *out* (fn [v]
+                    (swap! *game*
+                      (fn [g]
+                        (let [buf (conj (g :buf) v)]
+                          (if (< (count buf) 3) (assoc g :buf buf)
+                            (let [[x y t] buf g (assoc g :buf [])]
+                              (cond (= x -1) (assoc g :score t)
+                                    (= t 4) (assoc-in (assoc g :ball x) [:tiles [x y]] t)
+                                    (= t 3) (assoc-in (assoc g :paddle x) [:tiles [x y]] t)
+                                    :else (assoc-in g [:tiles [x y]] t))))))))]
+        (ic/exec prog 0 0)
+        @*game*))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/13.txt")
+        prog (ic/load path)]
+    (*println* "part1" (count (filter #(= 2 %) (vals ((play prog) :tiles)))))
+    (*println* "part2" ((play (assoc prog 0 2)) :score))))

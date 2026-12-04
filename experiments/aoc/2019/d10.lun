@@ -1,0 +1,22 @@
+; AoC 2019 day 10: asteroids. Part 1 counts the distinct directions from each asteroid;
+; part 2 sweeps a laser clockwise from up, one asteroid per direction per turn.
+(defn direction [[x0 y0] [x y]]
+  (let [dx (- x x0) dy (- y y0) g (gcd (abs dx) (abs dy))] [(quot dx g) (quot dy g)]))
+
+; clockwise from up, with y growing downwards
+(defn angle [[dx dy]] (let [a (atan2 dx (- dy))] (if (< a 0) (+ a (* 2 3.141592653589793)) a)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/10.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        rocks (for [[y row] (map-indexed vector rows) [x ch] (map-indexed vector (vec row)) :when (= ch "#")] [x y])
+        seen (fn [a] (count (set (map #(direction a %) (remove #(= a %) rocks)))))
+        station (apply max-key seen rocks)
+        dist (fn [[x y]] (+ (abs (- x (station 0))) (abs (- y (station 1)))))
+        ; each direction's asteroids, nearest first; the k-th of a direction is hit on turn k
+        by-dir (group-by #(direction station %) (remove #(= station %) rocks))
+        order (sort-by (fn [[turn d _]] [turn (angle d)])
+                       (mapcat (fn [[d as]] (map-indexed (fn [k a] [k d a]) (sort-by dist as))) by-dir))
+        [_ _ [x y]] (nth order 199)]
+    (*println* "part1" (seen station))
+    (*println* "part2" (+ (* 100 x) y))))

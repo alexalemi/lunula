@@ -1,0 +1,11 @@
+; AoC 2019 day 4: count passwords in a range: digits never decrease, and some digit repeats
+; (part 2: some run of equal digits has length exactly 2).
+(defn runs [n] (map count (partition-by identity (str n))))
+(defn never-decreases? [n] (let [s (str n)] (every? (fn [i] (<= (compare (get s i) (get s (inc i))) 0)) (range 5))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/04.txt")
+        [lo hi] (map parse-int (str/split (str/trim (*slurp* path)) "-"))
+        ok (map runs (filter never-decreases? (range lo (inc hi))))]
+    (*println* "part1" (count (filter (fn [rs] (some #(>= % 2) rs)) ok)))
+    (*println* "part2" (count (filter (fn [rs] (some #(= % 2) rs)) ok)))))

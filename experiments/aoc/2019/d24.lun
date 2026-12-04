@@ -1,0 +1,36 @@
+; AoC 2019 day 24: bugs on a 5x5 grid. Part 1 finds the first repeated layout; part 2 nests grids
+; inside the middle tile. Both are a set of live cells and frequencies of their neighbours.
+(defn flat-neighbours [[x y]]
+  (filter (fn [[x y]] (and (< -1 x 5) (< -1 y 5))) [[(inc x) y] [(dec x) y] [x (inc y)] [x (dec y)]]))
+
+; the neighbours of [lvl x y]: level lvl+1 is inside the middle tile, lvl-1 around the grid
+(defn rec-neighbours [[l x y]]
+  (mapcat (fn [[dx dy]]
+            (let [nx (+ x dx) ny (+ y dy)]
+              (cond (< nx 0) [[(dec l) 1 2]] (> nx 4) [[(dec l) 3 2]]
+                    (< ny 0) [[(dec l) 2 1]] (> ny 4) [[(dec l) 2 3]]
+                    (and (= nx 2) (= ny 2))
+                    (case [dx dy]
+                      [1 0] (map #(vector (inc l) 0 %) (range 5))
+                      [-1 0] (map #(vector (inc l) 4 %) (range 5))
+                      [0 1] (map #(vector (inc l) % 0) (range 5))
+                      [0 -1] (map #(vector (inc l) % 4) (range 5)))
+                    :else [[l nx ny]])))
+          [[1 0] [-1 0] [0 1] [0 -1]]))
+
+(defn step [bugs neighbours]
+  (set (keep (fn [[c n]] (when (or (= n 1) (and (= n 2) (not (bugs c)))) c))
+             (frequencies (mapcat neighbours bugs)))))
+
+(defn rating [bugs] (sum (map (fn [[x y]] (bit-shift-left 1 (+ (* 5 y) x))) bugs)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/24.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        bugs (set (for [[y row] (map-indexed vector rows) [x c] (map-indexed vector (vec row)) :when (= c "#")] [x y]))
+        repeat-rating ((fn again [bugs seen]
+                         (let [r (rating bugs)] (if (seen r) r (again (step bugs flat-neighbours) (conj seen r)))))
+                       bugs #{})
+        after (reduce (fn [b _] (step b rec-neighbours)) (set (map (fn [[x y]] [0 x y]) bugs)) (range 200))]
+    (*println* "part1" repeat-rating)
+    (*println* "part2" (count after))))

@@ -1,0 +1,12 @@
+; AoC 2019 day 8: a layered 25x6 image. Part 2 prints the picture (# for white).
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/08.txt")
+        digits (str/trim (*slurp* path))
+        layers (partition 150 (vec digits))
+        fewest (apply min-key #(get (frequencies %) "0" 0) layers)
+        fq (frequencies fewest)
+        pixel (fn [i] (some #(when (not= "2" (% i)) (% i)) layers))]
+    (*println* "part1" (* (get fq "1" 0) (get fq "2" 0)))
+    (*println* "part2")
+    (doseq [row (partition 25 (map #(if (= "1" (pixel %)) "#" " ") (range 150)))]
+      (*println* (apply str row)))))

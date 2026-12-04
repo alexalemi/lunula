@@ -1,0 +1,16 @@
+; AoC 2019 day 2: the first Intcode. Part 2 searches noun and verb with first-result.
+(import "intcode.lun" :as ic)
+
+(defn run-with [prog noun verb]
+  (let [*in* (fn [] (raise {:error :intcode :message "no input on day 2"}))
+        *out* (fn [x] nil)]
+    ((ic/exec (-> prog (assoc 1 noun) (assoc 2 verb)) 0 0) 0)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2019/input/02.txt")
+        prog (ic/load path)]
+    (*println* "part1" (run-with prog 12 2))
+    (*println* "part2"
+      (first-result (fn [*choose*]
+        (let [noun (*choose* (range 100)) verb (*choose* (range 100))]
+          (if (= 19690720 (run-with prog noun verb)) (+ (* 100 noun) verb) (*choose* []))))))))
