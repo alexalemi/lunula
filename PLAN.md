@@ -157,6 +157,18 @@ The author asked (2026-12-03): make `*println*` a starred name the runner provid
 - `with` is gone (user, 2026-12-04): once state left it, it was `let` with a pairs check. `let` binds earmuffed names
   too, `(let [*slurp* f] body)`; `with` gives a hint pointing to `let`.
 
+### Fewer names (user asked "how can we simplify further?", 2026-12-04)
+
+Each removed name gives a hint naming what replaces it.
+- `lazy`, `force`, `lazy?` go: a delayed value is `(memoize (fn [] e))`, called to get it. One caching rule instead of
+  two; the cache object is only memoize's now (no `#lazy`). Streams (`iterate`, `lmap`, `lfilter`) are `[x rest]`
+  with `rest` a memoized thunk; `lrest` calls it.
+- `coroutine`/`resume` go: a coroutine is a run stepped by hand, `(r (fn [v] [:done v]) (fn [k x] [:yield x k]))`.
+- `attempt`/`*fail*` go: `escape` for "stop with this value", `try`/`raise` for errors.
+- `defc` stays: it declares C functions from prototypes (an FFI), not `def` + `native`.
+- `condp`, `while`, `cond->`, `cond->>`, `some->>` go (`match`/`cond`, a self-calling function, `let`).
+- `*eprint*`, `pr`, `printf` go: `*eprintln*`, `(*print* (pr-str x))`, `(*print* (format ...))`.
+
 ## Revision 17 (2026-12-03, branch kernel): the pieces over `run`
 
 The author asked (2026-12-03) for a small library over `run` where each piece is a name in earmuffs and a function,

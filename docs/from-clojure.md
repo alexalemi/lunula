@@ -42,8 +42,8 @@ block here runs, and `tests/guides.sh` checks the values shown after `;; =>`.
 (union #{1 2} #{2 3})                                    ;; => #{1 2 3}
 ```
 
-Also the same: `#(... % %2 ...)`, `if-let`, `when-let`, `cond->`, `as->`, `case`,
-`condp`, `doseq` and `for` with `:let` and `:when`, `comp`, `partial`, `fnil`,
+Also the same: `#(... % %2 ...)`, `if-let`, `when-let`, `as->`, `case`,
+`doseq` and `for` with `:let` and `:when`, `comp`, `partial`, `fnil`,
 `every-pred`, `some-fn`, `select-keys`, `zipmap`, `reduce-kv`, `keep`,
 `map-indexed`, `partition-by`, `interleave`, `max-key`, `assoc-in`, `get-in`. Printing
 (`pprint`, `time` too) takes `io` first (see below). Collections and keywords are functions. `nil` and `false` are the
@@ -71,14 +71,14 @@ The consequences:
 
 - No infinite sequences in ordinary code: `(range)` and `cycle` do not exist.
   `range` takes an end, or a start, an end and an optional step, and returns a vector.
-- `iterate` returns a lazy pair `[x #lazy]`, to be used with `ltake`, `lrest`, `lmap`
-  and `lfilter` (tour §12). `take` does not understand it.
+- `iterate` returns a stream `[x rest]`, `rest` a memoized function giving the next
+  stream, to be used with `ltake`, `lrest`, `lmap` and `lfilter` (tour §12). `take` does not understand it.
 - Infinite or on-demand streams are generators: a run (below).
 - `reduce` with an early exit uses a run instead of `reduced`.
 
 ```lunula
 (map #(+ 2 (* 3 %)) (range 4))     ;; => [2 5 8 11]
-(take 3 (iterate inc 0))           ;; => [0 #lazy]
+(take 3 (iterate inc 0))           ;; => [0 #fn]
 (ltake 3 (iterate inc 0))          ;; => [0 1 2]
 (range 2 5)                        ;; => [2 3 4]
 ```
@@ -343,7 +343,7 @@ it calls.
 | Clojure / Java | Lunula |
 |---|---|
 | `(defn -main [& args] ...)` | `(defn main [] ...)`, args from `*args*` |
-| `(println x)`, `print`, `prn`, `printf` | `(*println* x)`, `*print*`; `prn`, `printf` and `pprint` are functions over them |
+| `(println x)`, `print`, `prn`, `printf` | `(*println* x)`, `*print*`; `prn` and `pprint` are functions over them; `(*print* (format ...))` |
 | `(slurp f)` / `(spit f s)` / `(spit f s :append true)` | `(*slurp* f)` / `(*spit* f s)` / `(*spit* f s :append true)` |
 | `(System/getenv "HOME")` | `(*getenv* "HOME")`, `nil` when unset |
 | `(clojure.java.shell/sh "ls" "-l")` | `(*sh* ["ls" "-l"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
@@ -377,8 +377,8 @@ Since `*slurp*` is an argument, a test gives code a different one; that replaces
 caller the rest of f as a function `k`, which it may resume once, several times or never
 (tour §10, §13). `(r done ask)` is how the caller looks at a run `r`: `(done v)` when f
 finished, `(ask k args...)` when it asked. The common callers come in pairs, a name in earmuffs the code
-asks and the function that answers it: `*return*` and `escape` (early return), `*fail*`
-and `attempt` (planned failure), `*yield*` and `yields` or `coroutine`/`resume`,
+asks and the function that answers it: `*return*` and `escape` (early return),
+`*yield*` and `yields` (generators),
 `*choose*` and `all-results` or `first-result` (search), and `hold` for state. A name in earmuffs is passed for you to the functions that use it, which
 is how a question reaches code deep inside:
 
@@ -502,6 +502,7 @@ Each row was checked against the binary.
 | `{:keys [a]}`, `{a :a}`, `:as`, `:or` | all but `{a :a}`, which is written `{:a a}` |
 | `(take n (iterate f x))` | `(ltake n (iterate f x))` |
 | `for` with `:while` | `:let` and `:when` only |
+| `delay`/`force`, `condp`, `cond->`, `cond->>`, `some->>`, `while`, `pr`, `printf` | missing: `(memoize (fn [] e))` is a delayed value, called to get it; `match` or `cond`; `let` steps; a function calling itself; `(*print* (pr-str x))`, `(*print* (format ...))` |
 | `not-any?`, `not-every?`, `when-some`, `if-some`, `key`, `val`, `update-keys`, `update-vals`, `doto`, `run!`, `binding`, `with-redefs` | missing; `doseq` for `run!`, `(not (some f xs))`, `(into {} (map ...))` over entries, earmuffed names and `with` for `binding`/`with-redefs` |
 
 <!-- check
@@ -634,7 +635,7 @@ transients (map, sieve). For scripts and short processes, startup dominates.
 ## Where to go next
 
 - Tour §3–4 (names and functions), §9–13 (implicit names, runs, state,
-  `memoize`/`lazy`, paused programs), §15 (freezing), §17 (libraries), §19 (the six
+  `memoize`, paused programs), §15 (freezing), §17 (libraries), §19 (the six
   special forms).
 - `spec/holds.md` for in-place updates, and `PLAN.md` for the decisions behind them.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,

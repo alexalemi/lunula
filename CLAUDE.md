@@ -90,11 +90,12 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - Values never change, and names never change: no `set!` (a :syntax error with a hint).
   Rebind with `let`, carry values as arguments of a function calling itself, update with `assoc`/`update` (in place
   when unshared). State kept while code runs is `(hold v (fn [*st*] body))`, with `swap!`/`reset!`/`@` on `*st*`;
-  there are no refs, no world and no `alone`. `memoize` and `lazy` keep a value only when computing it asked nothing
-  of the code around (`%quiet-begin`/`%quiet-end`: no host op and no handler below the force). The prelude alone may
+  there are no refs, no world and no `alone`. `memoize` keeps a value only when computing it asked nothing
+  of the code around (`%quiet-begin`/`%quiet-end`: no host op and no handler below the call); a delayed value is
+  `(memoize (fn [] e))`. The prelude alone may
   use `%set!`.
 - Asking: over `run`, the pieces are pairs of an earmuffed name and its answerer, given `(fn [*name*] ...)`: `*return*`/`escape`,
-  `*fail*`/`attempt`, `*yield*`/`yields`, `coroutine`/`resume`, `*choose*`/`all-results`/`first-result`. `(run f)` calls `(f q)`; `(r done ask failed)` gives the caller `k` when f asks. `answer`, `yields`,
+  `*yield*`/`yields`, `*choose*`/`all-results`/`first-result`. `(run f)` calls `(f q)`; `(r done ask failed)` gives the caller `k` when f asks. `answer`, `yields`,
   `all-results` and `hold` (state: `(hold v (fn [*n*] ...))`) are runs (answered in place where they can). `%defop`/`%handle` are the
   VM's own forms under them, not for users; the VM tests use them. Errors are values raised with `raise` and caught
   with `try`/`catch`; there is no `finally`.
@@ -102,7 +103,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   takes it as a hidden leading parameter (sorted by name), and each call passes the caller's. Bind with
   `let`, `(let [*x* v] ...)`. Lexical, not dynamic. A function named as a value is wrapped with the ones in scope.
   Redefining a function recompiles its callers when what it needs changes (`imp_def`, `imp_cascade` in lunula.c).
-- I/O is names in earmuffs the host gives: `*print*`, `*println*`, `*eprint*`, `*eprintln*`, `*slurp*`, `*spit*`,
+- I/O is names in earmuffs the host gives: `*print*`, `*println*`, `*eprintln*`, `*slurp*`, `*spit*`,
   `*args*`, `*rand*` (built in the prelude's `%host-names` over the raw `(%host :op ...)`), and `*x*` for any other host
   question x (`*getenv*`, `*stat*`, `*sh*`, `*now*`...: `hostget` in lunula.c gives the question itself). The host is
   the outermost answer: a program's top level, `main`, `-e`, `-`, the REPL and `ln_eval` see them (`io_vis`); a

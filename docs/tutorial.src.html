@@ -105,7 +105,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
  </div>
 </header>
 <div class="toc"><nav aria-label="Sections">
- <a href="#values">Values</a><a href="#names">Names</a><a href="#variables">Change</a><a href="#functions">Functions</a><a href="#collections">Collections</a><a href="#code">Code is data</a><a href="#data">Tagged data</a><a href="#pegs">PEGs</a><a href="#implicit">Implicit names</a><a href="#runs">Runs</a><a href="#state">State</a><a href="#caches">Memoize, lazy</a><a href="#paused">Paused programs</a><a href="#identity">Identity</a><a href="#freeze">Freezing</a><a href="#tools">Tools</a><a href="#libraries">Libraries</a><a href="#native">C and native code</a><a href="#forms">Special forms</a><a href="#syntax">Syntax</a>
+ <a href="#values">Values</a><a href="#names">Names</a><a href="#variables">Change</a><a href="#functions">Functions</a><a href="#collections">Collections</a><a href="#code">Code is data</a><a href="#data">Tagged data</a><a href="#pegs">PEGs</a><a href="#implicit">Implicit names</a><a href="#runs">Runs</a><a href="#state">State</a><a href="#caches">Memoize</a><a href="#paused">Paused programs</a><a href="#identity">Identity</a><a href="#freeze">Freezing</a><a href="#tools">Tools</a><a href="#libraries">Libraries</a><a href="#native">C and native code</a><a href="#forms">Special forms</a><a href="#syntax">Syntax</a>
 </nav></div>
 <main class="wrap">
 
@@ -378,7 +378,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <div class="tbl"><table>
 <thead><tr><th>Names</th><th>For</th></tr></thead>
 <tbody>
-<tr><td><code>*print*</code> <code>*println*</code> <code>*eprint*</code> <code>*eprintln*</code></td><td>Writing to standard output and standard error. <code>pr</code>, <code>prn</code>, <code>printf</code>, <code>pprint</code>, <code>time</code> and <code>dbg</code> are ordinary functions and macros over them.</td></tr>
+<tr><td><code>*print*</code> <code>*println*</code> <code>*eprintln*</code></td><td>Writing to standard output and standard error. <code>prn</code>, <code>pprint</code>, <code>time</code> and <code>dbg</code> are ordinary functions and macros over them.</td></tr>
 <tr><td><code>*read-line*</code> <code>*read-stdin*</code> <code>*tty?*</code></td><td>Reading standard input</td></tr>
 <tr><td><code>(*slurp* path)</code> <code>(*spit* path x)</code> <code>(*spit* path x :append true)</code></td><td>Reading and writing a whole file</td></tr>
 <tr><td><code>*stat*</code> <code>*lstat*</code> <code>*list-dir*</code> <code>*mkdir*</code> <code>*rm*</code> <code>*rename*</code> <code>*cwd*</code> <code>*chdir*</code></td><td>The file system (<code>std/fs</code> builds on them)</td></tr>
@@ -420,28 +420,25 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <thead><tr><th>For</th><th>The code asks</th><th>Answered by</th><th>Which gives</th></tr></thead>
 <tbody>
 <tr><td>Early return</td><td><code>(*return* v)</code></td><td><code>escape</code></td><td><code>v</code> there and then, or the value at the end</td></tr>
-<tr><td>Failures you plan for</td><td><code>(*fail* why)</code></td><td><code>attempt</code></td><td>the value, or <code>(on-fail why)</code> (<code>nil</code> without <code>on-fail</code>)</td></tr>
 <tr><td>Generators</td><td><code>(*yield* x)</code></td><td><code>yields</code></td><td>every <code>x</code>, in order</td></tr>
-<tr><td>Coroutines</td><td><code>(*yield* x)</code>, which gives what it is resumed with</td><td><code>coroutine</code>, <code>resume</code></td><td><code>[:yield x next]</code> or <code>[:done v]</code></td></tr>
 <tr><td>Search</td><td><code>(*choose* xs)</code>; <code>(*choose* [])</code> gives up</td><td><code>all-results</code>, <code>first-result</code></td><td>every value, or the first</td></tr>
 <tr><td>State</td><td><code>@*st*</code>, <code>(swap! *st* f)</code></td><td><code>(hold v (fn [*st*] …))</code></td><td>the body's value (chapter 11)</td></tr>
 <tr><td>The world</td><td><code>(*println* x)</code>, <code>(*slurp* p)</code>, <code>(*getenv* k)</code>…</td><td>the host, around everything (chapter 9)</td><td>whatever the host does</td></tr>
 </tbody></table></div>
 <lun>(defn find-neg [xs] (doseq [x xs] (when (neg? x) (*return* x))) :none)
-(defn number [s] (or (parse-int s) (*fail* (str "not a number: " s))))
 (defn count-to [n]
   ((fn again [i] (when (&lt;= i n) (*yield* (* i i)) (again (+ i 1)))) 1))
 (defn coin [] (*choose* [:heads :tails]))
 [(escape (fn [*return*] (find-neg [3 -1 4])))
- (attempt (fn [*fail*] (number "4x")) (fn [why] why))
  (yields (fn [*yield*] (count-to 5)))
  (all-results (fn [*choose*] [(coin) (coin)]))
  (first-result (fn [*choose*] (let [a (*choose* [1 2 3]) b (*choose* [1 2 3])] (if (= 5 (+ a b)) [a b] (*choose* [])))))]</lun>
-<p>A coroutine is a value too: resuming it gives what it yielded and the rest of it, which you resume with the answer to that <code>*yield*</code>. Resume the same one twice and it carries on twice:</p>
+<p>A coroutine is a run stepped by hand: <code>step</code> below gives what it yielded and the rest of it, <code>k</code>, which you resume with the answer to that <code>*yield*</code>. Resume the same one twice and it carries on twice:</p>
 <lun>(defn ticker [] (let [a (*yield* 1) b (*yield* (+ a 1))] [:sum (+ a b)]))
-(let [[_ x next] (resume (coroutine (fn [*yield*] (ticker))))
-      [_ y last] (resume next 10)]
-  [x y (resume last 20) (nth (resume next 100) 1)])</lun>
+(defn step [r] (r (fn [v] [:done v]) (fn [k x] [:yield x k])))
+(let [[_ x next] (step (run (fn [*yield*] (ticker))))
+      [_ y last] (step (next 10))]
+  [x y (step (last 20)) (nth (step (next 100)) 1)])</lun>
 <p>Each is a few lines over <code>run</code>, and <code>answer</code> is the most general: it answers every question of a run with a function. When none of these fits, write your own caller of <code>run</code>.</p>
 <lun>(answer (run (fn [q] (+ (q 1) (q 2)))) (fn [x] (* x 10)))</lun>
 <p>A question belongs to the run that gave its <code>q</code>, however deep in the code it is asked, and a run in between does not see it.</p>
@@ -507,7 +504,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 </section>
 
 <section id="caches" tabindex="-1">
-<h2>12. <code>memoize</code> and <code>lazy</code></h2>
+<h2>12. <code>memoize</code></h2>
 <p class="lead">A cache keeps a value only when computing it asked nothing of the code around it. Then a cached answer is always the right answer.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Caching a function's results is only correct if the function always gives the same answer for the same arguments and does nothing else that matters. A cached call is skipped, and anything it would have done is skipped with it. Lunula checks this as it goes: if computing a value asked the host anything (<code>*println*</code>, <code>*slurp*</code>...), or asked a question answered outside the computation (a run's, or a cell's outside it), the value is not kept, and the next call computes it again. A state the computation makes for itself does not count.</p></div>
@@ -516,10 +513,10 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>A function that prints is not cached, because a cached call would not print. So it prints each time, and nothing is quietly lost:</p>
 <lun>(def noisy-square (memoize (fn [x] (*println* "computing" x) (* x x))))
 [(noisy-square 4) (noisy-square 4)]</lun>
-<p><code>lazy</code> delays an expression until something forces it, then remembers the value. Lazy values make infinite sequences possible: here, all the Fibonacci numbers and all the primes, of which we take ten each:</p>
-<lun>(defn fibs [a b] [a (lazy (fibs b (+ a b)))])
+<p>A memoized function of no arguments is a delayed value: <code>(memoize (fn [] e))</code> computes <code>e</code> the first time it is called, then remembers it. Delayed values make infinite sequences possible: here, all the Fibonacci numbers and all the primes, of which we take ten each:</p>
+<lun>(defn fibs [a b] [a (memoize (fn [] (fibs b (+ a b))))])
 (defn sieve [s]
-  [(nth s 0) (lazy (sieve (let [p (nth s 0)] (lfilter (fn [x] (&gt; (mod x p) 0)) (lrest s)))))])
+  [(nth s 0) (memoize (fn [] (sieve (let [p (nth s 0)] (lfilter (fn [x] (&gt; (mod x p) 0)) (lrest s))))))])
 [(ltake 10 (fibs 0 1)) (ltake 10 (sieve (iterate inc 2)))]</lun>
 <h3 class="try">Try it</h3>
 <p>Memoize a function that counts the ways to climb <code>n</code> stairs taking 1 or 2 steps at a time, and compute it for 70.</p>
@@ -759,7 +756,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>`x</code> <code>~e</code> <code>~@e</code></td><td>A code template (chapter 6); <code>x#</code> makes a fresh name</td><td>Calls that build the list</td></tr>
 <tr><td><code>(try body… (catch pattern e…)…)</code></td><td>Catch errors</td><td>A form of the compiler's own, <code>%handle</code></td></tr>
 <tr><td><code>(hold v (fn [*st*] body…))</code></td><td>Keep state for the body (chapter 11)</td><td>A <code>run</code> answered in place</td></tr>
-<tr><td><code>defn</code> <code>when</code> <code>cond</code> <code>and</code> <code>or</code> <code>while</code> <code>for</code> <code>match</code> <code>lazy</code> <code>with-out-str</code> <code>import</code> <code>defc</code></td><td>The rest of the everyday language</td><td>Use <code>macroexpand</code> to see</td></tr>
+<tr><td><code>defn</code> <code>when</code> <code>cond</code> <code>and</code> <code>or</code> <code>for</code> <code>match</code> <code>with-out-str</code> <code>import</code> <code>defc</code></td><td>The rest of the everyday language</td><td>Use <code>macroexpand</code> to see</td></tr>
 </tbody></table></div>
 <p><code>apply</code> and <code>update</code> are ordinary functions that you can pass around. The compiler recognises direct calls to them and compiles them specially, for speed. They behave the same either way.</p>
 </section>

@@ -20,7 +20,7 @@
 (is ((rt (fn [xs] (map (fn [x] (* x x)) xs))) [1 2 3]) [1 4 9]) (is (let [loopy (fn go [n] (if (= n 0) :done (go (- n 1))))] ((rt loopy) 1000)) :done)
 (is ((rt (fn [& xs] (count xs))) 1 2 3) 3) (is ((rt conj) [1] 2) [1 2]) (is (let [g (rt (fn [x] (try (raise :no) (catch e [x e]))))] (g 1)) [1 :no])
 (is (let [f (rt (fn [] (%handle (+ 1 (flip)) (flip [] k [(k 1) (k 10)]))))] (f)) [2 11])
-(is (force (rt (lazy (+ 1 2)))) 3) (is (let [m (memoize (fn [x] (* x 2)))] (m 4) ((rt m) 4)) 8)
+(is (let [m (memoize (fn [x] (* x 2)))] (m 4) ((rt m) 4)) 8)
 ; a paused program, resumed later
 (defn gen [] ((fn again [i] (if (< i 5) (do (yield (* i i)) (again (+ i 1))) :done)) 0))
 (defn drain [p] (if (vector? p) (into [(p 0)] (drain ((p 1) nil))) [p]))

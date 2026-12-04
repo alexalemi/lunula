@@ -13,7 +13,7 @@
    arguments written, though no call in Lunula writes it. ln_call_global("main", 0, 0, &r) gives a function the
    host's names it takes (and fails when it needs one the host does not give); ln_call passes only what you give it.
    ln_defop answers a question: "write", "write-err", "read-file", "write-file", "append-file", "random", "args" are
-   the raw ones under *print*, *eprint*, *slurp*, *spit*, *rand* and *args*; any other name x (built in, like "getenv",
+   the raw ones under *print*, *eprintln*, *slurp*, *spit*, *rand* and *args*; any other name x (built in, like "getenv",
    or yours) is given to programs as *x*. A script cannot pause across a function of yours that is still running. */
 #ifndef LUNULA_H
 #define LUNULA_H

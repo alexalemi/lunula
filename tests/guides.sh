@@ -7,7 +7,7 @@
 #
 #   form ;; => value      the form's value, printed, must equal `value` read and printed
 #                         (so map order and commas don't matter); text that does not read,
-#                         such as #fn or #lazy, is compared as printed
+#                         such as #fn or #memo, is compared as printed
 #   form ;; raises :kind  the form must raise an error whose :error is :kind (or, for a
 #                         raised value that is not an error map, whose printed form is the text)
 #

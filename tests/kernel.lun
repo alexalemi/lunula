@@ -58,29 +58,30 @@
 ; an io that stands in for the host raises the host's errors inside the program, as the host's own io does
 ;; the pieces: a name in earmuffs and the function that answers it
 (defn find-neg [xs] (doseq [x xs] (when (neg? x) (*return* x))) :none)
-(defn num [s] (let [n (parse-int s)] (if n n (*fail* (str "not a number: " s)))))
+(defn num [s] (let [n (parse-int s)] (if n n (*return* (str "not a number: " s)))))
 (defn pair [] (let [a (*choose* [1 2 3 4 5]) b (*choose* [1 2 3 4 5])] (if (= 6 (+ a b)) [a b] (*choose* []))))
 (defn ticker [] (let [a (*yield* 1) b (*yield* (+ a 1))] (+ a b)))
 (is [(escape (fn [*return*] (find-neg [1 -2 3]))) (escape (fn [*return*] (find-neg [1])))
-     (attempt (fn [*fail*] (num "12"))) (attempt (fn [*fail*] (num "x")) identity) (attempt (fn [*fail*] (num "x")))
-     (try (attempt (fn [*fail*] (raise :bug))) (catch e [:raised e]))]
-    [-2 :none 12 "not a number: x" nil [:raised :bug]])
+     (escape (fn [*return*] (num "12"))) (escape (fn [*return*] (num "x")))
+     (try (escape (fn [*return*] (raise :bug))) (catch e [:raised e]))]
+    [-2 :none 12 "not a number: x" [:raised :bug]])
 (is [(first-result (fn [*choose*] (pair))) (all-results (fn [*choose*] (pair))) (first-result (fn [*choose*] (*choose* [])))
      (first-result (fn [*choose*] (let [x (*choose* (range 1000000))] (if (= x 3) x (*choose* [])))))]
     [[1 5] [[1 5] [2 4] [3 3] [4 2] [5 1]] nil 3])
-(is (let [co (coroutine (fn [*yield*] (ticker))) [t1 x n1] (resume co) [t2 y n2] (resume n1 10) d (resume n2 20)]
-      [t1 x t2 y d (slice (resume n1 5) 0 2) (slice (resume co) 0 2)])
+;; a coroutine is a run, stepped by its caller: each step gives [:yield x k] or [:done v], and (k a) carries on
+(defn step [r] (r (fn [v] [:done v]) (fn [k x] [:yield x k])))
+(is (let [co (run (fn [*yield*] (ticker))) [t1 x n1] (step co) [t2 y n2] (step (n1 10)) d (step (n2 20))]
+      [t1 x t2 y d (slice (step (n1 5)) 0 2) (slice (step co) 0 2)])
     [:yield 1 :yield 11 [:done 30] [:yield 6] [:yield 1]])
-;; edges: no argument is nil; resume checks what it is given; a raise in a coroutine comes out of resume
-(is [(escape (fn [*return*] (*return*))) (attempt (fn [*fail*] (*fail*)) (fn [w] [:w w]))
-     (try (resume [:done 1]) (catch e (e :error))) (try (resume (coroutine (fn [*yield*] (raise :boom)))) (catch e e))]
-    [nil [:w nil] :type :boom])
+;; edges: no argument is nil; a raise in a run comes out of the step
+(is [(escape (fn [*return*] (*return*))) (try (step (run (fn [*yield*] (raise :boom)))) (catch e e))]
+    [nil :boom])
 (is (map (fn [src] (try (eval (read-string src)) (catch e (e :error)))) ["(let [*x*] 1)" "(with [*x* 1] 1)" "(hold 1)" "(cell 1)"])
     [:invalid :undefined :arity :undefined])
 (is (let [a 1] (hold a (fn [*n*] (swap! *n* inc)))) 2)
 ;; nested: each name belongs to its own function
-(is (escape (fn [*return*] (attempt (fn [*fail*] (do (*return* :out) (*fail* :no))) identity))) :out)
-(is (attempt (fn [*fail*] (escape (fn [*return*] (*fail* :inner)))) (fn [w] [:failed w])) [:failed :inner])
+(is (escape (fn [*out*] (escape (fn [*return*] (do (*out* :out) (*return* :no)))))) :out)
+(is (escape (fn [*out*] [:inner (escape (fn [*return*] (*out* :outer)))])) :outer)
 (is (hold 0 (fn [*n*] (yields (fn [*yield*] (dotimes [i 3] (*yield* (swap! *n* + i))))))) [0 1 3])
 (defn main []
   (is [(try (*slurp* "/nonexistent") (catch e (e :error)))

@@ -162,7 +162,7 @@ stack. In place of a bare `loop`, apply a named `fn` to the starting values at o
 | `(each x xs ...)` | `(doseq [x xs] ...)` |
 | `(for i 0 n ...)` | `(dotimes [i n] ...)` |
 | `(loop [x :in xs :when (odd? x)] ...)` | `(doseq [x xs :when (odd? x)] ...)` |
-| `(while (< i n) ... (++ i))` | `((fn again [i] (when (< i n) ... (again (inc i)))) 0)`; `while` exists, but its condition can only change through a ref |
+| `(while (< i n) ... (++ i))` | `((fn again [i] (when (< i n) ... (again (inc i)))) 0)`; there is no `while` |
 | `(seq [x :in xs :when (odd? x)] (* x x))` | `(for [x xs :when (odd? x)] (* x x))` |
 | `(map f xs ys)` | the same; it stops at the shortest |
 | `(reduce f init xs)` | `(reduce f init xs)` |
@@ -190,7 +190,7 @@ stack. In place of a bare `loop`, apply a named `fn` to the starting values at o
 -->
 
 Everything is eager: `map` and `filter` return vectors. For lazy streams there are
-generators (below) and `lazy`/`ltake` (tour §12).
+generators (below) and streams built with `memoize`, read with `ltake` (tour §12).
 
 ## PEGs: Janet's dialect, with differences
 
@@ -264,9 +264,9 @@ each call running the rest from the same point (tour §10, §13). A name in earm
 
 | Janet | Lunula |
 |---|---|
-| `(fiber/new f)` + `(resume f v)` | `(coroutine (fn [*yield*] ...))` + `(resume co v)`; under them, `(run f)` and `(k v)` |
+| `(fiber/new f)` + `(resume f v)` | `(run f)`, stepped with `(r done ask)`; `(k v)` resumes |
 | `(yield x)` | `(q x)`, with the `q` the run gave f, or an earmuffed name such as `*yield*` |
-| `(generate [x :in xs] ...)`, `coro` | `(yields (fn [*yield*] ...))`, or `coroutine` |
+| `(generate [x :in xs] ...)`, `coro` | `(yields (fn [*yield*] ...))`, or a run |
 | `(return :label x)` in a `prompt` | `(escape (fn [*return*] ... (*return* x)))` |
 | `(error x)`, `(try body ([err] ...))` | `(raise x)`, `(try body (catch err ...))` |
 | `(protect body)` | `(try [true body] (catch e [false e]))` |
@@ -313,7 +313,7 @@ body another one, so a test can answer it.
 
 | Janet | Lunula |
 |---|---|
-| `(print x)`, `(prin x)`, `(printf ...)` | `(*println* x)`, `(*print* x)`, `(printf ...)` |
+| `(print x)`, `(prin x)`, `(printf ...)` | `(*println* x)`, `(*print* x)`, `(*print* (format ...))` |
 | `(slurp p)`, `(spit p s)`, `(spit p s :a)` | `(*slurp* p)`, `(*spit* p s)`, `(*spit* p s :append true)` |
 | `(os/getenv "HOME")` | `(*getenv* "HOME")` |
 | `(os/execute ["ls"] :px)`, `(os/spawn ...)` | `(*sh* ["ls"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |

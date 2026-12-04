@@ -314,7 +314,7 @@ character is a one-character string.
 
 Printing is `*println*`, a name the host gives your program (see Files, below):
 `(*println* x y)` prints its arguments separated by spaces with a newline, like
-`print`. `prn` prints readable forms, with quotes, like `print(repr(x))`. `printf` is
+`print`. `prn` prints readable forms, with quotes, like `print(repr(x))`. `(*print* (format fmt args...))` is
 `print(fmt % args, end="")`. `pprint` pretty-prints data. `with-out-str` runs its body
 with a `*print*` and `*println*` that keep what is printed, and gives that as a string.
 
@@ -396,9 +396,7 @@ the suspended generator. Calling `(k nil)` resumes it, like `next()`, and gives 
 (take-yields 3 (run (fn [*yield*] (evens))))  ;; => [0 2 4]
 ```
 
-`coroutine` and `resume` package this: `(resume co)` gives `[:yield x next]` or
-`[:done v]`, and `(resume next a)` makes the paused `(*yield* x)` return `a`, like
-`send()`. The same mechanism gives you things Python needs libraries for: early exit from
+Calling `(k a)` makes the paused `(*yield* x)` return `a`, like `send()`. The same mechanism gives you things Python needs libraries for: early exit from
 any depth (`escape`, with `*return*`), and backtracking search, where `k` is called once
 per choice (`all-results` and `first-result`, with `*choose*`; tour §10, §13). Dependency injection needs no mechanism at all: an earmuffed name is an
 argument the caller gives once, and every call below passes it on.

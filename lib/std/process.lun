@@ -61,7 +61,7 @@
   (let [[opts argv] (%args args)
         r (%run opts argv)]
     (if (= (opts :out) :string) nil
-      (do (*print* (r :out)) (if (= (r :err) "") nil (*eprint* (r :err)))))
+      (do (*print* (r :out)) (if (= (r :err) "") nil (let [e (r :err)] (*eprintln* (if (str/ends-with? e "\n") (subs e 0 (- (count e) 1)) e))))))
     (if (opts :continue) r (check r))))
 
 ;; the standard output of a program, trimmed; raises if it fails

@@ -249,8 +249,8 @@ Escape, the most common use of `call/cc`: an `ask` that never calls `k`.
 (find-first even? [1 3 4 5 6])                     ;; => 4
 ```
 
-Generators and coroutines: call `k` once, now or later. `yields` collects; `coroutine`
-and `resume` give a pull-style iterator, and a resumed coroutine is a value you may resume
+Generators and coroutines: call `k` once, now or later. `yields` collects; stepping a run
+by hand gives a pull-style iterator, and the `k` it gives is a value you may resume
 again. A name in earmuffs, like `*yield*`, is passed for you to the
 functions that use it:
 
@@ -258,8 +258,9 @@ functions that use it:
 (defn numbers [] (*yield* 1) (*yield* 2) (*yield* 3))
 (yields (fn [*yield*] (numbers)))                  ;; => [1 2 3]
 
-(let [[_ a co] (resume (coroutine (fn [*yield*] (numbers))))
-      [_ b _] (resume co)]
+(defn step [r] (r (fn [v] [:done v]) (fn [k x] [:yield x k])))
+(let [[_ a k] (step (run (fn [*yield*] (numbers))))
+      [_ b _] (step (k nil))]
   [a b])                                           ;; => [1 2]
 ```
 
@@ -376,7 +377,7 @@ For parsing, use PEGs instead of regular expressions (tour §8).
 | `(number->string 42)` / `(string->number "42")` | `(str 42)` / `(parse-long "42")`, `(parse-double "2.5")` |
 | `(symbol->string 'a)` / `(string->symbol "a")` | `(name 'a)` / `(symbol "a")` |
 | `(char->integer #\a)` / `(integer->char 97)` | `(ord "a")` / `(char 97)` |
-| `(display x)` `(newline)` / `(write x)` | `(*print* x)` `(*println*)` / `(pr x)`, `(prn x)`: `*print*` and `*println*` are given by the host, the outermost answer to the names a program uses |
+| `(display x)` `(newline)` / `(write x)` | `(*print* x)` `(*println*)` / `(*print* (pr-str x))`, `(prn x)`: `*print*` and `*println*` are given by the host, the outermost answer to the names a program uses |
 
 <!-- check
 (str "a" "b" 1)                           ;; => "ab1"
@@ -385,7 +386,7 @@ For parsing, use PEGs instead of regular expressions (tour §8).
 [(str 42) (parse-long "42") (parse-double "2.5")] ;; => ["42" 42 2.5]
 [(name 'a) (symbol "a")]                  ;; => ["a" a]
 [(ord "a") (char 97)]                     ;; => [97 "a"]
-(with-out-str (*print* "x" 1) (*println*) (pr "x") (prn 1)) ;; => "x 1\n\"x\"1\n"
+(with-out-str (*print* "x" 1) (*println*) (*print* (pr-str "x")) (prn 1)) ;; => "x 1\n\"x\"1\n"
 (count "λ")                               ;; => 2
 (format "%s has %d moons" "Mars" 2)       ;; => "Mars has 2 moons"
 (str/split "a,b,c" ",")                   ;; => ["a" "b" "c"]
