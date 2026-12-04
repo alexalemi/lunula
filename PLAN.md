@@ -206,6 +206,20 @@ Levers, one commit each, each judged on a second program too:
    calls. `trees -c`: 133 -> 124 ms.
 5. **Trees, map:** after an OCaml number exists. `map -c` is two `mfind`s per step (get, then assoc), about half the
    time; `trees -c` is the call, `rt_vec` and `freeobj`.
+6. **OCaml measured (2026-12-03, OCaml 4.14.1, no flambda), alternating with Lunula, ms:**
+
+   | | fib | loop | trees | map | sieve |
+   |---|---|---|---|---|---|
+   | C | 15 | 86 | 71 | 22 | 18 |
+   | OCaml | 33 | 116 | 44 | 302 | 160 |
+   | lunula -c | 40-58 | 109 | 122 | 133 | 171 |
+   | lunula | 222 | 263 | 174 | 169 | 362 |
+   | LuaJIT -joff | 294 | 439 | 363 | 69 | 338 |
+
+   Compiled Lunula is at OCaml on loop and sieve, ahead on map, 1.2-1.7x behind on fib and 2.8x behind on trees. The
+   interpreter beats LuaJIT's interpreter everywhere but map. So the gap that matters is `trees`, allocation: OCaml
+   bumps a pointer into its minor heap and never touches the dead trees; Lunula mallocs each node from a pool and frees
+   it by count. Next lever: the call, `rt_vec` and `freeobj` in `trees -c`; then the interpreter's map.
 
 ## Revision 14 (2026-12-03, branch kernel): the fast tier
 

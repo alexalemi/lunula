@@ -23,6 +23,7 @@ Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lun
 | lunula | 1.4 | 225 (14x) | 266 (3.0x) | 176 (1.9x) | 169 (7.0x) | 362 (17x) |
 | lunula -O | 1.4 | 220 (14x) | 259 (2.9x) | 178 (2.0x) | 168 (7.0x) | 353 (17x) |
 | lunula -c | 1.7 | 41 (2.6x) | 109 (1.2x) | 119 (1.3x) | 133 (5.5x) | 172 (8.2x) |
+| OCaml 4.14 (ocamlopt -O3) | 0.9 | 34 (2.1x) | 116 (1.3x) | 44 (0.5x) | 303 (13x) | 162 (7.7x) |
 | Chez Scheme | 58 | 130 (8.0x) | 218 (2.5x) | 94 (1.0x) | 120 (5.0x) | 249 (12x) |
 | Racket CS | 94 | 154 (9.4x) | 253 (2.8x) | 141 (1.5x) | 466 (19x) | 336 (16x) |
 | Guile | 8.8 | 269 (16x) | 404 (4.5x) | 191 (2.1x) | 336 (14x) | 274 (13x) |
@@ -53,8 +54,10 @@ Versions:
 - **Lua:** tables. `map`'s keys are dense small ints, so LuaJIT keeps them in a table's array part and indexes it
   directly; with sparse float keys (`k * 1000003 + 0.5`) the same program takes 68 ms with the JIT and 232 without.
   The LuaJIT rows were measured on 2026-12-03, alternating with the Lunula rows.
-- **OCaml:** `*.ml` ports (Hashtbl for `map`, a mutable array for `sieve`) are here; `run.sh` times them when `ocamlopt`
-  is installed. It was not on this machine.
+- **OCaml:** `*.ml` ports, written the usual way: a variant type for `trees`, the standard polymorphic `Hashtbl` for
+  `map`, a mutable `bool array` for `sieve`. OCaml 4.14.1 without flambda (so `-O3` does nothing), measured on
+  2026-12-03 alternating with the Lunula rows. Its minor heap makes `trees` cheap (allocation is a pointer bump, and
+  the dead trees are never traced); `map` pays for the generic hash and boxing in `Hashtbl`.
 - **Lunula's fast tier:** `lunula -c` and `native` also write a function as plain C on integers, with no frames, when
   every value in it is an int and it calls only such functions. That covers `fib` and `loop` here. It asks nothing and
   allocates nothing, so on an overflow, a division by zero or a deep stack it gives up and the function runs again the
