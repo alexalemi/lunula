@@ -30,7 +30,8 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - When behaviour changes, the guides (`docs/from-*.md`) often state the old behaviour, and `tests/guides.sh` fails:
   update the guide's prose and its `;; =>` / `;; raises` lines.
 - `make install` copies to `~/.local` (the binary, the `-c` runtime, the notebook tool and page, `lunula.js`, the
-  Neovim files). **Ask the user before running it** each time; approval doesn't carry over.
+  Neovim files). The user said (2026-12-03) to install whenever Lunula is updated: run it after a commit that
+  changes what is installed, once `make test` is green.
 - `make web/lunula.js` (emscripten) is the browser engine for notebooks and `docs/tutorial.html`
   (`make docs/tutorial.html`).
 - `perf` is blocked on this machine; profile with a gcc `-pg` build and gprof. Benchmarks: `bench/compare/` (Lunula
