@@ -26,6 +26,7 @@ implicit arguments, so no call writes them. A test can answer them itself, with
 | [std/base64](#stdbase64) | Base64 encode and decode |
 | [std/comb](#stdcomb) | Permutations, combinations, subsets |
 | [std/heap](#stdheap) | A priority queue |
+| [std/ratio](#stdratio) | Exact fractions, as numbers |
 | [std/html](#stdhtml) | HTML from hiccup-style data |
 | [std/time](#stdtime) | UTC dates, ISO 8601, strftime-style formatting |
 
@@ -184,6 +185,23 @@ and `count` and `empty?` work. Priorities are compared with `compare`.
 (import "std/heap" :as heap)
 (def h (-> [] (heap/push 3 :c) (heap/push 1 :a) (heap/push 2 :b)))
 [(heap/peek h) (heap/peek (heap/pop h)) (count h)]   ; [[1 :a] [2 :b] 3]
+```
+
+## std/ratio
+
+Exact fractions that `+ - * / <` and the math functions take, through their methods (generic functions: see
+`defmethod`). A ratio is `#ratio [n d]` in lowest terms with `d > 1`, so `=` compares them by value; a whole one is an
+int. An int meeting a ratio becomes one; a ratio meeting a float becomes a float, and the float functions (`sqrt`,
+`sin`...) take it as the float it is near. Terms are ints, so a result past 61 bits raises `:overflow`.
+
+- `(ratio n d)`, `(numerator x)`, `(denominator x)`, `(ratio? x)`; `(rationalize x)` gives the exact ratio of a float.
+- `floor`, `ceil`, `round`, `int` and `pow` (to an integer power) stay exact. `number?` is false of a ratio;
+  `(isa? :ratio :number)` is true. `sort` orders by `compare`, which is not numeric for ratios: `(sort < xs)`.
+
+```clojure
+(import "std/ratio" :as q)
+(reduce + 0 (map (fn [i] (q/ratio 1 i)) (range 1 5)))   ; #ratio [25 12]
+[(+ (q/ratio 1 2) 1) (* (q/ratio 1 2) 0.5) (q/ratio 6 3)] ; [#ratio [3 2] 0.25 2]
 ```
 
 ## std/html

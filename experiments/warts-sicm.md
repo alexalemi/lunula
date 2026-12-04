@@ -18,6 +18,14 @@ passes: basics 55, ch1 47, ch2 15, ch3 28, ch4 12, ch5 20, ch6 12, ch7 10 tests 
 exercise numbers and the book's printed results below are from memory and marked as recalled; every result was
 checked independently (sympy, scipy, or an identity), so a wrong recollection affects only the labels.
 
+**Update (2026-12-04): generic functions.** Lunula now has `defmethod` (PLAN Revision 19), and `mech.lun` gives the
+built-in `+ - * / atan sin cos tan exp log sqrt asin acos sinh cosh pow` methods for its kinds, symbols and functions
+(all `derive`d below `:sicm`), so `(+ 'a 1)`, `(* 2 (up 1 2))` and `(sin 'x)` work outside the macros. The macros
+still rename two names: `/` (the book's `/` of two integers is exact, Lunula's is a float, and no library may change
+what numbers do) and `abs` (made from `<`, which does not order expressions); they also still give the library's
+names without the prefix. Warts 1 and 2 below are answered; wart 3 has `std/ratio`, but no `1/2` literal. All 199
+tests and 66 sympy checks pass; the chapters' times are unchanged (ch3 14.6 s, ch1 2.2 s).
+
 ## Coverage
 
 Legend: **done** = the book's worked example (or my reconstruction of it) runs and is checked; **partial** = part of

@@ -321,6 +321,16 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(def half (ensure [:=&gt; [:int] :int] (fn [x] (quot x 2))))
 [(half 10) (try (half "ten") (catch e (e :blame)))]</lun>
 <lun error>(ensure [:int] [1 2 "3"])</lun>
+<p><code>match</code> is closed: every case is in one place. To let other code add cases, make a <em>generic function</em> with <code>defmethod</code>. Each method names the kinds it takes (a tag, or a type like <code>:int</code>), and a call runs the method that fits its arguments most specifically, looking at all of them:</p>
+<lun>(defmethod perimeter [#circle r] (* 2 3.14159 r))
+(defmethod perimeter [#rect {:w w :h h}] (* 2 (+ w h)))
+(defmethod meet [#ship a b] :ship-meets-anything)
+(defmethod meet [#ship a #rock b] :ship-meets-rock)
+[(map perimeter [#circle 1 #rect {:w 2 :h 3}]) (meet #ship 1 :x) (meet #ship 1 #rock 2)]</lun>
+<p>The arithmetic is generic too. <code>+</code>, <code>*</code>, <code>&lt;</code>, <code>sqrt</code> and the other numeric functions take methods for your own kinds (never for plain numbers, so <code>(+ 1 2)</code> means the same in every program), and <code>defpromote</code> says how to turn one kind into another when two meet. The standard library's exact fractions, <code>std/ratio</code>, are made this way:</p>
+<lun>(defmethod + [#v2 [a b] #v2 [c d]] #v2 [(+ a c) (+ b d)])
+(defpromote :int :v2 (fn [n] #v2 [n n]))
+[(+ #v2 [1 2] #v2 [3 4]) (+ 10 #v2 [1 2]) (reduce + #v2 [0 0] [#v2 [1 1] #v2 [2 2]])]</lun>
 <h3 class="try">Try it</h3>
 <p>Add a <code>#square</code> case to <code>area</code> (a square with side <code>s</code>) and call it on <code>#square 3</code>.</p>
 <lun>(area #square 3)</lun>

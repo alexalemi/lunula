@@ -10,8 +10,8 @@
 ;;   functions plain Lunula fns; arithmetic on them is pointwise
 ;;   #op {...} an operator: arithmetic on them composes; apply with `ap`
 ;;   #up / #down [..]  structures; always outermost
-;; `+`, `*`, `sin` are closed built-ins on numbers, so the generic ones are g+, g*, g-sin ...; the macros `define`
-;; and `sicm` (end of file) rewrite the book's `+`, `*`, `sin` to them.
+;; The built-in `+`, `*`, `sin`... take all of these through their methods (end of file), which call g+, g*,
+;; g-sin...; the macros `define` and `sicm` give the book's names without the library's prefix.
 
 (import "num.lun" :as nm)
 
@@ -943,16 +943,45 @@
            :else (str s)))
    (show x)))
 
-;; ───── the book's notation: macros that rewrite + to g+ ─────
+;; ───── generic arithmetic: the built-in + - * / and math functions take this library's values ─────
+;; Each of its kinds (and symbols, and functions) is below :sicm; a call with one on either side goes to the g-
+;; function. Numbers alone never get here: Lunula dispatches only what its own arithmetic does not take.
+
+(defn %kind-of [t] (keyword (str (tag (tagged t nil)))))
+(doseq [t ['x 'q 'd 'up 'down 'mat 'op]] (derive (%kind-of t) :sicm))
+(derive :symbol :sicm)
+(derive :fn :sicm)
+(defmacro %binary [op g]
+  `(do (defmethod ~op [:sicm a# b#] (~g a# b#)) (defmethod ~op [a# :sicm b#] (~g a# b#)) (defmethod ~op [:sicm a# :sicm b#] (~g a# b#))))
+(%binary + g+)
+(%binary - g-)
+(%binary * g*)
+(%binary / g/)
+(%binary atan g-atan)
+(defmethod sin [:sicm x] (g-sin x))
+(defmethod cos [:sicm x] (g-cos x))
+(defmethod tan [:sicm x] (g-tan x))
+(defmethod exp [:sicm x] (g-exp x))
+(defmethod log [:sicm x] (g-log x))
+(defmethod sqrt [:sicm x] (g-sqrt x))
+(defmethod atan [:sicm x] (g-atan x))
+(defmethod asin [:sicm x] (g-asin x))
+(defmethod acos [:sicm x] (g-acos x))
+(defmethod sinh [:sicm x] (g-sinh x))
+(defmethod cosh [:sicm x] (g-cosh x))
+(defmethod pow [:sicm a b] (expt a b))
+(defmethod pow [a :sicm b] (expt a b))
+
+;; ───── the book's notation: macros that give the library's names without the prefix ─────
 
 (defn %probe [] nil)
 ;; (functions, not defs: under lunula -c a macro's helpers can call the library's functions but not read its defs)
 (defn %prefix [] (let [n (name `%probe)] (subs n 0 (- (count n) (count "%probe")))))
 (defn %q [s] (symbol (str (%prefix) (name s))))
 
-(defn %renames []
-  {'+ 'g+ '- 'g- '* 'g* '/ 'g/ 'sin 'g-sin 'cos 'g-cos 'tan 'g-tan 'exp 'g-exp 'log 'g-log 'sqrt 'g-sqrt
-   'atan 'g-atan 'abs 'g-abs 'asin 'g-asin 'acos 'g-acos 'sinh 'g-sinh 'cosh 'g-cosh})
+;; abs is made from < and -, which do not order expressions: the book's abs is g-abs. The book's / of two integers is
+;; exact (a rational), where Lunula's is a float: the book's / is g/.
+(defn %renames [] {'abs 'g-abs '/ 'g/})
 
 ;; names of this library a book formula may use without the prefix
 (defn %exports []

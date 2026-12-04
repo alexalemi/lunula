@@ -302,12 +302,19 @@ vocabulary (tour §8).
 (peg-replace-all '(some :s) " " "a  b \n c")           ;; => "a b c"
 -->
 
-## No protocols, multimethods or records
+## Generic functions instead of protocols, multimethods and records
 
-Polymorphism comes from data:
+Polymorphism comes from data, and from methods chosen by the kinds of all the arguments (as in Julia):
 
 - **Tagged values** replace records and types: `#point {:x 1 :y 2}` is a map with a tag.
   `match` dispatches on tag and shape, like a closed multimethod.
+- **`defmethod`** opens a function: `(defmethod area [#circle r] ...)` makes `area` a generic function (or adds to
+  it). A parameter is `name` (any value), `:kind name`, or `#tag pattern`; a value's kind is its tag as a keyword,
+  else its `type`. The method whose kinds fit most specifically, argument by argument, is called; there is no
+  dispatch function and no `defmulti`. `(derive :dog :animal)` and `isa?` work on kinds.
+- **The built-in arithmetic is generic**: `+ - * / <` and the math functions take methods for tagged kinds (never
+  for ints, floats or other built-in values, so `(+ 1 2)` means the same everywhere). `(defpromote :int :v2 f)`
+  converts an argument when no method fits two different kinds. `std/ratio` is exact fractions built this way.
 - **Maps of functions** replace protocol instances.
 - **Earmuffed names** replace `binding`: `*ask*` in a function is an argument every call
   passes for you, so the caller decides what it means (below).
@@ -321,6 +328,14 @@ Polymorphism comes from data:
     #rect {:w w :h h}  (* w h)
     _                  :unknown))
 (map area [#circle 2 #rect {:w 2 :h 3} :blob])    ;; => [12 6 :unknown]
+
+(defmethod perimeter [#circle r] (* 6 r))
+(defmethod perimeter [#rect {:w w :h h}] (* 2 (+ w h)))
+(map perimeter [#circle 2 #rect {:w 2 :h 3}])     ;; => [12 10]
+
+(defmethod + [#v2 [a b] #v2 [c d]] #v2 [(+ a c) (+ b d)])
+(defpromote :int :v2 (fn [n] #v2 [n n]))
+[(+ #v2 [1 2] #v2 [3 4]) (+ 1 #v2 [1 2])]         ;; => [#v2 [4 6] #v2 [2 3]]
 
 (def shapes {:square {:area (fn [s] (* s s))}})
 (((shapes :square) :area) 4)                      ;; => 16
@@ -438,7 +453,8 @@ appends to a vector should carry it as an argument and `def` the result once.
 ## Integers and math
 
 Integers are 61-bit (up to 2⁶⁰−1) and overflow raises `:overflow`; there is no
-promotion to BigInt and no `*'`. `/` always returns a float: there are no ratios. `quot`,
+promotion to BigInt and no `*'`. `/` of numbers always returns a float; exact fractions are a library,
+`std/ratio` (`(q/ratio 1 2)`, no `1/2` literal), whose ratios `+`, `<` and the rest take through their methods. `quot`,
 `rem` and `mod` behave as in Clojure.
 
 ```lunula
@@ -490,7 +506,7 @@ Each row was checked against the binary.
 | `set!`, `vswap!` | no assignment: `let`, a function calling itself, or `hold` |
 | `transient`, `persistent!`, `conj!` | not needed: unique values update in place |
 | `ns`, `require`, `namespace`, `defn-` | `import` with `:as` prefix |
-| `defrecord`, `deftype`, `defprotocol`, `defmulti`, `reify` | tagged values, `match`, maps of functions |
+| `defrecord`, `deftype`, `defprotocol`, `defmulti`, `reify` | tagged values, `defmethod` (dispatch on the kinds of all the arguments), `match`, maps of functions |
 | `meta`, `with-meta`, `:pre`/`:post` | missing |
 | `re-find`, `re-seq`, `re-matches`, regex literals | PEGs; `#"..."` is a raw string |
 | `throw`, `ex-info`, `ex-data`, `assert` | `raise` any value; error maps; `catch` by pattern |

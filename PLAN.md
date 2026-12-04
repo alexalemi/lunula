@@ -115,6 +115,50 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 19 (2026-12-04, branch kernel): generic functions, and numbers as a library
+
+The user asked (2026-12-04), after SICM: Julia's view that multiple dispatch removes the number system's complexity,
+and Clojure's multimethods: "should we do that in Lunula?", then "go for it". This reverses, in part, "no protocols,
+multimethods or records" (from-clojure.md).
+
+1. **Dispatch on the kinds of all the arguments**, Julia's way, not on a dispatch function (Clojure's). A value's kind
+   is its tag as a keyword (`#ratio [1 2]` is `:ratio`), else its `type` (`:int`, `:float`, `:vector`...).
+   `(defmethod op [params] body)`: a parameter is `name` (any kind), `:kind name`, or `#tag pattern` (that kind, the
+   pattern destructuring the untagged value as in `match`). The method whose kinds all fit and are each no less
+   specific than every other fitting one is called; two fitting and neither more specific raises :type (at the
+   call, as Julia). Kinds have parents: `:int` and `:float` are `:real`, `:real` is `:number`, everything is `:any`;
+   `(derive :ratio :real)` adds one; `(isa? k parent)`. A Clojure dispatch function can come later if a program
+   needs one: tagged values and `match` already give closed dispatch on any shape.
+2. **Promotion** (Julia's `promote_rule` + `convert`): `(defpromote :int :ratio f)`. A call of two arguments of
+   different kinds that no method fits converts one to the other's kind and calls the function again (so `+` written
+   for two ratios also adds an int and a ratio, and a ratio and a float once ratio promotes to float); one argument
+   with no method is promoted to `:float` if it can be. This is most of what removes the complexity: one method per
+   kind, not one per pair.
+3. **The built-in numeric functions are generic but closed**: `+ - * / <` and `sqrt floor ceil round int double pow
+   quot rem mod atan exp log sin cos tan asin acos sinh cosh tanh` take methods, and cannot be redefined. `> <= >=`
+   come from `<`; `=` and `compare` are by content for every value and have no methods; `abs`, `min`, `max`, `pos?`,
+   `inc`... are built from the generic ones and follow. `number?` stays true of ints and floats only.
+   **Numbers mean the same everywhere**: a method is consulted only where the built-in would raise, so no method
+   can change what works; and a method of a built-in must name a kind other than `:int :float :real :number :any`
+   (`derive` cannot move those either), so `(/ 1 2)` is 0.5 in every program, whatever it imports. Julia warns
+   against "type piracy"; this refuses the part of it that touches numbers. Symbols, strings and functions may take
+   methods: SICM's library makes `(+ 'a 1)` an expression (it `derive`s `:symbol` and `:fn` below its own kind).
+4. **Speed is invisible**: the int and float paths are untouched. Dispatch happens only where the call would have
+   raised :type: the VM's slow path for `ADD`... (`arith`, `ncmp`), the natives' check before `num()`, and compiled
+   code, which leaves to the VM or calls the same natives. The method found is cached by (function, kinds) in a
+   1024-entry table, cleared by any `defmethod`, `derive` or `defpromote`. Dispatching `+` on two ratios: ~60 ns
+   over a direct call of the same function (1M: 147 -> 207 ms).
+5. **How a method is called**: `call()`, reentrant, above whatever runs. Compiled code (`-c`, `native`) keeps no
+   frame the VM knows of while it calls a native, so before each native call it stores the end of its registers and
+   its frame (`*R.top`, `*R.topf`: two stores), and the call goes above the higher of those and the VM's. A method
+   is called with its arguments only: its `*names*` are those where it was defined (a top-level method sees the
+   host's). A method that raises leaves the native's arguments in their registers for the unwinding to drop
+   (`genown`).
+6. **A new name is a generic function**: `(defmethod area [#circle r] ...)` defines `area` if it is not defined, as
+   a function that dispatches on all its arguments; `defmethod` on an ordinary function raises.
+7. **Numbers as libraries**: `std/ratio` (exact fractions: `#ratio [n d]` in lowest terms, promoted from ints, to
+   floats) is the first. A literal syntax (`1/2`) is left for later, as is a bigint.
+
 ## Revision 18 (2026-12-03, branch kernel): the host is the outermost answer; `*io*` is gone
 
 The author asked (2026-12-03): make `*println*` a starred name the runner provides, and `*slurp*` and `*spit*` too;

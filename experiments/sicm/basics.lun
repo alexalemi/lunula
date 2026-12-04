@@ -86,6 +86,6 @@
 (test (m/show ((f-curried 'p) 'q)) (+ (expt q 2) p))
 (m/define (g1 x) (expt (sin x) 2))
 (test (m/show (g1 'u)) (expt (sin u) 2))
-(test (macroexpand-1 '(m/define ((h a) b) (+ a b))) (defn h [a] (fn [b] (m/g+ a b))))
+(test (macroexpand-1 '(m/define ((h a) b) (+ a b))) (defn h [a] (fn [b] (+ a b))))
 ;; quoted data is left alone
 (test (m/sicm '(+ a b)) (+ a b))
