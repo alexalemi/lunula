@@ -13,8 +13,8 @@
 ;;   :env {"K" "v"}   added to the environment (:extra-env is the same)
 ;;   :out :string     (shell only) keep the output in the result instead of printing it
 ;;   :continue true   (shell only) do not raise on a non-zero exit
-;; For a real shell line, (p/sh "sh" "-c" "ls | wc -l"). What runs a program asks *io* (*io* :sh argv opts), so
-;; a test can answer it: (with [*io* (fn [op argv opts] ...)] ...).
+;; For a real shell line, (p/sh "sh" "-c" "ls | wc -l"). What runs a program is (*sh* argv opts), which the host gives,
+;; so a test can answer it: (with [*sh* (fn [argv opts] ...)] ...).
 
 ;; (tokenize "a 'b c' \"d\\\"e\"") is ["a" "b c" "d\"e"]
 (def %token-peg
@@ -41,7 +41,7 @@
 
 (defn %run [opts argv]
   (let [env (merge (opts :extra-env) (opts :env))
-        r (*io* :sh argv {:dir (opts :dir) :in (opts :in) :env (if (empty? env) nil env)})]
+        r (*sh* argv {:dir (opts :dir) :in (opts :in) :env (if (empty? env) nil env)})]
     (assoc r :cmd argv)))
 
 ;; runs a program and waits: {:exit n :out "..." :err "..." :cmd [...]}. Never raises for a failing program
@@ -61,7 +61,7 @@
   (let [[opts argv] (%args args)
         r (%run opts argv)]
     (if (= (opts :out) :string) nil
-      (do (write (r :out)) (if (= (r :err) "") nil (write-err (r :err)))))
+      (do (*print* (r :out)) (if (= (r :err) "") nil (*eprint* (r :err)))))
     (if (opts :continue) r (check r))))
 
 ;; the standard output of a program, trimmed; raises if it fails

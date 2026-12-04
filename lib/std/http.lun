@@ -12,9 +12,9 @@
 ;;   (http/get "https://example.com" {:headers {"Accept" "text/html"}})   ; {:status 200 :headers {...} :body "..."}
 ;;   (http/post url {:body (json/write data) :headers {"Content-Type" "application/json"}})
 ;;
-;; What reaches outside asks *io*, which the host gives main: serve, files, and the client. A handler is a plain
-;; function of the request; one that needs *io* keeps the one it was made with, as (http/files root) does.
-;; The server runs on the host's built-in one, (*io* :http-serve port handler state), which hands it the method,
+;; What reaches outside is a name the host gives: *http-serve*, *slurp*, *stat*, *sh* for the client. A handler is a
+;; plain function of the request; one that needs a host name keeps the one it was made with, as (http/files root) does.
+;; The server runs on the host's built-in one, (*http-serve* port handler state), which hands it the method,
 ;; target, headers (lower-case names) and body, and sends every header of the response. A request is a map {:method :get :uri "/a?b=1" :path "/a" :query-string "b=1"
 ;; :query {"b" "1"} :headers {"host" "..."} :body "..."}; a route's :params are added to it. A handler answers a response map
 ;; {:status 200 :headers {"Content-Type" "..."} :body "..."}, or a string (200, text/html).
@@ -119,12 +119,12 @@
     (let [p (or (when (req :params) (first (vals (req :params)))) (req :path))
           p (if (str/starts-with? p "/") (subs p 1) p)
           full (if (= p "") root (str root "/" p))
-          st (stat full)]
+          st (*stat* full)]
       (cond
         (str/includes? p "..") (response 403 "forbidden")
         (nil? st) (not-found)
-        (= (st :type) :dir) (let [ix (str full "/index.html")] (if (stat ix) (response 200 (read-file ix) (mime-type ix)) (not-found)))
-        :else (response 200 (read-file full) (mime-type full))))))
+        (= (st :type) :dir) (let [ix (str full "/index.html")] (if (*stat* ix) (response 200 (*slurp* ix) (mime-type ix)) (not-found)))
+        :else (response 200 (*slurp* full) (mime-type full))))))
 
 ;; a response from what a handler answered: a map, a string, or nil
 (defn %normalize [r]
@@ -141,14 +141,14 @@
 (defn serve [handler & [opts]]
   (let [port (or (when opts (opts :port)) 8080)
         log (when opts (opts :log))]
-    (println (str "serving http://127.0.0.1:" port "/"))
-    (*io* :http-serve port
+    (*println* (str "serving http://127.0.0.1:" port "/"))
+    (*http-serve* port
       (fn [state incoming]
         (let [req (if (string? incoming) (request incoming) (merge (request (incoming :target) (incoming :method)) {:headers (incoming :headers) :body (incoming :body)}))
               r (try (%normalize (handler req))
                      (catch e (response 500 (if (and (map? e) (string? (e :message))) (e :message) (pr-str e)))))
               body (let [b (r :body)] (if (string? b) b (if (nil? b) "" (str b))))]
-          (if log (println (r :status) (name (req :method)) (req :uri)) nil)
+          (if log (*println* (r :status) (name (req :method)) (req :uri)) nil)
           [[(r :status) (assoc (into {} (filter (fn [[k v]] (and (string? k) (string? v) (not= (str/lower-case k) "content-type"))) (vec (or (r :headers) {}))))
                                "Content-Type" (%content-type (r :headers)))
             body]
@@ -170,7 +170,7 @@
         url (if (and (req :query) (not (empty? (req :query))))
               (str (req :url) (if (str/includes? (req :url) "?") "&" "?") (query-string (req :query)))
               (req :url))
-        hfile (str (or (getenv "TMPDIR") "/tmp") "/lunula-http-" (int (* 1e9 (rand))))
+        hfile (str (or (*getenv* "TMPDIR") "/tmp") "/lunula-http-" (int (* 1e9 (*rand*))))
         argv (concat ["curl" "-sS" "-D" hfile "--compressed"] (if (= method "HEAD") ["--head" "-o" "/dev/null"] ["-X" method])
                      (if (= (req :follow) false) [] ["-L"])
                      (if (req :timeout) ["--max-time" (str (req :timeout))] [])
@@ -178,9 +178,9 @@
                      (mapcat (fn [[k v]] ["-H" (str k ": " v)]) (vec (or (req :headers) {})))
                      (if (some? (req :body)) ["--data-binary" "@-"] [])
                      [url])
-        r (sh (vec argv) {:in (if (some? (req :body)) (str (req :body)) nil)})
-        head (try (read-file hfile) (catch e ""))]
-    (try (rm hfile) (catch e nil))
+        r (*sh* (vec argv) {:in (if (some? (req :body)) (str (req :body)) nil)})
+        head (try (*slurp* hfile) (catch e ""))]
+    (try (*rm* hfile) (catch e nil))
     (if (not= (r :exit) 0)
       (raise {:error :http :message (str "http: " method " " url ": " (str/trim (r :err))) :exit (r :exit)})
       nil)

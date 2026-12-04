@@ -64,4 +64,4 @@
 (noleak (try (+ [1] (str 2)) (catch e 0))) (noleak (try (let [x [(str 1)]] (if (< x 2) x 0)) (catch e 0))) (noleak (try (apply + [[1] 2 (str 3) [4]]) (catch e 0)))
 (def g 1) (def mg (memoize (fn [x] (+ x g)))) (is (mg 1) 2) (def g 10) (is (mg 1) 11) (def lg (lazy (* g 2))) (is (force lg) 20) (def g 7) (is (force lg) 14)
 (def hold nil) (def lh (lazy hold)) (def hold [lh]) (is (count (force lh)) 1)
-(defn main [] (println "ideas: ok"))
+(defn main [] (*println* "ideas: ok"))

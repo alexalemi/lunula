@@ -4,4 +4,4 @@
   ways (reduce (fn [w x] (assoc w x (max (if (= x 0) 1 0) (sum (for [d [1 2 3]] (get w (- x d) 0)))))) {} s)]
   [(* (get f 1 0) (get f 3 0)) (get ways (peek s))]))
 (defn main []
-  (println "r" (solve adapters)))
+  (*println* "r" (solve adapters)))

@@ -7,4 +7,4 @@
 (defn basin [p] ((fn again [stack seen] (if (empty? stack) seen
   (let [cur (peek stack) seen2 (assoc seen cur true) nxt (filter (fn [n] (let [v (at grid n)] (and v (< v 9) (not (seen2 n))))) (nbrs cur))] (again (into (pop stack) nxt) seen2)))) [p] {}))
 (defn main []
-  (println "risk" (sum (map (fn [p] (inc (at grid p))) lows)) "basins" (apply * (take 3 (reverse (sort (map (fn [p] (count (basin p))) lows)))))))
+  (*println* "risk" (sum (map (fn [p] (inc (at grid p))) lows)) "basins" (apply * (take 3 (reverse (sort (map (fn [p] (count (basin p))) lows)))))))

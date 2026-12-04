@@ -280,8 +280,8 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 [(unless false :ran) (unless true :ran) (swap-args (- 1 10))]</lun>
 <p>A classic mistake: a macro that makes a local name can capture a name from the code it is given. Here <code>bad-or</code>'s own <code>x</code> hides the caller's <code>x</code>, so the answer is <code>nil</code> instead of 5:</p>
 <p>To see what a macro does, ask for its expansion. <code>macroexpand-1</code> expands the outer form once; <code>macroexpand</code> repeats until the outer form is no longer a macro call. <code>doc</code> tells you what any global is:</p>
-<lun>[(macroexpand-1 '(unless false (println "a") 1))
- (macroexpand '(when ok (println "b")))
+<lun>[(macroexpand-1 '(unless false (*println* "a") 1))
+ (macroexpand '(when ok (*println* "b")))
  (macroexpand-1 '(do a b))]</lun>
 <lun>(doc filter)
 (doc when)
@@ -292,9 +292,9 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(defmacro good-or [a b] `(let [x# ~a] (if x# x# ~b)))
 (let [x 5] (good-or nil x))</lun>
 <h3 class="try">Try it</h3>
-<p>Write a macro <code>(twice e)</code> that runs <code>e</code> two times, so that <code>(twice (println "hi"))</code> prints two lines.</p>
+<p>Write a macro <code>(twice e)</code> that runs <code>e</code> two times, so that <code>(twice (*println* "hi"))</code> prints two lines.</p>
 <lun>(defmacro twice [e] e)
-(twice (println "hi"))</lun>
+(twice (*println* "hi"))</lun>
 </section>
 
 <section id="data" tabindex="-1">
@@ -355,12 +355,12 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 </section>
 
 <section id="implicit" tabindex="-1">
-<h2>9. Names passed for you: <code>*io*</code> and implicit arguments</h2>
-<p class="lead">A name in earmuffs, like <code>*io*</code>, is an argument that every call passes along for you. The caller decides what it means.</p>
+<h2>9. Names passed for you: the host and implicit arguments</h2>
+<p class="lead">A name in earmuffs, like <code>*println*</code>, is an argument that every call passes along for you. The caller decides what it means, and the outermost caller is the host.</p>
 <div class="idea"><strong>The idea</strong>
-<p>A function's result depends only on its arguments and what it captured (chapter 4). So how does a program print, read a file or ask the time? The outside world is an argument too. <code>*io*</code> is a function that does what it is asked: <code>(*io* :write "hi")</code> writes, <code>(*io* :read-file p)</code> reads. The host program gives it to <code>main</code>, and in this page every cell has it.</p>
-<p>Passing <code>*io*</code> by hand to every function that prints, and to every function that calls one, would be tiresome. So a name in earmuffs is an <em>implicit argument</em>. A function that uses <code>*io*</code>, or calls a function that does, takes it as a parameter without your writing it, and every call passes it along. <code>println</code> is an ordinary function that uses <code>*io*</code>:</p></div>
-<lun>(defn report [x] (println "the value is" x) x)
+<p>A function's result depends only on its arguments and what it captured (chapter 4). So how does a program print, read a file or ask the time? The outside world is arguments too: <code>(*println* "hi")</code> writes a line, <code>(*slurp* p)</code> reads a file. The <em>host</em>, the program that runs yours (the <code>lunula</code> command, an app that embeds Lunula, this page), is the outermost answer to these names. It gives them to the top level of your program and to <code>main</code>.</p>
+<p>Passing <code>*println*</code> by hand to every function that prints, and to every function that calls one, would be tiresome. So a name in earmuffs is an <em>implicit argument</em>. A function that uses <code>*println*</code>, or calls a function that does, takes it as a parameter without your writing it, and every call passes it along:</p></div>
+<lun>(defn report [x] (*println* "the value is" x) x)
 (report 42)</lun>
 <p>Any earmuffed name works the same way. <code>with</code> gives it a value for the code inside. Below, <code>greet</code> asks <code>*ask*</code> a question, and each caller answers differently:</p>
 <lun>(defn greet [] (str "Hello, " (*ask* "name?") "!"))
@@ -370,8 +370,22 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(doc greet)</lun>
 <p>Code that calls <code>greet</code> with no <code>*ask*</code> in reach is an error, found before it runs:</p>
 <lun error>(greet)</lun>
-<p>This is dependency injection with no framework, and testing with no mocks: <code>with-out-str</code> runs its body with an <code>*io*</code> that keeps what is written and gives it back as a string:</p>
-<lun>(with-out-str (report 1) (report 2))</lun>
+<p>This is dependency injection with no framework, and testing with no mocks. <code>with-out-str</code> runs its body with a <code>*print*</code> and <code>*println*</code> that keep what is written, and gives it back as a string; a test can answer <code>*slurp*</code> itself:</p>
+<lun>(defn word-count [path] (count (str/split (*slurp* path) " ")))
+[(with-out-str (report 1) (report 2))
+ (with [*slurp* (fn [p] "three little words")] (word-count "/any/file.txt"))]</lun>
+<p>What the host gives:</p>
+<div class="tbl"><table>
+<thead><tr><th>Names</th><th>For</th></tr></thead>
+<tbody>
+<tr><td><code>*print*</code> <code>*println*</code> <code>*eprint*</code> <code>*eprintln*</code></td><td>Writing to standard output and standard error. <code>pr</code>, <code>prn</code>, <code>printf</code>, <code>pprint</code>, <code>time</code> and <code>dbg</code> are ordinary functions and macros over them.</td></tr>
+<tr><td><code>*read-line*</code> <code>*read-stdin*</code> <code>*tty?*</code></td><td>Reading standard input</td></tr>
+<tr><td><code>(*slurp* path)</code> <code>(*spit* path x)</code> <code>(*spit* path x :append true)</code></td><td>Reading and writing a whole file</td></tr>
+<tr><td><code>*stat*</code> <code>*lstat*</code> <code>*list-dir*</code> <code>*mkdir*</code> <code>*rm*</code> <code>*rename*</code> <code>*cwd*</code> <code>*chdir*</code></td><td>The file system (<code>std/fs</code> builds on them)</td></tr>
+<tr><td><code>*args*</code> <code>*getenv*</code> <code>*env*</code> <code>(*sh* argv opts)</code> <code>*exit*</code> <code>*self-exe*</code></td><td>Scripting: the arguments after the script (a vector), the environment, programs</td></tr>
+<tr><td><code>*now*</code> <code>*clock*</code> <code>*sleep*</code> <code>*rand*</code></td><td>Time and random numbers</td></tr>
+</tbody></table></div>
+<p>An app that embeds Lunula decides what each of these does, and can add its own.</p>
 <div class="idea"><strong>Why earmuffs, and not dynamic variables</strong>
 <p>Clojure's <code>*out*</code> is a dynamic variable: it is looked up when the code runs, so a function's behaviour depends on whoever happens to be calling it. An implicit argument is lexical: it is a parameter, written down once by the earmuffs, and it is visible in <code>doc</code>. A function that keeps another function keeps the value it had when it was made, like any other captured name.</p></div>
 <h3 class="try">Try it</h3>
@@ -411,6 +425,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td>Coroutines</td><td><code>(*yield* x)</code>, which gives what it is resumed with</td><td><code>coroutine</code>, <code>resume</code></td><td><code>[:yield x next]</code> or <code>[:done v]</code></td></tr>
 <tr><td>Search</td><td><code>(*choose* xs)</code>; <code>(*choose* [])</code> gives up</td><td><code>all-results</code>, <code>first-result</code></td><td>every value, or the first</td></tr>
 <tr><td>State</td><td><code>@*st*</code>, <code>(swap! *st* f)</code></td><td><code>(with [*st* (cell v)] …)</code></td><td>the body's value (chapter 11)</td></tr>
+<tr><td>The world</td><td><code>(*println* x)</code>, <code>(*slurp* p)</code>, <code>(*getenv* k)</code>…</td><td>the host, around everything (chapter 9)</td><td>whatever the host does</td></tr>
 </tbody></table></div>
 <lun>(defn find-neg [xs] (doseq [x xs] (when (neg? x) (*return* x))) :none)
 (defn number [s] (or (parse-int s) (*fail* (str "not a number: " s))))
@@ -438,7 +453,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>A run also tells its caller about an error that ended <code>f</code>: <code>(r done ask failed)</code> is <code>(failed e)</code>.</p>
 <lun>((run (fn [q] (+ 1 (raise :oops)))) identity identity (fn [e] [:failed e]))</lun>
 <p>There is no <code>finally</code>: a program holds nothing that needs cleaning up. To do something after a body however it ends, catch the error, do it, and raise it again.</p>
-<lun error>(try 1 (finally (println "cleanup")))</lun>
+<lun error>(try 1 (finally (*println* "cleanup")))</lun>
 <h3 class="try">Try it</h3>
 <p>Use <code>all-results</code> to find every pair <code>[a b]</code>, with each from 1 to 5, whose sum is 6. <code>(*choose* [])</code> gives up on a branch.</p>
 <lun>(all-results (fn [*choose*]
@@ -495,11 +510,11 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <h2>12. <code>memoize</code> and <code>lazy</code></h2>
 <p class="lead">A cache keeps a value only when computing it asked nothing of the code around it. Then a cached answer is always the right answer.</p>
 <div class="idea"><strong>The idea</strong>
-<p>Caching a function's results is only correct if the function always gives the same answer for the same arguments and does nothing else that matters. A cached call is skipped, and anything it would have done is skipped with it. Lunula checks this as it goes: if computing a value used <code>*io*</code>, or asked a question answered outside the computation (a run's, or a state's outside it), the value is not kept, and the next call computes it again. A state the computation makes for itself does not count.</p></div>
+<p>Caching a function's results is only correct if the function always gives the same answer for the same arguments and does nothing else that matters. A cached call is skipped, and anything it would have done is skipped with it. Lunula checks this as it goes: if computing a value asked the host anything (<code>*println*</code>, <code>*slurp*</code>...), or asked a question answered outside the computation (a run's, or a cell's outside it), the value is not kept, and the next call computes it again. A state the computation makes for itself does not count.</p></div>
 <lun>(def fib (memoize (fn [n] (if (&lt; n 2) n (+ (fib (- n 1)) (fib (- n 2)))))))
 (fib 80)</lun>
 <p>A function that prints is not cached, because a cached call would not print. So it prints each time, and nothing is quietly lost:</p>
-<lun>(def noisy-square (memoize (fn [x] (println "computing" x) (* x x))))
+<lun>(def noisy-square (memoize (fn [x] (*println* "computing" x) (* x x))))
 [(noisy-square 4) (noisy-square 4)]</lun>
 <p><code>lazy</code> delays an expression until something forces it, then remembers the value. Lazy values make infinite sequences possible: here, all the Fibonacci numbers and all the primes, of which we take ten each:</p>
 <lun>(defn fibs [a b] [a (lazy (fibs b (+ a b)))])
@@ -589,9 +604,9 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
    identity (fn [k question] (freeze k))))
 (defn finish [r] (r identity (fn [k &amp; _] :asked-again)))</lun>
 <lun>[(finish ((thaw frozen) "Ada")) (finish ((thaw frozen) "Grace"))]</lun>
-<p>To keep frozen bytes, write them to a file with <code>spit</code> (or <code>write-file</code>) and read them back with <code>slurp</code> (or <code>read-file</code>). These ask <code>*io*</code> (chapter 9), so a program that embeds Lunula decides where files go. In this page, files live only in the page's memory.</p>
-<lun>(spit "greeting.frozen" frozen)
-(finish ((thaw (slurp "greeting.frozen")) "Ada"))</lun>
+<p>To keep frozen bytes, write them to a file with <code>*spit*</code> and read them back with <code>*slurp*</code>. These are the host's (chapter 9), so a program that embeds Lunula decides where files go. In this page, files live only in the page's memory.</p>
+<lun>(*spit* "greeting.frozen" frozen)
+(finish ((thaw (*slurp* "greeting.frozen")) "Ada"))</lun>
 <p>Frozen bytes carry a checksum, so damage is caught rather than half-thawed:</p>
 <lun error>(let [s (freeze [1 2 3])] (thaw (str (subs s 0 (- (count s) 1)) "x")))</lun>
 <p class="note">Thawed bytes can contain code, and thawing runs that code when you call it. Thaw only bytes you made, or that come from someone you trust, just as you would only run their programs.</p>
@@ -641,8 +656,8 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead"><code>(import "file.lun" :as m)</code> runs a file once and gives its names the prefix <code>m/</code>.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Library systems usually grow a registry, version ranges and a solver that picks versions for you, and with them a whole class of problems: two libraries that need different versions of a third, or an upgrade nobody asked for. Lunula keeps two simple rules instead. First, <em>you name what you import</em>: every top-level name of the file gets your prefix, so two libraries can never collide, and two versions of one library can live side by side under different prefixes. Second, <em>you can pin content, not version numbers</em>: <code>:sha256</code> names the exact bytes you reviewed, and an import of anything else fails. This is the idea behind Go's <code>go.sum</code>, Zig's package hashes and Unison's content-addressed code. Lunula has no registry and does no version solving: a library is a file, and you get one by any means you like.</p></div>
-<p>This page has no files of its own, but <code>write-file</code> writes into the page's memory, which is enough to try it. First write a small library:</p>
-<lun>(write-file "stack.lun" ";; a tiny stack library
+<p>This page has no files of its own, but <code>*spit*</code> writes into the page's memory, which is enough to try it. First write a small library:</p>
+<lun>(*spit* "stack.lun" ";; a tiny stack library
 (defn empty-stack [] [])
 (defn push [s x] (conj s x))
 (defn top [s] (s (- (count s) 1)))")</lun>
@@ -680,12 +695,12 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
          for (int i = 0; i &lt; n; i++) out[i] = k * xs[i];
          return n; }")
 (defn main []
-  (println (hypot 3 4))
-  (println (scale [1.0 2.0 3.0] 3 2.0 [0.0 0.0 0.0])))</lun>
+  (*println* (hypot 3 4))
+  (*println* (scale [1.0 2.0 3.0] 3 2.0 [0.0 0.0 0.0])))</lun>
 <p><code>native</code> compiles a function to C and loads it. The compiled function is equal to the interpreted one, because they have the same content:</p>
 <lun native>(defn huber [x] (if (&lt; (abs x) 1) (* 0.5 x x) (- (abs x) 0.5)))
 (def fast (native huber))
-(defn main [] (println (map fast [-3 -0.5 0 0.5 3]) (= fast huber)))</lun>
+(defn main [] (*println* (map fast [-3 -0.5 0 0.5 3]) (= fast huber)))</lun>
 <p><code>lunula -c program.lun out</code> builds a standalone executable. Each function becomes a C function with integers and doubles in unboxed locals. Anything the compiled code does not handle hands over to the interpreter at that exact instruction, so a program behaves the same either way. A function whose every value is an int, and which calls only such functions, is also written as plain C with no frames at all. It cannot ask anything or allocate, so when it meets something it does not handle (an overflow, a division by zero, a stack too deep) it gives up, and the function runs again the usual way: running it twice cannot be seen. That is the fib row. Whole-process times on one machine:</p>
 <div class="tbl"><table>
 <thead><tr><th>Benchmark</th><th class="n">Interpreter</th><th class="n">Compiled</th></tr></thead>

@@ -47,4 +47,4 @@
 (noleak (with [r (cell [(+ 1 1)])] (swap! r conj 1) (reset! r [2]) @r)) (noleak (try (with [r (cell [1])] (swap! r nth 9)) (catch e 0)))
 (noleak (%handle (with [r (cell [1])] (swap! r conj (if (flip) 1 2)) @r) (flip [] k [(k true) (k false)])))
 (noleak (try (reset! 5 [1]) (catch e 0))) (noleak (try (swap! 5 conj [1]) (catch e 0)))
-(defn main [] (println "state: ok"))
+(defn main [] (*println* "state: ok"))

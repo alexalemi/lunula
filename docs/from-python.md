@@ -312,14 +312,14 @@ character is a one-character string.
 (map identity "ab")             ;; => ["a" "b"]
 ```
 
-Printing goes through `*io*`, the function the host gives your `main` (see Files, below):
-`(println x y)` prints its arguments separated by spaces with a newline, like
+Printing is `*println*`, a name the host gives your program (see Files, below):
+`(*println* x y)` prints its arguments separated by spaces with a newline, like
 `print`. `prn` prints readable forms, with quotes, like `print(repr(x))`. `printf` is
 `print(fmt % args, end="")`. `pprint` pretty-prints data. `with-out-str` runs its body
-with an `*io*` that keeps what is printed, and gives that as a string.
+with a `*print*` and `*println*` that keep what is printed, and gives that as a string.
 
 ```lunula
-(with-out-str (println "total:" 3 [1 "a"]))   ;; => "total: 3 [1 \"a\"]\n"
+(with-out-str (*println* "total:" 3 [1 "a"]))   ;; => "total: 3 [1 \"a\"]\n"
 (with-out-str (prn "a" 1))                    ;; => "\"a\" 1\n"
 ```
 
@@ -410,7 +410,7 @@ argument the caller gives once, and every call below passes it on.
 
 ## `with`: nothing to close
 
-Values never change and files are read and written whole (`slurp`, `spit`), so there is
+Values never change and files are read and written whole (`*slurp*`, `*spit*`), so there is
 no file handle to close and no `__exit__`. (Lunula's own `with` binds earmuffed names,
 as above.) To do something after a body however it ends, catch the error, do it, and
 raise it again:
@@ -418,9 +418,9 @@ raise it again:
 ```lunula
 (defn with-resource [name f]
   (let [r (try [true (f name)] (catch e [false e]))]
-    (println "closed" name)
+    (*println* "closed" name)
     (if (r 0) (r 1) (raise (r 1)))))
-(with-out-str (with-resource "db" (fn [r] (println "using" r))))   ;; => "using db\nclosed db\n"
+(with-out-str (with-resource "db" (fn [r] (*println* "using" r))))   ;; => "using db\nclosed db\n"
 (with-out-str (try (with-resource "db" (fn [r] (raise :oops))) (catch e nil)))  ;; => "closed db\n"
 ```
 
@@ -471,7 +471,7 @@ built into the binary and imports the same way, for example
 `(import "std/json" :as json)`.
 
 ```lunula
-(spit "geometry.lun" "(def pi 3.14159) (defn circle-area [r] (* pi r r))")
+(*spit* "geometry.lun" "(def pi 3.14159) (defn circle-area [r] (* pi r r))")
 (import "geometry.lun" :as geo)
 (geo/circle-area 1)                ;; => 3.14159
 ```
@@ -479,49 +479,50 @@ built into the binary and imports the same way, for example
 
 ## Files, processes and the environment
 
-A program reaches the outside only through **`*io*`**, a function the host gives
-`(defn main [] ...)` (like `if __name__ == "__main__": main()`, but main gets the
-world as an argument). A name in earmuffs is an implicit argument: a function that uses
-`*io*`, or calls one that does, takes it without your writing it, and each call passes it
-on. `(doc f)` lists what is passed for you. At the REPL, `lunula -e` and `lunula -` (code on
-stdin), `*io*` is in scope.
+A program reaches the outside only through **names in earmuffs that the host gives**:
+`*println*`, `*slurp*`, `*getenv*` and the rest below. The host, the program that runs
+yours, is the outermost answer to them: it gives them to your file's top level and to
+`(defn main [] ...)` (like `if __name__ == "__main__": main()`, but main gets the world as
+arguments). A name in earmuffs is an implicit argument: a function that uses one, or calls
+one that does, takes it without your writing it, and each call passes it on. `(doc f)`
+lists what is passed for you, so it shows what a function can touch.
 
 | Python | Lunula |
 |---|---|
-| `print(x)` | `(println x)` |
-| `open(p).read()` | `(slurp p)` |
-| `open(p, "w").write(s)`, mode `"a"` | `(spit p s)`, `(spit p s :append true)` |
-| `os.environ.get("HOME")` | `(getenv "HOME")`, `nil` if unset |
-| `subprocess.run(["ls", "-l"], capture_output=True, text=True)` | `(sh ["ls" "-l"] nil)` → `{:exit 0 :out "..." :err ""}` |
-| `subprocess.run(..., input=s, cwd=d, env=e)` | `(sh argv {:in s :dir d :env {"K" "v"}})` |
-| `os.listdir`, `os.mkdir`, `os.remove`, `os.rename`, `os.getcwd` | `(list-dir p)`, `(mkdir p)`, `(rm p)`, `(rename a b)`, `(cwd)` |
-| `os.stat(p)`, `os.path.exists(p)` | `(stat p)` → `{:type :size ...}`, or `nil` |
-| `time.time()`, `time.sleep(s)` | `(now)` in milliseconds, `(sleep s)` |
-| `sys.stdin.read()`, `input()` | `(read-stdin)`, `(read-line)` |
-| `sys.exit(2)` | `(exit 2)` |
-| `random.random()`, `random.randint` | `(rand)`, `(rand-int n)` |
+| `print(x)` | `(*println* x)` |
+| `open(p).read()` | `(*slurp* p)` |
+| `open(p, "w").write(s)`, mode `"a"` | `(*spit* p s)`, `(*spit* p s :append true)` |
+| `os.environ.get("HOME")` | `(*getenv* "HOME")`, `nil` if unset |
+| `subprocess.run(["ls", "-l"], capture_output=True, text=True)` | `(*sh* ["ls" "-l"] nil)` → `{:exit 0 :out "..." :err ""}` |
+| `subprocess.run(..., input=s, cwd=d, env=e)` | `(*sh* argv {:in s :dir d :env {"K" "v"}})` |
+| `os.listdir`, `os.mkdir`, `os.remove`, `os.rename`, `os.getcwd` | `(*list-dir* p)`, `(*mkdir* p)`, `(*rm* p)`, `(*rename* a b)`, `(*cwd*)` |
+| `os.stat(p)`, `os.path.exists(p)` | `(*stat* p)` → `{:type :size ...}`, or `nil` |
+| `time.time()`, `time.sleep(s)` | `(*now*)` in milliseconds, `(*sleep* s)` |
+| `sys.stdin.read()`, `input()` | `(*read-stdin*)`, `(*read-line*)` |
+| `sys.exit(2)` | `(*exit* 2)` |
+| `random.random()`, `random.randint` | `(*rand*)`, `(rand-int n)` |
 | `json.loads`, `json.dumps` | `std/json`: `(import "std/json" :as json)` |
-| `sys.argv[1:]` | `(command-line-args)` |
+| `sys.argv[1:]` | `*args*` |
 
 <!-- check
-(spit "notes.txt" "a\n") (spit "notes.txt" "b\n" :append true) (slurp "notes.txt") ;; => "a\nb\n"
-(getenv "LUNULA_SURELY_UNSET")           ;; => nil
-(sh ["echo" "hi"] nil)                   ;; => {:exit 0 :out "hi\n" :err ""}
-(sh ["sh" "-c" "cat; pwd; echo $K"] {:in "x\n" :dir "/" :env {"K" "v"}}) ;; => {:exit 0 :out "x\n/\nv\n" :err ""}
-(mkdir "sub") (spit "sub/f" "xy") [(list-dir "sub") ((stat "sub/f") :size) (stat "nope")] ;; => [["f"] 2 nil]
-(rename "sub/f" "sub/g") (rm "sub/g") (list-dir "sub") ;; => []
-(string? (cwd))                          ;; => true
-(int? (now))                             ;; => true
+(*spit* "notes.txt" "a\n") (*spit* "notes.txt" "b\n" :append true) (*slurp* "notes.txt") ;; => "a\nb\n"
+(*getenv* "LUNULA_SURELY_UNSET")           ;; => nil
+(*sh* ["echo" "hi"] nil)                   ;; => {:exit 0 :out "hi\n" :err ""}
+(*sh* ["sh" "-c" "cat; pwd; echo $K"] {:in "x\n" :dir "/" :env {"K" "v"}}) ;; => {:exit 0 :out "x\n/\nv\n" :err ""}
+(*mkdir* "sub") (*spit* "sub/f" "xy") [(*list-dir* "sub") ((*stat* "sub/f") :size) (*stat* "nope")] ;; => [["f"] 2 nil]
+(*rename* "sub/f" "sub/g") (*rm* "sub/g") (*list-dir* "sub") ;; => []
+(string? (*cwd*))                          ;; => true
+(int? (*now*))                             ;; => true
 (import "std/json" :as json)
 (json/encode {:a [1 2]})                 ;; => "{\"a\":[1,2]}"
 -->
 
-Because `*io*` is an argument, a test gives code another one with `with`, and no
+Because `*slurp*` is an argument, a test gives code another one with `with`, and no
 monkeypatching:
 
 ```lunula
-(defn word-count [path] (count (str/split (str/trim (slurp path)) " ")))
-(with [*io* (fn [what p] "three little words")] (word-count "/any/file.txt"))   ;; => 3
+(defn word-count [path] (count (str/split (str/trim (*slurp* path)) " ")))
+(with [*slurp* (fn [p] "three little words")] (word-count "/any/file.txt"))   ;; => 3
 ```
 
 An application that embeds Lunula answers them itself, and so decides what scripts may

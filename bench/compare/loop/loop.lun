@@ -1,2 +1,2 @@
 (defn run [n] ((fn again [i x s] (if (< i n) (let [y (mod (+ (* x 75) 74) 65537)] (again (+ i 1) y (+ s y))) s)) 0 1 0))
-(defn main [] (println (run 30000000)))
+(defn main [] (*println* (run 30000000)))

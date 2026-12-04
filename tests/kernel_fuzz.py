@@ -78,7 +78,7 @@ def ask(d, env):
 progs = [expr(5, []) for _ in range(N)]
 CACHED = '(def %fz-memo memoize) (defn %fz-lazy [f] (let [l (lazy (f))] (fn [] (force l))))\n'
 PLAIN = '(def %fz-memo identity) (defn %fz-lazy [f] f)\n'
-src = '(defn %show [f] (try (pr-str (f)) (catch e (str "raised " (pr-str e)))))\n(defn main []\n' + ''.join(f'(println (%show (fn [] {p})))\n' for p in progs) + ')\n'
+src = '(defn %show [f] (try (pr-str (f)) (catch e (str "raised " (pr-str e)))))\n(defn main []\n' + ''.join(f'(*println* (%show (fn [] {p})))\n' for p in progs) + ')\n'
 path = os.path.join(root, f'.kfuzz{seed}.lun')
 open(path, 'w').write(CACHED + src)
 plain = os.path.join(root, f'.kfuzz{seed}p.lun')

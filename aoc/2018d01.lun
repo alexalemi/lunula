@@ -2,4 +2,4 @@
 (def changes [6 -4 3 -8 4])
 (defn first-twice [cs] ((fn again [i seen s] (let [s (+ s (nth cs (mod i (count cs))))] (if (seen s) s (again (+ i 1) (conj seen s) s)))) 0 #{0} 0))
 (defn main []
-  (println "twice" (first-twice changes)))
+  (*println* "twice" (first-twice changes)))

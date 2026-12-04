@@ -115,6 +115,31 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 18 (2026-12-03, branch kernel): the host is the outermost answer; `*io*` is gone
+
+The author asked (2026-12-03): make `*println*` a starred name the runner provides, and `*slurp*` and `*spit*` too;
+"there should be an outermost handler, the host". Ruling, as built:
+
+- The outside world is names in earmuffs, one per thing, given by the host: `*print*` `*println*` `*eprint*`
+  `*eprintln*`, `*slurp*` `*spit*`, `*args*` (a vector), `*rand*`, and `*x*` for every other host question x:
+  `*getenv*` `*env*` `*cwd*` `*chdir*` `*stat*` `*lstat*` `*list-dir*` `*mkdir*` `*rm*` `*rename*` `*read-line*`
+  `*read-stdin*` `*tty?*` `*sh*` `*exit*` `*self-exe*` `*now*` `*clock*` `*sleep*` `*http-serve*`, and any an embedding
+  adds with `ln_defop`. They are implicit arguments like any other, so `doc` lists exactly what a function can touch,
+  and a test answers one with `with`: `(with [*slurp* (fn [p] "text")] ...)`.
+- The host is the outermost answer: a program's top level (now including a file's), `main`, `-e`, `-`, the REPL,
+  notebooks and `ln_eval` see the names; an imported library's top level and `eval` do not (a library's code takes
+  them from its caller). `(%eval-with form env)` evaluates inside the host with env's names first.
+- `*io*` and its keyword dispatch are gone, as are the plain `println`, `print`, `eprintln`, `slurp`, `spit`,
+  `getenv`, `command-line-args`, `rand`, `read-file`... (each gives a hint naming its starred form), and `output-of`.
+  `pr`, `prn`, `printf`, `pprint`, `rand-int`, `time`, `dbg` stay, as functions and macros over the starred names.
+  `with-out-str` binds `*print*` and `*println*` to a cell. The test runner gives each test its own `*print*` and
+  `*println*` and the host's for the rest (`%host-get`).
+- Under them, `(%host :op args...)` is the raw question (the old io function); `%host-names` in the prelude builds the
+  eight above; `hostget` in lunula.c gives the host question object itself for the rest (calling it asks the host).
+- Found on the way: a proto with no constants kept its constants array only through a one-past-the-end pointer, and a
+  `%handle`'s clause table could be dropped with an analysis; both looked like leaks to LeakSanitizer once the code
+  around them changed. Protos and tables are now kept in lists (they live for good, as before).
+
 ## Revision 17 (2026-12-03, branch kernel): the pieces over `run`
 
 The author asked (2026-12-03) for a small library over `run` where each piece is a name in earmuffs and a function,

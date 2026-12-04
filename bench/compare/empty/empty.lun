@@ -1,1 +1,1 @@
-(defn main [] (println 0))
+(defn main [] (*println* 0))

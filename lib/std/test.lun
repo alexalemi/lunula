@@ -8,7 +8,7 @@
 ;;     (t/is (raises? :type (+ 1 :a))))           ; passes when the body raises an error of that :error kind
 ;;   (t/are [x y] (= x (inc y)) 2 1  3 2)          ; one (is ...) per row
 ;;   (t/deftest files                            ; what a test prints is kept, and shown if it fails
-;;     (t/is (= "hi" (do (spit "/tmp/x" "hi") (slurp "/tmp/x")))))
+;;     (t/is (= "hi" (do (*spit* "/tmp/x" "hi") (*slurp* "/tmp/x")))))
 ;;
 ;; `lunula --test [-v|-q] [--filter TEXT] [PATH ...]` finds *_test.lun, *-test.lun and test_*.lun under each PATH
 ;; (default tests/, else .), runs each file in its own process and reports every failure with its file:line.
@@ -30,7 +30,8 @@
 ;; ───── Defining tests
 
 ;; (deftest name body...) defines name as a function of no arguments and registers it to run. The runner calls it by
-;; name, giving it the *names* it needs: *io* is the runner's, which keeps what the test prints, and *test-run*.
+;; name, giving it the *names* it needs: *print* and *println* are the runner's, which keep what the test prints,
+;; *test-run*, and the rest are the host's.
 (defn %taken? [name]
   (and (not (some (fn [t] (= (t :name) name)) (%registry)))
        (try (eval name) true (catch e false))))
@@ -68,7 +69,7 @@
 
 ;; (use-fixtures :each f...) or (use-fixtures :once f...): each f takes a function to run, and runs it once, between
 ;; its own setup and teardown. :each wraps every test, :once the file's tests as a whole. A fixture named by a defn
-;; is called by name and given the *names* it needs (*io* is the runner's), so it may print or start a server.
+;; is called by name and given the *names* it needs (from the host), so it may print or start a server.
 ;; (run {'*server* s}) gives the tests inside the name *server*, as an implicit argument they may use.
 (defmacro use-fixtures [kind & fs] `(%use-fixtures ~kind ~@(map (fn [f] (if (symbol? f) (list 'quote f) f)) fs)))
 (defmacro use-fixtures [kind & fs] `(def ~'%std-test-fixtures (%use-fixtures ~kind ~@(map (fn [f] (if (symbol? f) (list 'quote f) f)) fs))))
@@ -76,10 +77,11 @@
   (if (or (= kind :each) (= kind :once)) nil (raise {:error :invalid :message "use-fixtures: the kind is :each or :once"}))
   (if (every? (fn [f] (or (symbol? f) (fn? f))) fs) nil (raise {:error :invalid :message "use-fixtures: each fixture is a function of run, or the name of one"}))
   (assoc (try (eval '%std-test-fixtures) (catch e {})) kind (vec fs)))
-;; calls f, a function or the name of one, giving a named one the *names* it needs from env, {'*io* io ...}
+;; calls f, a function or the name of one, giving a named one the *names* it needs from env ({'*println* p ...}),
+;; and what env does not have from the host
 (defn %call [f env & args]
   (if (symbol? f)
-    (apply (%global-raw f) (concat (map (fn [k] (if (contains? env k) (env k) (raise {:error :invalid :message (str f " needs " k ": the runner gives only " (str/join ", " (keys env)) "; bind it inside, with (with [" k " ...] ...)")})))
+    (apply (%global-raw f) (concat (map (fn [k] (if (contains? env k) (env k) (or (%host-get k) (raise {:error :invalid :message (str f " needs " k ", which neither the runner (" (str/join ", " (keys env)) ") nor the host gives; bind it inside, with (with [" k " ...] ...)")}))))
                                         (or (%implicits f) []))
                                    args))
     (apply f args)))
@@ -196,22 +198,24 @@
 
 ;; ───── Running tests
 
-;; A test runs under output-of, which keeps what it prints and passes every other question to the runner's *io*.
+;; A test is given a *print* and *println* that keep what it prints; every other name it uses is the host's.
 (defn %run-one [t env]
-  (let [t0 (*io* :clock)
+  (let [t0 (*clock*)
         r (with [*test-run* (cell {:pass 0 :fails [] :ctx []})]
-            (let [out (output-of *io*
-                        (fn [o] (try (%wrap (merge env {'*io* o '*test-run* *test-run*}) (%fixtures :each) (fn [env] (%call (t :name) env)))
-                                  (catch e (swap! *test-run* assoc :error {:type :error :message (%err-text e) :form nil :where nil :ctx (@*test-run* :ctx)})))))]
+            (let [out (with [acc (cell "")]
+                        (let [p (fn [& xs] (swap! acc str (str/join " " xs))) pl (fn [& xs] (swap! acc str (%line xs)))]
+                          (try (%wrap (merge env {'*print* p '*println* pl '*test-run* *test-run*}) (%fixtures :each) (fn [env] (%call (t :name) env)))
+                            (catch e (swap! *test-run* assoc :error {:type :error :message (%err-text e) :form nil :where nil :ctx (@*test-run* :ctx)}))))
+                        @acc)]
               (assoc @*test-run* :out out)))
         fails (if (r :error) (conj (r :fails) (r :error)) (r :fails))]
-    {:name (str (t :name)) :line (t :line) :span (t :span) :pass (r :pass) :fails fails :ms (- (*io* :clock) t0) :out (r :out)}))
+    {:name (str (t :name)) :line (t :line) :span (t :span) :pass (r :pass) :fails fails :ms (- (*clock*) t0) :out (r :out)}))
 
 (defn %matches? [filt t] (or (nil? filt) (str/includes? (str (t :name)) filt)))
 (defn %run-all [filt locs]
   (let [ts (map (fn [t] (merge t (locs (t :name)))) (filter (fn [t] (%matches? filt t)) (%registry)))]
     (with [acc (cell [])]
-      (try (%wrap {'*io* *io*} (%fixtures :once) (fn [env] (doseq [t ts] (swap! acc conj (%run-one t env)))))
+      (try (%wrap {} (%fixtures :once) (fn [env] (doseq [t ts] (swap! acc conj (%run-one t env)))))
         (catch e (swap! acc conj {:name "(fixtures)" :line nil :pass 0 :ms 0 :out ""
                                   :fails [{:type :error :message (%err-text e)}]})))
       @acc)))
@@ -263,7 +267,7 @@
   (eval '(def %std-test-child true))
   (with [*test-run* (cell {:pass 0 :fails [] :ctx [] :snaps [] :line nil :locs {}})]
     (eval (list 'def '%test-run %snap-run))
-    (let [src (try (read-file path) (catch e nil))
+    (let [src (try (*slurp* path) (catch e nil))
           dir (let [i (str/last-index-of path "/")] (if i (if (= i 0) "/" (subs path 0 i)) "."))
           ;; the first form that raised (what a test prints is kept; a file's top level prints nothing)
           load-error
@@ -289,7 +293,7 @@
                                                                                      (str src-form "\n  this row: " (f :form))
                                                                                      :else src-form))))) (r :fails))))
                           results)]
-        (print %marker)
+        (*print* %marker)
         (prn {:file path :tests results :top {:pass (top :pass) :fails (top :fails)} :snaps (top :snaps) :load-error load-error})))))
 
 ;; ───── The parent: find files, run each, report
@@ -300,18 +304,18 @@
        (or (%ends? name "_test.lun") (%ends? name "-test.lun") (str/starts-with? name "test_"))))
 (defn %join [d n] (if (or (= d "") (= d ".")) n (if (%ends? d "/") (str d n) (str d "/" n))))
 (defn %find [p]
-  (let [st (stat p)]
+  (let [st (*stat* p)]
     (cond
       (nil? st) (raise {:error :io :message (str p ": no such file or directory")})
       (= (st :type) :file) [p]
       :else (mapcat (fn [n]
-                      (let [q (%join p n) s (stat q)]
+                      (let [q (%join p n) s (*stat* q)]
                         (cond (str/starts-with? n ".") []
                               (nil? s) []
                               (= (s :type) :dir) (%find q)
                               (%test-file? n) [q]
                               :else [])))
-                    (sort (list-dir p))))))
+                    (sort (*list-dir* p))))))
 
 (defn %c [on code s] (if on (str (char 27) "[" code "m" s (char 27) "[0m") s))
 (defn %indent [s pre] (str/join "\n" (map (fn [l] (str pre l)) (split s "\n"))))
@@ -322,18 +326,18 @@
 (defn %print-fail [file name f color]
   (let [where (if (f :line) (str (file :file) ":" (f :line)) (file :file))
         title (str/join " › " (filter some? (concat [name] (or (f :ctx) []))))]
-    (println (str "  " (%c color "31" "✗ ") (%c color "1" title) (if (= (f :type) :error) (%c color "31" " (error)") "")))
-    (if (= where "") nil (println (str "    " (%c color "2" where))))
-    (if (f :msg) (println (str "    " (f :msg))) nil)
-    (if (f :form) (println (%indent (f :form) "    ")) nil)
-    (if (= (f :type) :error) (println (str "    " (%c color "31" (f :message)))) nil)
+    (*println* (str "  " (%c color "31" "✗ ") (%c color "1" title) (if (= (f :type) :error) (%c color "31" " (error)") "")))
+    (if (= where "") nil (*println* (str "    " (%c color "2" where))))
+    (if (f :msg) (*println* (str "    " (f :msg))) nil)
+    (if (f :form) (*println* (%indent (f :form) "    ")) nil)
+    (if (= (f :type) :error) (*println* (str "    " (%c color "31" (f :message)))) nil)
     (if (f :expected)
-      (do (println (str "      expected: " (%hang (f :expected) "                ")))
-          (println (str "        actual: " (%c color "31" (%hang (f :actual) "                ")))))
+      (do (*println* (str "      expected: " (%hang (f :expected) "                ")))
+          (*println* (str "        actual: " (%c color "31" (%hang (f :actual) "                ")))))
       nil)
-    (if (f :values) (println (str "        values: " (str/join "  " (f :values)))) nil)
-    (doseq [d (or (f :diff) [])] (println (str "          " (%c color "33" d))))
-    (println)))
+    (if (f :values) (*println* (str "        values: " (str/join "  " (f :values)))) nil)
+    (doseq [d (or (f :diff) [])] (*println* (str "          " (%c color "33" d))))
+    (*println*)))
 
 (defn %file-counts [file]
   (let [ts (file :tests) snaps (filter (fn [s] (s :has)) (file :snaps))
@@ -350,18 +354,18 @@
 (defn %print-file [file o]
   (let [color (o :color) n (%file-counts file) ok (= (n :failed) 0)]
     (if (and ok (o :quiet)) nil
-      (println (str (if ok (%c color "42;30;1" " PASS ") (%c color "41;37;1" " FAIL ")) " " (if (= (file :file) "") "this file" (file :file)) "  "
+      (*println* (str (if ok (%c color "42;30;1" " PASS ") (%c color "41;37;1" " FAIL ")) " " (if (= (file :file) "") "this file" (file :file)) "  "
                     (%c color "2" (str "(" (%plural (n :tests) "test") (if ok "" (str ", " (n :failed) " failed")) ", " (%ms (file :ms)) ")")))))
     (if (o :verbose)
       (doseq [t (file :tests)]
-        (println (str "    " (if (empty? (t :fails)) (%c color "32" "✓") (%c color "31" "✗")) " " (t :name) " " (%c color "2" (%ms (t :ms))))))
+        (*println* (str "    " (if (empty? (t :fails)) (%c color "32" "✓") (%c color "31" "✗")) " " (t :name) " " (%c color "2" (%ms (t :ms))))))
       nil)
     (if (file :load-error)
       (let [e (file :load-error)]
-        (println (str "  " (%c color "31" "✗ ") (%c color "1" "the file stopped with an error")))
-        (println (str "    " (%c color "2" (if (e :line) (str (file :file) ":" (e :line)) (file :file)))))
-        (println (str "    " (%c color "31" (e :message))))
-        (println))
+        (*println* (str "  " (%c color "31" "✗ ") (%c color "1" "the file stopped with an error")))
+        (*println* (str "    " (%c color "2" (if (e :line) (str (file :file) ":" (e :line)) (file :file)))))
+        (*println* (str "    " (%c color "31" (e :message))))
+        (*println*))
       nil)
     (doseq [f ((or (file :top) {:fails []}) :fails)] (%print-fail file "(top level)" f color))
     (doseq [s (file :snaps)]
@@ -372,11 +376,11 @@
     (doseq [t (file :tests)]
       (if (empty? (t :fails)) nil
         (do (doseq [f (t :fails)] (%print-fail file (t :name) (assoc f :line (or (f :line) (t :line))) color))
-            (if (not= (t :out) "") (do (println (str "    " (%c color "2" "output:"))) (println (%indent (str/trimr (t :out)) "    | ")) (println)) nil))))
+            (if (not= (t :out) "") (do (*println* (str "    " (%c color "2" "output:"))) (*println* (%indent (str/trimr (t :out)) "    | ")) (*println*)) nil))))
     (if (and (not ok) (file :stderr) (not= (str/trim (file :stderr)) "") (not (str/includes? (or ((or (file :load-error) {}) :message) "") (str/trim (file :stderr)))))
-      (do (println (str "    " (%c color "2" "stderr:"))) (println (%indent (str/trimr (file :stderr)) "    | ")) (println))
+      (do (*println* (str "    " (%c color "2" "stderr:"))) (*println* (%indent (str/trimr (file :stderr)) "    | ")) (*println*))
       nil)
-    (if (> (n :fill) 0) (println (str "  " (%c color "33" (str (%plural (n :fill) "snapshot test") " with no expected value: lunula --judge " (file :file) " fills them in")))) nil)))
+    (if (> (n :fill) 0) (*println* (str "  " (%c color "33" (str (%plural (n :fill) "snapshot test") " with no expected value: lunula --judge " (file :file) " fills them in")))) nil)))
 
 (defn %print-summary [files ms color]
   (let [cs (map %file-counts files)
@@ -385,23 +389,23 @@
         ta (reduce + 0 (map (fn [c] (c :asserts)) cs))
         ff (count (filter (fn [c] (> (c :failed) 0)) cs))
         part (fn [bad good] (str (if (> bad 0) (%c color "31;1" (str bad " failed, ")) "") (%c color "32;1" (str good " passed")) ", " (+ bad good) " total"))]
-    (println)
-    (if (> (count files) 1) (println (str (%c color "1" "Files:      ") (part ff (- (count files) ff)))) nil)
-    (println (str (%c color "1" "Tests:      ") (part tf tp)))
-    (println (str (%c color "1" "Assertions: ") ta))
-    (if (> ms 0) (println (str (%c color "1" "Time:       ") (%ms ms))) nil)
+    (*println*)
+    (if (> (count files) 1) (*println* (str (%c color "1" "Files:      ") (part ff (- (count files) ff)))) nil)
+    (*println* (str (%c color "1" "Tests:      ") (part tf tp)))
+    (*println* (str (%c color "1" "Assertions: ") ta))
+    (if (> ms 0) (*println* (str (%c color "1" "Time:       ") (%ms ms))) nil)
     (= tf 0)))
 
 (defn %run-file [exe path filt]
-  (let [t0 (*io* :clock)
-        r (sh [exe "--test" "--%child" path (or filt "")] nil)
+  (let [t0 (*clock*)
+        r (*sh* [exe "--test" "--%child" path (or filt "")] nil)
         out (r :out)
         i (str/last-index-of out %marker)
         data (if i (try (read-string (subs out (+ i (count %marker)))) (catch e nil)) nil)]
     (assoc (or data {:file path :tests [] :snaps []
                      :load-error {:message (str "the test process ended (exit " (r :exit) ") before it reported"
                                                 (let [e (str/trim (str (if i (subs out 0 i) out) (r :err)))] (if (= e "") "" (str ":\n" e))))}})
-           :file path :ms (- (*io* :clock) t0) :stderr (r :err))))
+           :file path :ms (- (*clock*) t0) :stderr (r :err))))
 
 (def %usage "usage: lunula --test [-v | -q] [--filter TEXT] [PATH ...]
 
@@ -432,7 +436,7 @@ each file in its own process, and exits 1 if any test fails.
   (if (%child?) nil
     (let [results (%run-all (when opts (opts :filter)) {})
           file {:file (or (when opts (opts :file)) "") :tests results :snaps [] :ms (reduce + 0 (map (fn [r] (r :ms)) results))}
-          color (tty? 1)]
+          color (*tty?* 1)]
       (%print-file file {:verbose true :color color})
       (%print-summary [file] 0 color)
       (let [fails (mapcat (fn [r] (r :fails)) results)]
@@ -446,18 +450,18 @@ each file in its own process, and exits 1 if any test fails.
     (if (and (> (count args) 0) (= (args 0) "--%child"))
       (%child (args 1) (if (> (count args) 2) (args 2) ""))
       (let [o (%parse-argv args)
-            color (tty? 1)]
+            color (*tty?* 1)]
         (cond
-          (o :help) (println %usage)
-          (o :error) (do (eprintln (str "lunula --test: " (o :error) "\n\n" %usage)) (exit 2))
+          (o :help) (*println* %usage)
+          (o :error) (do (*eprintln* (str "lunula --test: " (o :error) "\n\n" %usage)) (*exit* 2))
           :else
-          (let [paths (if (empty? (o :paths)) (if (stat "tests") ["tests"] ["."]) (o :paths))
-                files (try (vec (distinct (mapcat (fn [p] (%find p)) paths))) (catch e (do (eprintln (str "lunula --test: " (%err-text e))) (exit 2))))
-                exe (or (*io* :self-exe) "lunula")
-                t0 (*io* :clock)]
-            (if (empty? files) (do (println (str "no test files under " (str/join ", " paths) " (*_test.lun, *-test.lun, test_*.lun)")) (exit 1)) nil)
+          (let [paths (if (empty? (o :paths)) (if (*stat* "tests") ["tests"] ["."]) (o :paths))
+                files (try (vec (distinct (mapcat (fn [p] (%find p)) paths))) (catch e (do (*eprintln* (str "lunula --test: " (%err-text e))) (*exit* 2))))
+                exe (or (*self-exe*) "lunula")
+                t0 (*clock*)]
+            (if (empty? files) (do (*println* (str "no test files under " (str/join ", " paths) " (*_test.lun, *-test.lun, test_*.lun)")) (*exit* 1)) nil)
             (let [results (mapv (fn [f] (let [r (%run-file exe f (o :filter))]
                                           (%print-file r {:color color :quiet (o :quiet) :verbose (o :verbose)})
                                           r))
                                 files)]
-              (exit (if (%print-summary results (- (*io* :clock) t0) color) 0 1)))))))))
+              (*exit* (if (%print-summary results (- (*clock*) t0) color) 0 1)))))))))

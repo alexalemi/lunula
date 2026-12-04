@@ -24,6 +24,6 @@
 (%defop fail [])
 (defn queens [n] ((fn again [qs] (if (= (count qs) n) qs (again (let [c (choose n)] (if (safe qs c) (conj qs c) (fail)))))) []))
 (defn main []
-  (let [e (time-it empty N)] (do (println "call" (- (time-it calls N) e)) (println "op, plain answer" (- (time-it plain N) e)) (println "a loop variable" (- (time-it local N) e)) (println "swap! through a closure, with the call" (- (time-it closed N) e))
- (println "get + put state ops" (- (time-it st N) e)) (println "try, nothing raised" (- (time-it notry N) e)) (println "raise + catch" (- (time-it thr N) e)) (println "abort clause, with the handle" (- (time-it abortive N) e)) (println "generator step" (- (time-it rest1 N) e)) (println "generator step, 20 frames deep" (- (time-it restd N) e))))
-  (let [a (%clock) r (%handle (do (queens 8) 1) (choose [n] k ((fn again [i t] (if (< i n) (again (+ i 1) (+ t (k i))) t)) 0 0)) (fail [] k 0))] (println "8 queens by choose/fail, ms" (- (%clock) a) "solutions" r)))
+  (let [e (time-it empty N)] (do (*println* "call" (- (time-it calls N) e)) (*println* "op, plain answer" (- (time-it plain N) e)) (*println* "a loop variable" (- (time-it local N) e)) (*println* "swap! through a closure, with the call" (- (time-it closed N) e))
+ (*println* "get + put state ops" (- (time-it st N) e)) (*println* "try, nothing raised" (- (time-it notry N) e)) (*println* "raise + catch" (- (time-it thr N) e)) (*println* "abort clause, with the handle" (- (time-it abortive N) e)) (*println* "generator step" (- (time-it rest1 N) e)) (*println* "generator step, 20 frames deep" (- (time-it restd N) e))))
+  (let [a (%clock) r (%handle (do (queens 8) 1) (choose [n] k ((fn again [i t] (if (< i n) (again (+ i 1) (+ t (k i))) t)) 0 0)) (fail [] k 0))] (*println* "8 queens by choose/fail, ms" (- (%clock) a) "solutions" r)))

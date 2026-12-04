@@ -49,7 +49,7 @@ for _ in range(N):
 calls += ['(deep 1000)', '(deep 30000)', '(deep 10000000)', '(deep 2.0)', '(lp 100000 1)', '(lp 10 2.5)']
 src.append('(defn main []')
 for c in calls:
-    src.append(f'  (println (try {c} (catch e (str "raised " (pr-str (if (map? e) (e :error) e))))))')
+    src.append(f'  (*println* (try {c} (catch e (str "raised " (pr-str (if (map? e) (e :error) e))))))')
 src.append(')')
 text = '\n'.join(src) + '\n'
 if os.environ.get('SRC'):

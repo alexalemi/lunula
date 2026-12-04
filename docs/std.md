@@ -11,9 +11,9 @@ Every top-level name of the library gets your prefix, so `json/parse` cannot cla
 sources are in `lib/std/`; each starts with a summary, and each function has a comment above it. The tests in
 `tests/std/` show every function at work. Run them with `lunula --test tests/std`.
 
-The libraries ask `*io*`, which the host gives `main`, for I/O: `(*io* :stat p)`, `:sh`, `:read-file`. It is an
-implicit argument, so no call writes it. A test can answer those questions itself, with
-`(with [*io* (fn [op & args] ...)] ...)`, and an embedding app decides what a program may touch.
+For I/O the libraries use the names the host gives: `(*stat* p)`, `(*sh* argv opts)`, `(*slurp* p)`. They are
+implicit arguments, so no call writes them. A test can answer them itself, with
+`(with [*stat* (fn [p] ...)] ...)`, and an embedding app decides what a program may touch.
 
 | Library | What it is |
 |---|---|
@@ -40,8 +40,9 @@ Unit tests in the style of `clojure.test`, and the test runner.
 - `(testing "context" body...)` names the context of the assertions inside it.
 - `(are [x y] (= x (inc y)) 2 1 3 2)` writes one `is` per row of arguments.
 - `(use-fixtures :each f)` and `(use-fixtures :once f)` add setup and teardown. Each `f` takes a function to run.
-  A fixture is a `(fn [run] ...)` written there, or the name of a `defn`; one named by a defn is given the runner's
-  `*io*`, so it may print or start a server. A test, too, is called with the runner's `*io*`, which keeps what it prints.
+  A fixture is a `(fn [run] ...)` written there, or the name of a `defn`; one named by a defn is given the host's
+  names, so it may print or start a server. A test, too, is called with them, except that its `*print*` and
+  `*println*` are the runner's, which keep what it prints.
   A fixture may give the tests earmuffed names: `(run {'*server* s})` calls them with `*server*` bound to `s`
   (tests/std/http_test.lun starts a server this way).
 - `(run-tests)` runs a file's tests in place when the file is run with plain `lunula file.lun`. Under the runner it does nothing.
@@ -103,7 +104,7 @@ Modelled on `babashka.fs`. Paths are strings.
   - `list-dir` gives full paths, sorted.
   - `walk` gives everything under a directory, depth first; `file-seq` also includes the root.
   - `glob` and `match?` take patterns with `*`, `?`, `**`, `{a,b}` and `[abc]`.
-- Changes: `create-dir`, `create-dirs` (mkdir -p), `delete`, `delete-if-exists`, `delete-tree`, `copy` (pass `{:replace true}` to overwrite), `copy-tree`, `move`.
+- Changes: `create-dir`, `create-dirs` (*mkdir* -p), `delete`, `delete-if-exists`, `delete-tree`, `copy` (pass `{:replace true}` to overwrite), `copy-tree`, `move`.
 - Contents: `read-lines`, `write-lines`, `read-all`, `write-all`, `append`.
 - Temporary files: `temp-dir`, `create-temp-dir`, `create-temp-file`, and `(with-temp-dir [d] body...)`, which deletes the directory when the body ends.
 - `which` finds a program on `PATH`.

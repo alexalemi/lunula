@@ -68,7 +68,7 @@
 (is (%handle (down 5 (fn [_] (%handle (tell 5) (tell [x] (+ x (ask) (ask)))))) (ask [] k (down 3 k))) 7)
 (is (%handle (try (%handle (try (tell 5) (catch e 100)) (tell [x] (do (ask) (raise x)))) (catch e e)) (ask [] k (down 7 k))) 5)
 ; io is ops
-(is (with [*io* (fn [what p] (str "<" p ">"))] (slurp "nowhere")) "<nowhere>")
+(is (with [*slurp* (fn [p] (str "<" p ">"))] (*slurp* "nowhere")) "<nowhere>")
 ; patterns
 (is (map (fn [x] (match x 1 :one "s" :str nil :nil [] :empty [a] [a] [a & r] {:r r} {:k {:j j}} j 'q :quoted :kw :key _ :other)) [1 "s" nil [] [1] [1 2 3] {:k {:j 4}} 'q :kw {:z 1}]) [:one :str :nil :empty [1] {:r [2 3]} 4 :quoted :key :other])
 (is (let [{:a [x y] :b {:c z}} {:a [1 2] :b {:c 3}}] [x y z]) [1 2 3])
@@ -116,4 +116,4 @@
 (def saved (%handle (let [a (ask) b (+ a (ask))] [a b]) (ask [] k k))) (is ((saved 1) 5) [1 6]) (is ((saved 1) 5) [1 6]) (is ((saved 2) 5) [2 7])
 ;; a try with finally is a :syntax error, and the error path leaves the form to its owner
 (is (try (macroexpand-1 '(try a (catch e b) (finally c))) (catch e (e :error))) :syntax) (is (try (macroexpand-1 '(try a (finally c))) (catch e (e :error))) :syntax)
-(defn main [] (if (= (kind (fn [] (slurp "/nonexistent"))) :io) nil (raise "slurp of a missing file")) (println "effects: ok"))
+(defn main [] (if (= (kind (fn [] (*slurp* "/nonexistent"))) :io) nil (raise "slurp of a missing file")) (*println* "effects: ok"))

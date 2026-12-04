@@ -3,4 +3,4 @@
 (defn nbr-sum [g r c] (sum (for [dr [-1 0 1] dc [-1 0 1] :when (not (and (zero? dr) (zero? dc))) :let [nr (+ r dr) nc (+ c dc)] :when (and (>= nr 0) (< nr N) (>= nc 0) (< nc N))] (get-in g [nr nc]))))
 (defn step [g] (for [r (range N)] (for [c (range N)] (let [n (nbr-sum g r c) on (get-in g [r c])] (if (or (= n 3) (and (= on 1) (= n 2))) 1 0)))))
 (defn main []
-  (println "on" (sum (map sum ((fn again [i g] (if (= i 5) g (again (+ i 1) (step g)))) 0 grid)))))
+  (*println* "on" (sum (map sum ((fn again [i g] (if (= i 5) g (again (+ i 1) (step g)))) 0 grid)))))

@@ -36,13 +36,13 @@
   (t/is (= {:exit 0 :out "x\n" :err "" :cmd ["echo" "x"]} (p/check (p/sh "echo x")))))
 
 (t/deftest shell-prints
-  (t/is (= "printed\n" (output-of *io* (fn [*io*] (p/shell "echo printed")))))
-  (t/is (= "" (output-of *io* (fn [*io*] (p/shell {:out :string} "echo kept"))))))
+  (t/is (= "printed\n" (with-out-str (p/shell "echo printed"))))
+  (t/is (= "" (with-out-str (p/shell {:out :string} "echo kept")))))
 
 (t/deftest faked-by-answers
-  (t/is (= "abc" (with [*io* (fn [op argv opts] {:exit 0 :out "abc\n" :err ""})] (p/out "git rev-parse HEAD")))
+  (t/is (= "abc" (with [*sh* (fn [argv opts] {:exit 0 :out "abc\n" :err ""})] (p/out "git rev-parse HEAD")))
         "(sh argv opts) can be answered in a test")
-  (t/is (= "git rev-parse HEAD" (with [*io* (fn [op argv opts] {:exit 0 :out (str/join " " argv) :err ""})] (p/out "git rev-parse HEAD")))))
+  (t/is (= "git rev-parse HEAD" (with [*sh* (fn [argv opts] {:exit 0 :out (str/join " " argv) :err ""})] (p/out "git rev-parse HEAD")))))
 
 (t/deftest escaping
   (t/is (= "'it'\\''s'" (p/escape "it's")))

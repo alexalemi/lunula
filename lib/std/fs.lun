@@ -7,9 +7,9 @@
 ;;   (fs/with-temp-dir [d] (fs/write-lines (fs/join d "x.txt") ["a" "b"]))
 ;;   (fs/join "a" "b")                              ; "a/b": working on paths alone needs no io
 ;;
-;; Paths are strings. What touches files asks *io* (which the host gives main, and main passes on) :stat,
-;; :list-dir, :mkdir, :rm, :rename, :read-file, :write-file, :append-file, :cwd, :getenv and :random; so a test can
-;; fake a file system with (with [*io* (fn [op & args] ...)] ...), and an embedding app decides what may
+;; Paths are strings. What touches files is a name the host gives (to main, and main passes it on): *stat*,
+;; *list-dir*, *mkdir*, *rm*, *rename*, *slurp*, *spit*, *cwd*, *getenv* and *rand*; so a test can fake a file system
+;; with (with [*stat* (fn [p] ...) *mkdir* (fn [p] ...)] ...), and an embedding app decides what may
 ;; be touched. Note: :stat follows symbolic links, so a link shows as what it points to, and a dangling link as
 ;; missing.
 
@@ -69,12 +69,12 @@
         s (str/join "/" parts)]
     (if abs (str "/" s) (if (= s "") "." s))))
 
-(defn cwd [] (*io* :cwd))
-(defn home [] (or (getenv "HOME") "/"))
+(defn cwd [] (*cwd*))
+(defn home [] (or (*getenv* "HOME") "/"))
 ;; ~ at the start is the home directory
 (defn expand-home [p] (if (or (= p "~") (str/starts-with? p "~/")) (str (home) (subs p 1)) p))
 ;; the path from the root, normalized
-(defn absolute [p] (normalize (if (absolute? p) p (join (cwd) p))))
+(defn absolute [p] (normalize (if (absolute? p) p (join (*cwd*) p))))
 ;; the path of p seen from base: (relativize "/a/b" "/a/b/c/d") is "c/d". Both absolute or both relative; for
 ;; a mix, make them absolute first with (absolute p).
 (defn relativize [base p]
@@ -88,22 +88,22 @@
 
 ;; ───── Asking about files
 
-(defn exists? [p] (some? (stat p)))
-(defn file? [p] (let [s (stat p)] (and (some? s) (= (s :type) :file))))
-(defn dir? [p] (let [s (stat p)] (and (some? s) (= (s :type) :dir))))
-(defn %must [p who] (or (stat p) (raise {:error :io :message (str who ": " p ": no such file or directory") :path p})))
+(defn exists? [p] (some? (*stat* p)))
+(defn file? [p] (let [s (*stat* p)] (and (some? s) (= (s :type) :file))))
+(defn dir? [p] (let [s (*stat* p)] (and (some? s) (= (s :type) :dir))))
+(defn %must [p who] (or (*stat* p) (raise {:error :io :message (str who ": " p ": no such file or directory") :path p})))
 ;; size in bytes
 (defn size [p] ((%must p "fs/size") :size))
 ;; last modified, in seconds since 1970 (a float)
 (defn mtime [p] ((%must p "fs/mtime") :mtime))
 ;; permission bits as a number, such as 420 (octal 644)
 (defn mode [p] ((%must p "fs/mode") :mode))
-(defn executable? [p] (let [s (stat p)] (and (some? s) (= (s :type) :file) (not= 0 (bit-and (s :mode) 73)))))
+(defn executable? [p] (let [s (*stat* p)] (and (some? s) (= (s :type) :file) (not= 0 (bit-and (s :mode) 73)))))
 ;; is a newer than b (or b missing)?
-(defn newer? [a b] (let [sb (stat b)] (or (nil? sb) (> (mtime a) (sb :mtime)))))
+(defn newer? [a b] (let [sb (*stat* b)] (or (nil? sb) (> (mtime a) (sb :mtime)))))
 
 ;; the entries of a directory as paths, sorted
-(defn list-dir [d] (mapv (fn [n] (join d n)) (sort (*io* :list-dir d))))
+(defn list-dir [d] (mapv (fn [n] (join d n)) (sort (*list-dir* d))))
 
 ;; every path under root, depth first and sorted, root not included; (walk root {:hidden true}) includes dot files
 (defn walk [root & [opts]]
@@ -112,7 +112,7 @@
               (if (and (not hidden) (str/starts-with? n ".")) []
                 (let [p (join root n)]
                   (if (dir? p) (into [p] (walk p opts)) [p]))))
-            (sort (*io* :list-dir root)))))
+            (sort (*list-dir* root)))))
 ;; root and everything under it
 (defn file-seq [root] (if (dir? root) (into [root] (walk root {:hidden true})) [root]))
 
@@ -168,59 +168,59 @@
 ;; ───── Changing files
 
 ;; makes a directory (its parent must exist); fine if it is already there
-(defn create-dir [p] (mkdir p) p)
-;; makes a directory and any parents it needs (mkdir -p)
+(defn create-dir [p] (*mkdir* p) p)
+;; makes a directory and any parents it needs (*mkdir* -p)
 (defn create-dirs [p]
   (if (dir? p) p
     (do (let [up (parent p)] (if (and up (not (exists? up))) (create-dirs up) nil))
-        (mkdir p) p)))
+        (*mkdir* p) p)))
 ;; removes a file or an empty directory
-(defn delete [p] (rm p) nil)
-(defn delete-if-exists [p] (if (exists? p) (do (rm p) true) false))
-;; removes a directory and everything in it (rm -rf); nothing if it is missing
+(defn delete [p] (*rm* p) nil)
+(defn delete-if-exists [p] (if (exists? p) (do (*rm* p) true) false))
+;; removes a directory and everything in it (*rm* -rf); nothing if it is missing
 (defn delete-tree [p]
-  (let [s (stat p)]
+  (let [s (*stat* p)]
     (cond (nil? s) nil
-          (= (s :type) :dir) (do (doseq [n (*io* :list-dir p)] (delete-tree (join p n))) (rm p) nil)
-          :else (do (rm p) nil))))
+          (= (s :type) :dir) (do (doseq [n (*list-dir* p)] (delete-tree (join p n))) (*rm* p) nil)
+          :else (do (*rm* p) nil))))
 ;; copies a file; into a directory if dest is one. Raises if dest exists, unless {:replace true}.
 (defn copy [src dest & [opts]]
   (let [dest (if (dir? dest) (join dest (file-name src)) dest)]
     (if (and (exists? dest) (not (when opts (opts :replace))))
       (raise {:error :io :message (str "fs/copy: " dest " exists (pass {:replace true} to overwrite)") :path dest}) nil)
-    (write-file dest (read-file src))
+    (*spit* dest (*slurp* src))
     dest))
 ;; copies a directory and everything in it to dest, which is made
 (defn copy-tree [src dest & [opts]]
   (create-dirs dest)
-  (doseq [n (*io* :list-dir src)]
+  (doseq [n (*list-dir* src)]
     (let [s (join src n) d (join dest n)]
       (if (dir? s) (copy-tree s d opts) (copy s d opts))))
   dest)
 ;; renames or moves; into a directory if dest is one
 (defn move [src dest]
-  (let [dest (if (dir? dest) (join dest (file-name src)) dest)] (rename src dest) dest))
+  (let [dest (if (dir? dest) (join dest (file-name src)) dest)] (*rename* src dest) dest))
 
 ;; ───── Contents
 
-(defn read-lines [p] (str/split-lines (read-file p)))
-(defn write-lines [p lines] (write-file p (str/join (map (fn [l] (str l "\n")) lines))) p)
-(defn read-all [p] (read-file p))
-(defn write-all [p s] (write-file p s) p)
-(defn append [p s] (append-file p s) p)
+(defn read-lines [p] (str/split-lines (*slurp* p)))
+(defn write-lines [p lines] (*spit* p (str/join (map (fn [l] (str l "\n")) lines))) p)
+(defn read-all [p] (*slurp* p))
+(defn write-all [p s] (*spit* p s) p)
+(defn append [p s] (*spit* p s :append true) p)
 
 ;; ───── Temporary files
 
-(defn temp-dir [] (%strip-slashes (or (getenv "TMPDIR") "/tmp")))
-(defn %rand-name [prefix] (str prefix (getenv "USER") "-" (int (* 1e9 (rand)))))
+(defn temp-dir [] (%strip-slashes (or (*getenv* "TMPDIR") "/tmp")))
+(defn %rand-name [prefix] (str prefix (*getenv* "USER") "-" (int (* 1e9 (*rand*)))))
 ;; makes a new empty directory under temp-dir; {:prefix "x-"} names it
 (defn create-temp-dir [& [opts]]
   (let [p (join (temp-dir) (%rand-name (or (when opts (opts :prefix)) "lunula-")))]
-    (if (exists? p) (create-temp-dir opts) (do (mkdir p) p))))
+    (if (exists? p) (create-temp-dir opts) (do (*mkdir* p) p))))
 ;; makes a new empty file under temp-dir; {:prefix "x-" :suffix ".txt"}
 (defn create-temp-file [& [opts]]
   (let [p (join (temp-dir) (str (%rand-name (or (when opts (opts :prefix)) "lunula-")) (or (when opts (opts :suffix)) "")))]
-    (if (exists? p) (create-temp-file opts) (do (write-file p "") p))))
+    (if (exists? p) (create-temp-file opts) (do (*spit* p "") p))))
 ;; (with-temp-dir [d] body...) or (with-temp-dir [d {:prefix "x-"}] body...): d is a new directory, deleted
 ;; with all it holds when body ends
 (defmacro with-temp-dir [[name & [opts]] & body]
@@ -235,4 +235,4 @@
 (defn which [program]
   (if (str/includes? program "/") (if (executable? program) program nil)
     (some (fn [d] (let [p (join d program)] (if (executable? p) p nil)))
-          (split (or (getenv "PATH") "") ":"))))
+          (split (or (*getenv* "PATH") "") ":"))))

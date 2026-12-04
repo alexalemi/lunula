@@ -47,7 +47,7 @@
 ; printing, refs and errors are not this run's question
 (with [r (cell 1)] (is ((run (fn [q] (swap! r inc) @r)) identity nil) 2))
 (is (try ((run (fn [q] (+ 1 :a))) identity nil) (catch e (e :error))) :type)
-(is (yields (fn [y] (y (str 1)) (with-out-str (println "printed inside a run")) (y 2))) ["1" 2])
+(is (yields (fn [y] (y (str 1)) (with-out-str (*println* "printed inside a run")) (y 2))) ["1" 2])
 ; a question can pause inside a function passed to sort-by (it is Lunula code)
 (is (yields (fn [y] (sort-by (fn [x] (y x)) [2 1]))) [2 1])
 ; an answer is only a value: a tagged one is passed back as it is
@@ -83,7 +83,7 @@
 (is (attempt (fn [*fail*] (escape (fn [*return*] (*fail* :inner)))) (fn [w] [:failed w])) [:failed :inner])
 (is (with [*n* (cell 0)] (yields (fn [*yield*] (dotimes [i 3] (*yield* (swap! *n* + i)))))) [0 1 3])
 (defn main []
-  (is [(try (slurp "/nonexistent") (catch e (e :error)))
-       (output-of *io* (fn [*io*] (print (try (slurp "/nonexistent") (catch e (e :error))))))
-       (output-of (fn [*io*] (print (try (getenv "HOME") (catch e (e :error))))))] [:io ":io" ":io"])
-  (println "kernel: ok"))
+  (is [(try (*slurp* "/nonexistent") (catch e (e :error)))
+       (with-out-str (*print* (try (*slurp* "/nonexistent") (catch e (e :error)))))
+       (with [*getenv* (fn [k] (raise {:error :io}))] (with-out-str (*print* (try (*getenv* "HOME") (catch e (e :error))))))] [:io ":io" ":io"])
+  (*println* "kernel: ok"))

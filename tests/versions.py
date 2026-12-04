@@ -3,7 +3,7 @@
 Exercises overlays: shared writes, dropped bases (fold-in), credits (re-flattening), pop then push."""
 import random,subprocess,sys,os
 R=random.Random(int(sys.argv[1]) if len(sys.argv)>1 else 1);root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-src=['(def fails 0)','(defn chk [name a b] (if (= a b) nil (do (println "BAD" name) (raise :bad))))',
+src=['(def fails 0)','(defn chk [name a b] (if (= a b) nil (do (*println* "BAD" name) (raise :bad))))',
 '(defn step [vs o] (let [[k src dst a c] o b [c] x (nth vs src) y (if (= k 0) (assoc x a b) (if (= k 1) (conj x b) (if (= k 2) (if (< 0 (count x)) (pop x) x) (if (= k 3) (dissoc x a) (if (= k 4) (update x a conj b) (if (= k 5) (do (pr-str x) (assoc x a b)) (if (= k 6) ((fn again [i x] (if (< i 300) (again (+ i 1) (assoc x (mod (* i 7) a) [i])) x)) 0 x) x)))))))] (assoc vs dst y)))',
 '(defn apply-ops [vs ops] ((fn again [i vs] (if (< i (count ops)) (again (+ i 1) (step vs (nth ops i))) vs)) 0 vs))']
 for t in range(30):
@@ -35,7 +35,7 @@ for t in range(30):
     mk=f'(map (fn [i] [i]) (range {n}))' if isv else f'(reduce (fn [m i] (assoc m i i)) {{}} (range {n}))'
     src.append(f'(defn go{t} [ops] (apply-ops (let [b {mk}] [{" ".join("b" for _ in range(W))}]) ops))')
     src.append(f'(def ops{t} (quote [{" ".join(ops)}]))')
-    src.append(f'(let [x (go{t} ops{t}) l0 (%live)] (do (go{t} ops{t}) (if (< (- (%live) l0) 20) nil (do (println "LEAK {t}" (- (%live) l0)) (def fails 1)))))')
+    src.append(f'(let [x (go{t} ops{t}) l0 (%live)] (do (go{t} ops{t}) (if (< (- (%live) l0) 20) nil (do (*println* "LEAK {t}" (- (%live) l0)) (def fails 1)))))')
     src.append(f'(def r (go{t} ops{t}))')
     for i,m in enumerate(vs):
         if isv: src.append(f'(def w [])'); lit=[str(x) for x in m]; src+= [f'(def w (into w (quote [{" ".join(lit[j:j+150])}])))' for j in range(0,len(lit),150)]
@@ -43,7 +43,7 @@ for t in range(30):
         src.append(f'(chk "t{t} v{i}" (nth r {i}) w) (chk "count" (count (nth r {i})) {len(m)}) (chk "print" (pr-str (nth r {i})) (pr-str w))')
         ks=[R.randrange(max(1,len(m))) for _ in range(5)]
         src.append(' '.join(f'(chk "get" (get (nth r {i}) {k}) (get w {k}))' for k in ks))
-src.append('(if (= fails 0) (println "ok" (%shares)) (raise "failures"))')
+src.append('(if (= fails 0) (*println* "ok" (%shares)) (raise "failures"))')
 f=os.environ.get('TMPDIR','/tmp')+f'/lunula-ver-{os.getpid()}.lun';open(f,'w').write('\n'.join(src))
 for b in ['lunula','lunula-asan']:
     g=subprocess.run([root+'/'+b,'-'],stdin=open(f),capture_output=True,text=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

@@ -12,7 +12,7 @@ binding vector, destructuring, threading macros, `->>` pipelines over `map`, `fi
   State kept as code runs is a cell, `(with [*st* (cell v)] ...)`, passed for you as an earmuffed name.
 - **Runs** are the one mechanism for generators, early exit and search: `(run f)` gives f
   a way to ask, and its caller the rest of f whenever it asks. Dependency injection is an
-  earmuffed name, passed for you like `*io*`.
+  earmuffed name, passed for you like `*println*`, which the host gives.
 
 This guide covers what is the same, what differs and why, and the specific traps.
 Pointers of the form "tour §N" refer to the tour, `docs/tutorial.html`. Every `lunula`
@@ -222,7 +222,7 @@ a **cell**, bound with the same `with` as any earmuffed name: `(with [*st* (cell
 body...)` runs body, where `@*st*` (or `(*st*)`) is what it holds and `(reset! *st* v)`, `(swap! *st* f args...)` or `(*st* v)` replace it.
 `*st*` is a question to that `with`, answered in place without pausing anything: a
 `swap!` takes a few hundred nanoseconds, about ten plain calls. An earmuffed name is passed for you to the functions that use it, like
-`*io*`:
+`*println*`:
 
 ```lunula
 (defn next-id [] (swap! *ids* inc))
@@ -252,7 +252,7 @@ is `"a/b"`. The standard library, built into the binary, imports the same way:
 `(import "std/json" :as json)`.
 
 ```lunula
-(spit "geo.lun" "(def pi 3.14159) (defn area [r] (* pi r r))")
+(*spit* "geo.lun" "(def pi 3.14159) (defn area [r] (* pi r r))")
 (import "geo.lun" :as geo)
 (geo/area 2)                         ;; => 12.56636
 (name :a/b)                                  ;; => "a/b"
@@ -325,50 +325,50 @@ Polymorphism comes from data:
 
 There is no metadata: no `meta`, `with-meta` or `^` hints.
 
-## No Java, and no ambient I/O: `*io*`
+## No Java, and no ambient I/O: the names the host gives
 
 There is no interop, and no function reaches the outside on its own. Printing, files,
-the environment, programs, the clock and random numbers all go through **`*io*`**, one
-function the host gives `main`: `(*io* :write "hi")`, `(*io* :read-file path)`.
-`println`, `slurp` and the rest ask it for you.
+the environment, programs, the clock and random numbers are **names in earmuffs that the
+host gives**: `(*println* "hi")`, `(*slurp* path)`, `(*getenv* "HOME")`. The host, the
+program that runs yours, is their outermost answer: it gives them to the file's top level
+and to `(defn main [] ...)`.
 
-A name in earmuffs is an **implicit argument**: a function that uses `*io*`, or calls one
+A name in earmuffs is an **implicit argument**: a function that uses one, or calls one
 that does, takes it as a hidden first argument, and every call passes it along. So
-`(defn log [x] (println "log:" x))` is called `(log 1)`, and `(doc log)` says
-`passed for you: *io*`. It is lexical, not dynamic like a Clojure `^:dynamic` var:
-`(with [*io* f] body)` gives `f` to the code in body and what it calls. A file defines
-things; then the host calls `(defn main [] ...)`, giving it `*io*`. At the REPL, in
-`lunula -e` and in `lunula -` (code on stdin), `*io*` is in scope.
+`(defn log [x] (*println* "log:" x))` is called `(log 1)`, and `(doc log)` says
+`passed for you: *println*`, which is what it can touch. It is lexical, not dynamic like a
+Clojure `^:dynamic` var: `(with [*println* f] body)` gives `f` to the code in body and what
+it calls.
 
 | Clojure / Java | Lunula |
 |---|---|
-| `(defn -main [& args] ...)` | `(defn main [] ...)`, args from `(command-line-args)` |
-| `(println x)`, `print`, `prn`, `printf` | the same |
-| `(slurp f)` / `(spit f s)` / `(spit f s :append true)` | `(slurp f)` / `(spit f s)` / `(spit f s :append true)` |
-| `(System/getenv "HOME")` | `(getenv "HOME")`, `nil` when unset |
-| `(clojure.java.shell/sh "ls" "-l")` | `(sh ["ls" "-l"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
-| `(System/currentTimeMillis)` | `(now)` |
-| `(Thread/sleep 10)` | `(sleep 0.01)`, in seconds |
-| `java.io.File` methods | `(stat p)`, `list-dir`, `mkdir`, `rm`, `rename`, `cwd` |
-| `(System/exit 2)` | `(exit 2)` |
-| `(rand)`, `(rand-int n)`, `shuffle` | `(rand)`, `(rand-int n)`, `(shuffle xs)` |
-| `with-out-str` | the same; `(output-of *io* f)` keeps what `(f io)` writes and passes the rest on |
+| `(defn -main [& args] ...)` | `(defn main [] ...)`, args from `*args*` |
+| `(println x)`, `print`, `prn`, `printf` | `(*println* x)`, `*print*`; `prn`, `printf` and `pprint` are functions over them |
+| `(slurp f)` / `(spit f s)` / `(spit f s :append true)` | `(*slurp* f)` / `(*spit* f s)` / `(*spit* f s :append true)` |
+| `(System/getenv "HOME")` | `(*getenv* "HOME")`, `nil` when unset |
+| `(clojure.java.shell/sh "ls" "-l")` | `(*sh* ["ls" "-l"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
+| `(System/currentTimeMillis)` | `(*now*)` |
+| `(Thread/sleep 10)` | `(*sleep* 0.01)`, in seconds |
+| `java.io.File` methods | `(*stat* p)`, `*list-dir*`, `*mkdir*`, `*rm*`, `*rename*`, `*cwd*`; `std/fs` over them |
+| `(System/exit 2)` | `(*exit* 2)` |
+| `(rand)`, `(rand-int n)`, `shuffle` | `(*rand*)`, `(rand-int n)`, `(shuffle xs)` |
+| `with-out-str` | the same: it gives its body a `*print*` and `*println*` that keep what is written |
 
 <!-- check
-(spit "a.txt" "hi") (spit "a.txt" "!" :append true) (slurp "a.txt") ;; => "hi!"
-(getenv "LUNULA_SURELY_UNSET")             ;; => nil
-(sh ["sh" "-c" "echo $X; exit 3"] {:env {"X" "1"}})  ;; => {:exit 3 :out "1\n" :err ""}
-(int? (now))                               ;; => true
-(sleep 0.01)                               ;; => nil
-(mkdir "d") (spit "d/f" "x") [(list-dir "d") ((stat "d/f") :size) ((stat "d") :type)] ;; => [["f"] 1 :dir]
+(*spit* "a.txt" "hi") (*spit* "a.txt" "!" :append true) (*slurp* "a.txt") ;; => "hi!"
+(*getenv* "LUNULA_SURELY_UNSET")             ;; => nil
+(*sh* ["sh" "-c" "echo $X; exit 3"] {:env {"X" "1"}})  ;; => {:exit 3 :out "1\n" :err ""}
+(int? (*now*))                               ;; => true
+(*sleep* 0.01)                               ;; => nil
+(*mkdir* "d") (*spit* "d/f" "x") [(*list-dir* "d") ((*stat* "d/f") :size) ((*stat* "d") :type)] ;; => [["f"] 1 :dir]
 -->
 
-Since `*io*` is an argument, a test gives code a different one; that replaces `with-redefs`:
+Since `*slurp*` is an argument, a test gives code a different one; that replaces `with-redefs`:
 
 ```lunula
-(defn config [] (str/trim (slurp "/etc/app.conf")))
-(with [*io* (fn [what path] "  debug=1\n")] (config))           ;; => "debug=1"
-(with-out-str (println "noise") :quiet)             ;; => "noise\n"
+(defn config [] (str/trim (*slurp* "/etc/app.conf")))
+(with [*slurp* (fn [path] "  debug=1\n")] (config))           ;; => "debug=1"
+(with-out-str (*println* "noise") :quiet)             ;; => "noise\n"
 ```
 
 ## Generators, early exit and search are one feature
@@ -491,7 +491,7 @@ Each row was checked against the binary.
 | `sorted-map`, `sorted-set` | `sort` on demand |
 | `seq?`, `coll?`, `sequential?`, `list?`, `true?`, `false?`, `boolean`, `identical?`, `char?` | missing; `type` gives `:vector`, `:map`, `:set`, `:list`, … |
 | `long`, `float` | `int`, `double` |
-| `println-str`, `print-str` | `(with-out-str (println 1))` |
+| `println-str`, `print-str` | `(with-out-str (*println* 1))` |
 | `str/reverse`, `str/escape` | missing; `(apply str (reverse s))` |
 | `conj` on a list | appends at the end |
 | `(name :a/b)` | `"a/b"`: no namespaces in keywords |
@@ -583,7 +583,7 @@ Each row was checked against the binary.
 [(int 1.5) (double 1)]          ;; => [1 1.0]
 (println-str 1)                 ;; raises :undefined
 (print-str 1)                   ;; raises :undefined
-(with-out-str (println 1))  ;; => "1\n"
+(with-out-str (*println* 1))  ;; => "1\n"
 (str/reverse "ab")              ;; raises :undefined
 (str/escape "a" {})             ;; raises :undefined
 (apply str (reverse "ab"))      ;; => "ba"

@@ -177,7 +177,7 @@ def show(v):
     if v[:2]==('%','uncaught'):return 'uncaught '+show(v[2])
     return '['+' '.join(map(show,v))+']'
 pre='''(%defop ask [x]) (%defop tell [x]) (defn num [x] (cond (vector? x) (count x) (= :int (type x)) x true 0)) (defn errk [e] (match e {:error k} k _ e))
-(defn chk [f] (do (f) (f) (let [a (%live) r (f) b (- (%live) a)] (do (println r) (- (%live) a)))))
+(defn chk [f] (do (f) (f) (let [a (%live) r (f) b (- (%live) a)] (do (*println* r) (- (%live) a)))))
 '''
 progs=[];want=[];stats={}
 while len(progs)<N:
@@ -189,16 +189,16 @@ while len(progs)<N:
     except (Slow,RecursionError):continue
     if len(show(w))>20000:continue
     progs.append(s);want.append(show(w))
-src=pre+'\n'.join(f"(println (try {p} (catch e (str \"uncaught \" (pr-str (errk e))))))" for p in progs)
-leak=pre+"(defn times [f n] ((fn again [i] (if (< i n) (do (f) (again (+ i 1))) nil)) 0))\n"+'\n'.join(f"(let [f (fn [] (try {p} (catch e 0)))] (do (f) (f) (let [a (%live)] (do (times f 5) (if (= (%live) a) nil (println \"LEAK\" {i} (- (%live) a)))))))" for i,p in enumerate(progs))
+src=pre+'\n'.join(f"(*println* (try {p} (catch e (str \"uncaught \" (pr-str (errk e))))))" for p in progs)
+leak=pre+"(defn times [f n] ((fn again [i] (if (< i n) (do (f) (again (+ i 1))) nil)) 0))\n"+'\n'.join(f"(let [f (fn [] (try {p} (catch e 0)))] (do (f) (f) (let [a (%live)] (do (times f 5) (if (= (%live) a) nil (*println* \"LEAK\" {i} (- (%live) a)))))))" for i,p in enumerate(progs))
 env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'}
 with tempfile.TemporaryDirectory() as d:
     for b in sys.argv[3:] or ['lunula','lunula-asan']:
-        f=d+'/p.lun';open(f,'w').write(src.replace('(println ','(println '));got=subprocess.run([root+'/'+b,'-'],stdin=open(f),capture_output=True,text=True,env=env);o=got.stdout.split('\n')[:-1]
+        f=d+'/p.lun';open(f,'w').write(src.replace('(*println* ','(*println* '));got=subprocess.run([root+'/'+b,'-'],stdin=open(f),capture_output=True,text=True,env=env);o=got.stdout.split('\n')[:-1]
         for i,(x,y) in enumerate(zip(want,o)):
             if x!=y:print(b,'seed',seed,'MISMATCH',i,'\n',progs[i],'\nwant',x,'\ngot ',y);sys.exit(1)
         if got.returncode or len(o)!=len(want):print(b,'seed',seed,'exit',got.returncode,len(o),'of',len(want),got.stderr[:1500],progs[min(len(o),len(progs)-1)]);sys.exit(1)
-    f=d+'/l.lun';open(f,'w').write(leak.replace('(println ','(println '));got=subprocess.run([root+'/lunula','-'],stdin=open(f),capture_output=True,text=True,env=env)
+    f=d+'/l.lun';open(f,'w').write(leak.replace('(*println* ','(*println* '));got=subprocess.run([root+'/lunula','-'],stdin=open(f),capture_output=True,text=True,env=env)
     if got.stdout or got.returncode:
         print('seed',seed,got.stdout[:300],got.stderr[:300])
         if 'LEAK' in got.stdout:print(min((progs[int(l.split()[1])] for l in got.stdout.strip().split('\n')),key=len))

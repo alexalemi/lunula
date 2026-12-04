@@ -2,4 +2,4 @@
 (def parent (into {} (map (fn [l] (reverse (split l ")"))) (lines raw))))
 (defn depth [x] ((fn again [x n] (if (parent x) (again (parent x) (+ n 1)) n)) x 0))
 (defn main []
-  (println "orbits" (sum (map depth (keys parent)))))
+  (*println* "orbits" (sum (map depth (keys parent)))))

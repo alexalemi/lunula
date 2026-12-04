@@ -11,10 +11,10 @@ syn keyword lunulaFunc abs all-results answer apply apply-map assoc assoc-in che
 syn keyword lunulaFunc empty? entries eval even? every? filter first force frequencies gensym get get-in group-by hash hash-map
 syn keyword lunulaFunc identity inc into iterate keep keys keyword last lazy? lfilter lines list lmap lrest ltake map map? mapcat max
 syn keyword lunulaFunc memoize min mod name native neg? nil? not not= nth odd? ord owned parse-int peek peg-find peg-find-all peg-match
-syn keyword lunulaFunc peg-replace peg-replace-all pop pos? pr-str println quot raise range reduce rem remove repeat rest reverse second
+syn keyword lunulaFunc peg-replace peg-replace-all pop pos? pr-str quot raise range reduce rem remove repeat rest reverse second
 syn keyword lunulaFunc run set slice some sort sort-by split sqrt str subs sum symbol tag tagged take type untag yields
-syn keyword lunulaFunc update update-in vals vector vector? zero? reset! swap! output-of freeze thaw
-syn match lunulaImplicit "\*[a-zA-Z0-9-]\+\*"
+syn keyword lunulaFunc update update-in vals vector vector? zero? reset! swap! with-out-str freeze thaw
+syn match lunulaImplicit "\*[a-zA-Z0-9?!-]\+\*"
 syn match lunulaFunc "\%(\s\|(\|\[\)\@<=\%(+\|-\|\*\|/\|<=\|>=\|<\|>\|=\)\ze\%(\s\|)\|]\)"
 
 syn match lunulaKeyword ":\k\+"

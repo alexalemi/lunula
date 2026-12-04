@@ -35,15 +35,15 @@
 ; a name nobody gives is an error where the call is made
 (is (try (eval '(get-k)) (catch e (e :error))) :type)
 (is (try (eval '(def *x* 1)) (catch e (e :error))) :type)
-; *io*: what prints takes it, and with-out-str gives another
-(defn note [x] (println "log:" x) x)
-(is (%doc-of 'note) "note: a function of 1 argument; passed for you: *io*")
+; *println*: what prints takes it, and with-out-str gives another
+(defn note [x] (*println* "log:" x) x)
+(is (%doc-of 'note) "note: a function of 1 argument; passed for you: *println*")
 (is (with-out-str (note 1) (note 2)) "log: 1\nlog: 2\n")
-(is (with [*io* (fn [op & args] [op args])] (slurp "f")) [:read-file ["f"]])
+(is (with [*slurp* (fn [& args] [:read args])] (*slurp* "f")) [:read ["f"]])
 ; a macro inside a function is expanded once, though the body is looked at more than once
 (def expansions 0)
 (defmacro counted [x] (eval '(def expansions (+ expansions 1))) x)
-(defn uses-macro [] (counted (println "hi")))
+(defn uses-macro [] (counted (*println* "hi")))
 (is expansions 1)
 ; a function defined by eval may call itself
 (eval '(defn eval-count [n] (if (= n 0) *k* (eval-count (- n 1)))))
@@ -73,7 +73,7 @@
 (defmacro counted2 [x] (eval '(def seen (+ seen 1))) x)
 (defn caller [] (counted2 (later)))
 (defn later [] 1)
-(defn later [] (println "now prints") 2)
+(defn later [] (*println* "now prints") 2)
 (is [seen (with-out-str (caller))] [1 "now prints\n"])
 
-(defn main [] (println "implicit: ok"))
+(defn main [] (*println* "implicit: ok"))

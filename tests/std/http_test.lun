@@ -40,8 +40,8 @@
 
 (t/deftest static-files
   (fs/with-temp-dir [d]
-    (spit (fs/join d "index.html") "<p>home</p>")
-    (spit (fs/join d "a.css") "p{}")
+    (*spit* (fs/join d "index.html") "<p>home</p>")
+    (*spit* (fs/join d "a.css") "p{}")
     (let [h (http/files d)]
       (t/is (= {:status 200 :headers {"Content-Type" "text/css"} :body "p{}"} (h (http/request "/a.css"))))
       (t/is (= "<p>home</p>" ((h (http/request "/")) :body)))
@@ -56,25 +56,25 @@
     (let [port (+ 20000 (rand-int 20000))
           dir (fs/create-temp-dir)
           file (fs/join dir "server.lun")]
-      (spit file (str "(import \"std/http\" :as http)\n"
+      (*spit* file (str "(import \"std/http\" :as http)\n"
                          "(defn main [] (http/serve (http/router [[:get \"/\" (fn [req] \"<h1>hi</h1>\")]\n"
                          "  [:get \"/users/:id\" (fn [req] (http/json {:id ((req :params) :id) :q (req :query)}))]\n"
                          "  [:post \"/echo\" (fn [req] (str (req :body) \"|\" ((req :headers) \"content-type\")))]\n"
                          "  [:get \"/go\" (fn [req] (http/redirect \"/\"))]\n"
                          "  [:get \"/cookie\" (fn [req] {:status 200 :headers {\"Set-Cookie\" \"a=1\" \"content-type\" \"text/x\"} :body \"c\"})]\n"
                          "  [:get \"/boom\" (fn [req] (raise {:error :x :message \"boom\"}))]]) {:port " port "}))\n"))
-      (let [pid (str/trim ((sh ["sh" "-c" (str (*io* :self-exe) " " file " >/dev/null 2>&1 & echo $!")] nil) :out))]
+      (let [pid (str/trim ((*sh* ["sh" "-c" (str (*self-exe*) " " file " >/dev/null 2>&1 & echo $!")] nil) :out))]
         ((fn again [i]
-          (if (and (< i 100) (not= 0 ((sh ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
-            (do (sleep 30) (again (+ i 1)))
+          (if (and (< i 100) (not= 0 ((*sh* ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
+            (do (*sleep* 30) (again (+ i 1)))
             nil)) 0)
         (let [r (try [true (run {'*server* {:port port :base (str "http://127.0.0.1:" port)}})] (catch e [false e]))]
-          (sh ["kill" pid] nil) (fs/delete-tree dir)
+          (*sh* ["kill" pid] nil) (fs/delete-tree dir)
           (if (r 0) (r 1) (raise (r 1))))))))
 (t/use-fixtures :once start-server)
 
 (t/deftest client
-  (if (nil? *server*) (println "no curl: skipped")
+  (if (nil? *server*) (*println* "no curl: skipped")
     (let [base (*server* :base)]
       (let [r (http/get (str base "/"))]
         (t/is (= 200 (r :status)))

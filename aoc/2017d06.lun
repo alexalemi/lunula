@@ -2,5 +2,5 @@
 (defn redistribute [banks] (let [[index blocks] (max-index banks) n (count banks)] ((fn again [b i k] (if (zero? k) b (again (assoc b i (inc (get b i))) (mod (inc i) n) (dec k)))) (assoc banks index 0) (mod (inc index) n) blocks)))
 (defn first-repeat [banks] ((fn again [b seen c] (let [nb (redistribute b)] (if (contains? seen nb) [(inc c) (- c (get seen nb))] (again nb (assoc seen nb c) (inc c))))) banks {} 0))
 (defn main []
-  (let [data (map parse-int (filter (fn [s] (not= s "")) (split (first (split (slurp "/home/alemi/projects/clove/benchmarks/aoc/input/06.txt") "\n")) "\t")))]
-  (println (first-repeat data))))
+  (let [data (map parse-int (filter (fn [s] (not= s "")) (split (first (split (*slurp* "/home/alemi/projects/clove/benchmarks/aoc/input/06.txt") "\n")) "\t")))]
+  (*println* (first-repeat data))))

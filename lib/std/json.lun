@@ -5,7 +5,7 @@
 ;;   (json/parse "{\"a\": 1}" {:keywordize true})      ; {:a 1}
 ;;   (json/write {:a [1 nil true]})                     ; "{\"a\":[1,null,true]}"
 ;;   (json/write {:a [1 2]} {:pretty true})             ; indented two spaces
-;;   (json/read-file "data.json")                    ; asks *io*, which the host gives main
+;;   (json/read-file "data.json")                    ; asks the host: *slurp*
 ;;
 ;; Objects become maps, arrays vectors, null nil. Integers stay integers; a number with a fraction or an exponent is a
 ;; float. Strings are UTF-8 byte strings; \uXXXX escapes (surrogate pairs too) become UTF-8. Bad input raises
@@ -53,7 +53,7 @@
     (if r (r 0) (raise {:error :json :message "json: not JSON"}))))
 
 ;; Parses the JSON file at path (options as for parse): (read-file path).
-(defn read-file [path & [opts]] (parse (*io* :read-file path) opts))
+(defn read-file [path & [opts]] (parse (*slurp* path) opts))
 
 ;; ───── Writing
 
@@ -100,4 +100,4 @@
 (def encode write)
 (def decode parse)
 ;; Writes x as JSON to path (options as for write): (write-file path x).
-(defn write-file [path x & [opts]] (*io* :write-file path (write x opts)))
+(defn write-file [path x & [opts]] (*spit* path (write x opts)))

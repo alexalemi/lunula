@@ -17,6 +17,6 @@
 (defn main []
   (let [e (time-it empty N)]
   (doseq [[name f g] [["op answered" plain plain-k] ["state get + put" st st-k] ["raise + catch" thr thr-k] ["generator step" gen gen-k]]]
-    (println name "built-in" (- (time-it f N) e) "over run" (- (time-it g N) e))))
-  (let [a (%clock) s (queens 8)] (println "8 queens over run, ms" (- (%clock) a) "solutions" (count s)))
-  (let [f (fn [] (yields (fn [y] (y 1) (y 2))))] (f) (let [a (%live)] (dotimes [i 100] (f)) (println "live objects after 100 runs:" (- (%live) a)))))
+    (*println* name "built-in" (- (time-it f N) e) "over run" (- (time-it g N) e))))
+  (let [a (%clock) s (queens 8)] (*println* "8 queens over run, ms" (- (%clock) a) "solutions" (count s)))
+  (let [f (fn [] (yields (fn [y] (y 1) (y 2))))] (f) (let [a (%live)] (dotimes [i 100] (f)) (*println* "live objects after 100 runs:" (- (%live) a)))))

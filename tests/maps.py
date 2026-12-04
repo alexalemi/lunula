@@ -15,9 +15,9 @@ for t in range(60):
     src.append('(def m {})'); src+=[f'(def m (run (quote [{" ".join(c)}]) m))' for c in chunks]
     items=list(d.items()); R.shuffle(items)
     src.append('(def n {})'); src+=[f'(def n (run (quote [{" ".join(f"[{key(k)} {v}]" for k,v in items[i:i+100])}]) n))' for i in range(0,len(items),100)]
-    src.append('(println (count m) (= m n) (= (pr-str m) (pr-str n)) (= (hash m) (hash n)))'); want.append(f'{len(d)} true true true')
+    src.append('(*println* (count m) (= m n) (= (pr-str m) (pr-str n)) (= (hash m) (hash n)))'); want.append(f'{len(d)} true true true')
     ks=[R.randrange(space) for _ in range(50)]
-    src.append('(println '+' '.join(f'(get m {key(k)})' for k in ks)+')'); want.append(' '.join(str(d[k]) if k in d else 'nil' for k in ks))
+    src.append('(*println* '+' '.join(f'(get m {key(k)})' for k in ks)+')'); want.append(' '.join(str(d[k]) if k in d else 'nil' for k in ks))
 f=os.environ.get('TMPDIR','/tmp')+f'/lunula-maps-{os.getpid()}.lun'; open(f,'w').write('\n'.join(src))
 for b in ['lunula','lunula-asan']:
     g=subprocess.run([root+'/'+b,'-'],stdin=open(f),capture_output=True,text=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})

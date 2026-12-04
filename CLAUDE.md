@@ -95,16 +95,19 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   use `%set!`.
 - Asking: over `run`, the pieces are pairs of an earmuffed name and its answerer, given `(fn [*name*] ...)`: `*return*`/`escape`,
   `*fail*`/`attempt`, `*yield*`/`yields`, `coroutine`/`resume`, `*choose*`/`all-results`/`first-result`. `(run f)` calls `(f q)`; `(r done ask failed)` gives the caller `k` when f asks. `answer`, `yields`,
-  `all-results`, `output-of` and cells (`(with [*n* (cell v)] ...)`) are runs (answered in place where they can). `%defop`/`%handle` are the
+  `all-results` and cells (`(with [*n* (cell v)] ...)`) are runs (answered in place where they can). `%defop`/`%handle` are the
   VM's own forms under them, not for users; the VM tests use them. Errors are values raised with `raise` and caught
   with `try`/`catch`; there is no `finally`.
 - Names in earmuffs are **implicit arguments**: a `defn` whose body uses `*x*`, or calls a function that needs it,
   takes it as a hidden leading parameter (sorted by name), and each call passes the caller's. Bind with
   `(with [*x* v] ...)` (a `let`). Lexical, not dynamic. A function named as a value is wrapped with the ones in scope.
   Redefining a function recompiles its callers when what it needs changes (`imp_def`, `imp_cascade` in lunula.c).
-- I/O goes through `*io*`, one function the host gives `(defn main [] ...)`: `(*io* :write s)`; `println`, `slurp`,
-  `getenv`, `list-dir`... ask it for you. A file's top level has no `*io*`; `-e`, `-` (stdin), the REPL and `ln_eval`
-  do. `(with-out-str body...)` gives what body printed. Test suites print in `main`.
+- I/O is names in earmuffs the host gives: `*print*`, `*println*`, `*eprint*`, `*eprintln*`, `*slurp*`, `*spit*`,
+  `*args*`, `*rand*` (built in the prelude's `%host-names` over the raw `(%host :op ...)`), and `*x*` for any other host
+  question x (`*getenv*`, `*stat*`, `*sh*`, `*now*`...: `hostget` in lunula.c gives the question itself). The host is
+  the outermost answer: a program's top level, `main`, `-e`, `-`, the REPL and `ln_eval` see them (`io_vis`); a
+  library's top level and `eval` do not. `(%eval-with form env)` evaluates inside the host with env's names first.
+  `(with-out-str body...)` gives what body printed with `*print*`/`*println*`. There is no `*io*`, no plain `println`.
 - Maps print in hash order, not insertion order.
 - Overflow raises; arithmetic on what is not a number raises a `:type` error.
 
