@@ -443,7 +443,7 @@ startup included, best of several runs):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
-| lunula | 1.4 | 221 | 260 | 177 | 180 | 381 |
+| lunula | 1.4 | 221 | 260 | 177 | 180 | 352 |
 | lunula -c | 1.7 | 40 | 109 | 124 | 134 | 174 |
 | Chez Scheme | 58 | 130 | 218 | 94 | 120 | 249 |
 | Racket CS | 94 | 154 | 253 | 141 | 466 | 336 |
@@ -451,7 +451,7 @@ startup included, best of several runs):
 
 Chez beats the interpreter on every program, by 1.2× to 1.9×; the compiled code beats Chez
 on `fib`, `loop` and `sieve` and loses on `trees` and `map`. The interpreter is faster than
-Guile except on `sieve`, where it is 1.4× slower. Lunula starts fastest, which matters for
+Guile except on `sieve`, where it is 1.3× slower. Lunula starts fastest, which matters for
 scripts.
 
 ## Where to go next

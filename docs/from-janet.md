@@ -387,7 +387,7 @@ startup included; Janet 1.41.3 using mutable tables and arrays):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
-| lunula | 1.4 | 221 | 260 | 177 | 180 | 381 |
+| lunula | 1.4 | 221 | 260 | 177 | 180 | 352 |
 | lunula -c | 1.7 | 40 | 109 | 124 | 134 | 174 |
 | Janet | 3.3 | 1022 | 518 | 787 | 334 | 916 |
 

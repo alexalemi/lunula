@@ -413,13 +413,17 @@ static bool touches(Ins q,int T){ // conservative: may the instruction read or w
  return q.a==T||q.b==T||q.c==T;}
 /* QSET: a shortcut in front of the moves and the NATIVE of (assoc v i x) or (conj v x). When v is a flat vector (or, for
    assoc, a flat map) only this code holds, it does what they do in place and jumps past them; otherwise the moves and
-   the call run as usual. b: v's register (taken), c: i's, k: x's register | 256 x is taken | 512 conj | the distance
-   to the instruction after the NATIVE << 16. It is wholly fixed by the instructions it skips: qset() works it out
-   from them, for the compiler and to check thawed code. */
-static bool qset(const Ins*code,int n,int i,Ins*out){int s=code[i].k>>16;if(s<2||i+s>n)return false;const Ins*nt=code+i+s-1;if(nt->op!=OP_NATIVE)return false;
- int nb=nt->b,na=nt->c,src[3],own[3];if(na!=2&&na!=3)return false;for(int j=0;j<na;j++){src[j]=nb+j;own[j]=1;}
- for(int j=i+1;j<i+s-1;j++){const Ins*q=code+j;if((q->op!=OP_MOV&&q->op!=OP_COPY)||q->a<nb||q->a>=nb+na||src[q->a-nb]!=q->a||q->b>=nb)return false;src[q->a-nb]=q->b;own[q->a-nb]=q->op==OP_MOV;}
- if(!own[0]||src[na-1]==src[0])return false;*out=(Ins){OP_QSET,(u8)src[0],(u8)src[0],(u8)(na==3?src[1]:0),(int32_t)((unsigned)src[na-1]|(unsigned)own[na-1]<<8|(na==2?512u:0u)|(unsigned)s<<16)};return true;}
+   the call run as usual. b: v's register (taken), c: i's; k: x's register | 256 x is taken | 512 conj | the distance to
+   the instruction after the NATIVE << 10 | 16384 x is the small immediate k>>16 instead (its LOADV is skipped too). It
+   is wholly fixed by the instructions it skips: qset() works it out from them, for the compiler and to check thawed
+   code. */
+#define QSKIP(k) ((int)((k)>>10&15))
+static bool qset(const Ins*code,int n,int i,Ins*out){int s=QSKIP((u32)code[i].k);if(s<2||i+s>n)return false;const Ins*nt=code+i+s-1;if(nt->op!=OP_NATIVE)return false;
+ int nb=nt->b,na=nt->c,src[3],own[3];u32 imm=0;bool im=false;if(na!=2&&na!=3)return false;for(int j=0;j<na;j++){src[j]=nb+j;own[j]=1;}int j0=i+1;
+ if(code[j0].op==OP_LOADV&&code[j0].a==nb+na-1){u32 x=(u32)code[j0].k;if(x>=65536||ISPTR((V)x))return false;imm=x;im=true;j0++;}
+ for(int j=j0;j<i+s-1;j++){const Ins*q=code+j;if((q->op!=OP_MOV&&q->op!=OP_COPY)||q->a<nb||q->a>=nb+na||src[q->a-nb]!=q->a||(im&&q->a==nb+na-1)||q->b>=nb)return false;src[q->a-nb]=q->b;own[q->a-nb]=q->op==OP_MOV;}
+ if(!own[0]||(!im&&src[na-1]==src[0]))return false;
+ *out=(Ins){OP_QSET,(u8)src[0],(u8)src[0],(u8)(na==3?src[1]:0),(int32_t)(im?(256u|16384u|imm<<16):((unsigned)src[na-1]|(unsigned)own[na-1]<<8))|(int32_t)((na==2?512u:0u)|(unsigned)s<<10)};return true;}
 enum{N_CONST,N_LOCAL,N_CAP,N_GLOBAL,N_IF,N_LET,N_DO,N_LOOP,N_RECUR,N_FN,N_CALL,N_PRIM,N_NAT,N_VEC,N_DEF,N_UPDATE,N_APPLY,N_TRY,N_HANDLE,N_SET};
 enum{P_ADD,P_SUB,P_MUL,P_LT,P_LE,P_GT,P_GE,P_EQ,P_NTH,P_GET,P_COUNT};
 static bool wither(const Frame*x){return MARKED(x)&&x->ip->op==OP_WITH;}static bool isunm(const Frame*x){return MARKED(x)&&x->ip->op==OP_UNM;}
@@ -850,6 +854,7 @@ static int cjump(Fc*f,Node*t){ // emit a jump taken when t is false; returns its
   if(imm(r)){static const u8 m[]={OP_JNLTI,OP_JNLEI,OP_JNGTI,OP_JNGEI,OP_JNEQI};o[0]=operand1(f,l);int j=emit(f,m[op-P_LT],o[0].r,o[0].own,0,0);emit(f,OP_HALT,0,0,0,IVAL(r->v));f->top=sv;return j;}
   operands(f,t->a,2,o);int a=0,b=1;if(op==P_GT||op==P_GE){a=1;b=0;}
   int j=emit(f,op==P_EQ?OP_JNEQ:op==P_LT||op==P_GT?OP_JNLT:OP_JNLE,o[a].r,o[b].r,o[a].own|o[b].own<<1,0);f->top=sv;return j;}
+ if(plain(t)&&t->last)return emit(f,OP_JF,f->reg[t->id],0,0,0); /* a name's last use: test it where it is */
  int sv=f->top,r=push(f);gen(f,t,r,false);f->top=sv;return emit(f,OP_JF,r,0,0,0);}
 static void ret(Fc*f,int r,bool tail){if(tail)emit(f,OP_RET,r,0,0,0);}
 static bool noval(Node*n){return n->k==N_SET?n->op==1:n->k==N_LET?noval(n->a[1]):n->k==N_DO&&n->n?noval(n->a[n->n-1]):false;}
@@ -862,7 +867,8 @@ static void gen(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_CAP:if(boxed(n)&&n->id>=0){int q=push(f);emit(f,OP_CAP,q,0,0,n->id);emit(f,OP_RCELL,dst,q,n->op==4,kadd(f,n->v));break;}emit(f,OP_CAP,dst,0,0,n->id);break;
  case N_GLOBAL:emit(f,OP_GET_G,dst,0,0,n->id);break;
  case N_IF:{int j=cjump(f,n->a[0]);if(lp_pending&&lp_pending->ifn==n){lp_pending->bstart=f->n;lp_pending=0;}drops(f,&n->d0);gen(f,n->a[1],dst,tail);int e=tail||n->a[1]->k==N_RECUR?-1:emit(f,OP_JMP,0,0,0,0);patch(f,j);drops(f,&n->d1);gen(f,n->a[2],dst,tail);if(e>=0)patch(f,e);return;}
- case N_LET:{if(n->cell&&n->cell->cap){int c=push(f);gen(f,n->a[0],c,false);f->top=c;push(f);int cc=c;n->cell->reg=cc;int l=push(f);f->reg[n->id]=l;emit(f,OP_WITH,l,cc,0,0);if(f->nbx==64)err("too many nested variables");f->bx[f->nbx++]=cc;if(n->dropv)emit(f,OP_DROP,l,0,0,0);gen(f,n->a[1],dst,false);unbox(f);emit(f,OP_DROP,cc,0,0,0);break;}int r=push(f);f->reg[n->id]=r;gen(f,n->a[0],r,false);if(n->dropv)emit(f,OP_DROP,r,0,0,0);gen(f,n->a[1],dst,tail);f->top=sv;return;}
+ case N_LET:{if(n->cell&&n->cell->cap){int c=push(f);gen(f,n->a[0],c,false);f->top=c;push(f);int cc=c;n->cell->reg=cc;int l=push(f);f->reg[n->id]=l;emit(f,OP_WITH,l,cc,0,0);if(f->nbx==64)err("too many nested variables");f->bx[f->nbx++]=cc;if(n->dropv)emit(f,OP_DROP,l,0,0,0);gen(f,n->a[1],dst,false);unbox(f);emit(f,OP_DROP,cc,0,0,0);break;}if(plain(n->a[0])&&n->a[0]->last){int r=f->reg[n->a[0]->id];f->reg[n->id]=r;if(n->dropv)emit(f,OP_DROP,r,0,0,0);gen(f,n->a[1],dst,tail);f->top=sv;return;} /* bound to a name's last use: the same register */
+  int r=push(f);f->reg[n->id]=r;gen(f,n->a[0],r,false);if(n->dropv)emit(f,OP_DROP,r,0,0,0);gen(f,n->a[1],dst,tail);f->top=sv;return;}
  case N_DO:for(int i=0;i<n->n;i++){bool l=i+1==n->n;if(l)gen(f,n->a[i],dst,tail);else{int r=push(f);gen(f,n->a[i],r,false);if(!noval(n->a[i]))emit(f,OP_DROP,r,0,0,0);f->top=sv;}}return;
  case N_LOOP:{int m=n->n-1;int b=f->top;for(int i=0;i<m;i++)push(f);for(int i=0;i<m;i++){f->reg[n->id+i]=b+i;gen(f,n->a[i],b+i,false);}
   int nb0=f->nbx;bool anyb=false;for(int i=0;i<m;i++){Cell*c=((Cell**)n->ids)[i];if(c->cap){anyb=true;c->reg=b+i;int l=push(f);f->reg[n->id+i]=l;emit(f,OP_WITH,l,b+i,0,0);if(f->nbx==64)err("too many nested variables");f->bx[f->nbx++]=b+i;}}bool t0=tail;if(anyb)tail=false;
@@ -888,11 +894,12 @@ static void gen(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
    case P_EQ:emit(f,OP_EQ,dst,o[0].r,o[1].r,fl);break;case P_NTH:emit(f,OP_NTH,dst,o[0].r,o[1].r,fl);break;case P_GET:emit(f,OP_GET,dst,o[0].r,o[1].r,fl);break;
    case P_COUNT:emit(f,OP_COUNT,dst,o[0].r,0,o[0].own);break;}break;}
  case N_VEC:{int b=f->top;if(n->n>200)err("vector literal too long");gargs(f,n->a,n->n);emit(f,OP_MKVEC,dst,b,n->n,0);break;}
- case N_NAT:{int b=f->top;if(n->n>200)err("too many arguments");int s0;{for(int i=0;i<n->n;i++)push(f);bool st=strict(n->a,n->n);for(int p=0;p<3;p++){if(p==2)s0=f->n;for(int i=0;i<n->n;i++)if(st?p==0:ordr(n->a[i])==p)gen(f,n->a[i],b+i,false);}if(st)s0=f->n;} /* gargs; from s0 on, only the moves of plain locals */
+ case N_NAT:{int b=f->top;if(n->n>200)err("too many arguments");int s0,lv0=-1,lv1=-1;{for(int i=0;i<n->n;i++)push(f);bool st=strict(n->a,n->n);for(int p=0;p<3;p++){if(p==2)s0=f->n;for(int i=0;i<n->n;i++)if(st?p==0:ordr(n->a[i])==p){if(i==n->n-1)lv0=f->n;gen(f,n->a[i],b+i,false);if(i==n->n-1)lv1=f->n;}}if(st)s0=f->n;} /* gargs; from s0 on, only the moves of plain locals; the last argument's code is lv0..lv1 */
   int id=((Native*)OBJ(n->v))->fl>>8;
   if((id==1&&n->n==3)||(id==2&&n->n==2)){int j=f->n;while(j>s0&&(f->code[j-1].op==OP_MOV||f->code[j-1].op==OP_COPY)&&f->code[j-1].a>=b&&f->code[j-1].a<b+n->n)j--;
+   if(j==s0&&lv0==j-1&&lv1==j&&f->code[j-1].op==OP_LOADV&&f->code[j-1].a==b+n->n-1&&(u32)f->code[j-1].k<65536&&!ISPTR((V)(u32)f->code[j-1].k))j--; /* a constant x: QSET holds it */
    int m=f->n-j;emit(f,OP_LOADV,0,0,0,0);memmove(f->code+j+1,f->code+j,sizeof(Ins)*(size_t)m);emit(f,OP_NATIVE,dst,b,n->n,kadd(f,n->v));
-   f->code[j]=(Ins){OP_QSET,0,0,0,(int32_t)((m+2)<<16)};Ins g;if(qset(f->code,f->n,j,&g))f->code[j]=g;else{memmove(f->code+j,f->code+j+1,sizeof(Ins)*(size_t)(m+1));f->n--;}break;}
+   f->code[j]=(Ins){OP_QSET,0,0,0,(int32_t)((m+2)<<10)};Ins g;if(qset(f->code,f->n,j,&g))f->code[j]=g;else{memmove(f->code+j,f->code+j+1,sizeof(Ins)*(size_t)(m+1));f->n--;}break;}
   emit(f,OP_NATIVE,dst,b,n->n,kadd(f,n->v));break;}
  case N_CALL:{int b=f->top;Node*c=n->a[0];int m=n->argc;if(m>200)err("too many arguments");
   if(dst==b-1&&!tail){b=dst;f->top=dst;}
@@ -1215,10 +1222,10 @@ O(TCALLG){V*q=r+ip->a;V f=gl[ip->k].v;int n=ip->c;Proto*p;
 O(RET){V v=A;dec(r[0]);r[0]=v;fs--;ip=fs->ip;V*q=fs->r;K=(V*)fs->p;r=q;}NEXT;END
 O(CLOS){Proto*p=(Proto*)K[ip->k];Fn*f=(Fn*)mk(sizeof(Fn)+8ull*ip->c,T_FN,ip->c,0);f->p=p;for(int i=0;i<ip->c;i++)f->cap[i]=r[ip->b+i];A=PTR(f);}ip++;NEXT;END
 O(MKVEC){Vec*v=mkvec(ip->c);for(int i=0;i<ip->c;i++)v->d[i]=r[ip->b+i];A=PTR(v);}ip++;NEXT;END
-O(QSET){V v=B;u32 k=(u32)ip->k;if(LIKELY(ISPTR(v)&&OBJ(v)->rc==1)){V x=r[k&255];
-  if(k&512){if(LIKELY(IS(v,T_VEC)&&OBJ(v)->n<OBJ(v)->cap)){if(!(k&256))inc(x);VEC(v)->d[OBJ(v)->n++]=x;r[ip[(k>>16)-1].a]=v;ip+=k>>16;NEXT;}}
-  else{V i=C;if(LIKELY(IS(v,T_VEC)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){if(!(k&256))inc(x);V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=x;dec(o);r[ip[(k>>16)-1].a]=v;ip+=k>>16;NEXT;}
-   if(IS(v,T_MAP)&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){if(!(k&256))inc(x);V o=e->v;e->v=x;dec(o);r[ip[(k>>16)-1].a]=v;ip+=k>>16;NEXT;}}}}}
+O(QSET){V v=B;u32 k=(u32)ip->k;if(LIKELY(ISPTR(v)&&OBJ(v)->rc==1)){V x=k&16384?(V)(k>>16):r[k&255];int sk=QSKIP(k);
+  if(k&512){if(LIKELY(IS(v,T_VEC)&&OBJ(v)->n<OBJ(v)->cap)){if(!(k&256))inc(x);VEC(v)->d[OBJ(v)->n++]=x;r[ip[sk-1].a]=v;ip+=sk;NEXT;}}
+  else{V i=C;if(LIKELY(IS(v,T_VEC)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){if(!(k&256))inc(x);V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=x;dec(o);r[ip[sk-1].a]=v;ip+=sk;NEXT;}
+   if(IS(v,T_MAP)&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){if(!(k&256))inc(x);V o=e->v;e->v=x;dec(o);r[ip[sk-1].a]=v;ip+=sk;NEXT;}}}}}
  ip++;NEXT;END
 O(NATIVE){Native*t=(Native*)OBJ(K[ip->k]);V*q=r+ip->b;
  switch(t->fl>>8){ /* fast paths for hot natives; anything unusual takes the call below */
