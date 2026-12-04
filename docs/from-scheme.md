@@ -444,7 +444,7 @@ startup included, best of several runs):
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | lunula | 1.4 | 221 | 260 | 177 | 180 | 381 |
-| lunula -c | 1.7 | 40 | 109 | 133 | 137 | 174 |
+| lunula -c | 1.7 | 40 | 109 | 124 | 134 | 174 |
 | Chez Scheme | 58 | 130 | 218 | 94 | 120 | 249 |
 | Racket CS | 94 | 154 | 253 | 141 | 466 | 336 |
 | Guile | 8.8 | 269 | 404 | 191 | 336 | 274 |

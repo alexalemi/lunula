@@ -621,7 +621,7 @@ startup included; "warm" times `(run)` inside one JVM after warmup):
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | lunula | 1.4 | 221 | 260 | 177 | 180 | 381 |
-| lunula -c | 1.7 | 40 | 109 | 133 | 137 | 174 |
+| lunula -c | 1.7 | 40 | 109 | 124 | 134 | 174 |
 | babashka | 8.7 | 1968 | 3517 | 916 | 1428 | 2843 |
 | Clojure JVM, whole process | 636 | 648 | 722 | 722 | 1164 | 2421 |
 | Clojure JVM, warm | 0 | 40 | 109 | 60 | 543 | 1380 |

@@ -40,7 +40,7 @@ static const char rt_preamble[]=
 "__attribute__((unused)) static inline void inc(V v){if(ISPTR(v))OB(v)->rc++;}\n"
 "__attribute__((unused)) static inline void dec(V v){if(ISPTR(v)&&UN(--OB(v)->rc==0))R.free(OB(v));}\n"
 "__attribute__((unused)) static inline double unflo(V v){if(LIKELY(ISSF(v))){u64 u=(v-1)<<60|(v-1)>>4;double d;memcpy(&d,&u,8);return d;}double d=*(double*)(OB(v)+1);dec(v);return d;}\n"
-"__attribute__((unused)) static inline bool same(V x,V y){if(x==y)return true;if((0xc9>>TAG(x)&1)&&(0xc9>>TAG(y)&1))return false;return R.eq_d(x,y,0);}\n"
+"__attribute__((unused)) static inline bool same(V x,V y){if(x==y)return true;if((0xc9>>TAG(x)&1)&&(0xc9>>TAG(y)&1))return false;if(TAG(x)==0||TAG(x)==3||(TAG(x)==6&&x<HOLE)||TAG(y)==0||TAG(y)==3||(TAG(y)==6&&y<HOLE))return false;return R.eq_d(x,y,0);}\n"
 "__attribute__((unused)) static inline void at(const Ins*ip,V*r,Fr*fs,V*K){*(const Ins*volatile*)&R.cur->ip=ip;*(V*volatile*)&R.cur->r=r;*(Fr*volatile*)&R.cur->fs=fs;*(V*volatile*)&R.cur->K=K;}\n"
 "__attribute__((unused,noinline,cold)) static V leave(const Ins*ip,V*r,Fr*fs,V*K){at(ip,r,fs,K);return GONE;}\n";
 static const char ffi_preamble[]=

@@ -158,7 +158,11 @@ Levers, one commit each, each judged on a second program too:
    ignores it (its NATIVE has its own shortcut). Rejected: a three-register `assoc` instruction, because its slow
    path would need the arguments in a row for the native, and a native that raises must find them in registers the
    unwinder knows. `sieve`: 448 -> 381 ms; `map` 186 -> 180.
-4. **Trees:** after an OCaml number exists.
+4. **`=` in compiled code (done).** `same()` sent a pointer compared with nil (or an int, keyword or boolean) to
+   `eq_d`, though those equal only themselves (the interpreter's `IDEQ`): `(= l nil)` in `trees` made 2.6 million
+   calls. `trees -c`: 133 -> 124 ms.
+5. **Trees, map:** after an OCaml number exists. `map -c` is two `mfind`s per step (get, then assoc), about half the
+   time; `trees -c` is the call, `rt_vec` and `freeobj`.
 
 ## Revision 14 (2026-12-03, branch kernel): the fast tier
 
