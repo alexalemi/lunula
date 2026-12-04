@@ -66,7 +66,8 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   register holds (after an in-place `assoc`/`conj`), 'K' an immediate. An op the emitter reads registers of must be
   listed in `ureads` (or every 'U'/'K' is spilled before it), and `uaware` names the ops that take them as they are.
 - Hot natives have inline fast paths in `O(NATIVE)`, chosen by an id in `Native.fl>>8` (assoc, conj, mod, quot, rem,
-  get).
+  get). `(assoc v i x)` and `(conj v x)` also get a `QSET` in front of their argument moves (see `qset()`): an in-place
+  shortcut that jumps past the moves and the NATIVE.
   Anything heavier in that handler slows every native call: measure.
 - **The prelude** (C strings in the Prelude section) is loaded lazily. A definition can only use what is defined
   above it, and the early part has no destructuring and few macros. Private helpers start with `%`. Check with

@@ -147,9 +147,17 @@ Levers, one commit each, each judged on a second program too:
    Every other reader gets them spilled first (`ureads`, `uaware`). A join keeps up to 4 versions per set of 'U'
    registers before spilling numbers. `sieve -c`: 227 -> 171 ms. The C sieve uses bytes; the same C with 8-byte words
    takes 151 ms, so the rest is the representation (OCaml's `bool array` is words too).
-3. **Sieve, interpreted (next):** of 448 ms, `fill` with startup is about 140, the marking about 180, and the final
-   `reduce` (a call of the counting fn per element) about 125. The mark loop is 7 instructions, mostly MOVs that put
-   `assoc`'s arguments in place: a register-operand `assoc`/`conj` would cut those; `reduce` is the cost of a call.
+3. **Sieve, interpreted (done).** Of 448 ms, `fill` with startup was about 140, the marking about 180, and the final
+   `reduce` (a call of the counting fn per element) about 125. The mark loop was 7 instructions, mostly MOVs that put
+   `assoc`'s arguments in place for the NATIVE. Now `(assoc v i x)` and `(conj v x)` compile to a new instruction,
+   `QSET`, in front of those moves: it reads v, i and x where they already are, and when v is a flat vector (or, for
+   assoc with an int key, a flat map) that only this code holds and the slot or room is there, it writes in place and
+   jumps past the moves and the call. Otherwise the moves and the call run as before, so errors, unwinding and the
+   ownership verifier see the same code as before; `QSET` itself changes no ownership. Its fields are wholly fixed
+   by the instructions it skips (`qset()` derives them, and thaw checks a frozen one against that). The C emitter
+   ignores it (its NATIVE has its own shortcut). Rejected: a three-register `assoc` instruction, because its slow
+   path would need the arguments in a row for the native, and a native that raises must find them in registers the
+   unwinder knows. `sieve`: 448 -> 381 ms; `map` 186 -> 180.
 4. **Trees:** after an OCaml number exists.
 
 ## Revision 14 (2026-12-03, branch kernel): the fast tier
