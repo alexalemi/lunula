@@ -77,6 +77,11 @@
 (is [(fz2 3) (fz2 0)] [[:b :k :k :k] [nil]])
 (defn pick2 [v c] (conj (assoc v 0 (if c :y :n)) (if c 8 1)))
 (is [(pick2 (fill 1 0) true) (pick2 (fill 1 0) false)] [[:y 8] [:n 1]])
-(defn churn [] (do (twice (fill 3 0) [1]) (sharedv (fill 3 :o)) (mput {1 "a"} 1) (mput {1 "a"} 2) (fz 20) (keep-old (fill 50 true)) (nest 5) (grow 10) (mark (fill 10 true) 2 10) (try (swap2 [1]) (catch e 0)) (try (mark (fill 10 true) 3 13) (catch e 0)) nil))
+;; QGET: get from a flat map or vector by an int, with or without a default, kept or taken
+(defn gets [m k] [(get m k) (get m k :d) (get m :x :d) (get (fill 3 k) 1) (get [1 2] 5 :out) (get m k (fill 2 k))])
+(defn bump [m k] (+ 1 (get m k 0)))
+(is [(gets {1 "a"} 1) (gets {1 "a"} 2) (gets [7 8] 1) (bump {1 5} 1) (bump {1 5} 2) (bump [3] 0)] [["a" "a" :d 1 :out "a"] [nil :d :d 2 :out [2 2]] [8 8 :d 1 :out 8] 6 1 4])
+(is [(kind (fn [] (bump {1 "a"} 1))) (kind (fn [] (bump [3] 1)))] [:type 1])
+(defn churn [] (do (gets {1 "a"} 2) (gets [7 8] 1) (try (bump {1 "a"} 1) (catch e 0)) (try (bump [3] 1) (catch e 0)) (twice (fill 3 0) [1]) (sharedv (fill 3 :o)) (mput {1 "a"} 1) (mput {1 "a"} 2) (fz 20) (keep-old (fill 50 true)) (nest 5) (grow 10) (mark (fill 10 true) 2 10) (try (swap2 [1]) (catch e 0)) (try (mark (fill 10 true) 3 13) (catch e 0)) nil))
 (is (do (churn) (let [a (%live)] (churn) (churn) (- (%live) a))) 0)
 (defn main [] (println "fast: ok"))

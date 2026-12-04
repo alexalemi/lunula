@@ -162,6 +162,8 @@ Levers, one commit each, each judged on a second program too:
    The compiler also stopped moving values about: a `let` bound to a name's last use takes that name's register
    (copy propagation, so the inlined fn of `reduce` binds its parameters for free), and `(if x ...)` on a name's
    last use tests it in place. `sieve` 381 -> 352 ms (LuaJIT's interpreter, the same hour: 336).
+   `QGET` does the same for `(get m i)` and `(get m i d)` on a flat map or vector with an int i: no copies of m and i
+   (so no count up and down), no moves, no call. `(+ 1 x)` is an `ADDI` like `(+ x 1)`. `map` 180 -> 168 ms.
 4. **`=` in compiled code (done).** `same()` sent a pointer compared with nil (or an int, keyword or boolean) to
    `eq_d`, though those equal only themselves (the interpreter's `IDEQ`): `(= l nil)` in `trees` made 2.6 million
    calls. `trees -c`: 133 -> 124 ms.

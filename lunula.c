@@ -398,7 +398,7 @@ static int gslot(V s){int g=gfind(s);if(g>=0)return g;u32 i=s>>3;
 
 // ───── Compiler: analysis
 // a b c registers/flags, k immediate. X macros keep opcode, name and table in step.
-#define OPS(X) X(LOADK)X(LOADV)X(MOV)X(COPY)X(DROP)X(CAP)X(GET_G)X(DEF_G)X(JMP)X(JF)X(ADD)X(SUB)X(MUL)X(ADDI)X(LT)X(LE)X(EQ)X(JNLT)X(JNLE)X(JNEQ)X(JNLTI)X(JNLEI)X(JNGTI)X(JNGEI)X(JNEQI)X(NTH)X(NTHI)X(GET)X(COUNT)X(CALL)X(CALLG)X(TCALL)X(TCALLG)X(RET)X(CLOS)X(MKVEC)X(NATIVE)X(TAKE)X(APPLY)X(PUSHT)X(PUSHH)X(ASK)X(POPH)X(UNM)X(WITH)X(CELL)X(CPUT)X(RCELL)X(RPUT)X(QSET)X(ENTER)X(HALT)
+#define OPS(X) X(LOADK)X(LOADV)X(MOV)X(COPY)X(DROP)X(CAP)X(GET_G)X(DEF_G)X(JMP)X(JF)X(ADD)X(SUB)X(MUL)X(ADDI)X(LT)X(LE)X(EQ)X(JNLT)X(JNLE)X(JNEQ)X(JNLTI)X(JNLEI)X(JNGTI)X(JNGEI)X(JNEQI)X(NTH)X(NTHI)X(GET)X(COUNT)X(CALL)X(CALLG)X(TCALL)X(TCALLG)X(RET)X(CLOS)X(MKVEC)X(NATIVE)X(TAKE)X(APPLY)X(PUSHT)X(PUSHH)X(ASK)X(POPH)X(UNM)X(WITH)X(CELL)X(CPUT)X(RCELL)X(RPUT)X(QSET)X(QGET)X(ENTER)X(HALT)
 typedef struct Ins{u8 op,a,b,c;int32_t k;}Ins;
 enum{
 #define X(n) OP_##n,
@@ -409,21 +409,25 @@ static bool retarget(int op){switch(op){case OP_LOADK:case OP_LOADV:case OP_MOV:
 static bool touches(Ins q,int T){ // conservative: may the instruction read or write register T?
  switch(q.op){case OP_PUSHT:case OP_PUSHH:case OP_POPH:case OP_UNM:case OP_WITH:case OP_ENTER:return true;
   case OP_CALL:case OP_CALLG:case OP_TCALL:case OP_TCALLG:case OP_APPLY:case OP_ASK:if(T>=q.a)return true;break;
-  case OP_NATIVE:case OP_MKVEC:case OP_CLOS:if(T>=q.b&&T<=q.b+q.c)return true;break;case OP_QSET:if((q.k&255)==T)return true;break;}
+  case OP_NATIVE:case OP_MKVEC:case OP_CLOS:if(T>=q.b&&T<=q.b+q.c)return true;break;case OP_QSET:case OP_QGET:if((q.k&255)==T)return true;break;}
  return q.a==T||q.b==T||q.c==T;}
 /* QSET: a shortcut in front of the moves and the NATIVE of (assoc v i x) or (conj v x). When v is a flat vector (or, for
    assoc, a flat map) only this code holds, it does what they do in place and jumps past them; otherwise the moves and
    the call run as usual. b: v's register (taken), c: i's; k: x's register | 256 x is taken | 512 conj | the distance to
-   the instruction after the NATIVE << 10 | 16384 x is the small immediate k>>16 instead (its LOADV is skipped too). It
-   is wholly fixed by the instructions it skips: qset() works it out from them, for the compiler and to check thawed
-   code. */
+   the instruction after the NATIVE << 10 | 16384 x is the small immediate k>>16 instead (its LOADV is skipped too).
+   QGET is the same in front of (get m i) and (get m i d), for a flat map or vector and an int i: c is i's register, k
+   d's as above (512: there is a d) | 32768 m is taken. Each is wholly fixed by the instructions it skips and the
+   native they call: qset() works it out from them, for the compiler and to check thawed code. */
 #define QSKIP(k) ((int)((k)>>10&15))
-static bool qset(const Ins*code,int n,int i,Ins*out){int s=QSKIP((u32)code[i].k);if(s<2||i+s>n)return false;const Ins*nt=code+i+s-1;if(nt->op!=OP_NATIVE)return false;
- int nb=nt->b,na=nt->c,src[3],own[3];u32 imm=0;bool im=false;if(na!=2&&na!=3)return false;for(int j=0;j<na;j++){src[j]=nb+j;own[j]=1;}int j0=i+1;
- if(code[j0].op==OP_LOADV&&code[j0].a==nb+na-1){u32 x=(u32)code[j0].k;if(x>=65536||ISPTR((V)x))return false;imm=x;im=true;j0++;}
+static bool qset(const Ins*code,int n,int i,const V*kt,int nk,Ins*out){int op=code[i].op,s=QSKIP((u32)code[i].k);if(s<2||i+s>n)return false;const Ins*nt=code+i+s-1;if(nt->op!=OP_NATIVE||nt->k<0||nt->k>=nk||!IS(kt[nt->k],T_NATIVE))return false;
+ int id=((Native*)OBJ(kt[nt->k]))->fl>>8,nb=nt->b,na=nt->c,src[3],own[3];u32 imm=0;bool im=false;
+ if(op==OP_QSET?!((id==1&&na==3)||(id==2&&na==2)):!(id==6&&(na==2||na==3)))return false;for(int j=0;j<na;j++){src[j]=nb+j;own[j]=1;}int j0=i+1;bool last=op==OP_QSET||na==3;
+ if(last&&code[j0].op==OP_LOADV&&code[j0].a==nb+na-1){u32 x=(u32)code[j0].k;if(x>=65536||ISPTR((V)x))return false;imm=x;im=true;j0++;}
  for(int j=j0;j<i+s-1;j++){const Ins*q=code+j;if((q->op!=OP_MOV&&q->op!=OP_COPY)||q->a<nb||q->a>=nb+na||src[q->a-nb]!=q->a||(im&&q->a==nb+na-1)||q->b>=nb)return false;src[q->a-nb]=q->b;own[q->a-nb]=q->op==OP_MOV;}
- if(!own[0]||(!im&&src[na-1]==src[0]))return false;
- *out=(Ins){OP_QSET,(u8)src[0],(u8)src[0],(u8)(na==3?src[1]:0),(int32_t)(im?(256u|16384u|imm<<16):((unsigned)src[na-1]|(unsigned)own[na-1]<<8))|(int32_t)((na==2?512u:0u)|(unsigned)s<<10)};return true;}
+ if(op==OP_QSET&&(!own[0]||(!im&&src[na-1]==src[0])))return false;
+ u32 k=(unsigned)s<<10;if(last)k|=im?(256u|16384u|imm<<16):((unsigned)src[na-1]|(unsigned)own[na-1]<<8);
+ if(op==OP_QSET){if(na==2)k|=512;}else{if(na==3)k|=512;if(own[0])k|=32768;}
+ *out=(Ins){(u8)op,(u8)src[0],(u8)src[0],(u8)(op==OP_QSET&&na==2?0:src[1]),(int32_t)k};return true;}
 enum{N_CONST,N_LOCAL,N_CAP,N_GLOBAL,N_IF,N_LET,N_DO,N_LOOP,N_RECUR,N_FN,N_CALL,N_PRIM,N_NAT,N_VEC,N_DEF,N_UPDATE,N_APPLY,N_TRY,N_HANDLE,N_SET};
 enum{P_ADD,P_SUB,P_MUL,P_LT,P_LE,P_GT,P_GE,P_EQ,P_NTH,P_GET,P_COUNT};
 static bool wither(const Frame*x){return MARKED(x)&&x->ip->op==OP_WITH;}static bool isunm(const Frame*x){return MARKED(x)&&x->ip->op==OP_UNM;}
@@ -887,6 +891,7 @@ static void gen(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_PRIM:{Opd o[2]={{0,0},{0,0}};int op=n->op;
   if(op==P_NTH&&imm(n->a[1])&&IVAL(n->a[1]->v)>=0){o[0]=operand1(f,n->a[0]);emit(f,OP_NTHI,dst,o[0].r,o[0].own,(int)IVAL(n->a[1]->v));break;}
   if((op==P_ADD||op==P_SUB)&&imm(n->a[1])){o[0]=operand1(f,n->a[0]);i64 k=IVAL(n->a[1]->v);emit(f,OP_ADDI,dst,o[0].r,o[0].own,op==P_SUB?-k:k);break;}
+  if(op==P_ADD&&imm(n->a[0])){o[0]=operand1(f,n->a[1]);emit(f,OP_ADDI,dst,o[0].r,o[0].own,IVAL(n->a[0]->v));break;} /* (+ 1 x) */
   operands(f,n->a,n->n,o);int fl=o[0].own|o[1].own<<1;
   switch(op){case P_ADD:emit(f,OP_ADD,dst,o[0].r,o[1].r,fl);break;case P_SUB:emit(f,OP_SUB,dst,o[0].r,o[1].r,fl);break;case P_MUL:emit(f,OP_MUL,dst,o[0].r,o[1].r,fl);break;
    case P_LT:emit(f,OP_LT,dst,o[0].r,o[1].r,fl);break;case P_LE:emit(f,OP_LE,dst,o[0].r,o[1].r,fl);break;
@@ -896,10 +901,10 @@ static void gen(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_VEC:{int b=f->top;if(n->n>200)err("vector literal too long");gargs(f,n->a,n->n);emit(f,OP_MKVEC,dst,b,n->n,0);break;}
  case N_NAT:{int b=f->top;if(n->n>200)err("too many arguments");int s0,lv0=-1,lv1=-1;{for(int i=0;i<n->n;i++)push(f);bool st=strict(n->a,n->n);for(int p=0;p<3;p++){if(p==2)s0=f->n;for(int i=0;i<n->n;i++)if(st?p==0:ordr(n->a[i])==p){if(i==n->n-1)lv0=f->n;gen(f,n->a[i],b+i,false);if(i==n->n-1)lv1=f->n;}}if(st)s0=f->n;} /* gargs; from s0 on, only the moves of plain locals; the last argument's code is lv0..lv1 */
   int id=((Native*)OBJ(n->v))->fl>>8;
-  if((id==1&&n->n==3)||(id==2&&n->n==2)){int j=f->n;while(j>s0&&(f->code[j-1].op==OP_MOV||f->code[j-1].op==OP_COPY)&&f->code[j-1].a>=b&&f->code[j-1].a<b+n->n)j--;
-   if(j==s0&&lv0==j-1&&lv1==j&&f->code[j-1].op==OP_LOADV&&f->code[j-1].a==b+n->n-1&&(u32)f->code[j-1].k<65536&&!ISPTR((V)(u32)f->code[j-1].k))j--; /* a constant x: QSET holds it */
+  if((id==1&&n->n==3)||(id==2&&n->n==2)||(id==6&&(n->n==2||n->n==3))){int j=f->n;while(j>s0&&(f->code[j-1].op==OP_MOV||f->code[j-1].op==OP_COPY)&&f->code[j-1].a>=b&&f->code[j-1].a<b+n->n)j--;
+   if((id!=6||n->n==3)&&j==s0&&lv0==j-1&&lv1==j&&f->code[j-1].op==OP_LOADV&&f->code[j-1].a==b+n->n-1&&(u32)f->code[j-1].k<65536&&!ISPTR((V)(u32)f->code[j-1].k))j--; /* a constant x: QSET holds it */
    int m=f->n-j;emit(f,OP_LOADV,0,0,0,0);memmove(f->code+j+1,f->code+j,sizeof(Ins)*(size_t)m);emit(f,OP_NATIVE,dst,b,n->n,kadd(f,n->v));
-   f->code[j]=(Ins){OP_QSET,0,0,0,(int32_t)((m+2)<<10)};Ins g;if(qset(f->code,f->n,j,&g))f->code[j]=g;else{memmove(f->code+j,f->code+j+1,sizeof(Ins)*(size_t)(m+1));f->n--;}break;}
+   f->code[j]=(Ins){(u8)(id==6?OP_QGET:OP_QSET),0,0,0,(int32_t)((m+2)<<10)};Ins g;if(qset(f->code,f->n,j,f->k,f->nk,&g))f->code[j]=g;else{memmove(f->code+j,f->code+j+1,sizeof(Ins)*(size_t)(m+1));f->n--;}break;}
   emit(f,OP_NATIVE,dst,b,n->n,kadd(f,n->v));break;}
  case N_CALL:{int b=f->top;Node*c=n->a[0];int m=n->argc;if(m>200)err("too many arguments");
   if(dst==b-1&&!tail){b=dst;f->top=dst;}
@@ -1227,6 +1232,11 @@ O(QSET){V v=B;u32 k=(u32)ip->k;if(LIKELY(ISPTR(v)&&OBJ(v)->rc==1)){V x=k&16384?(
   else{V i=C;if(LIKELY(IS(v,T_VEC)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){if(!(k&256))inc(x);V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=x;dec(o);r[ip[sk-1].a]=v;ip+=sk;NEXT;}
    if(IS(v,T_MAP)&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){if(!(k&256))inc(x);V o=e->v;e->v=x;dec(o);r[ip[sk-1].a]=v;ip+=sk;NEXT;}}}}}
  ip++;NEXT;END
+O(QGET){V m=B,i=C;u32 k=(u32)ip->k;if(LIKELY(ISINT(i)&&ISPTR(m))){V x;bool dt=(k&768)==768&&!(k&16384); /* d is in a register and ours */
+  if(IS(m,T_MAP)){Ent*e=mfind(MAP(m),vhash(i),i);if(e){x=e->v;inc(x);if(dt)dec(r[k&255]);}else if(k&512){x=k&16384?(V)(k>>16):r[k&255];if(!(k&256))inc(x);}else x=NIL;}
+  else if(IS(m,T_VEC)&&(u64)IVAL(i)<OBJ(m)->n){x=VEC(m)->d[IVAL(i)];inc(x);if(dt)dec(r[k&255]);}else goto qslow;
+  if(k&32768)dec(m);int sk=QSKIP(k);r[ip[sk-1].a]=x;ip+=sk;NEXT;}}
+ qslow:ip++;NEXT;END
 O(NATIVE){Native*t=(Native*)OBJ(K[ip->k]);V*q=r+ip->b;
  switch(t->fl>>8){ /* fast paths for hot natives; anything unusual takes the call below */
   case 1:if(ip->c==3){V v=q[0],i=q[1];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=q[2];dec(o);A=v;ip++;NEXT;}
@@ -1737,7 +1747,7 @@ static Proto*twp_(Tz*z,bool nest){u8 c=rb(z);if(c=='u')return &unm_proto;if(c=='
   if(isglobop(q->op))q->k=gslot(rname(z,false));else if(q->op==OP_LOADV){V x=twv(z);if(ISPTR(x)){dec(x);err("thaw: damaged bytes");}q->k=(int32_t)(i64)x;if((V)(i64)q->k!=x)err("thaw: damaged bytes");}else q->k=(int32_t)ri(z);}
  for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;if((q->op==OP_CLOS||q->op==OP_PUSHH||q->op==OP_LOADK||q->op==OP_NATIVE||q->op==OP_CELL||q->op==OP_RCELL||q->op==OP_RPUT||(q->op==OP_HALT&&i&&q[-1].op==OP_PUSHT))&&(q->k<0||q->k>=p->nk))err("thaw: damaged bytes");}
  {bool bad=false;char*kw=calloc((size_t)p->nk+1,1);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;char want=q->op==OP_CLOS?'p':q->op==OP_PUSHH?'h':q->op==OP_HALT&&i&&q[-1].op==OP_PUSHT?'s':'v';if(q->k>=0&&q->k<p->nk&&(q->op==OP_CLOS||q->op==OP_PUSHH||q->op==OP_LOADK||q->op==OP_NATIVE||q->op==OP_CELL||q->op==OP_RCELL||q->op==OP_RPUT||want=='s')){if(kw[q->k]&&kw[q->k]!=want)bad=true;kw[q->k]=want;}}
-  for(int i=0;i<p->nk;i++)if((kw[i]?kw[i]:'v')!=kr[i])bad=true;free(kw);free(kr);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;switch(q->op){case OP_JMP:case OP_JF:case OP_PUSHT:case OP_JNLT:case OP_JNLE:case OP_JNEQ:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:if(i+(i64)q->k<0||i+(i64)q->k>p->ncode)bad=true;break;case OP_CAP:if(q->k<-1||q->k>=p->ncap)bad=true;break;case OP_QSET:{Ins g;if(!qset(p->code,p->ncode,i,&g)||memcmp(&g,q,sizeof g))bad=true;break;}}if(q->a>=p->nreg+2||q->b>=p->nreg+2||q->c>=p->nreg+2||((q->op==OP_CALL||q->op==OP_TCALL||q->op==OP_CALLG||q->op==OP_TCALLG||q->op==OP_ASK)&&q->a+q->c>=p->nreg+2)){if(getenv("LN_THAWDBG"))fprintf(stderr,"thaw reject op=%d a=%d b=%d c=%d nreg=%d\n",q->op,q->a,q->b,q->c,p->nreg);bad=true;}}
+  for(int i=0;i<p->nk;i++)if((kw[i]?kw[i]:'v')!=kr[i])bad=true;free(kw);free(kr);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;switch(q->op){case OP_JMP:case OP_JF:case OP_PUSHT:case OP_JNLT:case OP_JNLE:case OP_JNEQ:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:if(i+(i64)q->k<0||i+(i64)q->k>p->ncode)bad=true;break;case OP_CAP:if(q->k<-1||q->k>=p->ncap)bad=true;break;case OP_QSET:case OP_QGET:{Ins g;if(!qset(p->code,p->ncode,i,p->k,p->nk,&g)||memcmp(&g,q,sizeof g))bad=true;break;}}if(q->a>=p->nreg+2||q->b>=p->nreg+2||q->c>=p->nreg+2||((q->op==OP_CALL||q->op==OP_TCALL||q->op==OP_CALLG||q->op==OP_TCALLG||q->op==OP_ASK)&&q->a+q->c>=p->nreg+2)){if(getenv("LN_THAWDBG"))fprintf(stderr,"thaw reject op=%d a=%d b=%d c=%d nreg=%d\n",q->op,q->a,q->b,q->c,p->nreg);bad=true;}}
   if(bad)err("thaw: damaged bytes");}
  z->t[at]=(V)(uintptr_t)p|1;Proto*o=pfind(digest(p));
  if(!o){for(int i=0;i<p->nk;i++)if(ISPTR(p->k[i]))immortal(p->k[i]);immortal(p->name);immortal(p->self);padd(p);return p;}
@@ -2070,7 +2080,7 @@ static const char*evl(const Ctx*c,int r,char*t){if(c->t[r]=='I')sprintf(t,"((V)i
 /* 'U': a flat vector only this register holds (rc 1), kept in the C local uN. Made where assoc or conj found one in
    place; assoc, conj, nth and count then need only the index checks. Every other reader gets it spilled to r[N]. */
 static int ureads(const Ins*q,int*rs){int n=0;switch(q->op){
- case OP_ENTER:case OP_QSET:case OP_LOADK:case OP_LOADV:case OP_CAP:case OP_GET_G:case OP_JMP:case OP_HALT:return 0;
+ case OP_ENTER:case OP_QSET:case OP_QGET:case OP_LOADK:case OP_LOADV:case OP_CAP:case OP_GET_G:case OP_JMP:case OP_HALT:return 0;
  case OP_MOV:case OP_COPY:case OP_ADDI:case OP_NTHI:case OP_COUNT:rs[n++]=q->b;return n;
  case OP_DROP:case OP_JF:case OP_RET:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:rs[n++]=q->a;return n;
  case OP_ADD:case OP_SUB:case OP_MUL:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_GET:case OP_TAKE:rs[n++]=q->b;rs[n++]=q->c;return n;
@@ -2124,7 +2134,7 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
  for(;;){if(!first&&(e->join[pc])){EM("{");ego(e,pc,c,true);return;}first=false;cnorm(e,pc,&c);e->budget=e->nv>80;const Ins*q=p->code+pc;int a=q->a,b=q->b,cc=q->c;
   {int rs[260],n=ureads(q,rs);if(n<0){for(int i=0;i<256;i++)if(c.t[i]=='U'||c.t[i]=='K')espill(e,i,&c);}else for(int i=0;i<n;i++)if(rs[i]<256&&(c.t[rs[i]]=='U'||c.t[rs[i]]=='K')&&!uaware(p,q,rs[i],c.t[rs[i]]))espill(e,rs[i],&c);}
   switch(q->op){
-  case OP_ENTER:case OP_QSET:break; /* the C has its own shortcut in the NATIVE */
+  case OP_ENTER:case OP_QSET:case OP_QGET:break; /* the C has its own shortcut in the NATIVE */
   case OP_LOADK:{V v=p->k[q->k];if(ISFLO(v)&&isfinite(fval(v))){EM("f%d=%a;",a,fval(v));c.t[a]='F';}else{EM("{V v=K[%d];inc(v);r[%d]=v;}",q->k,a);c.t[a]=0;}break;}
   case OP_LOADV:if(ISINT((V)(i64)q->k)){EM("i%d=%d;",a,q->k);c.t[a]='I';}else{EM("u%d=(V)(i64)%d;",a,q->k);c.t[a]='K';}break;
   case OP_MOV:case OP_COPY:{char t=c.t[b];if(t=='U'||t=='K')EM("u%d=u%d;",a,b);else if(t=='I')EM("i%d=i%d;",a,b);else if(t=='F')EM("f%d=f%d;",a,b);else{EM("r[%d]=r[%d];",a,b);if(q->op==OP_COPY)EM("inc(r[%d]);",a);}if(q->op==OP_MOV)c.t[b]=0;c.t[a]=(u8)t;break;}
