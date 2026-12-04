@@ -312,8 +312,9 @@ Polymorphism comes from data, and from methods chosen by the kinds of all the ar
   it). A parameter is `name` (any value), `:kind name`, or `#tag pattern`; a value's kind is its tag as a keyword,
   else its `type`. The method whose kinds fit most specifically, argument by argument, is called; there is no
   dispatch function and no `defmulti`. `(derive :dog :animal)` and `isa?` work on kinds.
-- **The built-in arithmetic is generic**: `+ - * / <` and the math functions take methods for tagged kinds (never
-  for ints, floats or other built-in values, so `(+ 1 2)` means the same everywhere). `(defpromote :int :v2 f)`
+- **The built-in arithmetic is generic**: `+ - * / <` and the math functions take methods for other kinds (a tag,
+  `:symbol`, `:string`...), never for numbers alone, and a method runs only where the built-in would raise: `(+ 1 2)`
+  and `(/ 1 2)` mean the same in every program. `(defpromote :int :v2 f)`
   converts an argument when no method fits two different kinds. `std/ratio` is exact fractions built this way.
 - **Maps of functions** replace protocol instances.
 - **Earmuffed names** replace `binding`: `*ask*` in a function is an argument every call

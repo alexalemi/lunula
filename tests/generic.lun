@@ -63,4 +63,15 @@
 (is [(+ 1 2) (/ 1 2) (< 1 2) (kind (fn [] (+ 1 "x")))] [3 0.5 true :type])
 (defn plain [x] x)
 (is (kind (fn [] (defmethod plain [#v2 x] x))) :type)
+; a library's generic function is its own name, which an importer extends
+(import "lib/shapes.lun" :as sh)
+(defmethod sh/area [#tri [b h]] (quot (* b h) 2))
+(is [(sh/area #circle 2) (sh/total [#circle 1 #sq 3 #tri [2 2]]) (+ #cm [1] #cm [2]) (kind (fn [] (area #sq 1)))] [12 14 #cm [3] :type])
+; a method cannot pause a run: it is called from the host's side
+(defmethod + [#box [f] b] (+ (f) b))
+(is (kind (fn [] (yields (fn [*yield*] (+ #box [(fn [] (*yield* 1) 10)] 5))))) :pause)
+; deep recursion through methods is a stack overflow, not a crash
+(defmethod + [#s [x] b] (+ 1 (+ x b)))
+(defn nest [n] (if (= n 0) 0 #s [(nest (- n 1))]))
+(is [(+ (nest 100) 0) (kind (fn [] (+ (nest 100000) 0)))] [100 :depth])
 (*println* "generic: ok")

@@ -156,7 +156,16 @@ multimethods or records" (from-clojure.md).
    (`genown`).
 6. **A new name is a generic function**: `(defmethod area [#circle r] ...)` defines `area` if it is not defined, as
    a function that dispatches on all its arguments; `defmethod` on an ordinary function raises.
-7. **Numbers as libraries**: `std/ratio` (exact fractions: `#ratio [n d]` in lowest terms, promoted from ints, to
+8. **Libraries**: a library's `(defmethod area ...)` of a name that is not built in makes `lib/area`, its own name,
+   like a `defn` (the import's name scan counts `defmethod`); a method of a built-in (`+`) or of another library's
+   function (`a/f`) adds to that one. An importer extends it with `(defmethod lib/area [#tri x] ...)`.
+   Methods are program state, like globals: a frozen function that calls `+` on ratios finds the thawing program's
+   methods (and its `std/ratio`, by name). The same kinds defined twice replace the method silently, as a `defn`
+   redefined does.
+9. **Limits**: a method is called from the host's side (`call()`), so a run cannot pause inside it (`:pause`, "cannot
+   pause across a call from the host"); recursion through methods is bounded (~2000 deep, a clean :depth error).
+   `compare`, and so `sort`, are not numeric for ratios (`(sort < xs)`); `number?` is false of them.
+10. **Numbers as libraries**: `std/ratio` (exact fractions: `#ratio [n d]` in lowest terms, promoted from ints, to
    floats) is the first. A literal syntax (`1/2`) is left for later, as is a bigint.
 
 ## Revision 18 (2026-12-03, branch kernel): the host is the outermost answer; `*io*` is gone

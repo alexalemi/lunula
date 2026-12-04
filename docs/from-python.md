@@ -448,6 +448,17 @@ class hierarchy with `isinstance` checks or method overriding:
 (map area [#circle {:r 1} #rect {:w 2 :h 3}])  ;; => [3.14159 6]
 ```
 
+`match` keeps every case in one place. Where other code should add cases, as a subclass overrides a method (or as
+`functools.singledispatch` and `__add__` do), use a generic function: `defmethod` picks the method by the kinds of
+all the arguments, and the built-in `+`, `<`, `sqrt`... take methods for your kinds the way `__add__` and `__lt__` do.
+
+```lunula
+(defmethod perimeter [#circle {:r r}] (* 2 3.14159 r))
+(defmethod perimeter [#rect {:w w :h h}] (* 2 (+ w h)))
+(defmethod + [#money [a cur] #money [b cur2]] #money [(+ a b) cur])
+[(perimeter #rect {:w 2 :h 3}) (+ #money [1 :eur] #money [2 :eur])]  ;; => [10 #money [3 :eur]]
+```
+
 `ensure` validates shapes of data where it crosses a boundary, the role of a dataclass's
 types or a pydantic model (tour §7):
 

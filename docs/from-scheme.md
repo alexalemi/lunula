@@ -330,7 +330,7 @@ top-level form than its first use.
 | | Scheme | Lunula |
 |---|---|---|
 | Integers | exact, unbounded | 61-bit, from −2⁶⁰ to 2⁶⁰−1; overflow raises `:overflow` |
-| Rationals | `(/ 1 3)` is exact `1/3` | none: `/` always gives a float |
+| Rationals | `(/ 1 3)` is exact `1/3` | a library: `std/ratio`'s `(q/ratio 1 3)` is `#ratio [1 3]`, which `+`, `<`... take; `/` of numbers gives a float |
 | Floats | inexact reals | 64-bit doubles |
 | `(= 1 1.0)` | `#t` | `false`: an int and a float are different values |
 | `(quotient a b)` `(remainder a b)` `(modulo a b)` | | `(quot a b)` `(rem a b)` `(mod a b)` |

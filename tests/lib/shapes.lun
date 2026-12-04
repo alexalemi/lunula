@@ -1,0 +1,5 @@
+; a generic function of a library, which its importers extend
+(defmethod area [#circle r] (* 3 r r))
+(defmethod area [#sq s] (* s s))
+(defmethod + [#cm [a] #cm [b]] #cm [(+ a b)])
+(defn total [xs] (reduce (fn [a x] (+ a (area x))) 0 xs))
