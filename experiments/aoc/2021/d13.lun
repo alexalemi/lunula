@@ -1,0 +1,19 @@
+; AoC 2021 day 13: folding transparent paper; part 2 prints the letters
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn fold-1 [v at] (if (> v at) (- (* 2 at) v) v))
+
+(defn fold [dots [axis at]]
+  (set (map (fn [[x y]] (if (= axis "x") [(fold-1 x at) y] [x (fold-1 y at)])) dots)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/13.txt")
+        [a b] (str/split (str/trim (*slurp* path)) "\n\n")
+        dots (set (map ints (str/split-lines a)))
+        folds (map #(peg-match '(* "fold along " (<- 1) "=" (number :d+)) %) (str/split-lines b))
+        final (reduce fold dots folds)
+        w (inc (apply max (map first final))) h (inc (apply max (map second final)))]
+    (*println* "part1" (count (fold dots (first folds))))
+    (*println* "part2")
+    (doseq [y (range h)]
+      (*println* (apply str (map #(if (contains? final [% y]) "#" ".") (range w)))))))

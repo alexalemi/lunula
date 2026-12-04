@@ -1,0 +1,15 @@
+; AoC 2021 day 6: lanternfish, counted by timer (a 9-slot vector)
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn step [[z & more]]
+  (update (conj (vec more) z) 6 + z))
+
+(defn simulate [counts days]
+  (if (= days 0) (sum counts) (simulate (step counts) (dec days))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/06.txt")
+        freq (frequencies (ints (*slurp* path)))
+        counts (mapv #(get freq % 0) (range 9))]
+    (*println* "part1" (simulate counts 80))
+    (*println* "part2" (simulate counts 256))))

@@ -1,0 +1,19 @@
+; AoC 2021 day 5: hydrothermal vent lines; count points covered at least twice.
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn sign [x] (cond (> x 0) 1 (< x 0) -1 :else 0))
+
+(defn points [[x1 y1 x2 y2]]
+  (let [dx (sign (- x2 x1)) dy (sign (- y2 y1))
+        n (max (abs (- x2 x1)) (abs (- y2 y1)))]
+    (map #(+ (* 1000 (+ x1 (* dx %))) (+ y1 (* dy %))) (range (inc n)))))
+
+(defn overlaps [segs]
+  (count (filter #(> % 1) (vals (frequencies (mapcat points segs))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/05.txt")
+        segs (map ints (str/split-lines (str/trim (*slurp* path))))
+        straight (filter (fn [[x1 y1 x2 y2]] (or (= x1 x2) (= y1 y2))) segs)]
+    (*println* "part1" (overlaps straight))
+    (*println* "part2" (overlaps segs))))

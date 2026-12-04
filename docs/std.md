@@ -25,6 +25,7 @@ implicit arguments, so no call writes them. A test can answer them itself, with
 | [std/http](#stdhttp) | an HTTP server with a router, and a client through curl |
 | [std/csv](#stdcsv) | CSV read and write |
 | [std/base64](#stdbase64) | Base64 encode and decode |
+| [std/heap](#stdheap) | A priority queue |
 | [std/html](#stdhtml) | HTML from hiccup-style data |
 | [std/time](#stdtime) | UTC dates, ISO 8601, strftime-style formatting |
 
@@ -201,6 +202,20 @@ RFC 4180 CSV.
 
 - `(encode s)` and `(encode s {:url true})`. The URL alphabet has no padding.
 - `(decode s)` accepts either alphabet, with or without padding, and gives any bytes back as a string.
+
+## std/heap
+
+A priority queue, smallest priority first: a binary heap in a vector of `[priority item]`, so `[]` is the empty heap
+and `count` and `empty?` work. Priorities are compared with `compare`.
+
+- `(push h p x)` adds `x` at priority `p`; `(peek h)` is `[p x]` for the smallest `p`, or nil; `(pop h)` drops it.
+- `push` and `pop` take O(log n) and change the vector in place when nothing else holds it.
+
+```clojure
+(import "std/heap" :as heap)
+(def h (-> [] (heap/push 3 :c) (heap/push 1 :a) (heap/push 2 :b)))
+[(heap/peek h) (heap/peek (heap/pop h)) (count h)]   ; [[1 :a] [2 :b] 3]
+```
 
 ## std/html
 

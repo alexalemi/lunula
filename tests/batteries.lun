@@ -82,4 +82,12 @@
 (is [(parse-int " 42\n") (parse-int "4x") (ord "λ") (str/split "a  b\tc" '(some (set " \t"))) (str/split "a,b" ",")] [42 nil 955 ["a" "b" "c"] ["a" "b"]])
 (is [(try (first 5) (catch e (e :message))) (try (pow 2 100) (catch e (e :error))) (let [x' 1] x')] ["not a collection: 5" :overflow 1])
 (let [big (fn [n] (reduce (fn [m i] (conj m i)) [] (range n)))] (is (count (into (big 40) (big 40))) 80))
+(let [v (vec (range 100)) r (rest (rest v)) s (drop 50 v)]
+  (is [(count r) (first r) (last r) (r 3) (= r (vec (range 2 100))) (= (hash s) (hash (vec (range 50 100)))) (conj (drop 97 v) :x) (assoc (drop 90 v) 0 :y) (count v)]
+      [98 2 99 5 true true [97 98 99 :x] [:y 91 92 93 94 95 96 97 98 99] 100])
+  (is ((fn sum [v acc] (if (empty? v) acc (sum (rest v) (+ acc (first v))))) (vec (range 100000)) 0) 4999950000))
+(is [(match 5 (n :when (int? n)) [:int n] _ :other) (match "x" (n :when (int? n)) [:int n] _ :other) (try (eval '(match 1 (a b) 1)) (catch e (e :error)))] [[:int 5] :other :syntax])
+(is [(first-result (fn [*choose*] (*choose* [])) :none) (first-result (fn [*choose*] (*choose* [3 4])))] [:none 3])
+(is [(try (eval '(defn map [f x] x)) (catch e (e :error))) (try (peg-match '(/ (<- 1) ~inc) "1") (catch e (e :error)))] [:type :invalid])
+(is (str/starts-with? (%doc-of 'first) "first: (first c)") true)
 (*println* "batteries: ok"))

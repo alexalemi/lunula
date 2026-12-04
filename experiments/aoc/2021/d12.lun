@@ -1,0 +1,17 @@
+; AoC 2021 day 12: count cave paths; part 2 lets one small cave be visited twice
+(defn small? [s] (= s (str/lower-case s)))
+
+(defn paths [g node seen twice-ok]
+  (if (= node "end") 1
+    (sum (for [n (g node)
+               :when (not= n "start")
+               :let [again? (contains? seen n)]
+               :when (or (not again?) twice-ok)]
+           (paths g n (if (small? n) (conj seen n) seen) (and twice-ok (not again?)))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/12.txt")
+        edges (map #(str/split % "-") (str/split-lines (str/trim (*slurp* path))))
+        g (reduce (fn [g [a b]] (-> g (update a (fnil conj []) b) (update b (fnil conj []) a))) {} edges)]
+    (*println* "part1" (paths g "start" #{"start"} false))
+    (*println* "part2" (paths g "start" #{"start"} true))))

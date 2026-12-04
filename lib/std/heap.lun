@@ -1,0 +1,33 @@
+;; std/heap: a priority queue, smallest priority first (a binary heap in a vector).
+;;
+;;   (import "std/heap" :as heap)
+;;   (def h (-> [] (heap/push 3 :c) (heap/push 1 :a) (heap/push 2 :b)))
+;;   (heap/peek h)                 ; [1 :a]
+;;   (heap/peek (heap/pop h))      ; [2 :b]
+;;
+;; A heap is a vector of [priority item] (so count and empty? work, and [] is the empty heap); priorities are
+;; compared with compare. push and pop are O(log n), and update the vector in place when nothing else holds it.
+
+(defn %up [h i]
+  (if (= i 0) h
+    (let [j (quot (- i 1) 2) a (h i) b (h j)]
+      (if (< (compare (a 0) (b 0)) 0) (%up (assoc (assoc h i b) j a) j) h))))
+
+(defn %down [h i n]
+  (let [l (+ 1 (* 2 i)) r (+ l 1)
+        m (if (and (< l n) (< (compare ((h l) 0) ((h i) 0)) 0)) l i)
+        m (if (and (< r n) (< (compare ((h r) 0) ((h m) 0)) 0)) r m)]
+    (if (= m i) h
+      (let [a (h i) b (h m)] (%down (assoc (assoc h i b) m a) m n)))))
+
+;; h with item x at priority p
+(defn push [h p x] (let [n (count h)] (%up (conj h [p x]) n)))
+
+;; [priority item] of the smallest priority, or nil when h is empty
+(defn peek [h] (if (= 0 (count h)) nil (h 0)))
+
+;; h without the entry peek gives (h when it is empty)
+(defn pop [h]
+  (let [n (- (count h) 1)]
+    (if (<= n 0) []
+      (let [x (h n)] (%down (assoc (core/pop h) 0 x) 0 n)))))

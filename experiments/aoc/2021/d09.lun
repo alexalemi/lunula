@@ -1,0 +1,19 @@
+; AoC 2021 day 9: smoke basins. Grid as a map {[r c] height}; basins by flood fill.
+(defn neighbors [[r c]] [[(dec r) c] [(inc r) c] [r (dec c)] [r (inc c)]])
+
+(defn basin [grid start]
+  ((fn again [todo seen]
+     (if (empty? todo) (count seen)
+       (let [p (peek todo) todo (pop todo)
+             nxt (filter #(and (not (contains? seen %)) (< (get grid % 9) 9)) (neighbors p))]
+         (again (into todo nxt) (into seen nxt)))))
+   [start] #{start}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/09.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        grid (into {} (for [[r l] (map-indexed vector rows) [c ch] (map-indexed vector (vec l))]
+                        [[r c] (parse-int ch)]))
+        lows (filter (fn [[p h]] (every? #(< h (get grid % 10)) (neighbors p))) grid)]
+    (*println* "part1" (sum (map #(inc (second %)) lows)))
+    (*println* "part2" (apply * (take 3 (sort > (map #(basin grid (first %)) lows)))))))

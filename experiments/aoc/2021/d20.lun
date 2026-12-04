@@ -1,0 +1,23 @@
+; AoC 2021 day 20: image enhancement on a growing flat grid; the infinite background
+; flips when algo[0] is lit, so it is carried along.
+(defn enhance [algo [w h cells bg]]
+  (let [w2 (+ w 2) h2 (+ h 2)
+        at (fn [r c] (if (and (< -1 r h) (< -1 c w)) (cells (+ (* r w) c)) bg))
+        cells2 (vec (for [r (range h2) c (range w2)]
+                      (let [r (dec r) c (dec c)
+                            idx (reduce (fn [a [dr dc]] (+ (* 2 a) (at (+ r dr) (+ c dc))))
+                                        0 [[-1 -1] [-1 0] [-1 1] [0 -1] [0 0] [0 1] [1 -1] [1 0] [1 1]])]
+                        (algo idx))))]
+    [w2 h2 cells2 (algo (if (= bg 0) 0 511))]))
+
+(defn lit-after [algo img n] (sum (nth (reduce (fn [img _] (enhance algo img)) img (range n)) 2)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/20.txt")
+        [a b] (str/split (str/trim (*slurp* path)) "\n\n")
+        bit #(if (= % "#") 1 0)
+        algo (mapv bit (vec a))
+        rows (str/split-lines b)
+        img [(count (first rows)) (count rows) (mapv bit (vec (apply str rows))) 0]]
+    (*println* "part1" (lit-after algo img 2))
+    (*println* "part2" (lit-after algo img 50))))

@@ -1,0 +1,28 @@
+; AoC 2021 day 21: Dirac dice. Part 1 simulates; part 2 counts universes with memoize.
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn move [pos n] (inc (mod (+ pos n -1) 10)))
+
+(defn practice [p1 p2]
+  ((fn again [p1 p2 s1 s2 rolls]          ; player 1 is the one to move
+     (if (>= s2 1000) (* s1 rolls)
+       (let [roll (sum (map #(inc (mod (+ rolls %) 100)) [0 1 2]))
+             p (move p1 roll)]
+         (again p2 p s2 (+ s1 p) (+ rolls 3)))))
+   p1 p2 0 0 0))
+
+(def splits (frequencies (for [a [1 2 3] b [1 2 3] c [1 2 3]] (+ a b c))))
+
+(defn wins [p1 p2 s1 s2]        ; [wins of the player to move, wins of the other]
+  (reduce (fn [[w1 w2] [roll n]]
+            (let [p (move p1 roll) s (+ s1 p)]
+              (if (>= s 21) [(+ w1 n) w2]
+                (let [[o1 o2] (wins p2 p s2 s)] [(+ w1 (* n o2)) (+ w2 (* n o1))]))))
+          [0 0] splits))
+(def wins (memoize wins))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/21.txt")
+        [_ a _ b] (ints (*slurp* path))]
+    (*println* "part1" (practice a b))
+    (*println* "part2" (apply max (wins a b 0 0)))))

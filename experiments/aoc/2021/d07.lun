@@ -1,0 +1,12 @@
+; AoC 2021 day 7: crab alignment. Part 1 at the median; part 2 tries every position.
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn cost [xs f p] (sum (map #(f (abs (- % p))) xs)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/07.txt")
+        xs (sort (ints (*slurp* path)))
+        med (xs (quot (count xs) 2))
+        tri (fn [d] (quot (* d (inc d)) 2))]
+    (*println* "part1" (cost xs identity med))
+    (*println* "part2" (apply min (map #(cost xs tri %) (range (first xs) (inc (last xs))))))))

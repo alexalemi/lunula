@@ -1,0 +1,25 @@
+; AoC 2021 day 4: bingo. Score every board by the turn it wins; first and last winners.
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn win-turn [turn board]        ; board: 25 numbers; the turn its first line completes
+  (let [t (map #(get turn % 1000000) board)
+        line-turn (fn [idxs] (apply max (map t idxs)))
+        rows (map (fn [r] (map #(+ (* 5 r) %) (range 5))) (range 5))
+        cols (map (fn [c] (map #(+ (* 5 %) c) (range 5))) (range 5))]
+    (apply min (map line-turn (concat rows cols)))))
+
+(defn score [draws board t]
+  (let [called (set (take (inc t) draws))]
+    (* (draws t) (sum (remove called board)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/04.txt")
+        [head & blocks] (str/split (str/trim (*slurp* path)) "\n\n")
+        draws (ints head)
+        turn (into {} (map-indexed (fn [i x] [x i]) draws))
+        boards (map ints blocks)
+        scored (sort-by first (map (fn [b] [(win-turn turn b) b]) boards))
+        [t1 b1] (first scored)
+        [t2 b2] (last scored)]
+    (*println* "part1" (score draws b1 t1))
+    (*println* "part2" (score draws b2 t2))))

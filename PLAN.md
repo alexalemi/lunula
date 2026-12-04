@@ -169,6 +169,30 @@ Each removed name gives a hint naming what replaces it.
 - `condp`, `while`, `cond->`, `cond->>`, `some->>` go (`match`/`cond`, a self-calling function, `let`).
 - `*eprint*`, `pr`, `printf` go: `*eprintln*`, `(*print* (pr-str x))`, `(*print* (format ...))`.
 
+### The open warts, tackled (user asked "tackle the open things", 2026-12-04)
+
+- **`rest` and `drop` share.** A vector view: an overlay (`Ov`) with an offset `off` into its base and no changes
+  (`root` NIL). `vat` reads `base[i+off]`; `flat`/`ovapply` copy from the offset; `writable` flattens a view at its
+  first change. `%drop` (native, overlay-aware like `%nth0`, `count`, `get`) makes one; under 9 items it copies.
+  Recursion by `first`/`rest` over 100k items: 4.5 s -> 5 ms. A view keeps its whole base alive until it is changed
+  or flattened. `cons` still copies.
+- **Built-in names are closed**, as the C ones were: `(defn map ...)` is an error naming the reason. Names starting
+  with `%` stay open (std/test rebinds its own). `defc` cannot bind a C function under a built-in's name either.
+- **Implicit names and callbacks**: kept lexical (a design limit). The error now says what happened when a function
+  is named as a value where its names are not in scope, and how to take the name as a parameter instead.
+- **No `letrec`**: kept. Values have no cycles, so a local stream cannot refer to itself; a named fn or a top-level
+  `def` does it.
+- **std/heap**: a binary heap in a vector of `[priority item]` (in place when unique): push, peek, pop.
+- **`-c` slower than the interpreter**: compiled code left to the VM (and re-entered) at every call of a vector, map,
+  keyword or set, since `rt_callnat` took natives only. It takes them now: 2024 day 6 is 1.3 s compiled vs 1.7 s.
+- `(first-result f none)`; `match` guards `(pattern :when test)`, and a list pattern is a :syntax error saying to use a
+  vector; a quoted PEG holding `~x` or `(fn ...)` is an error saying to use a backquote; `doc` loads lazy prelude
+  docstrings and has a table for the rest; the overflow hint is prefix; labels have 30 bits.
+- A memoized function used as a key of its own cache is not kept: storing it would make a cycle (by design).
+- From AoC 2021: an error inside an inlined prelude function showed line 1 (templates were read as at line 1; they and
+  `read-string` data have no lines now); `apply` takes any collection last; `(parse-int s base)`, and an out-of-range
+  number raises :overflow; `bit-not`, `bit-test`, `true?`, `false?`.
+
 ### Trying it on SICP and Advent of Code (user asked, 2026-12-04)
 
 Agents wrote SICP chapters 1-5 (`experiments/sicp/`: the picture language, symbolic algebra, queues, circuits and

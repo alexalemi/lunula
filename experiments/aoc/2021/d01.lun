@@ -1,0 +1,11 @@
+; AoC 2021 day 1: count depth increases, then over 3-wide windows (a[i+3] > a[i])
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn increases [xs gap]
+  (count (filter identity (map < xs (drop gap xs)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/01.txt")
+        xs (ints (*slurp* path))]
+    (*println* "part1" (increases xs 1))
+    (*println* "part2" (increases xs 3))))

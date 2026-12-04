@@ -1,0 +1,23 @@
+; AoC 2021 day 3: binary diagnostic. Part 1 most/least common bit per column;
+; part 2 filters rows bit by bit.
+(defn bin->int [s] (reduce (fn [a ch] (+ (* 2 a) (if (= ch "1") 1 0))) 0 s))
+
+(defn ones [rows i] (count (filter #(= "1" (get % i)) rows)))
+
+(defn rating [rows keep-most?]
+  ((fn again [rows i]
+     (if (= 1 (count rows)) (bin->int (first rows))
+       (let [n1 (ones rows i)
+             n0 (- (count rows) n1)
+             want (if keep-most? (if (>= n1 n0) "1" "0") (if (< n1 n0) "1" "0"))]
+         (again (filter #(= want (get % i)) rows) (inc i)))))
+   rows 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/03.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        w (count (first rows)) n (count rows)
+        gamma (apply str (map #(if (> (* 2 (ones rows %)) n) "1" "0") (range w)))
+        eps (apply str (map #(if (= % "1") "0" "1") gamma))]
+    (*println* "part1" (* (bin->int gamma) (bin->int eps)))
+    (*println* "part2" (* (rating rows true) (rating rows false)))))

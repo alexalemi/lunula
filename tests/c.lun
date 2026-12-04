@@ -3,8 +3,8 @@
 (def fails 0)
 (defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
 (defn kind [f] (try (f) (catch {:error k} k)))
-(defc :pure "-lm" "double hypot(double x, double y); double ldexp(double, int);" "/* a comment (x); */ int abs(int); // another(y);")
-(is (hypot 3 4) 5.0) (is (hypot 3.0 4) 5.0) (is (ldexp 1.5 4) 24.0) (is (abs -7) 7) (is (map abs [-1 2 -3]) [1 2 3]) (is (kind (fn [] (hypot "a" 1))) :invalid) (is (try (hypot 1 "a") (catch {:message m} m)) "hypot: argument 2 should be a number") (is (kind (fn [] (hypot 1))) :arity) (is (kind (fn [] (abs 4294967296))) :invalid) (is (kind (fn [] (abs 1.5))) :invalid)
+(defc :pure "-lm" "double hypot(double x, double y); double ldexp(double, int);" "/* a comment (x); */ int toupper(int); // another(y);")
+(is (hypot 3 4) 5.0) (is (hypot 3.0 4) 5.0) (is (ldexp 1.5 4) 24.0) (is (toupper 97) 65) (is (map toupper [97 98]) [65 66]) (is (kind (fn [] (hypot "a" 1))) :invalid) (is (try (hypot 1 "a") (catch {:message m} m)) "hypot: argument 2 should be a number") (is (kind (fn [] (hypot 1))) :arity) (is (kind (fn [] (toupper 4294967296))) :invalid) (is (kind (fn [] (toupper 1.5))) :invalid)
 (is ((memoize (fn [x] (hypot x 4))) 3) 5.0)
 (defc "
 #include <string.h>
@@ -47,4 +47,7 @@ unsigned char inc8(unsigned char b) { return b + 1; }")
 (defn g9 [x] (+ x 10))
 (is [a9 (nf9 3) (f9 3) (nf9 2.5) (= nf9 f9)] [8 26 26 25.0 true])
 (is (let [a (do (npoly 2) (nmm 1 2) (%live))] ((fn again [i] (if (< i 200) (do (npoly 2.5) (nmm i 1.5) (try (npicky 20) (catch e e)) (again (+ i 1))) nil)) 0) (- (%live) a)) 0)
+(defn vcall [steps m n] ((fn again [i acc] (if (< i n) (again (+ i 1) (+ acc (steps (mod i 3)) (m :k) (:k m 0) (#{1} 1))) acc)) 0 0))
+(def nvcall (native vcall))
+(is [(nvcall [1 2 3] {:k 10} 1000) (- (%copies) (do (nvcall [1 2 3] {:k 10} 10) (%copies)))] [22999 0])
 (defn main [] (*println* "c: ok"))

@@ -1,0 +1,75 @@
+; AoC 2021 day 23: amphipods. Dijkstra over states kept as strings
+; (11 hallway cells, then each room top to bottom), with a binary heap written here.
+(defn heap-push [h x]
+  ((fn up [h i]
+     (if (= i 0) h
+       (let [p (quot (dec i) 2)]
+         (if (< (compare (h i) (h p)) 0)
+           (up (assoc h i (h p) p (h i)) p)
+           h))))
+   (conj h x) (count h)))
+
+(defn heap-pop [h]     ; h without its least element
+  (let [x (peek h) h (pop h) n (count h)]
+    (if (= n 0) h
+      ((fn down [h i]
+         (let [l (inc (* 2 i)) r (+ 2 (* 2 i))
+               m (if (and (< l n) (< (compare (h l) (h i)) 0)) l i)
+               m (if (and (< r n) (< (compare (h r) (h m)) 0)) r m)]
+           (if (= m i) h (down (assoc h i (h m) m (h i)) m))))
+       (assoc h 0 x) 0))))
+
+(def energy {"A" 1 "B" 10 "C" 100 "D" 1000})
+(def room-of {"A" 0 "B" 1 "C" 2 "D" 3})
+(def doors #{2 4 6 8})
+
+(defn moves [s depth]      ; [[cost next-state] ...]
+  (let [cell (fn [r k] (+ 11 (* r depth) k))
+        at (fn [i] (get s i))
+        put (fn [s i x] (str (subs s 0 i) x (subs s (inc i))))
+        ; tuned: clear?/settled? were (every? ... (range ...)) and a #{"." want} literal per cell: 3.8 s -> 1.7 s
+        clear? (fn [a b] ((fn again [i hi] (cond (> i hi) true (= "." (get s i)) (again (inc i) hi) :else false))
+                          (min a b) (max a b)))
+        settled? (fn [r] (let [want (get "ABCD" r)]
+                           ((fn again [k] (cond (= k depth) true
+                                                (let [x (get s (+ 11 (* r depth) k))] (or (= x ".") (= x want))) (again (inc k))
+                                                :else false)) 0)))
+        into-room (for [h (range 11)
+                        :let [t (at h)]
+                        :when (not= t ".")
+                        :let [r (room-of t) door (+ 2 (* 2 r))]
+                        :when (and (settled? r) (clear? (if (< h door) (inc h) (dec h)) door))
+                        :let [k (last (filter #(= "." (at (cell r %))) (range depth)))]]
+                    [(* (energy t) (+ (abs (- h door)) k 1)) (put (put s h ".") (cell r k) t)])
+        out-of-room (for [r (range 4)
+                          :when (not (settled? r))
+                          :let [k (first (filter #(not= "." (at (cell r %))) (range depth)))
+                                t (at (cell r k)) door (+ 2 (* 2 r))]
+                          h (range 11)
+                          :when (and (not (contains? doors h)) (clear? h door))]
+                      [(* (energy t) (+ (abs (- h door)) k 1)) (put (put s (cell r k) ".") h t)])]
+    (concat into-room out-of-room)))
+
+(defn solve [start depth]
+  (let [goal (str (apply str (repeat 11 ".")) (apply str (mapcat #(repeat depth %) ["A" "B" "C" "D"])))]
+    ((fn again [h dist]
+       (let [[cost s] (h 0) h (heap-pop h)]
+         (cond (= s goal) cost
+               (> cost (get dist s cost)) (again h dist)
+               :else
+               (let [nexts (for [[w t] (moves s depth) :let [c (+ cost w)]
+                                 :when (< c (get dist t (inc c)))] [c t])]
+                 (again (reduce heap-push h nexts)
+                        (reduce (fn [d [c t]] (assoc d t c)) dist nexts))))))
+     [[0 start]] {start 0})))
+
+(defn start-state [rows]     ; rows: the room rows, top first, each 4 letters
+  (str (apply str (repeat 11 ".")) (apply str (for [r (range 4) row rows] (row r)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/23.txt")
+        rows (filter #(= 4 (count %))
+                     (map #(peg-match '(any (+ (<- (set "ABCD")) 1)) %) (str/split-lines (*slurp* path))))
+        [top bottom] rows]
+    (*println* "part1" (solve (start-state rows) 2))
+    (*println* "part2" (solve (start-state [top ["D" "C" "B" "A"] ["D" "B" "A" "C"] bottom]) 4))))

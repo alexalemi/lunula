@@ -1,0 +1,35 @@
+; AoC 2021 day 18: snailfish numbers, kept flat as [value depth] leaves
+(defn parse [s]
+  (first (reduce (fn [[out d] ch]
+                   (case ch "[" [out (inc d)] "]" [out (dec d)] "," [out d]
+                     [(conj out [(parse-int ch) d]) d]))
+                 [[] 0] (vec s))))
+
+(defn explode [xs]     ; nil when nothing explodes
+  (when-let [i (first (filter #(> (second (xs %)) 4) (range (count xs))))]
+    (let [[a d] (xs i) [b _] (xs (inc i))
+          xs (if (> i 0) (update-in xs [(dec i) 0] + a) xs)
+          xs (if (< (+ i 2) (count xs)) (update-in xs [(+ i 2) 0] + b) xs)]
+      (vec (concat (slice xs 0 i) [[0 (dec d)]] (slice xs (+ i 2)))))))
+
+(defn split [xs]
+  (when-let [i (first (filter #(>= (first (xs %)) 10) (range (count xs))))]
+    (let [[v d] (xs i)]
+      (vec (concat (slice xs 0 i) [[(quot v 2) (inc d)] [(- v (quot v 2)) (inc d)]] (slice xs (inc i)))))))
+
+(defn settle [xs] (if-let [ys (or (explode xs) (split xs))] (settle ys) xs))
+
+(defn add [a b] (settle (mapv (fn [[v d]] [v (inc d)]) (concat a b))))
+
+(defn magnitude [xs]
+  (if (= 1 (count xs)) (first (first xs))
+    (let [deep (apply max (map second xs))
+          i (first (filter #(and (= deep (second (xs %))) (= deep (second (xs (inc %))))) (range (dec (count xs)))))
+          [a d] (xs i) [b _] (xs (inc i))]
+      (magnitude (vec (concat (slice xs 0 i) [[(+ (* 3 a) (* 2 b)) (dec d)]] (slice xs (+ i 2))))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/18.txt")
+        nums (map parse (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (magnitude (reduce add (first nums) (rest nums))))
+    (*println* "part2" (apply max (for [a nums b nums :when (not= a b)] (magnitude (add a b)))))))

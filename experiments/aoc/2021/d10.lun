@@ -1,0 +1,22 @@
+; AoC 2021 day 10: bracket syntax checking with a stack
+(def pairs {"(" ")" "[" "]" "{" "}" "<" ">"})
+(def bad-score {")" 3 "]" 57 "}" 1197 ">" 25137})
+(def fix-score {")" 1 "]" 2 "}" 3 ">" 4})
+
+(defn check [line]    ; [:corrupt ch] or [:incomplete stack]
+  ((fn again [i stack]
+     (if (= i (count line)) [:incomplete stack]
+       (let [ch (get line i)]
+         (cond (contains? pairs ch) (again (inc i) (conj stack (pairs ch)))
+               (= ch (peek stack)) (again (inc i) (pop stack))
+               :else [:corrupt ch]))))
+   0 []))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/10.txt")
+        results (map check (str/split-lines (str/trim (*slurp* path))))
+        p1 (sum (for [[k x] results :when (= k :corrupt)] (bad-score x)))
+        fixes (sort (for [[k st] results :when (= k :incomplete)]
+                      (reduce (fn [a ch] (+ (* 5 a) (fix-score ch))) 0 (reverse st))))]
+    (*println* "part1" p1)
+    (*println* "part2" (fixes (quot (count fixes) 2)))))

@@ -1,0 +1,40 @@
+; AoC 2021 day 24: MONAD. The 14 blocks push (div z 1) or pop (div z 26) a base-26 stack;
+; each pop pairs two digits: w[i] = w[j] + c[j] + b[i]. Answers are checked on an ALU.
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn run-alu [prog digits]
+  (let [val (fn [regs x] (if (string? x) (regs x) x))
+        [regs _] (reduce (fn [[regs ds] [op a b]]
+                           (if (= op "inp") [(assoc regs a (first ds)) (rest ds)]
+                             (let [x (regs a) y (val regs b)]
+                               [(assoc regs a (case op "add" (+ x y) "mul" (* x y) "div" (quot x y)
+                                                 "mod" (mod x y) "eql" (if (= x y) 1 0)))
+                                ds])))
+                         [{"w" 0 "x" 0 "y" 0 "z" 0} digits] prog)]
+    (regs "z")))
+
+(defn solve [blocks pick]     ; pick: (fn [delta]) -> [digit-j digit-i]
+  ((fn again [i stack ws]
+     (if (= i 14) ws
+       (let [[div b c] (blocks i)]
+         (if (= div 1) (again (inc i) (conj stack [i c]) ws)
+           (let [[j cj] (peek stack) [wj wi] (pick (+ cj b))]
+             (again (inc i) (pop stack) (assoc ws j wj i wi)))))))
+   0 [] (vec (repeat 14 0))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/24.txt")
+        lines (str/split-lines (str/trim (*slurp* path)))
+        prog (map (fn [l] (let [[op a b] (str/split l " ")]
+                            [op a (when b (if (contains? #{"w" "x" "y" "z"} b) b (parse-int b)))]))
+                  lines)
+        blocks (mapv (fn [blk] [(nth (nth blk 4) 2) (nth (nth blk 5) 2) (nth (nth blk 15) 2)])
+                     (partition 18 prog))
+        hi (solve blocks (fn [d] (if (>= d 0) [(- 9 d) 9] [9 (+ 9 d)])))
+        lo (solve blocks (fn [d] (if (>= d 0) [1 (+ 1 d)] [(- 1 d) 1])))]
+    (assert-zero (run-alu prog hi))
+    (assert-zero (run-alu prog lo))
+    (*println* "part1" (apply str hi))
+    (*println* "part2" (apply str lo))))
+
+(defn assert-zero [z] (when (not= z 0) (raise {:error :check :z z})))

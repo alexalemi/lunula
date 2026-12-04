@@ -1,0 +1,43 @@
+; AoC 2021 day 16: BITS packet decoder. Parse into maps, then fold.
+(def hex-bits (into {} (map (fn [i] [(get "0123456789ABCDEF" i)
+                                     (apply str (map #(if (= 1 (bit-and 1 (bit-shift-right i %))) "1" "0") [3 2 1 0]))])
+                            (range 16))))
+
+(defn num [bits from len] (reduce (fn [a i] (+ (* 2 a) (if (= (get bits i) "1") 1 0))) 0 (range from (+ from len))))
+
+(defn parse [bits pos]   ; [packet next-pos]
+  (let [version (num bits pos 3) type (num bits (+ pos 3) 3) pos (+ pos 6)]
+    (if (= type 4)
+      ((fn again [pos v]
+         (let [v (+ (* 16 v) (num bits (inc pos) 4))]
+           (if (= (get bits pos) "1") (again (+ pos 5) v)
+             [{:version version :type 4 :value v} (+ pos 5)])))
+       pos 0)
+      (let [[subs pos]
+            (if (= (get bits pos) "0")
+              (let [len (num bits (inc pos) 15) start (+ pos 16) end (+ start len)]
+                ((fn again [pos acc] (if (>= pos end) [acc pos]
+                                       (let [[p pos] (parse bits pos)] (again pos (conj acc p)))))
+                 start []))
+              (let [n (num bits (inc pos) 11)]
+                ((fn again [pos acc] (if (= (count acc) n) [acc pos]
+                                       (let [[p pos] (parse bits pos)] (again pos (conj acc p)))))
+                 (+ pos 12) [])))]
+        [{:version version :type type :subs subs} pos]))))
+
+(defn versions [p] (+ (:version p) (sum (map versions (get p :subs [])))))
+
+(defn value [p]
+  (let [vs (map value (get p :subs []))]
+    (case (:type p)
+      0 (sum vs) 1 (apply * vs) 2 (apply min vs) 3 (apply max vs) 4 (:value p)
+      5 (if (> (first vs) (second vs)) 1 0)
+      6 (if (< (first vs) (second vs)) 1 0)
+      7 (if (= (first vs) (second vs)) 1 0))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/16.txt")
+        bits (apply str (map hex-bits (vec (str/trim (*slurp* path)))))
+        [p _] (parse bits 0)]
+    (*println* "part1" (versions p))
+    (*println* "part2" (value p))))

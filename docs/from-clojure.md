@@ -75,6 +75,10 @@ The consequences:
   stream, to be used with `ltake`, `lrest`, `lmap` and `lfilter` (tour §12). `take` does not understand it.
 - Infinite or on-demand streams are generators: a run (below).
 - `reduce` with an early exit uses a run instead of `reduced`.
+- `rest` and `drop` share the vector they come from, so walking a vector with `first` and
+  `rest` costs what a list would. `(cons x v)` copies.
+- The built-in names cannot be redefined: `(defn map ...)` is an error. The built-in
+  functions call one another, and would change with it.
 
 ```lunula
 (map #(+ 2 (* 3 %)) (range 4))     ;; => [2 5 8 11]
@@ -489,7 +493,7 @@ Each row was checked against the binary.
 | `re-find`, `re-seq`, `re-matches`, regex literals | PEGs; `#"..."` is a raw string |
 | `throw`, `ex-info`, `ex-data`, `assert` | `raise` any value; error maps; `catch` by pattern |
 | `sorted-map`, `sorted-set` | `sort` on demand |
-| `seq?`, `coll?`, `sequential?`, `list?`, `true?`, `false?`, `boolean`, `identical?`, `char?` | missing; `type` gives `:vector`, `:map`, `:set`, `:list`, … |
+| `seq?`, `coll?`, `sequential?`, `list?`, `boolean`, `identical?`, `char?` | missing; `type` gives `:vector`, `:map`, `:set`, `:list`, … |
 | `long`, `float` | `int`, `double` |
 | `println-str`, `print-str` | `(with-out-str (*println* 1))` |
 | `str/reverse`, `str/escape` | missing; `(apply str (reverse s))` |
@@ -573,8 +577,6 @@ Each row was checked against the binary.
 (coll? [1])                     ;; raises :undefined
 (sequential? [1])               ;; raises :undefined
 (list? [1])                     ;; raises :undefined
-(true? true)                    ;; raises :undefined
-(false? false)                  ;; raises :undefined
 (boolean 1)                     ;; raises :undefined
 (identical? 1 1)                ;; raises :undefined
 (char? "a")                     ;; raises :undefined

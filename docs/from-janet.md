@@ -229,7 +229,7 @@ What differs, each checked against Janet 1.41:
   `:invalid` error whose message gives the byte position. `try` catches either.
 - **Actions are ordinary code** that runs once the match has succeeded, so a function
   in `/` may ask its run a question, and `all-results` can even resume the match twice.
-- `str/replace` also accepts a PEG as the pattern; `str/split` takes only a string.
+- `str/replace` also accepts a PEG as the pattern, and so does `str/split`.
 
 ```lunula
 (peg-match `(/ (<- :d+) ~parse-long) "42")             ;; => [42]

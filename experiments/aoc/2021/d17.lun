@@ -1,0 +1,16 @@
+; AoC 2021 day 17: trick shot. Part 1 in closed form; part 2 tries every launch velocity.
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn hits? [[x1 x2 y1 y2] vx vy]
+  ((fn again [x y vx vy]
+     (cond (and (<= x1 x x2) (<= y1 y y2)) true
+           (or (> x x2) (< y y1)) false
+           :else (again (+ x vx) (+ y vy) (max 0 (dec vx)) (dec vy))))
+   0 0 vx vy))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/17.txt")
+        [x1 x2 y1 y2 :as box] (ints (*slurp* path))
+        vy (- -1 y1)]
+    (*println* "part1" (quot (* vy (inc vy)) 2))
+    (*println* "part2" (count (for [vx (range 1 (inc x2)) vy (range y1 (- y1)) :when (hits? box vx vy)] 1)))))

@@ -308,9 +308,10 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
     #rect {:w w :h h}  (* w h)
     _                  :unknown))
 (map area [#circle 1 #rect {:w 2 :h 3} :blob])</lun>
-<p><code>match</code> tries each pattern in turn. A symbol matches anything and names it, <code>_</code> matches anything without naming it, and literals must be equal. Vectors, maps and tags match by structure:</p>
+<p><code>match</code> tries each pattern in turn. A symbol matches anything and names it, <code>_</code> matches anything without naming it, and literals must be equal. <code>(pattern :when test)</code> matches when the pattern does and the test, which sees its names, is true. Vectors, maps and tags match by structure:</p>
 <lun>[(match [:move 3 4] [:move x y] (+ x y) [:stop] 0)
  (match 5 0 :zero n (* n 10))
+ (match -2 (n :when (neg? n)) :negative n :other)
  [(tag #point [1 2]) (untag #point [1 2])]]</lun>
 <p><code>check</code> returns the value if it fits the contract, and raises an error otherwise. The error says where in the value the problem is (<code>:path</code>) and who is to blame:</p>
 <lun>[(check {:x :int :tags [:keyword]} {:x 1 :tags [:a :b] :extra "fine"})

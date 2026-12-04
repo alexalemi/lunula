@@ -1,0 +1,18 @@
+; AoC 2021 day 25: sea cucumbers; count steps until nothing moves
+(defn herd-move [g w h kind di]      ; g: flat vector of ">" "v" "."; di: [dr dc]
+  (let [[dr dc] di
+        dest (fn [i] (+ (* w (mod (+ (quot i w) dr) h)) (mod (+ (mod i w) dc) w)))
+        movers (filter #(and (= (g %) kind) (= (g (dest %)) ".")) (range (* w h)))]
+    [(reduce (fn [g i] (assoc g i "." (dest i) kind)) g movers) (count movers)]))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/25.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        w (count (first rows)) h (count rows)
+        g (vec (apply str rows))]
+    (*println* "part1"
+      ((fn again [g n]
+         (let [[g a] (herd-move g w h ">" [0 1])
+               [g b] (herd-move g w h "v" [1 0])]
+           (if (= 0 (+ a b)) n (again g (inc n)))))
+       g 1))))

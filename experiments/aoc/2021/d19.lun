@@ -1,0 +1,54 @@
+; AoC 2021 day 19: beacon scanners. Candidate pairs by shared pairwise distances,
+; then try the 24 rotations and look for an offset shared by 12 beacons.
+(defn ints [s] (peg-match '(any (+ (number (* (? "-") :d+)) 1)) s))
+
+(defn det [m]
+  (let [[[a b c] [d e f] [g h i]] m]
+    (- (+ (* a (- (* e i) (* f h))) (* c (- (* d h) (* e g)))) (* b (- (* d i) (* f g))))))
+
+(def rotations          ; 3x3 matrices of signed permutations with determinant 1
+  (for [[p q r] [[0 1 2] [0 2 1] [1 0 2] [1 2 0] [2 0 1] [2 1 0]]
+        sx [1 -1] sy [1 -1] sz [1 -1]
+        :let [row (fn [k s] (assoc [0 0 0] k s))
+              m [(row p sx) (row q sy) (row r sz)]]
+        :when (= 1 (det m))]
+    m))
+
+(defn rotate [m v] (mapv (fn [row] (sum (map * row v))) m))
+
+(defn fingerprint [bs]
+  (set (for [i (range (count bs)) j (range (inc i) (count bs))]
+         (sum (map #(* % %) (map - (bs i) (bs j)))))))
+
+(defn align [known bs]     ; [world-beacons position] or nil
+  (some (fn [m]
+          (let [rb (map #(rotate m %) bs)
+                freq (frequencies (for [a known b rb] (mapv - a b)))
+                [off n] (apply max-key second (vec freq))]
+            (when (>= n 12) [(mapv #(mapv + % off) rb) off])))
+        rotations))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/19.txt")
+        scanners (mapv (fn [block] (mapv vec (partition 3 (ints (str/join "\n" (rest (str/split-lines block)))))))
+                       (str/split (str/trim (*slurp* path)) "\n\n"))
+        fps (mapv fingerprint scanners)
+        n (count scanners)
+        located ((fn again [todo done]          ; done: {idx [world-beacons pos]}
+                   (if (empty? todo) done
+                     (let [i (peek todo) todo (pop todo)
+                           [world _] (done i)
+                           found (for [j (range n)
+                                       :when (and (not (contains? done j))
+                                                  (>= (count (intersection (fps i) (fps j))) 66))
+                                       :let [r (align world (scanners j))]
+                                       :when r]
+                                   [j r])
+                           ; a scanner found twice in this round keeps the first
+                           done (reduce (fn [d [j r]] (if (contains? d j) d (assoc d j r))) done found)]
+                       (again (into todo (distinct (map first found))) done))))
+                 [0] {0 [(scanners 0) [0 0 0]]})
+        beacons (set (mapcat first (vals located)))
+        poss (map second (vals located))]
+    (*println* "part1" (count beacons))
+    (*println* "part2" (apply max (for [a poss b poss] (sum (map #(abs (- %1 %2)) a b)))))))

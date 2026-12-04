@@ -1,0 +1,36 @@
+; AoC 2021 day 11: flashing octopuses on a flat 10x10 vector
+(defn neighbors [i]
+  (let [r (quot i 10) c (mod i 10)]
+    (for [dr [-1 0 1] dc [-1 0 1]
+          :let [r2 (+ r dr) c2 (+ c dc)]
+          :when (and (not (and (= dr 0) (= dc 0))) (< -1 r2 10) (< -1 c2 10))]
+      (+ (* 10 r2) c2))))
+
+(def nbrs (mapv neighbors (range 100)))
+
+(defn step [g]   ; [new grid, flashes]
+  (let [g (mapv inc g)
+        g ((fn again [todo g]
+             (if (empty? todo) g
+               (let [i (peek todo) todo (pop todo)
+                     [todo g] (reduce (fn [[todo g] j]
+                                        (let [g (update g j inc)]
+                                          [(if (= (g j) 10) (conj todo j) todo) g]))
+                                      [todo g] (nbrs i))]
+                 (again todo g))))
+           (filterv #(= (g %) 10) (range 100)) g)
+        flashes (count (filter #(> % 9) g))]
+    [(mapv #(if (> % 9) 0 %) g) flashes]))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/11.txt")
+        g (mapv parse-int (filter #(not= % "\n") (vec (str/trim (*slurp* path)))))
+        p1 ((fn again [g n total]
+              (if (= n 100) total
+                (let [[g f] (step g)] (again g (inc n) (+ total f)))))
+            g 0 0)
+        p2 ((fn again [g n]
+              (let [[g f] (step g)] (if (= f 100) (inc n) (again g (inc n)))))
+            g 0)]
+    (*println* "part1" p1)
+    (*println* "part2" p2)))

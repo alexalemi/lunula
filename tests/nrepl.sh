@@ -9,7 +9,7 @@ i=0; while [ ! -s .nrepl-port ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 got=$(python3 "$root/tools/nrepl_client.py" "$(cat .nrepl-port)" '{"op":"clone","id":"1"}' '{"op":"describe","id":"2"}' \
   '{"op":"eval","id":"3","code":"(def x 41) (*println* \"hi\") (+ x 1)"}' '{"op":"eval","id":"4","code":"(fliter odd? [1])","line":7}' \
   '{"op":"completions","id":"5","prefix":"filt"}' '{"op":"info","id":"6","sym":"filter"}' '{"op":"eval","id":"7","code":"#?(:clj 1 :default 2)"}' '{"op":"nope","id":"8"}')
-for want in '"new-session"' '"eval": {}' '"out": "hi' '"value": "42"' 'undefined: fliter' '    7 | (fliter' 'did you mean `filter`' '"eval-error"' '"candidate": "filter"' 'filter: a function of 2 arguments' '"unknown-op"'; do
+for want in '"new-session"' '"eval": {}' '"out": "hi' '"value": "42"' 'undefined: fliter' '    7 | (fliter' 'did you mean `filter`' '"eval-error"' '"candidate": "filter"' 'filter: (filter p c)' '"unknown-op"'; do
   printf '%s\n' "$got" | grep -qF -- "$want" || { echo "nrepl: missing $want in:"; echo "$got"; exit 1; }
 done
 echo "nrepl: ok"

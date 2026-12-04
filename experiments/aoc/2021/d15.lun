@@ -1,0 +1,36 @@
+; AoC 2021 day 15: lowest-risk path. Dijkstra with a bucket queue (risks are 1..9),
+; cells as flat ints; part 2 tiles the grid 5x5 with wrapped risks.
+(defn shortest [risk n]          ; risk: idx -> cost on an n x n grid
+  (let [target (dec (* n n))]
+    ((fn again [d buckets dist]
+       (let [bucket (get buckets d)]
+         (if (nil? bucket) (again (inc d) buckets dist)
+           (let [res (escape (fn [*return*]
+                       (reduce (fn [[buckets dist] i]
+                                 (cond (= i target) (*return* [:done d])
+                                       (< (dist i) d) [buckets dist]
+                                       :else
+                                       (let [r (quot i n) c (mod i n)]
+                                         (reduce (fn [[buckets dist] j]
+                                                   (let [nd (+ d (risk j))]
+                                                     (if (< nd (dist j))
+                                                       [(update buckets nd (fnil conj []) j) (assoc dist j nd)]
+                                                       [buckets dist])))
+                                                 [buckets dist]
+                                                 (concat (when (> r 0) [(- i n)]) (when (< r (dec n)) [(+ i n)])
+                                                         (when (> c 0) [(dec i)]) (when (< c (dec n)) [(inc i)]))))))
+                               [(dissoc buckets d) dist] bucket)))]
+             (if (= (first res) :done) (second res)
+               (again (inc d) (first res) (second res)))))))
+     0 {0 [0]} (assoc (vec (repeat (* n n) 1000000000)) 0 0))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2021/input/15.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        m (count rows)
+        cells (mapv parse-int (vec (apply str rows)))
+        big (fn [i] (let [n (* 5 m) r (quot i n) c (mod i n)
+                          base (cells (+ (* m (mod r m)) (mod c m)))]
+                      (inc (mod (+ base (quot r m) (quot c m) -1) 9))))]
+    (*println* "part1" (shortest cells m))
+    (*println* "part2" (shortest big (* 5 m)))))
