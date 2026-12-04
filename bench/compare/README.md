@@ -20,14 +20,16 @@ Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lun
 | ms (x C) | empty | fib | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | C (gcc -O2) | 0.5 | 16 | 89 | 91 | 24 | 21 |
-| lunula | 1.7 | 224 (14x) | 264 (3.0x) | 177 (1.9x) | 215 (9.0x) | 430 (20x) |
+| lunula | 1.7 | 224 (14x) | 264 (3.0x) | 177 (1.9x) | 188 (7.8x) | 430 (20x) |
 | lunula -O | 1.3 | 225 (14x) | 264 (3.0x) | 174 (1.9x) | 214 (8.9x) | 434 (21x) |
-| lunula -c | 1.7 | 40 (2.5x) | 109 (1.2x) | 140 (1.5x) | 176 (7.3x) | 227 (11x) |
+| lunula -c | 1.7 | 40 (2.5x) | 109 (1.2x) | 140 (1.5x) | 139 (5.8x) | 227 (11x) |
 | Chez Scheme | 58 | 130 (8.0x) | 218 (2.5x) | 94 (1.0x) | 120 (5.0x) | 249 (12x) |
 | Racket CS | 94 | 154 (9.4x) | 253 (2.8x) | 141 (1.5x) | 466 (19x) | 336 (16x) |
 | Guile | 8.8 | 269 (16x) | 404 (4.5x) | 191 (2.1x) | 336 (14x) | 274 (13x) |
 | Janet | 3.3 | 1022 (63x) | 518 (5.8x) | 787 (8.7x) | 334 (14x) | 916 (43x) |
 | CPython | 17 | 1150 (71x) | 2052 (23x) | 652 (7.2x) | 527 (22x) | 527 (25x) |
+| LuaJIT 2.1 | 1.3 | 76 (4.8x) | 187 (2.1x) | 290 (3.2x) | 17 (0.7x) | 195 (9.3x) |
+| LuaJIT -joff (its interpreter) | 1.4 | 291 (18x) | 438 (4.9x) | 360 (4.0x) | 70 (2.9x) | 340 (16x) |
 | PyPy | 46 | 130 (8.0x) | 131 (1.5x) | 170 (1.9x) | 220 (9.2x) | 275 (13x) |
 | babashka | 8.7 | 1968 (121x) | 3517 (40x) | 916 (10x) | 1428 (60x) | 2843 (133x) |
 | Clojure JVM, whole process | 636 | 648 (40x) | 722 (8.1x) | 722 (8.0x) | 1164 (49x) | 2421 (113x) |
@@ -48,6 +50,11 @@ Versions:
 
 ## What each language uses
 
+- **Lua:** tables. `map`'s keys are dense small ints, so LuaJIT keeps them in a table's array part and indexes it
+  directly; with sparse float keys (`k * 1000003 + 0.5`) the same program takes 68 ms with the JIT and 232 without.
+  The LuaJIT rows were measured on 2026-12-03, with the `map` rows of Lunula after its map fast paths.
+- **OCaml:** `*.ml` ports (Hashtbl for `map`, a mutable array for `sieve`) are here; `run.sh` times them when `ocamlopt`
+  is installed. It was not on this machine.
 - **Lunula's fast tier:** `lunula -c` and `native` also write a function as plain C on integers, with no frames, when
   every value in it is an int and it calls only such functions. That covers `fib` and `loop` here. It asks nothing and
   allocates nothing, so on an overflow, a division by zero or a deep stack it gives up and the function runs again the

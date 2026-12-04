@@ -115,6 +115,35 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 15 (2026-12-03, branch kernel): toward OCaml compiled and LuaJIT interpreted
+
+The author's target: compiled Lunula comparable to OCaml, the interpreter similar to LuaJIT. Measured the same hour
+(`bench/compare`, ms, best of 5; OCaml is not installed here, so it has no numbers yet; the `.ml` ports wait in
+`bench/compare`):
+
+| | fib | loop | trees | map | sieve |
+|---|---|---|---|---|---|
+| C | 16 | 86 | 71 | 22 | 17 |
+| lunula -c | 39 | 109 | 139 | 175 | 227 |
+| lunula | 224 | 260 | 173 | 213 | 440 |
+| LuaJIT (JIT) | 76 | 187 | 290 | 17 | 195 |
+| LuaJIT -joff | 291 | 438 | 360 | 70 | 340 |
+
+- The interpreter already beats LuaJIT's interpreter on calls, loops and allocation. Matching LuaJIT with its JIT on
+  `fib` (3x) is beyond interpreter tuning; it would take compiling hot functions as the program runs. That is a choice
+  for the author, not started.
+- LuaJIT's `map` is array indexing (dense int keys); with sparse keys it is 68 ms JIT, 232 interpreted.
+- `map` with 1,009 keys took as long as with 100,003: the cost was path length, not memory.
+
+Levers, one commit each, each judged on a second program too:
+1. **Map fast paths (done).** `get` of a flat map by an int key, and `assoc` of an int key a unique flat map already
+   has, run inside `O(NATIVE)` without the native call; compiled code calls `getv` and a new `rt.massoc` directly (ABI
+   bumped). Hot 1,009-key map: get 21 -> 7 ns, get+assoc 43 -> 16 ns. `map`: 213 -> 188 interpreted, 175 -> 139
+   compiled; the rest is the 100,003-key table's cache misses.
+2. **Sieve, compiled:** find the ceiling by editing the emitted C for `mark`/`fill` before touching the emitter.
+3. **Sieve, interpreted:** split the time between the `mark` loop and the final `reduce` before adding instructions.
+4. **Trees:** after an OCaml number exists.
+
 ## Revision 14 (2026-12-03, branch kernel): the fast tier
 
 Asked for inference to speed the language up. What it buys was measured first: in the C that `-c` writes for `fib`,

@@ -44,6 +44,9 @@ for p in $PROGS; do
   time_cmd janet         $p janet "$d/$p.janet"
   time_cmd python3       $p python3 "$d/$p.py"
   time_cmd pypy3         $p pypy3 "$d/$p.py"
+  time_cmd luajit        $p luajit "$d/$p.lua"
+  time_cmd luajit-joff   $p luajit -joff "$d/$p.lua"
+  if [[ -e $d/$p.ml ]] && command -v ocamlopt >/dev/null; then ocamlopt -O3 -o "$OUT/$p.ml.bin" "$d/$p.ml" 2>/dev/null || ocamlopt -o "$OUT/$p.ml.bin" "$d/$p.ml"; time_cmd ocaml $p "$OUT/$p.ml.bin"; fi
   time_cmd bb            $p bb "$d/$p.clj"
   for v in "$d/$p"-persistent.clj; do [[ -e $v ]] && time_cmd bb-persistent $p bb "$v"; done
   if [[ -z ${SKIP_JVM:-} ]]; then
