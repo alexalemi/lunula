@@ -14,20 +14,12 @@ register()
 -- Conjure may load after this file (lazy loading): try again once everything is up
 vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = register })
 
--- Tests: :LunulaTest runs the buffer's (test ...) forms (lunula --test FILE) and puts each failure in the quickfix list;
--- :LunulaTestAccept fills in tests with no expected value; :LunulaTestAcceptAll also replaces wrong ones.
-local function test(accept)
-  vim.cmd("silent update")
-  local file = vim.fn.expand("%:p")
-  local args = { "lunula", "--test", file }
-  if accept then table.insert(args, accept) end
-  local res = vim.system(args, { text = true }):wait()
-  local lines = vim.split(res.stderr or "", "\n", { trimempty = true })
-  if accept then vim.cmd("edit!") end
-  vim.fn.setqflist({}, " ", { title = "lunula --test", lines = lines, efm = "%f:%l: %m,%C  %m" })
-  vim.notify(lines[#lines] or "", res.code == 0 and vim.log.levels.INFO or vim.log.levels.WARN)
-  if res.code ~= 0 and not accept then vim.cmd("copen") end
-end
-vim.api.nvim_create_user_command("LunulaTest", function() test(false) end, { desc = "Run this file's tests; failures in the quickfix list" })
-vim.api.nvim_create_user_command("LunulaTestAccept", function() test("--accept") end, { desc = "Run this file's tests and fill in missing expected values" })
-vim.api.nvim_create_user_command("LunulaTestAcceptAll", function() test("--accept-all") end, { desc = "Run this file's tests and write what they got, replacing wrong values too" })
+-- Tests (lua/lunulatest.lua): :LunulaTest marks each (test ...) form ✓ / ✗ / ○ and shows what a failing one got;
+-- :LunulaTestAccept fills in missing expected values; :LunulaTestAcceptAll also replaces wrong ones; :LunulaTestReview
+-- goes through them one by one. In Lunula buffers they are <localleader>tj, ta, tA, tr (and tc clears the marks).
+local function t(f) return function() require("lunulatest")[f]() end end
+vim.api.nvim_create_user_command("LunulaTest", t("check"), { desc = "Check this file's tests" })
+vim.api.nvim_create_user_command("LunulaTestAccept", t("accept"), { desc = "Fill in missing expected values" })
+vim.api.nvim_create_user_command("LunulaTestAcceptAll", t("accept_all"), { desc = "Write what every test got, replacing wrong values too" })
+vim.api.nvim_create_user_command("LunulaTestReview", t("review"), { desc = "Go through the changed tests one by one" })
+vim.api.nvim_create_user_command("LunulaTestClear", t("clear"), { desc = "Remove the test marks" })

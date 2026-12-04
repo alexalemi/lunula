@@ -46,7 +46,7 @@ lunula --help        # every command and environment variable
 - `make install` puts syntax highlighting, filetype settings and the Conjure hookup in `~/.local/share/nvim/site`.
 - With [Conjure](https://github.com/Olical/conjure) installed, `.lun` buffers evaluate through `lunula --nrepl`. Conjure starts the server when there is no `.nrepl-port`.
 - With [nvim-parinfer](https://github.com/gpanders/nvim-parinfer) installed, parinfer is on in `.lun` buffers (`vim.g.lunula_parinfer = false` turns that off; `:ParinferToggle` per buffer).
-- `:LunulaTest` runs a file's tests and lists the failures in the quickfix list; `:LunulaTestAccept` writes in what they got.
+- Tests, in a Lunula buffer: `<localleader>tj` (`:LunulaTest`) marks each `(test ...)` ✓, ✗ or ○ and shows what a failing one got; `ta` fills in missing expected values, `tA` also replaces wrong ones, `tr` goes through them one by one (y/n/q), `tc` clears the marks. `require("lunulatest").setup({ map = {...}, on_save = true })` changes them.
 
 ## Standard library
 

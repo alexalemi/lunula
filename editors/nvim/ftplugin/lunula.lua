@@ -24,3 +24,6 @@ if vim.g.lunula_parinfer ~= false and vim.fn.exists(":ParinferOn") == 2 and vim.
     pcall(vim.fn["parinfer#init"])
   end
 end
+
+-- Tests: <localleader>tj checks, ta fills in, tA writes all, tr reviews, tc clears (lua/lunulatest.lua)
+require("lunulatest").attach(0)
