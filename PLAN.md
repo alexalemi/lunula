@@ -133,11 +133,16 @@ The user (2026-12-04): "we should have invisible big integers". Integers no long
    limbs; thaw normalizes), `int`/`floor`/`ceil`/`round` (a whole float past 61 bits gives its exact integer: `(int 1e30)`
    is 1000000000000000019884624838656; infinity and NaN still raise :type), `bit-shift-left` (past 61 bits gives a big).
 5. **What does not.** The other bit operations (`bit-and`, `bit-or`, `bit-xor`, `bit-not`, `bit-test`,
-   `bit-shift-right`), indices, counts, `mulmod`-style natives and `range` bounds take 61-bit ints and raise otherwise.
+   `bit-shift-right`), indices and counts take 61-bit ints and raise otherwise (`range` works with bigs, through `+`).
    Two's-complement semantics on unbounded integers are a design of their own; nobody has asked for them.
 6. **The :overflow error is gone** (the errmap entry and its hint too). Guides, `std/ratio` (whose terms may now be big)
    and the tests say so. `tests/bigint.py` checks `+ - * quot rem mod pow < = compare parse-int hash` against Python's
-   integers, around the 2^31/2^32/2^60/2^61/2^64 edges and with mixed signs, in the interpreter, `-O` and ASan.
+   integers, around the 2^31/2^32/2^60/2^61/2^64 edges, with limbs that reach the division's correction steps, and
+   with mixed signs; as literals and inside compiled functions that reuse the result; in the interpreter, `-O`, ASan,
+   `LN_NOFAST=1` and a `-c` program. `tests/bigint.lun` covers the rest and checks for leaks.
+7. **A size limit, with an error.** `pow` and `bit-shift-left` raise :invalid when the result would pass 2^30 bits,
+   rather than working for hours. `format`'s `%d`/`%i` print a big (width and `-` apply); `%x`/`%o` take 61 bits; the
+   float directives take a big as its float.
 
 ## Revision 20 (2026-12-04, branch kernel): one kind of sequence
 

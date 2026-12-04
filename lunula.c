@@ -1135,18 +1135,19 @@ static void bdivmod(V x,V y,V*q,V*r){Mag a,b;mag(x,&a);mag(y,&b);if(!b.n)err("di
 static int bcmp_(V x,V y){Mag a,b;mag(x,&a);mag(y,&b);if(a.neg!=b.neg)return a.neg?-1:1;int c=mcmp(a.d,a.n,b.d,b.n);return a.neg?-c:c;}
 static double bdouble(V v){Mag a;mag(v,&a);double d=0;for(u32 i=a.n;i--;)d=d*4294967296.0+a.d[i];return a.neg?-d:d;}
 static V bfromdouble(double x){ /* x is whole and finite */
- if(x<=(double)INTMAX61&&x>=(double)INTMIN61)return INT((i64)x);int e;double f=frexp(fabs(x),&e); /* |x| = f 2^e, f in [0.5,1) */
+ if(fabs(x)<9.0e18)return bfrom64((i64)x);int e;double f=frexp(fabs(x),&e); /* |x| = f 2^e, f in [0.5,1) */
  u64 m=(u64)ldexp(f,53);e-=53;u32 sh=(u32)e,w=sh/32,bs=sh%32;Big*b=bnew(w+3);unsigned __int128 t=(unsigned __int128)m<<bs;
  for(int i=0;i<3;i++){b->d[w+i]=(u32)t;t>>=32;}b->o.flag=x<0;return bnorm(b);}
-static V bpow(V b,u64 e){V r=INT(1);inc(b);while(e){if(e&1){V t=arith(2,r,b);dec(r);r=t;}e>>=1;if(e){V t=arith(2,b,b);dec(b);b=t;}}dec(b);return r;}
-static V bshl(V x,u64 y){Mag a;mag(x,&a);if(!a.n)return INT(0);u32 w=(u32)(y/32),s=(u32)(y%32);Big*r=bnew(a.n+w+1);
+#define BIGBITS (1ull<<30) /* the most bits a result may have: past it, an error rather than a very long wait */
+static V bpow(V b,u64 e){Mag m;mag(b,&m);if(m.n&&e>1&&!(m.n==1&&m.d[0]==1)){u64 bits=32ull*m.n-(u64)__builtin_clz(m.d[m.n-1]);if(bits>1&&e>BIGBITS/(bits-1))err("pow: a result of more than %llu bits",(unsigned long long)BIGBITS);}V r=INT(1);inc(b);while(e){if(e&1){V t=arith(2,r,b);dec(r);r=t;}e>>=1;if(e){V t=arith(2,b,b);dec(b);b=t;}}dec(b);return r;}
+static V bshl(V x,u64 y){Mag a;mag(x,&a);if(!a.n)return INT(0);if(y>=BIGBITS)err("bit-shift-left: a result of more than %llu bits",(unsigned long long)BIGBITS);u32 w=(u32)(y/32),s=(u32)(y%32);Big*r=bnew(a.n+w+1);
  for(u32 i=0;i<a.n;i++){u64 t=(u64)a.d[i]<<s;r->d[i+w]|=(u32)t;r->d[i+w+1]|=(u32)(t>>32);}r->o.flag=a.neg;return bnorm(r);}
 static void bigstr(Buf*b,V v){Mag a;mag(v,&a);u32 n=a.n;u32*t=malloc(4ull*(n+1));memcpy(t,a.d,4ull*n);
  u32 cap=n*10+2,k=0;u32*ch=malloc(4ull*cap); /* base-10^9 chunks, least significant first */
  while(n){u64 rm=0;for(u32 j=n;j--;){u64 c=(rm<<32)|t[j];t[j]=(u32)(c/1000000000u);rm=c%1000000000u;}ch[k++]=(u32)rm;while(n&&!t[n-1])n--;}
  char s[16];if(a.neg)bs(b,"-");snprintf(s,16,"%u",k?ch[k-1]:0);bs(b,s);for(u32 i=k-1;i-->0;){snprintf(s,16,"%09u",ch[i]);bs(b,s);}free(t);free(ch);}
 /* the integer s spells in base 2..36 (an optional sign, then digits), or HOLE */
-static V bparse(const char*s,size_t len,int base){size_t i=0;bool neg=false;if(i<len&&(s[i]=='-'||s[i]=='+')){neg=s[i]=='-';i++;}if(i>=len)return HOLE;
+static V bparse(const char*s,size_t len,int base){size_t i=0;bool neg=false;if(i<len&&(s[i]=='-'||s[i]=='+')){neg=s[i]=='-';i++;}if(base==16&&i+2<len&&s[i]=='0'&&(s[i+1]=='x'||s[i+1]=='X'))i+=2;if(i>=len)return HOLE;
  u32 cap=(u32)((len-i)*6/32+2),n=0;Big*b=bnew(cap);
  for(;i<len;i++){int c=s[i],d=c>='0'&&c<='9'?c-'0':c>='a'&&c<='z'?c-'a'+10:c>='A'&&c<='Z'?c-'A'+10:99;if(d>=base){dec(PTR(b));return HOLE;}
   u64 cy=(u64)d;for(u32 j=0;j<n;j++){cy+=(u64)b->d[j]*(u64)base;b->d[j]=(u32)cy;cy>>=32;}if(cy)b->d[n++]=(u32)cy;}
@@ -1475,7 +1476,7 @@ NAT(f_min){for(int i=1;i<n_;i++)ncmp(a[i],a[0]);V r=a[0];for(int i=1;i<n_;i++){i
 NAT(f_max){for(int i=1;i<n_;i++)ncmp(a[i],a[0]);V r=a[0];for(int i=1;i<n_;i++){if(ncmp(a[i],r)==1){dec(r);r=a[i];}else dec(a[i]);}return r;}
 #define BIT(nm_,ex) NAT(nm_){ND;for(int i=0;i<n_;i++)if(!ISINT(a[i]))err(ISBIG(a[i])?"bit operations take integers of 61 bits":"expected integers");i64 x=IVAL(a[0]);for(int i=1;i<n_;i++){i64 y=IVAL(a[i]);(void)y;x=(ex);}return mkint(x);}
 BIT(f_band,x&y)BIT(f_bor,x|y)BIT(f_bxor,x^y)NAT(f_shr){ND;if(!ISINT(a[0])||!ISINT(a[1])||IVAL(a[1])<0)err("bit-shift-right: takes an integer and a count >= 0");i64 x=IVAL(a[0]),y=IVAL(a[1]);return INT(y>62?(x<0?-1:0):x>>y);}NAT(f_bnot){ND;if(!ISINT(a[0]))err("bit-not: takes an integer");return INT(~IVAL(a[0]));}NAT(f_btest){ND;if(!ISINT(a[0])||!ISINT(a[1])||IVAL(a[1])<0||IVAL(a[1])>60)err("bit-test: takes an integer and a bit from 0 to 60");return BOOL((IVAL(a[0])>>IVAL(a[1]))&1);}
-NAT(f_shl){ND;if(!ISINT(a[0])||!ISINT(a[1]))err("bit-shift-left: takes integers");i64 x=IVAL(a[0]),y=IVAL(a[1]);if(y<0)err("bit-shift-left: the count is negative");if(x==0)return INT(0);if(y>62||(x<<y)>>y!=x||(x<<y)>INTMAX61||(x<<y)<INTMIN61)return bshl(a[0],(u64)y);return INT(x<<y);}
+NAT(f_shl){ND;if(ISBIG(a[0])&&ISINT(a[1])&&IVAL(a[1])>=0){V r=bshl(a[0],(u64)IVAL(a[1]));dec(a[0]);return r;}if(!ISINT(a[0])||!ISINT(a[1]))err("bit-shift-left: takes integers");i64 x=IVAL(a[0]),y=IVAL(a[1]);if(y<0)err("bit-shift-left: the count is negative");if(x==0)return INT(0);i64 z=(i64)((u64)x<<(y>62?0:y));if(y>62||z>>y!=x||z>INTMAX61||z<INTMIN61)return bshl(a[0],(u64)y);return INT(z);}
 NAT(f_shares){(void)a;ND;impure("%shares");return INT(n_shares);}
 NAT(f_slice){TOVEC(a[0],"slice");Vec*v=VEC(a[0]);i64 s=ISINT(a[1])?IVAL(a[1]):-1,e=n_>2?(ISINT(a[2])?IVAL(a[2]):-1):v->o.n;if(s<0||e<s||e>v->o.n)err("slice: range out of bounds");
  Vec*w=mkvec((u32)(e-s));w->o.flag=v->o.flag==1;memcpy(w->d,v->d+s,8ull*(e-s));for(i64 i=0;i<e-s;i++)inc(w->d[i]);dec(a[0]);return PTR(w);}
@@ -1895,8 +1896,9 @@ NAT(f_format){const char*f=sx(a[0],"format");u32 n=OBJ(a[0])->n,ai=1;Buf b={0};b
   if((int)ai>=n_)err("format: more directives than arguments");V x=a[ai++];char out[512];int w=0;
   if(cv=='s'){Buf q={0};pr(&q,x,false);spec[k++]='s';spec[k]=0;int need=snprintf(0,0,spec,q.s?q.s:"");char*o=malloc((size_t)need+1);snprintf(o,(size_t)need+1,spec,q.s?q.s:"");bput(&b,o,(size_t)need);free(o);free(q.s);continue;}
   else if(cv=='c'){if(!ISINT(x))err("format: %%c needs a code point");V ch=f_char(&x,1);bput(&b,STR(ch)->s,OBJ(ch)->n);dec(ch);continue;}
-  else if(strchr("dixXo",cv)){if(!ISINT(x))err("format: %%%c needs an integer",cv);spec[k++]='l';spec[k++]='l';spec[k++]=cv;spec[k]=0;w=snprintf(out,sizeof out,spec,(long long)IVAL(x));}
-  else if(strchr("feEgG",cv)){if(!ISINT(x)&&!ISFLO(x))err("format: %%%c needs a number",cv);spec[k++]=cv;spec[k]=0;w=snprintf(out,sizeof out,spec,ISINT(x)?(double)IVAL(x):fval(x));}
+  else if((cv=='d'||cv=='i')&&ISBIG(x)){Buf q={0};bigstr(&q,x);spec[k++]='s';spec[k]=0;int need=snprintf(0,0,spec,q.s);char*o=malloc((size_t)need+1);snprintf(o,(size_t)need+1,spec,q.s);bput(&b,o,(size_t)need);free(o);free(q.s);continue;}
+  else if(strchr("dixXo",cv)){if(!ISINT(x))err(ISBIG(x)?"format: %%%c takes an integer of 61 bits; %%d prints any":"format: %%%c needs an integer",cv);spec[k++]='l';spec[k++]='l';spec[k++]=cv;spec[k]=0;w=snprintf(out,sizeof out,spec,(long long)IVAL(x));}
+  else if(strchr("feEgG",cv)){if(!ISNUM(x))err("format: %%%c needs a number",cv);spec[k++]=cv;spec[k]=0;w=snprintf(out,sizeof out,spec,num(x));}
   else err("format: unknown directive %%%c",cv);bput(&b,out,(size_t)(w<(int)sizeof out?w:(int)sizeof out-1));}
  if((int)ai<n_)err("format: more arguments than directives");V v=mkstr(b.s,b.n);free(b.s);return decs(a,n_,v);}
 NAT(f_here){ND;V old=mkstr(ldir,strlen(ldir));if(n_>0){if(!IS(a[0],T_STR))err("%%here: takes a directory");snprintf(ldir,sizeof ldir,"%s",STR(a[0])->s);dec(a[0]);}return old;}
@@ -2798,9 +2800,9 @@ int ln_call_global(const char*s,const V*args,int n,V*out){int g=gfind(SYM(s));co
  if(!why&&n+m>64)why="has too many arguments";if(why){snprintf(err_msg,sizeof err_msg,"%s %s",s,why);for(int i=0;i<n;i++)dec(args[i]);for(int i=0;i<m;i++)dec(b[i]);return 1;}
  for(int i=0;i<n;i++)b[m++]=args[i];return ln_call(gl[g].v,b,m,out);}
 V ln_ref(V v){inc(v);return v;}void ln_unref(V v){dec(v);}
-V ln_int(int64_t x){return x>INTMAX61||x<INTMIN61?NIL:INT(x);}V ln_float(double d){return flo(d);}V ln_bool(bool b){return BOOL(b);}V ln_string(const char*s,size_t n){return mkstr(s,n);}V ln_keyword(const char*s){return kw(s);}
-ln_type ln_typeof(V v){if(v==NIL)return LN_NIL;if(v==TRUE||v==FALSE)return LN_BOOL;if(ISINT(v))return LN_INT;if(ISFLO(v))return LN_FLOAT;if(ISKW(v))return LN_KEYWORD;if(ISSYM(v))return LN_SYMBOL;if(IS(v,T_STR))return LN_STRING;if(ISV(v))return LN_VECTOR;if(ISM(v))return LN_MAP;return LN_FUNCTION;}
-int64_t ln_as_int(V v){return ISINT(v)?IVAL(v):0;}double ln_as_float(V v){return ISINT(v)?(double)IVAL(v):ISFLO(v)?fval(v):0;}bool ln_truthy(V v){return !FALSY(v);}
+V ln_int(int64_t x){return mkint(x);}V ln_float(double d){return flo(d);}V ln_bool(bool b){return BOOL(b);}V ln_string(const char*s,size_t n){return mkstr(s,n);}V ln_keyword(const char*s){return kw(s);}
+ln_type ln_typeof(V v){if(v==NIL)return LN_NIL;if(v==TRUE||v==FALSE)return LN_BOOL;if(ISINTY(v))return LN_INT;if(ISFLO(v))return LN_FLOAT;if(ISKW(v))return LN_KEYWORD;if(ISSYM(v))return LN_SYMBOL;if(IS(v,T_STR))return LN_STRING;if(ISV(v))return LN_VECTOR;if(ISM(v))return LN_MAP;return LN_FUNCTION;}
+int64_t ln_as_int(V v){if(ISINT(v))return IVAL(v);if(ISBIG(v)&&OBJ(v)->n==2){u64 m=(u64)BG(v)->d[0]|(u64)BG(v)->d[1]<<32;if(OBJ(v)->flag?m<=(1ull<<63):m<(1ull<<63))return OBJ(v)->flag?(int64_t)(0-m):(int64_t)m;}return 0;}double ln_as_float(V v){return ISNUM(v)?num(v):0;}bool ln_truthy(V v){return !FALSY(v);}
 const char*ln_as_string(V v,size_t*n){if(IS(v,T_STR)){if(n)*n=OBJ(v)->n;return STR(v)->s;}if(ISKW(v)||ISSYM(v)){if(n)*n=names[v>>3].n;return nm(v);}if(n)*n=0;return 0;}
 V ln_vector(const V*a,int n){Vec*v=mkvec(n);memcpy(v->d,a,8ull*n);return PTR(v);}V ln_map(void){return PTR(mknew(0,4));}
 size_t ln_count(V v){return ISV(v)||ISM(v)||IS(v,T_STR)?OBJ(v)->n:0;}

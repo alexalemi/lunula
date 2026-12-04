@@ -121,7 +121,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <div class="tbl"><table>
 <thead><tr><th>Kind</th><th>Examples</th><th>Notes</th></tr></thead>
 <tbody>
-<tr><td>Integers</td><td><code>42</code> <code>-7</code></td><td>Exact up to about ±10<sup>18</sup>. Overflow raises an error rather than wrapping round.</td></tr>
+<tr><td>Integers</td><td><code>42</code> <code>-7</code></td><td>Exact, of any size: <code>(pow 2 100)</code> is <code>1267650600228229401496703205376</code>. Small ones are fast; bigger ones grow on their own.</td></tr>
 <tr><td>Floats</td><td><code>1.5</code> <code>7.342e22</code> <code>##NaN</code></td><td>64-bit doubles.</td></tr>
 <tr><td>Strings</td><td><code>"Luna"</code></td><td></td></tr>
 <tr><td>Keywords</td><td><code>:name</code> <code>:full</code></td><td>Names that stand for themselves. Use them as map keys and as labels.</td></tr>

@@ -43,14 +43,14 @@ ln_value ln_error(void);
 ln_value ln_ref(ln_value v);
 void ln_unref(ln_value v);
 ln_type ln_typeof(ln_value v);
-ln_value ln_int(int64_t x);          /* 61 bits; nil when too big */
+ln_value ln_int(int64_t x);          /* any int64: past 61 bits it is a big integer, still LN_INT */
 ln_value ln_float(double x);
 ln_value ln_bool(bool x);
 ln_value ln_string(const char*s,size_t n);
 ln_value ln_keyword(const char*s);
 ln_value ln_vector(const ln_value*items,int n);
 ln_value ln_map(void);
-int64_t ln_as_int(ln_value v);
+int64_t ln_as_int(ln_value v);       /* 0 for an integer outside int64; ln_as_float gives it as a float */
 double ln_as_float(ln_value v);
 bool ln_truthy(ln_value v);
 const char*ln_as_string(ln_value v,size_t*n);   /* strings, keywords, symbols; NULL otherwise */
