@@ -127,8 +127,8 @@ The author asked (2026-12-03): make `*println*` a starred name the runner provid
   adds with `ln_defop`. They are implicit arguments like any other, so `doc` lists exactly what a function can touch,
   and a test answers one with `with`: `(with [*slurp* (fn [p] "text")] ...)`.
 - The host is the outermost answer: a program's top level (now including a file's), `main`, `-e`, `-`, the REPL,
-  notebooks and `ln_eval` see the names; an imported library's top level and `eval` do not (a library's code takes
-  them from its caller). `(%eval-with form env)` evaluates inside the host with env's names first.
+  notebooks, `--judge`, a test file's top level (its printing dropped) and `ln_eval` see the names, and so
+  does `eval` called there; an imported library's top level does not (a library's code takes them from its caller). `(%eval-with form env)` evaluates inside the host with env's names first.
 - `*io*` and its keyword dispatch are gone, as are the plain `println`, `print`, `eprintln`, `slurp`, `spit`,
   `getenv`, `command-line-args`, `rand`, `read-file`... (each gives a hint naming its starred form), and `output-of`.
   `pr`, `prn`, `printf`, `pprint`, `rand-int`, `time`, `dbg` stay, as functions and macros over the starred names.
@@ -138,7 +138,12 @@ The author asked (2026-12-03): make `*println*` a starred name the runner provid
   eight above; `hostget` in lunula.c gives the host question object itself for the rest (calling it asks the host).
 - Found on the way: a proto with no constants kept its constants array only through a one-past-the-end pointer, and a
   `%handle`'s clause table could be dropped with an analysis; both looked like leaks to LeakSanitizer once the code
-  around them changed. Protos and tables are now kept in lists (they live for good, as before).
+  around them changed. Protos and tables are now kept in lists (they live for good, as before). The table of a
+  dropped analysis is still never freed: a small real leak, now out of LeakSanitizer's sight.
+- Freeze: a value holding a host name freezes by name and thaws as this host's (a question object by its name, a
+  prelude function as itself), so a thawed program carries what it was given; before, io could not be frozen.
+- Open: `%host`, `%host-get` and `%eval-with` are ordinary globals, like the prelude's other `%` names, so `doc`
+  shows the host names a function uses, not a sandbox. `*args*` is read once, at the first host lookup.
 
 ## Revision 17 (2026-12-03, branch kernel): the pieces over `run`
 

@@ -485,7 +485,7 @@ yours, is the outermost answer to them: it gives them to your file's top level a
 `(defn main [] ...)` (like `if __name__ == "__main__": main()`, but main gets the world as
 arguments). A name in earmuffs is an implicit argument: a function that uses one, or calls
 one that does, takes it without your writing it, and each call passes it on. `(doc f)`
-lists what is passed for you, so it shows what a function can touch.
+lists what is passed for you, so it shows which of the host's names a function uses.
 
 | Python | Lunula |
 |---|---|
@@ -497,7 +497,7 @@ lists what is passed for you, so it shows what a function can touch.
 | `subprocess.run(..., input=s, cwd=d, env=e)` | `(*sh* argv {:in s :dir d :env {"K" "v"}})` |
 | `os.listdir`, `os.mkdir`, `os.remove`, `os.rename`, `os.getcwd` | `(*list-dir* p)`, `(*mkdir* p)`, `(*rm* p)`, `(*rename* a b)`, `(*cwd*)` |
 | `os.stat(p)`, `os.path.exists(p)` | `(*stat* p)` → `{:type :size ...}`, or `nil` |
-| `time.time()`, `time.sleep(s)` | `(*now*)` in milliseconds, `(*sleep* s)` |
+| `time.time()`, `time.sleep(s)` | `(*now*)` and `(*sleep* ms)`, in milliseconds |
 | `sys.stdin.read()`, `input()` | `(*read-stdin*)`, `(*read-line*)` |
 | `sys.exit(2)` | `(*exit* 2)` |
 | `random.random()`, `random.randint` | `(*rand*)`, `(rand-int n)` |

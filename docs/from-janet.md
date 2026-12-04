@@ -319,7 +319,7 @@ body another one, so a test can answer it.
 | `(os/execute ["ls"] :px)`, `(os/spawn ...)` | `(*sh* ["ls"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
 | `(os/cwd)`, `(os/dir p)`, `(os/mkdir p)`, `(os/rm p)`, `(os/rename a b)` | `(*cwd*)`, `(*list-dir* p)`, `(*mkdir* p)`, `(*rm* p)`, `(*rename* a b)` |
 | `(os/stat p)` | `(*stat* p)` → `{:type :size ...}` or `nil` |
-| `(os/time)`, `(os/sleep s)` | `(*now*)` in milliseconds, `(*sleep* s)` |
+| `(os/time)`, `(os/sleep s)` | `(*now*)` and `(*sleep* ms)`, in milliseconds |
 | `(os/exit 2)` | `(*exit* 2)` |
 | `(dyn :args)` | `*args*` |
 | `(file/read stdin :all)`, `(getline)` | `(*read-stdin*)`, `(*read-line*)` |

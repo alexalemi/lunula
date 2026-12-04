@@ -116,7 +116,7 @@ Modelled on `babashka.fs`. Paths are strings.
   (fs/read-lines (fs/join d "a.txt")))
 ```
 
-The host's `stat` follows symbolic links, so a link looks like its target.
+The host's `*stat*` follows symbolic links, so a link looks like its target.
 
 ## std/process
 

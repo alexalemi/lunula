@@ -106,7 +106,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   `*args*`, `*rand*` (built in the prelude's `%host-names` over the raw `(%host :op ...)`), and `*x*` for any other host
   question x (`*getenv*`, `*stat*`, `*sh*`, `*now*`...: `hostget` in lunula.c gives the question itself). The host is
   the outermost answer: a program's top level, `main`, `-e`, `-`, the REPL and `ln_eval` see them (`io_vis`); a
-  library's top level and `eval` do not. `(%eval-with form env)` evaluates inside the host with env's names first.
+  library's top level does not (`import` turns `io_vis` off). `(%eval-with form env)` evaluates inside the host with env's names first.
   `(with-out-str body...)` gives what body printed with `*print*`/`*println*`. There is no `*io*`, no plain `println`.
 - Maps print in hash order, not insertion order.
 - Overflow raises; arithmetic on what is not a number raises a `:type` error.

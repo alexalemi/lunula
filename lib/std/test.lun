@@ -259,9 +259,11 @@
 
 ;; A form of the file runs as a function of *test-run*, so an assertion at top level counts; one that cannot (a
 ;; def, a deftest) is evaluated as it is.
+;; a test file's top level runs inside the host, as a program's does, but what it prints is dropped
+(def %quiet-env {'*print* (fn [& xs] nil) '*println* (fn [& xs] nil)})
 (defn %load-form [f]
-  (let [c (try [true (eval (list 'fn ['*test-run*] (f :form)))] (catch e [false e]))]
-    (if (c 0) (try ((c 1) *test-run*) nil (catch e e)) (try (eval (f :form)) nil (catch e e)))))
+  (let [c (try [true (%eval-with (list 'fn ['*test-run*] (f :form)) %quiet-env)] (catch e [false e]))]
+    (if (c 0) (try ((c 1) *test-run*) nil (catch e e)) (try (%eval-with (f :form) %quiet-env) nil (catch e e)))))
 
 (defn %child [path filt]
   (eval '(def %std-test-child true))

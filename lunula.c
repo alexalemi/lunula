@@ -726,7 +726,7 @@ static Node*an(Fc*f,V x,bool tail){DEEP();x=flat(x);
  if(ISSYM(x)){Node*l=lookup(f,x);if(l)return l;
   if(UN(isear(x))){if(imp.probe){imp_need(x);return konst(NIL);}if(io_vis){V h=hostget(x);if(h!=NIL)return konst(h);}
    {const char*h=earhint(x);if(h)err("%s is not given here: Lunula has no global %s; %s",nm(x),nm(x),h);}
-   {V h=hostget(x);bool hh=h!=NIL;dec(h);err("%s is not given here. It is an argument passed for you: bind it, as in (with [%s ...] ...)%s",nm(x),nm(x),hh?". The host gives it to the program's top level and to main, but not to a library's top level or to eval":"");}}
+   {V h=hostget(x);bool hh=h!=NIL;dec(h);err("%s is not given here. It is an argument passed for you: bind it, as in (with [%s ...] ...)%s",nm(x),nm(x),hh?". The host gives it to a program's top level and main, but not to a library's top level: a library's functions take it from their callers":"");}}
   int g=gfind(x);
   if(g>=0&&impn(g)&&!gl[g].macro){ /* named as a value: a function that has been given its *names* here */
    V ia=SYM("%imp-args");V y=list(2,SYM("apply"),list(2,SYM("%gref"),x));Vec*iv=VEC(gl[g].imp);for(u32 i=0;i<iv->o.n;i++)y=vpush(y,iv->d[i]);y=vpush(y,ia);
@@ -1090,7 +1090,7 @@ NI static void perform(V*q,int n,bool tail);
 NI static Proto*enter_slow(V*r,int n,V f){
  if(IS(f,T_NATIVE)){Native*t=(Native*)OBJ(f);if(n<t->lo||(t->hi>=0&&n>t->hi))err("%s: wrong number of arguments (%d)",t->name,n);
   r[0]=ncall(t,r+1,n);OBJ(f)->rc--;return 0;}
- if(IS(f,T_OP)){Ques*o=(Ques*)OBJ(f);if(n!=o->np)err("%s: expected %d arguments, got %d",qn(o),o->np,n);sp_f=f;if(o->sym==s_question?ISINT(r[1])&&findrun(IVAL(r[1])):findop((int)o->o.n))return SPECIAL;
+ if(IS(f,T_OP)){Ques*o=(Ques*)OBJ(f);if(n!=o->np){if(o->host||o->uhost)err("*%s*: expected %d arguments, got %d",qn(o),o->np,n);err("%s: expected %d arguments, got %d",qn(o),o->np,n);}sp_f=f;if(o->sym==s_question?ISINT(r[1])&&findrun(IVAL(r[1])):findop((int)o->o.n))return SPECIAL;
   qlow=0;if(in_macro)err("no handler for %s: compile time has no host",qn(o));if(o->uhost){V x=o->uhost(o->ud,r+1,n);if(UN(pend_set)){pend_set=false;dec(x);throwx(pend,pend_floor,true);}for(int i=1;i<=n;i++)dec(r[i]);r[0]=x;OBJ(f)->rc--;return 0;}
   if(!o->host){if(o->sym==s_question)err("no handler for this question: the run it belongs to is not around it (it was kept after that run ended)");err("no handler for %s",qn(o));}r[0]=o->host(r+1,n);OBJ(f)->rc--;return 0;}
  if(IS(f,T_CONT)){if(n!=1)err("the rest: expected 1 arguments, got %d",n);sp_f=f;return SPECIAL;}
@@ -1317,8 +1317,8 @@ NAT(f_ord){ND;if(!IS(a[0],T_STR)||!OBJ(a[0])->n)err("ord: takes a non-empty stri
 NAT(f_pint){ND;if(!IS(a[0],T_STR))err("parse-int: takes a string");char*e;const char*c=STR(a[0])->s;long long x=strtoll(c,&e,10);bool ok=*c&&!*e;dec(a[0]);return ok?mkint(x):NIL;}
 static V spit_(V*a,const char*mode,const char*who){if(!IS(a[0],T_STR)||!IS(a[1],T_STR))err("%s: takes a path and a string",who);FILE*f=fopen(STR(a[0])->s,mode);if(!f)err("%s: cannot open %.200s",who,STR(a[0])->s);size_t n=OBJ(a[1])->n,w=fwrite(STR(a[1])->s,1,n,f);if(fclose(f)||w!=n)err("%s: cannot write %.200s",who,STR(a[0])->s);dec(a[0]);dec(a[1]);return NIL;}
 NAT(h_append){ND;return spit_(a,"ab","append-file");}
-NAT(h_spit){ND;if(!IS(a[0],T_STR)||!IS(a[1],T_STR))err("write-file: takes a path and a string");FILE*f=fopen(STR(a[0])->s,"wb");if(!f)err("write-file: cannot open %.200s",STR(a[0])->s);size_t n=OBJ(a[1])->n,w=fwrite(STR(a[1])->s,1,n,f);if(fclose(f)||w!=n)err("write-file: cannot write %.200s",STR(a[0])->s);dec(a[0]);dec(a[1]);return NIL;}
-NAT(h_slurp){ND;if(!IS(a[0],T_STR))err("read-file: takes a path");FILE*f=fopen(STR(a[0])->s,"rb");if(!f)err("read-file: cannot open %.200s",STR(a[0])->s);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);V r=mkstr("",0);Str*q=STR(r);q=regrow(q,osize(&q->o),sizeof(Str)+n+1);q->o.cap=n+1;q->o.n=(u32)fread(q->s,1,n,f);q->s[q->o.n]=0;fclose(f);dec(a[0]);return PTR(q);}
+NAT(h_spit){ND;if(!IS(a[0],T_STR)||!IS(a[1],T_STR))err("*spit*: takes a path and a string");FILE*f=fopen(STR(a[0])->s,"wb");if(!f)err("*spit*: cannot open %.200s",STR(a[0])->s);size_t n=OBJ(a[1])->n,w=fwrite(STR(a[1])->s,1,n,f);if(fclose(f)||w!=n)err("*spit*: cannot write %.200s",STR(a[0])->s);dec(a[0]);dec(a[1]);return NIL;}
+NAT(h_slurp){ND;if(!IS(a[0],T_STR))err("*slurp*: takes a path");FILE*f=fopen(STR(a[0])->s,"rb");if(!f)err("*slurp*: cannot open %.200s",STR(a[0])->s);fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);V r=mkstr("",0);Str*q=STR(r);q=regrow(q,osize(&q->o),sizeof(Str)+n+1);q->o.cap=n+1;q->o.n=(u32)fread(q->s,1,n,f);q->s[q->o.n]=0;fclose(f);dec(a[0]);return PTR(q);}
 NAT(f_min){for(int i=1;i<n_;i++)ncmp(a[i],a[0]);V r=a[0];for(int i=1;i<n_;i++){if(ncmp(a[i],r)==-1){dec(r);r=a[i];}else dec(a[i]);}return r;}
 NAT(f_max){for(int i=1;i<n_;i++)ncmp(a[i],a[0]);V r=a[0];for(int i=1;i<n_;i++){if(ncmp(a[i],r)==1){dec(r);r=a[i];}else dec(a[i]);}return r;}
 #define BIT(nm_,ex) NAT(nm_){ND;if(!ISINT(a[0])||!ISINT(a[1]))err("expected integers");i64 x=IVAL(a[0]),y=IVAL(a[1]);(void)x;(void)y;return mkint(ex);}
@@ -1341,7 +1341,7 @@ NAT(f_str){if(n_==1){V x=a[0];if(IS(x,T_STR))return x;if(ISINT(x)){char t[24];re
 NAT(f_prstr){ND;Buf b={0};pr(&b,a[0],true);dec(a[0]);V v=mkstr(b.s,b.n);free(b.s);return v;}
 NAT(f_line){ND;Buf b={0};Vec*v=VEC(a[0]);for(u32 i=0;i<v->o.n;i++){if(i)bs(&b," ");pr(&b,v->d[i],false);}bs(&b,"\n");V r=mkstr(b.s,b.n);free(b.s);dec(a[0]);return r;}
 static Buf*outcap; // the nREPL and the notebook collect what a program prints
-extern bool serving;NAT(h_write){ND;if(!IS(a[0],T_STR))err("write: not a string");if(outcap)bput(outcap,STR(a[0])->s,OBJ(a[0])->n);else{fwrite(STR(a[0])->s,1,OBJ(a[0])->n,stdout);if(serving)fflush(stdout);}dec(a[0]);return NIL;}
+extern bool serving;NAT(h_write){ND;if(!IS(a[0],T_STR))err("*print*: not a string");if(outcap)bput(outcap,STR(a[0])->s,OBJ(a[0])->n);else{fwrite(STR(a[0])->s,1,OBJ(a[0])->n,stdout);if(serving)fflush(stdout);}dec(a[0]);return NIL;}
 NAT(h_now){(void)a;ND;struct timespec t;clock_gettime(CLOCK_REALTIME,&t);return INT(t.tv_sec*1000ll+t.tv_nsec/1000000);}
 NAT(f_isvec){ND;bool b=ISV(a[0]);dec(a[0]);return BOOL(b);}NAT(f_isset){ND;bool b=ISSET(a[0]);dec(a[0]);return BOOL(b);}
 NAT(f_ismap){ND;bool b=ISM(a[0])&&!ISSET(a[0]);dec(a[0]);return BOOL(b);}
@@ -1589,25 +1589,25 @@ NAT(f_readstr){ND;if(!IS(a[0],T_STR))err("read-string: takes a string");const ch
 static const char*sarg(V v,const char*who){if(!IS(v,T_STR)){Buf q={0};pr(&q,v,true);char t[100];snprintf(t,100,"%s",q.s);free(q.s);err("%s: takes a string, got %s",who,t);}return STR(v)->s;}
 bool serving; // an nREPL or notebook server: exit raises instead of ending the process
 NAT(h_exit){ND;int c=ISINT(a[0])?(int)IVAL(a[0]):a[0]==NIL?0:1;if(serving){V m=PTR(mknew(0,4));m=mset(m,kw("error"),kw("exit"));m=mset(m,kw("message"),mkstr("exit: not inside a server",25));m=mset(m,kw("code"),INT(c));throwx(m,NOFLOOR,false);}fflush(stdout);fflush(stderr);exit(c);}
-NAT(h_getenv){ND;const char*v=getenv(sarg(a[0],"getenv"));dec(a[0]);return v?mkstr(v,strlen(v)):NIL;}
+NAT(h_getenv){ND;const char*v=getenv(sarg(a[0],"*getenv*"));dec(a[0]);return v?mkstr(v,strlen(v)):NIL;}
 extern char**environ;
 NAT(h_env){ND;(void)a;V m=PTR(mknew(0,4));for(char**e=environ;*e;e++){const char*q=strchr(*e,'=');if(!q)continue;m=mset(m,mkstr(*e,(size_t)(q-*e)),mkstr(q+1,strlen(q+1)));}return m;}
-NAT(h_cwd){ND;(void)a;char b[4096];if(!getcwd(b,sizeof b))err("cwd: %s",strerror(errno));return mkstr(b,strlen(b));}
-static V statv(V*a,bool link){struct stat st;const char*p=sarg(a[0],link?"lstat":"stat");V r=NIL;
+NAT(h_cwd){ND;(void)a;char b[4096];if(!getcwd(b,sizeof b))err("*cwd*: %s",strerror(errno));return mkstr(b,strlen(b));}
+static V statv(V*a,bool link){struct stat st;const char*p=sarg(a[0],link?"*lstat*":"*stat*");V r=NIL;
  if(!(link?lstat(p,&st):stat(p,&st))){r=PTR(mknew(0,4));r=mset(r,kw("type"),kw(S_ISDIR(st.st_mode)?"dir":S_ISREG(st.st_mode)?"file":S_ISLNK(st.st_mode)?"link":"other"));r=mset(r,kw("size"),INT(st.st_size));
   r=mset(r,kw("mtime"),flo((double)st.st_mtim.tv_sec+st.st_mtim.tv_nsec/1e9));r=mset(r,kw("mode"),INT(st.st_mode&07777));}dec(a[0]);return r;}
 NAT(h_stat){ND;return statv(a,false);}NAT(h_lstat){ND;return statv(a,true);}
-NAT(h_listdir){ND;DIR*d=opendir(sarg(a[0],"list-dir"));if(!d)err("list-dir: cannot open %.200s: %s",STR(a[0])->s,strerror(errno));V out=PTR(mkvec(0));struct dirent*e;
+NAT(h_listdir){ND;DIR*d=opendir(sarg(a[0],"*list-dir*"));if(!d)err("*list-dir*: cannot open %.200s: %s",STR(a[0])->s,strerror(errno));V out=PTR(mkvec(0));struct dirent*e;
  while((e=readdir(d)))if(strcmp(e->d_name,".")&&strcmp(e->d_name,".."))out=vpush(out,mkstr(e->d_name,strlen(e->d_name)));closedir(d);dec(a[0]);return out;}
-NAT(h_mkdir){ND;const char*p=sarg(a[0],"mkdir");if(mkdir(p,0777)&&errno!=EEXIST)err("mkdir: %.200s: %s",p,strerror(errno));dec(a[0]);return NIL;}
-NAT(h_rm){ND;const char*p=sarg(a[0],"rm");if(remove(p))err("rm: %.200s: %s",p,strerror(errno));dec(a[0]);return NIL;}
-NAT(h_rename){ND;const char*p=sarg(a[0],"rename"),*q=sarg(a[1],"rename");if(rename(p,q))err("rename: %.200s: %s",p,strerror(errno));dec(a[0]);dec(a[1]);return NIL;}
+NAT(h_mkdir){ND;const char*p=sarg(a[0],"*mkdir*");if(mkdir(p,0777)&&errno!=EEXIST)err("*mkdir*: %.200s: %s",p,strerror(errno));dec(a[0]);return NIL;}
+NAT(h_rm){ND;const char*p=sarg(a[0],"*rm*");if(remove(p))err("*rm*: %.200s: %s",p,strerror(errno));dec(a[0]);return NIL;}
+NAT(h_rename){ND;const char*p=sarg(a[0],"*rename*"),*q=sarg(a[1],"*rename*");if(rename(p,q))err("*rename*: %.200s: %s",p,strerror(errno));dec(a[0]);dec(a[1]);return NIL;}
 NAT(h_readline){ND;(void)a;Buf b={0};int c;bput(&b,"",0);while((c=getchar())!=EOF&&c!='\n'){char x=(char)c;bput(&b,&x,1);}if(c==EOF&&!b.n){free(b.s);return NIL;}V r=mkstr(b.s,b.n);free(b.s);return r;}
 NAT(h_readstdin){ND;(void)a;Buf b={0};char x[4096];size_t n;bput(&b,"",0);while((n=fread(x,1,sizeof x,stdin)))bput(&b,x,n);V r=mkstr(b.s,b.n);free(b.s);return r;}
-NAT(h_writeerr){ND;fwrite(sarg(a[0],"write-err"),1,OBJ(a[0])->n,stderr);dec(a[0]);return NIL;}
+NAT(h_writeerr){ND;fwrite(sarg(a[0],"*eprint*"),1,OBJ(a[0])->n,stderr);dec(a[0]);return NIL;}
 NAT(h_tty){ND;int fd=ISINT(a[0])?(int)IVAL(a[0]):1;return BOOL(isatty(fd));}
 NAT(h_selfexe){ND;(void)a;char d[4096];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)return NIL;d[k]=0;return mkstr(d,(size_t)k);}
-NAT(h_sleep){ND;if(!ISINT(a[0])&&!ISFLO(a[0]))err("sleep: takes milliseconds");double ms=ISINT(a[0])?(double)IVAL(a[0]):fval(a[0]);dec(a[0]);struct timespec t={(time_t)(ms/1000),(long)(fmod(ms,1000)*1e6)};nanosleep(&t,0);return NIL;}
+NAT(h_sleep){ND;if(!ISINT(a[0])&&!ISFLO(a[0]))err("*sleep*: takes milliseconds");double ms=ISINT(a[0])?(double)IVAL(a[0]):fval(a[0]);dec(a[0]);struct timespec t={(time_t)(ms/1000),(long)(fmod(ms,1000)*1e6)};nanosleep(&t,0);return NIL;}
 NAT(h_random){ND;(void)a;static bool seeded;static u64 st;if(!seeded){struct timespec t;clock_gettime(CLOCK_REALTIME,&t);st=mix((u64)t.tv_nsec^(u64)t.tv_sec<<20^(u64)getpid());seeded=true;}
  st+=0x9e3779b97f4a7c15ull;u64 z=st;z=(z^(z>>30))*0xbf58476d1ce4e5b9ull;z=(z^(z>>27))*0x94d049bb133111ebull;z^=z>>31;return flo((double)(z>>11)*(1.0/9007199254740992.0));}
 // (sh argv opts): run a program (no shell) and wait; opts :in string, :dir, :env {name value} added to the environment. Answers {:exit :out :err}.
@@ -1765,7 +1765,8 @@ static V twv(Tz*z){DEEP();u8 c=rb(z);V v=NIL;switch(c){
   case'Z':{u64 n=ru(z);v=PTR(mknew(0,4));OBJ(v)->flag=1;for(u64 i=0;i<n;i++){V k=twv(z);inc(k);v=mset(v,k,k);}break;}
   case'M':{u64 n=ru(z);v=PTR(mknew(0,4));for(u64 i=0;i<n;i++){V k=twv(z),x=twv(z);v=mset(v,k,x);}break;}
   case'C':{Proto*p=twp(z);u64 n=ru(z);if(n!=(u64)p->ncap)err("thaw: damaged bytes");if(!n){v=p->self;inc(v);break;}Fn*f=(Fn*)mk(sizeof(Fn)+8*n,T_FN,(u32)n,0);f->p=p;for(u64 i=0;i<n;i++)f->cap[i]=NIL;v=PTR(f);for(u64 i=0;i<n;i++)f->cap[i]=twv(z);break;}
-  case'N':case'O':{V s=rname(z,false);int g=gfind(s);if(g<0||!IS(gl[g].v,c=='N'?T_NATIVE:T_OP))err("thaw: %s is not defined here",nm(s));v=gl[g].v;inc(v);break;}
+  case'N':case'O':{V s=rname(z,false);int g=gfind(s);Ques*hq=c=='O'?hostfind(s):0;if(hq&&(g<0||!IS(gl[g].v,T_OP))){v=PTR(hq);break;} /* a host question: this host's */
+   if(g<0||!IS(gl[g].v,c=='N'?T_NATIVE:T_OP))err("thaw: %s is not defined here",nm(s));v=gl[g].v;inc(v);break;}
   case'T':{V t=twv(z);V x=twv(z);v=mktag(t,x);break;}
   case'c':{int fl=(int)ru(z);V f=twv(z);V x=twv(z);v=newcache(f,x,fl);break;}
   case'E':{u32 n=(u32)ru(z);Expr*e=(Expr*)mk(sizeof(Expr),T_EXPR,n,0);e->form=twv(z);v=PTR(e);break;}
@@ -2353,7 +2354,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
  if(u){const char*w=u+11;char best[3][64];int nb=0,bd=3;size_t wl=strcspn(w," \n");char word[64];snprintf(word,sizeof word,"%.*s",(int)(wl<63?wl:63),w);
   static const char*alias[][2]={{"cons","(into [x] xs), or conj to add at the end"},{"seq","the collection itself: map, filter and reduce take any collection"},{"atom","(with [*n* (cell v)] body): in body, @*n*, reset! and swap! read and replace what the cell holds; values never change"},{"with-state","(with [*n* (cell v)] body): a cell, bound like any other name"},{"ref","(with [*n* (cell v)] body): in body, @*n*, reset! and swap! read and replace what the cell holds; values never change"},{"volatile!","(with [*n* (cell v)] body): in body, @*n*, reset! and swap! read and replace what the cell holds; values never change"},{"alone","a plain call (f): memoize and lazy keep only values that asked nothing of the code around them"},{"world","(with [*n* (cell v)] body), a cell kept for the code inside it; there is no global state"},{"defun","defn"},{"lambda","fn"},{"setq","let, or a cell: (with [*n* (cell v)] body)"},{"progn","do"},{"begin","do"},{"println!","println"},
  {"throw","raise"},{"error","(raise {:error :kind :message \"...\"})"},{"car","first"},{"cdr","rest"},{"cadr","second"},{"call/cc","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks; for an escape, (escape (fn [*return*] ...))"},{"call/ec","(escape (fn [*return*] ... (*return* v)))"},{"let/ec","(escape (fn [*return*] ... (*return* v)))"},{"return","(escape (fn [*return*] ... (*return* v))): *return* is a name in earmuffs, passed for you"},{"break","(escape (fn [*return*] ... (*return* v)))"},{"amb","(all-results (fn [*choose*] ... (*choose* xs))), or first-result"},{"generator","(yields (fn [*yield*] ...)), or (coroutine (fn [*yield*] ...)) with resume"},{"fiber","(coroutine (fn [*yield*] ...)) and resume"},{"handle","escape, attempt, yields, coroutine, all-results, a cell's with, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"defop","escape, attempt, yields, coroutine, all-results, a cell's with, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"perform","escape, attempt, yields, coroutine, all-results, a cell's with, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"resume","(k answer) in the ask function given to a run's r"},{"call-with-current-continuation","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks"},
- {"define","def, or defn for a function"},{"display","print"},{"newline","(println)"},{"let*","let: its bindings are already made in order"},{"letrec","defn at top level, or loop"},{"null?","empty? or nil?"},{"eq?","="},{"equal?","="},{"eqv?","="},{"length","count"},{"len","count"},
+ {"define","def, or defn for a function"},{"display","*print*"},{"newline","(*println*)"},{"let*","let: its bindings are already made in order"},{"letrec","defn at top level, or loop"},{"null?","empty? or nil?"},{"eq?","="},{"equal?","="},{"eqv?","="},{"length","count"},{"len","count"},
  {"string-append","str"},{"append","concat, or into"},{"list-ref","nth"},{"vector-ref","nth"},{"hash-table","a map: {}"},{"dict","a map: {}"},{"require","(import \"lib.lun\" :as m), or (import \"std/NAME\" :as m)"},{"ns","import: there are no namespaces"},{"assert","(when-not ok (raise {:error :assert :message \"...\"}))"},
  {"slurp-lines","(str/split-lines (*slurp* path))"},{"re-find","peg-find: there are PEGs instead of regular expressions"},{"re-seq","peg-find-all: there are PEGs instead of regular expressions"},{"re-matches","peg-match: there are PEGs instead of regular expressions"},{"atom?","not a collection: (not (or (vector? x) (map? x) (set? x)))"},
  {"var","def"},{"set","the set function takes a collection: (set coll)"},{"string/join","str/join"},{"string/split","str/split"},{"string/format","format"},{"os/shell","(*sh* [\"prog\" \"arg\"] nil)"},{"os/getenv","*getenv*"},{"file/read","*slurp*"},{"-main","(defn main [] ...): the host calls it, giving it the names in earmuffs it uses"},{"read-file","*slurp*, which the host gives"},{"write-file","(*spit* path s), which the host gives"},{"append-file","(*spit* path s :append true)"},{"write","*print*, which the host gives"},{"write-err","*eprint*, which the host gives"},{"command-line-args","*args*, a vector the host gives"},{"random","(*rand*)"},{"output-of","with-out-str"},{"io","the names the host gives: *println*, *slurp*, *spit*, *getenv*..."},{"array","a vector: []"},{"table","a map: {}"},{"yield","*yield*, a name in earmuffs: (yields (fn [*yield*] ... (*yield* x))), or coroutine and resume"}};
@@ -2540,7 +2541,7 @@ static int nrepl(int port){serving=true;io_vis=true;int s=socket(AF_INET,SOCK_ST
 // filled in or corrected from what the code did. --accept writes the file itself. Exit 0 when nothing changed.
 static int jcmp(const void*x,const void*y){const Jt*a=x,*b=y;return a->a<b->a?-1:a->a>b->a;}
 static int judge(const char*path,bool accept){FILE*f=fopen(path,"rb");if(!f){perror(path);return 2;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);
- judging=true;jsrc=b.s;V o=NIL;int bad=eval_src(b.s,b.n,&o);judging=false;jsrc=0;if(bad)fprintf(stderr,"%s\n(the tests before this ran; the rest did not)\n",errshow());else dec(o);
+ judging=true;jsrc=b.s;V o=NIL;io_vis=true;int bad=eval_src(b.s,b.n,&o);io_vis=false;judging=false;jsrc=0;if(bad)fprintf(stderr,"%s\n(the tests before this ran; the rest did not)\n",errshow());else dec(o);
  qsort(jt,(size_t)njt,sizeof(Jt),jcmp);Buf w={0};bput(&w,"",0);size_t at=0,last=0;int changed=0,pass=0,fail=0,fill=0,skip=0;
  for(int i=0;i<njt;i++){Jt*x=&jt[i];if(x->a<last)continue;last=x->z;if(!x->ran){skip++;continue;}if(x->ok){pass++;continue;}changed++;if(x->has)fail++;else fill++;
   int line=x->line;if(x->has){fprintf(stderr,"line %d: %.*s...)\n  was  %.*s\n  now  %s\n",line,(int)(x->ea-x->a)>70?70:(int)(x->ea-x->a),b.s+x->a,(int)(x->ez-x->ea),b.s+x->ea,x->got);
@@ -2557,8 +2558,8 @@ static const char usage[]=
 "usage:\n"
 "  lunula                       a REPL\n"
 "  lunula FILE.lun [ARGS]       run a file: its definitions, then (main) when it defines main\n"
-"  lunula -e 'CODE'             run code and print the last value; io is in scope, as in the REPL\n"
-"  lunula -                     run the code on stdin, with io in scope, as in the REPL\n"
+"  lunula -e 'CODE'             run code and print the last value, inside the host, as in the REPL\n"
+"  lunula -                     run the code on stdin, inside the host, as in the REPL\n"
 "  lunula -O FILE.lun           run with user functions copied per argument kind (faster, slower start)\n"
 "  lunula -c FILE.lun [OUT]     compile to a native program (C on stdout without OUT)\n"
 "  lunula --judge FILE [--accept]\n"

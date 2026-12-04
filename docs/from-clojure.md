@@ -336,7 +336,7 @@ and to `(defn main [] ...)`.
 A name in earmuffs is an **implicit argument**: a function that uses one, or calls one
 that does, takes it as a hidden first argument, and every call passes it along. So
 `(defn log [x] (*println* "log:" x))` is called `(log 1)`, and `(doc log)` says
-`passed for you: *println*`, which is what it can touch. It is lexical, not dynamic like a
+`passed for you: *println*`: the host names it uses. It is lexical, not dynamic like a
 Clojure `^:dynamic` var: `(with [*println* f] body)` gives `f` to the code in body and what
 it calls.
 
@@ -348,7 +348,7 @@ it calls.
 | `(System/getenv "HOME")` | `(*getenv* "HOME")`, `nil` when unset |
 | `(clojure.java.shell/sh "ls" "-l")` | `(*sh* ["ls" "-l"] nil)` → `{:exit :out :err}`; options `{:in :dir :env}` |
 | `(System/currentTimeMillis)` | `(*now*)` |
-| `(Thread/sleep 10)` | `(*sleep* 0.01)`, in seconds |
+| `(Thread/sleep 10)` | `(*sleep* 10)`, in milliseconds |
 | `java.io.File` methods | `(*stat* p)`, `*list-dir*`, `*mkdir*`, `*rm*`, `*rename*`, `*cwd*`; `std/fs` over them |
 | `(System/exit 2)` | `(*exit* 2)` |
 | `(rand)`, `(rand-int n)`, `shuffle` | `(*rand*)`, `(rand-int n)`, `(shuffle xs)` |
@@ -359,7 +359,7 @@ it calls.
 (*getenv* "LUNULA_SURELY_UNSET")             ;; => nil
 (*sh* ["sh" "-c" "echo $X; exit 3"] {:env {"X" "1"}})  ;; => {:exit 3 :out "1\n" :err ""}
 (int? (*now*))                               ;; => true
-(*sleep* 0.01)                               ;; => nil
+(*sleep* 10)                                 ;; => nil
 (*mkdir* "d") (*spit* "d/f" "x") [(*list-dir* "d") ((*stat* "d/f") :size) ((*stat* "d") :type)] ;; => [["f"] 1 :dir]
 -->
 

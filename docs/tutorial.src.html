@@ -681,7 +681,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>Some libraries come with Lunula, built into the binary: <code>(import "std/json" :as json)</code> needs no file. They are <code>std/json</code>, <code>std/test</code>, <code>std/fs</code> (files and paths), <code>std/process</code> (running programs), <code>std/cli</code> (command-line options), <code>std/http</code> (a server with a router, and a client), <code>std/csv</code>, <code>std/base64</code>, <code>std/html</code> (pages written as vectors) and <code>std/time</code>. Each is an ordinary Lunula file in <code>lib/std/</code>, imported under the prefix you choose like any other. The ones that only compute also work in this page:</p>
 <lun>(import "std/json" :as json)
 (json/parse "{\"name\": \"Ada\", \"langs\": [\"lisp\", \"c\"]}")</lun>
-<p>See <code>docs/std.md</code> for all of them. For scripts, the core also has <code>command-line-args</code>, <code>getenv</code>, <code>sh</code> to run a program, and <code>stat</code>, <code>list-dir</code>, <code>mkdir</code> and <code>rm</code> for files.</p>
+<p>See <code>docs/std.md</code> for all of them. For scripts, the host gives <code>*args*</code>, <code>*getenv*</code>, <code>*sh*</code> to run a program, and <code>*stat*</code>, <code>*list-dir*</code>, <code>*mkdir*</code> and <code>*rm*</code> for files (chapter 9).</p>
 </section>
 
 <section id="native" tabindex="-1">
