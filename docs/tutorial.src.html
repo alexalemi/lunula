@@ -400,12 +400,35 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
   ((run (fn [found] (doseq [x xs] (when (pred x) (found x))) nil))
    identity (fn [k x] x)))
 [(find-first even? [1 3 4 5 6]) (find-first even? [1 3])]</lun>
-<p>The common callers are built in. <code>answer</code> answers every question with a function, <code>yields</code> collects what was asked, and <code>all-results</code> resumes once per choice and gives every value. Earmuffed names make the producer plain code:</p>
-<lun>(defn count-to [n]
+<h3>The pieces</h3>
+<p>The common callers are built in, each as a pair: a name in earmuffs that the code asks, and a function that answers it. You give the function a <code>fn</code> whose parameter is that name, so the code it calls, however deep, is passed the name for you (chapter 9):</p>
+<div class="tbl"><table>
+<thead><tr><th>For</th><th>The code asks</th><th>Answered by</th><th>Which gives</th></tr></thead>
+<tbody>
+<tr><td>Early return</td><td><code>(*return* v)</code></td><td><code>escape</code></td><td><code>v</code> there and then, or the value at the end</td></tr>
+<tr><td>Failures you plan for</td><td><code>(*fail* why)</code></td><td><code>attempt</code></td><td>the value, or <code>(on-fail why)</code> (<code>nil</code> without <code>on-fail</code>)</td></tr>
+<tr><td>Generators</td><td><code>(*yield* x)</code></td><td><code>yields</code></td><td>every <code>x</code>, in order</td></tr>
+<tr><td>Coroutines</td><td><code>(*yield* x)</code>, which gives what it is resumed with</td><td><code>coroutine</code>, <code>resume</code></td><td><code>[:yield x next]</code> or <code>[:done v]</code></td></tr>
+<tr><td>Search</td><td><code>(*choose* xs)</code>; <code>(*choose* [])</code> gives up</td><td><code>all-results</code>, <code>first-result</code></td><td>every value, or the first</td></tr>
+<tr><td>State</td><td><code>@*st*</code>, <code>(swap! *st* f)</code></td><td><code>(with [*st* (cell v)] …)</code></td><td>the body's value (chapter 11)</td></tr>
+</tbody></table></div>
+<lun>(defn find-neg [xs] (doseq [x xs] (when (neg? x) (*return* x))) :none)
+(defn number [s] (or (parse-int s) (*fail* (str "not a number: " s))))
+(defn count-to [n]
   ((fn again [i] (when (&lt;= i n) (*yield* (* i i)) (again (+ i 1)))) 1))
-[(yields (fn [*yield*] (count-to 5)))
- (answer (run (fn [q] (+ (q 1) (q 2)))) (fn [x] (* x 10)))
- (all-results (fn [*flip*] [(*flip* [:heads :tails]) (*flip* [:heads :tails])]))]</lun>
+(defn coin [] (*choose* [:heads :tails]))
+[(escape (fn [*return*] (find-neg [3 -1 4])))
+ (attempt (fn [*fail*] (number "4x")) (fn [why] why))
+ (yields (fn [*yield*] (count-to 5)))
+ (all-results (fn [*choose*] [(coin) (coin)]))
+ (first-result (fn [*choose*] (let [a (*choose* [1 2 3]) b (*choose* [1 2 3])] (if (= 5 (+ a b)) [a b] (*choose* [])))))]</lun>
+<p>A coroutine is a value too: resuming it gives what it yielded and the rest of it, which you resume with the answer to that <code>*yield*</code>. Resume the same one twice and it carries on twice:</p>
+<lun>(defn ticker [] (let [a (*yield* 1) b (*yield* (+ a 1))] [:sum (+ a b)]))
+(let [[_ x next] (resume (coroutine (fn [*yield*] (ticker))))
+      [_ y last] (resume next 10)]
+  [x y (resume last 20) (nth (resume next 100) 1)])</lun>
+<p>Each is a few lines over <code>run</code>, and <code>answer</code> is the most general: it answers every question of a run with a function. When none of these fits, write your own caller of <code>run</code>.</p>
+<lun>(answer (run (fn [q] (+ (q 1) (q 2)))) (fn [x] (* x 10)))</lun>
 <p>A question belongs to the run that gave its <code>q</code>, however deep in the code it is asked, and a run in between does not see it.</p>
 <h3>Errors: <code>raise</code> and <code>try</code></h3>
 <p>An error is not a question: nothing can answer it and carry on. <code>raise</code> stops the code with any value, and <code>try</code> catches it by pattern, like <code>match</code>. Built-in errors are maps with an <code>:error</code> kind and a <code>:message</code>:</p>
@@ -417,9 +440,9 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>There is no <code>finally</code>: a program holds nothing that needs cleaning up. To do something after a body however it ends, catch the error, do it, and raise it again.</p>
 <lun error>(try 1 (finally (println "cleanup")))</lun>
 <h3 class="try">Try it</h3>
-<p>Use <code>all-results</code> to find every pair <code>[a b]</code>, with each from 1 to 5, whose sum is 6. <code>(choose [])</code> gives up on a branch.</p>
-<lun>(all-results (fn [choose]
-  (let [a (choose [1 2 3 4 5])]
+<p>Use <code>all-results</code> to find every pair <code>[a b]</code>, with each from 1 to 5, whose sum is 6. <code>(*choose* [])</code> gives up on a branch.</p>
+<lun>(all-results (fn [*choose*]
+  (let [a (*choose* [1 2 3 4 5])]
     a)))</lun>
 </section>
 
@@ -451,13 +474,13 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
     [(count @*seen*) :copies (- (%copies) c)]))</lun>
 <h3>Searches fork the cell</h3>
 <p>When a run's caller calls <code>k</code> twice, as <code>all-results</code> does, a cell inside the run is part of the paused program, so each branch gets its own. Below, one branch withdraws 10 and the other 60, and each sees only its own withdrawal:</p>
-<lun>(all-results (fn [choose]
+<lun>(all-results (fn [*choose*]
   (with [*account* (cell {:balance 100})]
-    (withdraw (choose [10 60]))
+    (withdraw (*choose* [10 60]))
     (@*account* :balance))))</lun>
 <p>A cell outside the run is shared by the branches, one after the other: the second sees the first's withdrawal, 100 − 10 − 60 = 30.</p>
 <lun>(with [*account* (cell {:balance 100})]
-  [(all-results (fn [choose] (withdraw (choose [10 60])) (@*account* :balance)))
+  [(all-results (fn [*choose*] (withdraw (*choose* [10 60])) (@*account* :balance)))
    @*account*])</lun>
 <p>A function that keeps a cell and is called after its <code>with</code> has ended has no one to answer it:</p>
 <lun error>(def counter (with [n (cell 0)] (fn [] (swap! n inc))))

@@ -376,25 +376,26 @@ Since `*io*` is an argument, a test gives code a different one; that replaces `w
 `(run f)` calls `(f q)`. When f asks `(q args...)`, the run stops there and gives its
 caller the rest of f as a function `k`, which it may resume once, several times or never
 (tour §10, §13). `(r done ask)` is how the caller looks at a run `r`: `(done v)` when f
-finished, `(ask k args...)` when it asked. `answer`, `yields` and `all-results` are the
-common callers. A name in earmuffs is passed for you to the functions that use it, which
+finished, `(ask k args...)` when it asked. The common callers come in pairs, a name in earmuffs the code
+asks and the function that answers it: `*return*` and `escape` (early return), `*fail*`
+and `attempt` (planned failure), `*yield*` and `yields` or `coroutine`/`resume`,
+`*choose*` and `all-results` or `first-result` (search), and a cell for state. A name in earmuffs is passed for you to the functions that use it, which
 is how a question reaches code deep inside:
 
 ```lunula
 (defn greet [] (str "Hello, " (*ask* :name)))
 [(with [*ask* {:name "Ada"}] (greet)) (with [*ask* {:name "Bo"}] (greet))]   ;; => ["Hello, Ada" "Hello, Bo"]
 
-;; early exit from reduce: an ask that never resumes
-((run (fn [stop] (reduce (fn [a x] (if (> a 10) (stop a) (+ a x))) 0 (range 100))))
- identity (fn [k v] v))                                              ;; => 15
+;; early exit from reduce: a question that is never resumed
+(escape (fn [*return*] (reduce (fn [a x] (if (> a 10) (*return* a) (+ a x))) 0 (range 100))))   ;; => 15
 
 ;; a generator, consumed eagerly
 (defn odds [n] (doseq [i (range n)] (when (odd? i) (*yield* i))))
 (yields (fn [*yield*] (odds 5)))                                     ;; => [1 3]
 
 ;; search: resume once per choice
-(all-results (fn [choose]
-  (let [a (choose [1 2 3]) b (choose [1 2 3])] (if (= 4 (+ a b)) [a b] (choose [])))))   ;; => [[1 3] [2 2] [3 1]]
+(all-results (fn [*choose*]
+  (let [a (*choose* [1 2 3]) b (*choose* [1 2 3])] (if (= 4 (+ a b)) [a b] (*choose* [])))))   ;; => [[1 3] [2 2] [3 1]]
 ```
 
 Exceptions are values. `raise` takes anything; built-in errors are maps with `:error`

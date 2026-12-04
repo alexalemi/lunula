@@ -396,9 +396,11 @@ the suspended generator. Calling `(k nil)` resumes it, like `next()`, and gives 
 (take-yields 3 (run (fn [*yield*] (evens))))  ;; => [0 2 4]
 ```
 
-The same mechanism gives you things Python needs libraries for: early exit from any
-depth, and backtracking search, where `k` is called once per choice (`all-results`,
-tour §10, §13). Dependency injection needs no mechanism at all: an earmuffed name is an
+`coroutine` and `resume` package this: `(resume co)` gives `[:yield x next]` or
+`[:done v]`, and `(resume next a)` makes the paused `(*yield* x)` return `a`, like
+`send()`. The same mechanism gives you things Python needs libraries for: early exit from
+any depth (`escape`, with `*return*`), and backtracking search, where `k` is called once
+per choice (`all-results` and `first-result`, with `*choose*`; tour §10, §13). Dependency injection needs no mechanism at all: an earmuffed name is an
 argument the caller gives once, and every call below passes it on.
 
 ```lunula

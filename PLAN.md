@@ -115,6 +115,26 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 17 (2026-12-03, branch kernel): the pieces over `run`
+
+The author asked (2026-12-03) for a small library over `run` where each piece is a name in earmuffs and a function,
+for errors, early returns, generators, search, coroutines and state. Built in the prelude, a few lines each:
+
+| for | the code asks | answered by | gives |
+|---|---|---|---|
+| early return | `(*return* v)` | `(escape (fn [*return*] ...))` | v there and then, or the value |
+| planned failure | `(*fail* why)` | `(attempt (fn [*fail*] ...) on-fail)` | the value, or `(on-fail why)`; nil without on-fail |
+| generators | `(*yield* x)` | `(yields (fn [*yield*] ...))` | every x, in order |
+| coroutines | `(*yield* x)` gives what it is resumed with | `coroutine`, `(resume co a)` | `[:yield x next]` or `[:done v]` |
+| search | `(*choose* xs)`, `(*choose* [])` gives up | `all-results`, `first-result` | every value, or the first (choices in order) |
+| state | `@*st*`, `swap!`, `reset!` | `(with [*st* (cell v)] ...)` | the body's value |
+
+Rulings: the function takes `(fn [*name*] ...)` rather than a macro hiding the binding, so the name is visible where
+it is bound and the code it calls is passed it as an implicit argument. `attempt` is for failures planned for:
+`raise` and bugs pass through it to `try`, which stays the way to catch errors. A coroutine is a function of the
+answer giving a run; `resume` is the only thing that looks inside, and `next` from a yield may be resumed more than
+once. `answer` stays as the general caller; anything else is a caller of `run` written by hand.
+
 ## Revision 16 (2026-12-03, branch kernel): state is a cell, bound by `with`
 
 The author asked (2026-12-03) why state is not bound like the other earmuffed names, and suggested a cell. Ruling, as

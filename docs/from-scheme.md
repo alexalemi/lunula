@@ -249,27 +249,28 @@ Escape, the most common use of `call/cc`: an `ask` that never calls `k`.
 (find-first even? [1 3 4 5 6])                     ;; => 4
 ```
 
-Generators and coroutines: call `k` once, now or later. `yields` collects; keeping `k`
-gives a pull-style iterator. A name in earmuffs, like `*yield*`, is passed for you to the
+Generators and coroutines: call `k` once, now or later. `yields` collects; `coroutine`
+and `resume` give a pull-style iterator, and a resumed coroutine is a value you may resume
+again. A name in earmuffs, like `*yield*`, is passed for you to the
 functions that use it:
 
 ```lunula
 (defn numbers [] (*yield* 1) (*yield* 2) (*yield* 3))
 (yields (fn [*yield*] (numbers)))                  ;; => [1 2 3]
 
-(defn next-of [r] (r (fn [v] nil) (fn [k x] [x (k nil)])))
-(let [[a r1] (next-of (run (fn [*yield*] (numbers))))
-      [b r2] (next-of r1)]
+(let [[_ a co] (resume (coroutine (fn [*yield*] (numbers))))
+      [_ b _] (resume co)]
   [a b])                                           ;; => [1 2]
 ```
 
 Backtracking (`amb`): call `k` once per choice. `all-results` does that, and gives every
-value; `(choose [])` gives up on a branch.
+value; `first-result` stops at the first; `(*choose* [])` gives up on a branch. Escape
+continuations are `escape` with `*return*`.
 
 ```lunula
-(all-results (fn [choose]
-  (let [a (choose [1 2 3]) b (choose [3 4 5])]
-    (if (= (+ a b) 6) [a b] (choose [])))))        ;; => [[1 5] [2 4] [3 3]]
+(all-results (fn [*choose*]
+  (let [a (*choose* [1 2 3]) b (*choose* [3 4 5])]
+    (if (= (+ a b) 6) [a b] (*choose* [])))))        ;; => [[1 5] [2 4] [3 3]]
 ```
 
 Things a Schemer should know:

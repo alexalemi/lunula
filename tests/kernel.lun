@@ -56,6 +56,25 @@
 (def r1 ((run (fn [outer] (run (fn [y] (y :a) (answer (run (fn [inner] (y :b))) identity) :end)))) identity nil))
 (is (r1 nil (fn [k a] ((k nil) (fn [v] [:done v]) (fn [k2 b] [:asked b])))) [:asked :b])
 ; an io that stands in for the host raises the host's errors inside the program, as the host's own io does
+;; the pieces: a name in earmuffs and the function that answers it
+(defn find-neg [xs] (doseq [x xs] (when (neg? x) (*return* x))) :none)
+(defn num [s] (let [n (parse-int s)] (if n n (*fail* (str "not a number: " s)))))
+(defn pair [] (let [a (*choose* [1 2 3 4 5]) b (*choose* [1 2 3 4 5])] (if (= 6 (+ a b)) [a b] (*choose* []))))
+(defn ticker [] (let [a (*yield* 1) b (*yield* (+ a 1))] (+ a b)))
+(is [(escape (fn [*return*] (find-neg [1 -2 3]))) (escape (fn [*return*] (find-neg [1])))
+     (attempt (fn [*fail*] (num "12"))) (attempt (fn [*fail*] (num "x")) identity) (attempt (fn [*fail*] (num "x")))
+     (try (attempt (fn [*fail*] (raise :bug))) (catch e [:raised e]))]
+    [-2 :none 12 "not a number: x" nil [:raised :bug]])
+(is [(first-result (fn [*choose*] (pair))) (all-results (fn [*choose*] (pair))) (first-result (fn [*choose*] (*choose* [])))
+     (first-result (fn [*choose*] (let [x (*choose* (range 1000000))] (if (= x 3) x (*choose* [])))))]
+    [[1 5] [[1 5] [2 4] [3 3] [4 2] [5 1]] nil 3])
+(is (let [co (coroutine (fn [*yield*] (ticker))) [t1 x n1] (resume co) [t2 y n2] (resume n1 10) d (resume n2 20)]
+      [t1 x t2 y d (slice (resume n1 5) 0 2) (slice (resume co) 0 2)])
+    [:yield 1 :yield 11 [:done 30] [:yield 6] [:yield 1]])
+;; nested: each name belongs to its own function
+(is (escape (fn [*return*] (attempt (fn [*fail*] (do (*return* :out) (*fail* :no))) identity))) :out)
+(is (attempt (fn [*fail*] (escape (fn [*return*] (*fail* :inner)))) (fn [w] [:failed w])) [:failed :inner])
+(is (with [*n* (cell 0)] (yields (fn [*yield*] (dotimes [i 3] (*yield* (swap! *n* + i)))))) [0 1 3])
 (defn main []
   (is [(try (slurp "/nonexistent") (catch e (e :error)))
        (output-of *io* (fn [*io*] (print (try (slurp "/nonexistent") (catch e (e :error))))))

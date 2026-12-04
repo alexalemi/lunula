@@ -92,7 +92,8 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   there are no refs, no world and no `alone`. `memoize` and `lazy` keep a value only when computing it asked nothing
   of the code around (`%quiet-begin`/`%quiet-end`: no host op and no handler below the force). The prelude alone may
   use `%set!`.
-- Asking: `(run f)` calls `(f q)`; `(r done ask failed)` gives the caller `k` when f asks. `answer`, `yields`,
+- Asking: over `run`, the pieces are pairs of an earmuffed name and its answerer, given `(fn [*name*] ...)`: `*return*`/`escape`,
+  `*fail*`/`attempt`, `*yield*`/`yields`, `coroutine`/`resume`, `*choose*`/`all-results`/`first-result`. `(run f)` calls `(f q)`; `(r done ask failed)` gives the caller `k` when f asks. `answer`, `yields`,
   `all-results`, `output-of` and cells (`(with [*n* (cell v)] ...)`) are runs (answered in place where they can). `%defop`/`%handle` are the
   VM's own forms under them, not for users; the VM tests use them. Errors are values raised with `raise` and caught
   with `try`/`catch`; there is no `finally`.

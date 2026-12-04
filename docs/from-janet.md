@@ -264,9 +264,10 @@ each call running the rest from the same point (tour §10, §13). A name in earm
 
 | Janet | Lunula |
 |---|---|
-| `(fiber/new f)` + `(resume f v)` | `(run f)`, then `(k v)` in the `ask` you give it |
+| `(fiber/new f)` + `(resume f v)` | `(coroutine (fn [*yield*] ...))` + `(resume co v)`; under them, `(run f)` and `(k v)` |
 | `(yield x)` | `(q x)`, with the `q` the run gave f, or an earmuffed name such as `*yield*` |
-| `(generate [x :in xs] ...)`, `coro` | `yields`, or a caller that keeps `k` |
+| `(generate [x :in xs] ...)`, `coro` | `(yields (fn [*yield*] ...))`, or `coroutine` |
+| `(return :label x)` in a `prompt` | `(escape (fn [*return*] ... (*return* x)))` |
 | `(error x)`, `(try body ([err] ...))` | `(raise x)`, `(try body (catch err ...))` |
 | `(protect body)` | `(try [true body] (catch e [false e]))` |
 | `(defer (close f) body)`, `with` | none needed: a program holds nothing to close. Catch, clean up, raise again |
@@ -283,9 +284,9 @@ What fibers cannot do and runs can, in one example: backtracking, by resuming on
 choice.
 
 ```lunula
-(all-results (fn [choose]
-  (let [a (choose [1 2 3]) b (choose [1 2 3])]
-    (if (= (+ a b) 4) [a b] (choose [])))))             ;; => [[1 3] [2 2] [3 1]]
+(all-results (fn [*choose*]
+  (let [a (*choose* [1 2 3]) b (*choose* [1 2 3])]
+    (if (= (+ a b) 4) [a b] (*choose* [])))))             ;; => [[1 3] [2 2] [3 1]]
 ```
 
 Errors are any value; built-in ones are maps with `:error` and `:message`, and `catch`
