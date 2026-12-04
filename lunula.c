@@ -1230,7 +1230,7 @@ O(MKVEC){Vec*v=mkvec(ip->c);for(int i=0;i<ip->c;i++)v->d[i]=r[ip->b+i];A=PTR(v);
 O(QSET){V v=B;u32 k=(u32)ip->k;if(LIKELY(ISPTR(v)&&OBJ(v)->rc==1)){V x=k&16384?(V)(k>>16):r[k&255];int sk=QSKIP(k);
   if(k&512){if(LIKELY(IS(v,T_VEC)&&OBJ(v)->n<OBJ(v)->cap)){if(!(k&256))inc(x);VEC(v)->d[OBJ(v)->n++]=x;r[ip[sk-1].a]=v;ip+=sk;NEXT;}}
   else{V i=C;if(LIKELY(IS(v,T_VEC)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){if(!(k&256))inc(x);V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=x;dec(o);r[ip[sk-1].a]=v;ip+=sk;NEXT;}
-   if(IS(v,T_MAP)&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){if(!(k&256))inc(x);V o=e->v;e->v=x;dec(o);r[ip[sk-1].a]=v;ip+=sk;NEXT;}}}}}
+   if(IS(v,T_MAP)&&OBJ(v)->flag!=1&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){if(!(k&256))inc(x);V o=e->v;e->v=x;dec(o);r[ip[sk-1].a]=v;ip+=sk;NEXT;}}}}}
  ip++;NEXT;END
 O(QGET){V m=B,i=C;u32 k=(u32)ip->k;if(LIKELY(ISINT(i)&&ISPTR(m))){V x;bool dt=(k&768)==768&&!(k&16384); /* d is in a register and ours */
   if(IS(m,T_MAP)){Ent*e=mfind(MAP(m),vhash(i),i);if(e){x=e->v;inc(x);if(dt)dec(r[k&255]);}else if(k&512){x=k&16384?(V)(k>>16):r[k&255];if(!(k&256))inc(x);}else x=NIL;}
@@ -1240,7 +1240,7 @@ O(QGET){V m=B,i=C;u32 k=(u32)ip->k;if(LIKELY(ISINT(i)&&ISPTR(m))){V x;bool dt=(k
 O(NATIVE){Native*t=(Native*)OBJ(K[ip->k]);V*q=r+ip->b;
  switch(t->fl>>8){ /* fast paths for hot natives; anything unusual takes the call below */
   case 1:if(ip->c==3){V v=q[0],i=q[1];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=q[2];dec(o);A=v;ip++;NEXT;}
-   if(IS(v,T_MAP)&&OBJ(v)->rc==1&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){V o=e->v;e->v=q[2];dec(o);A=v;ip++;NEXT;}}
+   if(IS(v,T_MAP)&&OBJ(v)->rc==1&&OBJ(v)->flag!=1&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){V o=e->v;e->v=q[2];dec(o);A=v;ip++;NEXT;}}
 }break; /* assoc: the vector or map is ours and has the slot: set it */
   case 2:if(ip->c==2){V v=q[0];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&OBJ(v)->n<OBJ(v)->cap)){VEC(v)->d[OBJ(v)->n++]=q[1];A=v;ip++;NEXT;}}break; /* conj: room at the end */
   case 6:if(ip->c>=2){V m=q[0],k=q[1];if(LIKELY(IS(m,T_MAP)&&ISINT(k))){Ent*e=mfind(MAP(m),vhash(k),k);V x;if(e){x=e->v;inc(x);if(ip->c==3)dec(q[2]);}else x=ip->c==3?q[2]:NIL;dec(m);A=x;ip++;NEXT;}}break; /* get from a flat map by an int */
@@ -2043,7 +2043,7 @@ static const char prelude[]=
 #include "lunula_rt.h"
 static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static V rt_clos(void*p,V*a,int n);static V rt_vec(V*a,int n);
 static V rt_call(void*t,V*a,int n){return ncall(t,a,n);}static i64 rt_count(V v){return countv(v);}static void rt_free(void*o){freeobj(o);}
-static Rt rt;static V rt_massoc(V m,V k,V v){if(IS(m,T_MAP)&&OBJ(m)->rc==1)return PTR(mput(MAP(m),k,v));return mset(m,k,v);} /* m a map; all owned */
+static Rt rt;static V rt_massoc(V m,V k,V v){if(ISSET(m))err("assoc: a set takes conj, not assoc");if(IS(m,T_MAP)&&OBJ(m)->rc==1)return PTR(mput(MAP(m),k,v));return mset(m,k,v);} /* m a map; all owned */
 static void rt_init(void){if(rt.flo)return;rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&cur,(void*)&gl,stk_end,fr_end,&cstack,mkstr,mkint,err,impure,rt_massoc};}
 static V rt_clos(void*p,V*a,int n){Fn*f=(Fn*)mk(sizeof(Fn)+8ull*(u32)n,T_FN,(u32)n,0);f->p=p;for(int i=0;i<n;i++)f->cap[i]=a[i];return PTR(f);}
 static V rt_vec(V*a,int n){Vec*v=mkvec((u32)n);memcpy(v->d,a,8ull*(u32)n);return PTR(v);}
