@@ -663,14 +663,14 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun native>(defn huber [x] (if (&lt; (abs x) 1) (* 0.5 x x) (- (abs x) 0.5)))
 (def fast (native huber))
 (defn main [] (println (map fast [-3 -0.5 0 0.5 3]) (= fast huber)))</lun>
-<p><code>lunula -c program.lun out</code> builds a standalone executable. Each function becomes a C function with integers and doubles in unboxed locals. Anything the compiled code does not handle hands over to the interpreter at that exact instruction, so a program behaves the same either way. Whole-process times on one laptop: A function whose every value is an int, and which calls only such functions, is also written as plain C with no frames at all. It cannot ask anything or allocate, so when it meets something it does not handle (an overflow, a division by zero, a stack too deep) it gives up, and the function runs again the usual way: running it twice cannot be seen. That is the fib row.</p>
+<p><code>lunula -c program.lun out</code> builds a standalone executable. Each function becomes a C function with integers and doubles in unboxed locals. Anything the compiled code does not handle hands over to the interpreter at that exact instruction, so a program behaves the same either way. A function whose every value is an int, and which calls only such functions, is also written as plain C with no frames at all. It cannot ask anything or allocate, so when it meets something it does not handle (an overflow, a division by zero, a stack too deep) it gives up, and the function runs again the usual way: running it twice cannot be seen. That is the fib row. Whole-process times on one machine:</p>
 <div class="tbl"><table>
 <thead><tr><th>Benchmark</th><th class="n">Interpreter</th><th class="n">Compiled</th></tr></thead>
 <tbody>
-<tr><td>fib 32, naive recursion</td><td class="n">54 ms</td><td class="n">10 ms</td></tr>
-<tr><td>sieve of primes</td><td class="n">82 ms</td><td class="n">34 ms</td></tr>
-<tr><td>binary trees</td><td class="n">177 ms</td><td class="n">138 ms</td></tr>
-<tr><td>static dispatch loop</td><td class="n">238 ms</td><td class="n">98 ms</td></tr>
+<tr><td>fib 32, naive recursion</td><td class="n">53 ms</td><td class="n">11 ms</td></tr>
+<tr><td>sieve of primes</td><td class="n">82 ms</td><td class="n">23 ms</td></tr>
+<tr><td>binary trees</td><td class="n">176 ms</td><td class="n">132 ms</td></tr>
+<tr><td>static dispatch loop</td><td class="n">248 ms</td><td class="n">98 ms</td></tr>
 </tbody></table></div>
 <p class="note">For scale: the same fib 32 written in C with clang -O2 takes 6 ms.</p>
 </section>

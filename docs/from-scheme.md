@@ -438,20 +438,21 @@ Lisps: `lambda`, `begin`, `progn`, `setq` and `defun` all point at the Lunula na
 
 ## Speed
 
-From `bench/compare/README.md` (measured 2026-12-02; whole-process wall time in ms,
+From `bench/compare/README.md` (measured 2026-12-02, the Lunula rows again 2026-12-03; whole-process wall time in ms,
 startup included, best of several runs):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
-| lunula | 3.4 | 239 | 552 | 271 | 278 | 799 |
-| lunula -c | 3.9 | 159 | 119 | 148 | 184 | 418 |
+| lunula | 1.4 | 221 | 260 | 177 | 186 | 448 |
+| lunula -c | 1.7 | 40 | 109 | 133 | 137 | 174 |
 | Chez Scheme | 58 | 130 | 218 | 94 | 120 | 249 |
 | Racket CS | 94 | 154 | 253 | 141 | 466 | 336 |
 | Guile | 8.8 | 269 | 404 | 191 | 336 | 274 |
 
-Chez beats the interpreter on every program, by 1.8× to 3.2×, and beats the compiled
-code on all but `loop`. The interpreter is close to Guile except on `sieve`, where it is
-three times slower. Lunula starts fastest, which matters for scripts.
+Chez beats the interpreter on every program, by 1.2× to 1.9×; the compiled code beats Chez
+on `fib`, `loop` and `sieve` and loses on `trees` and `map`. The interpreter is faster than
+Guile except on `sieve`, where it is 1.6× slower. Lunula starts fastest, which matters for
+scripts.
 
 ## Where to go next
 

@@ -62,7 +62,11 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - Compiled code has a **fast tier** (`fastshape`, `efast`, `efastok` in lunula.c, PLAN Revision 14): functions whose
   every value is an int are also plain C, and give up by rerunning the usual way. An op whose meaning changes must
   change there too. `LN_NOFAST=1` turns it off; `tests/fast.lun` and `tests/fast.py` compare it with the interpreter.
-- Hot natives have inline fast paths in `O(NATIVE)`, chosen by an id in `Native.fl>>8` (assoc, conj, mod, quot, rem).
+- The C emitter's known register kinds (`Ctx.t`): 'I' int and 'F' float in locals, 'U' a flat vector only that
+  register holds (after an in-place `assoc`/`conj`), 'K' an immediate. An op the emitter reads registers of must be
+  listed in `ureads` (or every 'U'/'K' is spilled before it), and `uaware` names the ops that take them as they are.
+- Hot natives have inline fast paths in `O(NATIVE)`, chosen by an id in `Native.fl>>8` (assoc, conj, mod, quot, rem,
+  get).
   Anything heavier in that handler slows every native call: measure.
 - **The prelude** (C strings in the Prelude section) is loaded lazily. A definition can only use what is defined
   above it, and the early part has no destructuring and few macros. Private helpers start with `%`. Check with

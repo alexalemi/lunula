@@ -147,7 +147,9 @@ Levers, one commit each, each judged on a second program too:
    Every other reader gets them spilled first (`ureads`, `uaware`). A join keeps up to 4 versions per set of 'U'
    registers before spilling numbers. `sieve -c`: 227 -> 171 ms. The C sieve uses bytes; the same C with 8-byte words
    takes 151 ms, so the rest is the representation (OCaml's `bool array` is words too).
-3. **Sieve, interpreted:** split the time between the `mark` loop and the final `reduce` before adding instructions.
+3. **Sieve, interpreted (next):** of 448 ms, `fill` with startup is about 140, the marking about 180, and the final
+   `reduce` (a call of the counting fn per element) about 125. The mark loop is 7 instructions, mostly MOVs that put
+   `assoc`'s arguments in place: a register-operand `assoc`/`conj` would cut those; `reduce` is the cost of a call.
 4. **Trees:** after an OCaml number exists.
 
 ## Revision 14 (2026-12-03, branch kernel): the fast tier

@@ -382,19 +382,18 @@ one function to C in process (tour §18).
 
 ## Speed
 
-From `bench/compare/README.md` (measured 2026-12-02; whole-process wall time in ms,
+From `bench/compare/README.md` (measured 2026-12-02, the Lunula rows again 2026-12-03; whole-process wall time in ms,
 startup included; Janet 1.41.3 using mutable tables and arrays):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
-| lunula | 3.4 | 239 | 552 | 271 | 278 | 799 |
-| lunula -c | 3.9 | 159 | 119 | 148 | 184 | 418 |
+| lunula | 1.4 | 221 | 260 | 177 | 186 | 448 |
+| lunula -c | 1.7 | 40 | 109 | 133 | 137 | 174 |
 | Janet | 3.3 | 1022 | 518 | 787 | 334 | 916 |
 
-Startup is the same. The interpreter is about 4× faster than Janet on function calls
-(fib), 3× on allocation (trees), a little faster on hash-map updates and the sieve, and a
-little slower on a tight integer loop (552 against 518). Compiled with `-c`, the loop is
-4× faster than Janet's.
+Lunula starts faster. The interpreter is about 4.5× faster than Janet on function calls
+(fib) and allocation (trees), and about 2× on a tight integer loop, hash-map updates and
+the sieve. Compiled with `-c`, the loop is about 5× faster than Janet's.
 
 ## Where to go next
 

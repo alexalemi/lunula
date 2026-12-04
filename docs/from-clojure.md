@@ -615,18 +615,18 @@ Each row was checked against the binary.
 
 ## Speed
 
-From `bench/compare/README.md` (measured 2026-12-02; whole-process wall time in ms,
+From `bench/compare/README.md` (measured 2026-12-02, the Lunula rows again 2026-12-03; whole-process wall time in ms,
 startup included; "warm" times `(run)` inside one JVM after warmup):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
-| lunula | 3.4 | 239 | 552 | 271 | 278 | 799 |
-| lunula -c | 3.9 | 159 | 119 | 148 | 184 | 418 |
+| lunula | 1.4 | 221 | 260 | 177 | 186 | 448 |
+| lunula -c | 1.7 | 40 | 109 | 133 | 137 | 174 |
 | babashka | 8.7 | 1968 | 3517 | 916 | 1428 | 2843 |
 | Clojure JVM, whole process | 636 | 648 | 722 | 722 | 1164 | 2421 |
 | Clojure JVM, warm | 0 | 40 | 109 | 60 | 543 | 1380 |
 
-Against babashka, the interpreter is 3.4–8× faster. Against a warm JVM it loses on numeric code
+Against babashka, the interpreter is 5–13× faster. Against a warm JVM it loses on numeric code
 (fib, loop, trees) and wins where the JVM must go through persistent collections or
 transients (map, sieve). For scripts and short processes, startup dominates.
 
