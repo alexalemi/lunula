@@ -140,7 +140,13 @@ Levers, one commit each, each judged on a second program too:
    has, run inside `O(NATIVE)` without the native call; compiled code calls `getv` and a new `rt.massoc` directly (ABI
    bumped). Hot 1,009-key map: get 21 -> 7 ns, get+assoc 43 -> 16 ns. `map`: 213 -> 188 interpreted, 175 -> 139
    compiled; the rest is the 100,003-key table's cache misses.
-2. **Sieve, compiled:** find the ceiling by editing the emitted C for `mark`/`fill` before touching the emitter.
+2. **Vectors in compiled code (done).** The emitted `assoc`/`conj` wrote down where it was (spills and four stores)
+   before its in-place path; now only on the way to the call. Where the in-place path worked, the result is a new kind
+   of known register, 'U': a flat vector only that register holds, in a C local, so the next `assoc`/`conj`/`nth`/
+   `count` on it checks only the index (or the room). 'K' keeps an immediate (nil, a boolean, a keyword) in a local.
+   Every other reader gets them spilled first (`ureads`, `uaware`). A join keeps up to 4 versions per set of 'U'
+   registers before spilling numbers. `sieve -c`: 227 -> 171 ms. The C sieve uses bytes; the same C with 8-byte words
+   takes 151 ms, so the rest is the representation (OCaml's `bool array` is words too).
 3. **Sieve, interpreted:** split the time between the `mark` loop and the final `reduce` before adding instructions.
 4. **Trees:** after an OCaml number exists.
 

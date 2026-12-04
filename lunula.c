@@ -2028,16 +2028,34 @@ typedef struct{Buf*b;Proto*p;Ver*v;int nv,cv;bool*join;Set*own;Proto**all;int na
 #define EM(...) bfmt(e->b,__VA_ARGS__)
 static void bfmt(Buf*b,const char*f,...){char t[900];va_list a;va_start(a,f);int n=vsnprintf(t,sizeof t,f,a);va_end(a);if(n>=(int)sizeof t)err("compile: line too long");bput(b,t,(size_t)n);}
 static void cnorm(Em*e,int pc,Ctx*c){for(int i=0;i<256;i++)if(c->t[i]&&!has(&e->own[pc],i))c->t[i]=0;}
-static void espill(Em*e,int r,Ctx*c){if(c->t[r]=='I')EM("r[%d]=i%d;",r,r);else if(c->t[r]=='F')EM("r[%d]=R.flo(f%d);",r,r);c->t[r]=0;}
+static void espill(Em*e,int r,Ctx*c){if(c->t[r]=='I')EM("r[%d]=i%d;",r,r);else if(c->t[r]=='F')EM("r[%d]=R.flo(f%d);",r,r);else if(c->t[r]=='U'||c->t[r]=='K')EM("r[%d]=u%d;",r,r);c->t[r]=0;}
 static int version(Em*e,int pc,const Ctx*c){for(int i=0;i<e->nv;i++)if(e->v[i].pc==pc&&!memcmp(&e->v[i].c,c,sizeof*c))return i;
  if(e->nv==e->cv){e->cv=e->cv?e->cv*2:32;e->v=realloc(e->v,sizeof(Ver)*(size_t)e->cv);}e->v[e->nv]=(Ver){pc,*c,false};return e->nv++;}
-static void ego(Em*e,int pc,Ctx c,bool edge){cnorm(e,pc,&c);if(edge){int n=0;bool hit=false;for(int i=0;i<e->nv;i++)if(e->v[i].pc==pc){n++;hit|=!memcmp(&e->v[i].c,&c,sizeof c);}
-  if(!hit&&n>=4)for(int i=0;i<256;i++)espill(e,i,&c);}
+static bool samevecs(const Ctx*x,const Ctx*y){for(int i=0;i<256;i++)if((x->t[i]=='U')!=(y->t[i]=='U'))return false;return true;}
+/* at a join, at most 4 versions per set of 'U' registers: past that, numbers are spilled (and then the vectors, if the
+   join is crowded anyway) */
+static void ego(Em*e,int pc,Ctx c,bool edge){cnorm(e,pc,&c);if(edge){int n=0,all=0;bool hit=false;for(int i=0;i<e->nv;i++)if(e->v[i].pc==pc){all++;if(samevecs(&e->v[i].c,&c))n++;hit|=!memcmp(&e->v[i].c,&c,sizeof c);}
+  if(!hit&&(n>=4||all>=12))for(int i=0;i<256;i++)if(c.t[i]!='U'||all>=12)espill(e,i,&c);}
  EM("goto L%d;}\n",version(e,pc,&c));}   // closes the block it was opened in
 static void eexit(Em*e,int pc,Ctx c){cnorm(e,pc,&c);EM("{");for(int i=0;i<256;i++)espill(e,i,&c);EM("return leave(code+%d,r,fs,K);}",pc);}
 // Something may raise here: give every register the frame owns a value that can be dropped, and say where we are.
-static void esee(Em*e,int pc,const Ctx*c){for(int i=0;i<256;i++)if(c->t[i]&&has(&e->own[pc],i)){if(c->t[i]=='I')EM("r[%d]=i%d;",i,i);else EM("r[%d]=0;",i);}EM("at(code+%d,r,fs,K);",pc);}
-static const char*evl(const Ctx*c,int r,char*t){if(c->t[r]=='I')sprintf(t,"((V)i%d)",r);else if(c->t[r]=='F')sprintf(t,"R.flo(f%d)",r);else sprintf(t,"r[%d]",r);return t;}
+static void esee(Em*e,int pc,const Ctx*c){for(int i=0;i<256;i++)if(c->t[i]&&has(&e->own[pc],i)){if(c->t[i]=='I')EM("r[%d]=i%d;",i,i);else if(c->t[i]=='U'||c->t[i]=='K')EM("r[%d]=u%d;",i,i);else EM("r[%d]=0;",i);}EM("at(code+%d,r,fs,K);",pc);}
+static const char*evl(const Ctx*c,int r,char*t){if(c->t[r]=='I')sprintf(t,"((V)i%d)",r);else if(c->t[r]=='F')sprintf(t,"R.flo(f%d)",r);else if(c->t[r]=='U'||c->t[r]=='K')sprintf(t,"u%d",r);else sprintf(t,"r[%d]",r);return t;}
+/* 'U': a flat vector only this register holds (rc 1), kept in the C local uN. Made where assoc or conj found one in
+   place; assoc, conj, nth and count then need only the index checks. Every other reader gets it spilled to r[N]. */
+static int ureads(const Ins*q,int*rs){int n=0;switch(q->op){
+ case OP_ENTER:case OP_LOADK:case OP_LOADV:case OP_CAP:case OP_GET_G:case OP_JMP:case OP_HALT:return 0;
+ case OP_MOV:case OP_COPY:case OP_ADDI:case OP_NTHI:case OP_COUNT:rs[n++]=q->b;return n;
+ case OP_DROP:case OP_JF:case OP_RET:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:rs[n++]=q->a;return n;
+ case OP_ADD:case OP_SUB:case OP_MUL:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_GET:case OP_TAKE:rs[n++]=q->b;rs[n++]=q->c;return n;
+ case OP_JNLT:case OP_JNLE:case OP_JNEQ:rs[n++]=q->a;rs[n++]=q->b;return n;
+ case OP_CALL:case OP_CALLG:case OP_TCALL:case OP_TCALLG:for(int j=0;j<=q->c;j++)rs[n++]=q->a+j;return n;
+ case OP_CLOS:case OP_MKVEC:case OP_NATIVE:for(int j=0;j<q->c;j++)rs[n++]=q->b+j;return n;
+ default:return -1;}}
+/* 'K': an immediate value (nil, a boolean, a keyword) kept in uN; nothing to count. */
+static bool uaware(Proto*p,const Ins*q,int r,char k){switch(q->op){case OP_MOV:case OP_DROP:case OP_RET:return true;case OP_NTHI:case OP_COUNT:return k=='U';case OP_NTH:return k=='U'&&r==q->b&&r!=q->c;
+ case OP_NATIVE:{const char*s=((Native*)OBJ(p->k[q->k]))->name;bool as=q->c==3&&!strcmp(s,"assoc"),cj=q->c==2&&!strcmp(s,"conj");
+  if(k=='U')return r==q->b&&(as||cj);return (as&&r==q->b+2)||(cj&&r==q->b+1);}default:return false;}}
 static const char*edb(const Ctx*c,int r,char*t){if(c->t[r]=='I')sprintf(t,"(double)(i%d>>3)",r);else sprintf(t,"f%d",r);return t;}
 // Learn which kind of number r is, and go on in the version that knows.
 static void elearn(Em*e,int pc,int r,const Ctx*c){Ctx x=*c;x.t[r]='I';EM("if(ISINT(r[%d])){i%d=(i64)r[%d];",r,r,r);ego(e,pc,x,false);x.t[r]='F';EM("if(ISFLO(r[%d])){f%d=unflo(r[%d]);",r,r,r);ego(e,pc,x,false);eexit(e,pc,*c);EM("\n");}
@@ -2061,20 +2079,30 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
   if((ii||ff)&&*s=='m'&&s[1]!='o'){char k=ii?'i':'f';if(ff){EM("if(f%d!=f%d||f%d!=f%d)",b,b,b+1,b+1);eexit(e,pc,*c);}EM("%c%d=%c%d%s%c%d?%c%d:%c%d;",k,a,k,b+1,s[1]=='i'?"<":">",k,b,k,b+1,k,b);c->t[b]=c->t[b+1]=0;c->t[a]=ii?'I':'F';return;}}
  if(one&&u){EM("f%d=__builtin_sqrt(%s);",a,edb(c,b,x1));c->t[b]=0;c->t[a]='F';return;}
  if(n==1&&!strcmp(s,"not")&&u){EM("r[%d]=FALSE;",a);c->t[b]=0;c->t[a]=0;return;}
- for(int i=0;i<n;i++)espill(e,b+i,c);esee(e,pc,c);
- if(n==3&&!strcmp(s,"assoc")){EM("{V v=r[%d],i=r[%d];if(LIKELY(ISVEC(v)&&OB(v)->rc==1&&ISINT(i)&&(u64)((i64)i>>3)<OB(v)->n)){V*sl=(V*)(OB(v)+1)+((i64)i>>3);V o=*sl;*sl=r[%d];dec(o);r[%d]=v;}else if(ISPTR(v)&&(OB(v)->type==%d||OB(v)->type==%d))r[%d]=R.massoc(v,i,r[%d]);else ",b,b+1,b+2,a,T_MAP,T_OMAP,a,b+2);EM("r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);}",a,q->k,b,n);c->t[a]=0;return;}
- if(n==2&&!strcmp(s,"conj")){EM("{V v=r[%d];if(LIKELY(ISVEC(v)&&OB(v)->rc==1&&OB(v)->n<OB(v)->cap)){((V*)(OB(v)+1))[OB(v)->n++]=r[%d];r[%d]=v;}else ",b,b+1,a);EM("r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);}",a,q->k,b,n);c->t[a]=0;return;}
+ /* assoc and conj in place: nothing can raise there, so where we are is written down only on the way to the call. When
+    it worked, the result is a vector only that register holds: 'U', and the next assoc or conj on it checks less. */
+ if(n==3&&!strcmp(s,"assoc")&&(!u||u=='U')&&w!='F'&&w!='U'&&w!='K'){char vx[40],ix[40];const char*val=evl(c,b+2,x2);sprintf(vx,u=='U'?"u%d":"r[%d]",b);sprintf(ix,w=='I'?"i%d":"r[%d]",b+1);
+  EM("{V v=%s;i64 j=(i64)%s>>3;if(LIKELY(%s%s(u64)j<OB(v)->n)){V*sl=(V*)(OB(v)+1)+j;V o=*sl;*sl=%s;dec(o);u%d=v;",vx,ix,u=='U'?"":"ISVEC(v)&&OB(v)->rc==1&&",w=='I'?"":"ISINT(r[%d])&&"[0]?(sprintf(x1,"ISINT(r[%d])&&",b+1),x1):"",val,a);
+  {Ctx x=*c;x.t[b]=x.t[b+1]=x.t[b+2]=0;x.t[a]='U';ego(e,pc+1,x,false);}
+  for(int i=0;i<n;i++)espill(e,b+i,c);esee(e,pc,c);EM("if(ISPTR(v)&&(OB(v)->type==%d||OB(v)->type==%d))r[%d]=R.massoc(v,r[%d],r[%d]);else r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);}",T_MAP,T_OMAP,a,b+1,b+2,a,q->k,b,n);c->t[a]=0;return;}
+ if(n==2&&!strcmp(s,"conj")&&(!u||u=='U')&&w!='U'){char vx[40];const char*val=evl(c,b+1,x2);sprintf(vx,u=='U'?"u%d":"r[%d]",b);
+  EM("{V v=%s;if(LIKELY(%sOB(v)->n<OB(v)->cap)){((V*)(OB(v)+1))[OB(v)->n++]=%s;u%d=v;",vx,u=='U'?"":"ISVEC(v)&&OB(v)->rc==1&&",val,a);
+  {Ctx x=*c;x.t[b]=x.t[b+1]=0;x.t[a]='U';ego(e,pc+1,x,false);}
+  for(int i=0;i<n;i++)espill(e,b+i,c);esee(e,pc,c);EM("r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);}",a,q->k,b,n);c->t[a]=0;return;}
+ for(int i=0;i<n;i++)espill(e,b+i,c);
+ esee(e,pc,c);
  if((n==2||n==3)&&!strcmp(s,"get")){sprintf(x1,"r[%d]",b+2);EM("{V x=R.getv(r[%d],r[%d],%s);dec(r[%d]);dec(r[%d]);",b,b+1,n==3?x1:"NIL",b,b+1);if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[a]=0;return;}
  EM("r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);",a,q->k,b,n);c->t[a]=0;}
 static void eafter(Em*e,int pc,int a,const Ctx*c){Ctx x=*c;x.t[a]=0;EM("if(UN(v==GONE)){");for(int i=0;i<256;i++)if(x.t[i]&&has(&e->own[pc+1],i))espill(e,i,&x);EM("return GONE;}r[%d]=v;",a);}
 static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p;e->v[vi].done=true;EM("L%d:;",vi);bool first=true;char t1[40],t2[40];
  for(;;){if(!first&&(e->join[pc])){EM("{");ego(e,pc,c,true);return;}first=false;cnorm(e,pc,&c);e->budget=e->nv>80;const Ins*q=p->code+pc;int a=q->a,b=q->b,cc=q->c;
+  {int rs[260],n=ureads(q,rs);if(n<0){for(int i=0;i<256;i++)if(c.t[i]=='U'||c.t[i]=='K')espill(e,i,&c);}else for(int i=0;i<n;i++)if(rs[i]<256&&(c.t[rs[i]]=='U'||c.t[rs[i]]=='K')&&!uaware(p,q,rs[i],c.t[rs[i]]))espill(e,rs[i],&c);}
   switch(q->op){
   case OP_ENTER:break;
   case OP_LOADK:{V v=p->k[q->k];if(ISFLO(v)&&isfinite(fval(v))){EM("f%d=%a;",a,fval(v));c.t[a]='F';}else{EM("{V v=K[%d];inc(v);r[%d]=v;}",q->k,a);c.t[a]=0;}break;}
-  case OP_LOADV:if(ISINT((V)(i64)q->k)){EM("i%d=%d;",a,q->k);c.t[a]='I';}else{EM("r[%d]=(V)(i64)%d;",a,q->k);c.t[a]=0;}break;
-  case OP_MOV:case OP_COPY:{char t=c.t[b];if(t=='I')EM("i%d=i%d;",a,b);else if(t=='F')EM("f%d=f%d;",a,b);else{EM("r[%d]=r[%d];",a,b);if(q->op==OP_COPY)EM("inc(r[%d]);",a);}if(q->op==OP_MOV)c.t[b]=0;c.t[a]=(u8)t;break;}
-  case OP_DROP:if(!c.t[a])EM("dec(r[%d]);",a);c.t[a]=0;break;
+  case OP_LOADV:if(ISINT((V)(i64)q->k)){EM("i%d=%d;",a,q->k);c.t[a]='I';}else{EM("u%d=(V)(i64)%d;",a,q->k);c.t[a]='K';}break;
+  case OP_MOV:case OP_COPY:{char t=c.t[b];if(t=='U'||t=='K')EM("u%d=u%d;",a,b);else if(t=='I')EM("i%d=i%d;",a,b);else if(t=='F')EM("f%d=f%d;",a,b);else{EM("r[%d]=r[%d];",a,b);if(q->op==OP_COPY)EM("inc(r[%d]);",a);}if(q->op==OP_MOV)c.t[b]=0;c.t[a]=(u8)t;break;}
+  case OP_DROP:if(c.t[a]=='U')EM("dec(u%d);",a);else if(c.t[a]=='K'){}else if(!c.t[a])EM("dec(r[%d]);",a);c.t[a]=0;break;
   case OP_CAP:if(q->k<0)EM("r[%d]=r[0];",a);else EM("r[%d]=((V*)(r[0]-2))[%d+%d];",a,(int)(offsetof(Fn,cap)/8),q->k);EM("inc(r[%d]);",a);c.t[a]=0;break;
   case OP_GET_G:EM("{V v=GLOB(%d);if(UN(v==HOLE))",q->k);eexit(e,pc,c);EM("inc(v);r[%d]=v;}",a);c.t[a]=0;break;
   case OP_JMP:EM("{");ego(e,pc+q->k,c,true);return;
@@ -2094,11 +2122,15 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
    if(c.t[a]=='F')EM("t=f%d%s%lld.0;",a,o,(long long)k);else if(c.t[a]=='I')EM("t=i%d%s%lldll;",a,o,(long long)k*8);else if(!e->budget){elearn(e,pc,a,&c);return;}
    else{EM("{V x=r[%d];if(ISINT(x))t=(i64)x%s%lldll;else if(ISFLO(x))t=R.%s((V)%lldll,x,%d);else",a,o,(long long)k*8,q->op==OP_JNGTI?"lt_d":"le_d",(long long)k*8,(b&1)<<1);eexit(e,pc,c);EM("}");}
    if(b&1)c.t[a]=0;EM(b&4?"if(t){":"if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
-  case OP_NTH:{if(c.t[b]||c.t[cc]=='F'){eexit(e,pc,c);EM("\n");return;}if(!c.t[cc]){EM("if(UN(!ISINT(r[%d])))",cc);eexit(e,pc,c);}
+  case OP_NTH:{if(c.t[b]=='U'&&c.t[cc]!='F'){if(!c.t[cc]){EM("if(UN(!ISINT(r[%d])))",cc);eexit(e,pc,c);}
+    EM("{V v=u%d,x;i64 j=(i64)%s>>3;if(LIKELY((u64)j<OB(v)->n)){x=((V*)(OB(v)+1))[j];inc(x);}else{",b,evl(&c,cc,t1));esee(e,pc,&c);EM("x=R.nthv(v,(V)(j*8));}");if(q->k&1){EM("dec(v);");c.t[b]=0;}EM("r[%d]=x;}",a);if(q->k&2)c.t[cc]=0;c.t[a]=0;break;}
+   if(c.t[b]||c.t[cc]=='F'){eexit(e,pc,c);EM("\n");return;}if(!c.t[cc]){EM("if(UN(!ISINT(r[%d])))",cc);eexit(e,pc,c);}
    EM("{V v=r[%d],x;i64 j=(i64)%s>>3;if(ISVEC(v)&&(u64)j<((Obj*)(v-2))->n){x=((V*)(v-2))[2+j];inc(x);}else{",b,evl(&c,cc,t1));esee(e,pc,&c);EM("x=R.nthv(v,(V)(j*8));}");if(q->k&1)EM("dec(v);");EM("r[%d]=x;}",a);if(q->k&2)c.t[cc]=0;c.t[a]=0;break;}
-  case OP_NTHI:{if(c.t[b]){eexit(e,pc,c);EM("\n");return;}
+  case OP_NTHI:{if(c.t[b]=='U'){EM("{V v=u%d,x;if(LIKELY(%lldull<OB(v)->n)){x=((V*)(OB(v)+1))[%lld];inc(x);}else{",b,(long long)q->k,(long long)q->k);esee(e,pc,&c);EM("x=R.nthv(v,(V)(%lldll*8));}",(long long)q->k);if(cc){EM("dec(v);");c.t[b]=0;}EM("r[%d]=x;}",a);c.t[a]=0;break;}
+   if(c.t[b]){eexit(e,pc,c);EM("\n");return;}
    EM("{V v=r[%d],x;if(ISVEC(v)&&%lldull<((Obj*)(v-2))->n){x=((V*)(v-2))[2+%lld];inc(x);}else{",b,(long long)q->k,(long long)q->k);esee(e,pc,&c);EM("x=R.nthv(v,(V)(%lldll*8));}",(long long)q->k);if(cc)EM("dec(v);");EM("r[%d]=x;}",a);c.t[a]=0;break;}
-  case OP_COUNT:if(c.t[b]){eexit(e,pc,c);EM("\n");return;}EM("{V v=r[%d];if(ISVEC(v))i%d=(i64)((Obj*)(v-2))->n*8;else{",b,a);esee(e,pc,&c);EM("i%d=R.countv(v)*8;}",a);if(q->k)EM("dec(v);");EM("}");c.t[a]='I';break;
+  case OP_COUNT:if(c.t[b]=='U'){EM("i%d=(i64)OB(u%d)->n*8;",a,b);if(q->k){EM("dec(u%d);",b);c.t[b]=0;}c.t[a]='I';break;}
+   if(c.t[b]){eexit(e,pc,c);EM("\n");return;}EM("{V v=r[%d];if(ISVEC(v))i%d=(i64)((Obj*)(v-2))->n*8;else{",b,a);esee(e,pc,&c);EM("i%d=R.countv(v)*8;}",a);if(q->k)EM("dec(v);");EM("}");c.t[a]='I';break;
   case OP_GET:espill(e,b,&c);espill(e,cc,&c);EM("{V m=r[%d],k=r[%d];",b,cc);esee(e,pc,&c);EM("V x=R.getv(m,k,NIL);");if(q->k&1)EM("dec(m);");if(q->k&2)EM("dec(k);");EM("r[%d]=x;}",a);c.t[a]=0;break;
   case OP_NATIVE:{bool end=false;enative(e,pc,&c,q,&end);if(end)return;break;}
   case OP_MKVEC:for(int i=0;i<cc;i++)espill(e,b+i,&c);EM("r[%d]=R.vec(r+%d,%d);",a,b,cc);c.t[a]=0;break;
@@ -2126,7 +2158,7 @@ static void eproto(Buf*b,Proto*p,int id,Proto**all,int nall){Em E={b,p,0,0,0,cal
  Buf body={0};bput(&body,"",0);e->b=&body;Ctx z;memset(&z,0,sizeof z);int ent[256],ne=0;for(int i=0;i<p->ncode&&ne<256;i++)if(p->code[i].op==OP_ENTER){ent[ne++]=i;version(e,i,&z);}
  for(int i=0;i<e->nv;i++)if(!e->v[i].done)eblock(e,i);
  bfmt(b,"static V fn%d(V*r,Fr*fs,V*K,int e){const Ins*code=((Pr*)K[-1])->code;int t;(void)t;",id);
- for(int i=0;i<p->nreg;i++)bfmt(b,"i64 i%d;double f%d;(void)i%d;(void)f%d;",i,i,i,i);
+ for(int i=0;i<p->nreg;i++)bfmt(b,"i64 i%d;double f%d;V u%d;(void)i%d;(void)f%d;(void)u%d;",i,i,i,i,i,i);
  bfmt(b,"\nif(UN(e==0&&(r+%d>R.stk_end||fs+4>R.fr_end||*R.cstack-(char*)__builtin_frame_address(0)>4000000)))return leave(code+1,r,fs,K);\n",p->nreg+600);
  if(efastset&&efastset[id]){bfmt(b,"if(e==0&&(fzskip%d==0||(fzskip%d--,0))",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,"&&ISINT(r[%d])",i);bfmt(b,"&&fzok%d()){i64 x=fz%d(fzat(r,fs)",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,",(i64)r[%d]",i);bfmt(b,");if(LIKELY(!(x&7))){fzmiss%d=0;return (V)x;}fzmiss%d++;fzskip%d=x==9?1u<<20:1u<<(fzmiss%d<20?fzmiss%d:20);}\n",id,id,id,id,id);}
  bfmt(b,"switch(e){");
