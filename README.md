@@ -32,7 +32,7 @@ lunula --help        # every command and environment variable
 | | |
 |---|---|
 | `lunula --nrepl [port]` | An nREPL server for Conjure, CIDER or Calva. It writes `.nrepl-port`. |
-| `lunula --test [--accept] [PATH ...]` | The tests: every `*_test.lun` under `tests/` (or the files and folders given), each in its own process, with `file:line`, expected and got for every failure. `--accept` writes what the tests got into the files. |
+| `lunula --test [--accept\|--accept-all] [PATH ...]` | The tests: every `*_test.lun` under `tests/` (or the files and folders given), each in its own process, with `file:line`, expected and got for every failure. `--accept` fills in tests that have no expected value; `--accept-all` also replaces wrong ones. |
 | `(test expr expected)` | A test (the only kind): checks a value against its printed form; `(test expr)` has its answer filled in by `lunula --test --accept`; an expected error is `(raises :kind)`. |
 | `lunula --notebook file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page with a REPL in the notebook's environment. `lunula --notebook file.lun --serve [port]` serves it live and rebuilds it on save (see [docs/notebook.md](docs/notebook.md)). |
 | `(import "lib.lun" :as m :sha256 "...")` | A library under the prefix `m/`, pinned to its content. `lunula --sha256 lib.lun` prints the hash. |

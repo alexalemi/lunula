@@ -626,11 +626,11 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(defn twice [x] (* 2 x))
 [(test (twice 21)) (test (map twice [1 2]) [2 4])]</lun>
 <lun error>(test (twice 2) 5)</lun>
-<p>Filling in answers by hand is tedious, so <code>lunula --test file.lun</code> runs a file's tests without stopping at a failure and shows each one that failed, or has no answer yet, at its file and line with what it got. <code>--accept</code> writes what they got into the file. If a file starts like this:</p>
+<p>Filling in answers by hand is tedious, so <code>lunula --test file.lun</code> runs a file's tests without stopping at a failure and shows each one that failed, or has no answer yet, at its file and line with what it got. <code>--accept</code> writes what they got into tests with no answer; <code>--accept-all</code> also replaces wrong answers. If a file starts like this:</p>
 <pre class="code">(defn twice [x] (* 2 x))
 (test (twice 21))
 (test (twice 2) 5)</pre>
-<p>then after <code>lunula --test file.lun --accept</code> it reads:</p>
+<p>then after <code>lunula --test file.lun --accept-all</code> it reads (<code>--accept</code> alone would fill in the first and leave the wrong one failing):</p>
 <pre class="code">(defn twice [x] (* 2 x))
 (test (twice 21) 42)
 (test (twice 2) 4)</pre>
@@ -787,7 +787,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>lunula file.lun</code></td><td>Run a program</td></tr>
 <tr><td><code>lunula -c file.lun</code></td><td>Print the C for a program's functions</td></tr>
 <tr><td><code>lunula -c file.lun out</code></td><td>Build a standalone executable</td></tr>
-<tr><td><code>lunula --test [--accept] [path …]</code></td><td>Run the <code>(test …)</code> forms of test files; <code>--accept</code> fills in or updates their expected values</td></tr>
+<tr><td><code>lunula --test [--accept] [path …]</code></td><td>Run the <code>(test …)</code> forms of test files; <code>--accept</code> fills in missing expected values, <code>--accept-all</code> also replaces wrong ones</td></tr>
 <tr><td><code>lunula --nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
 <tr><td><code>lunula --test [path …]</code></td><td>Run the <code>*_test.lun</code> files under <code>tests/</code> (or the paths given)</td></tr>
 <tr><td><code>lunula --sha256 file.lun</code></td><td>Print the hash to pin an import with</td></tr>

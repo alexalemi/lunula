@@ -215,6 +215,17 @@ Each removed name gives a hint naming what replaces it.
 - New: `mulmod`, `powmod` (exact, 128-bit products), `take-nth`, `index-of` (vectors and strings; the earlier
   ruling against it is reversed: every program carried its own), `partition-all`. Hints: `(reduce + xs)` says reduce
   takes an initial value; `(apply min [])` says min needs a value; `nth` on a string gives the index and count.
+- **From SICM** (experiments/sicm, warts-sicm.md): `--test --accept` now only fills in tests with no expected value;
+  replacing a wrong one takes `--accept-all` (it silently overwrote two correct expectations), and a value whose
+  printed form does not read back is never written. A library's top level runs while `-c` compiles a program that
+  imports it, so its macros can read its `def`s (it was `undefined: l/tbl` under `-c` only). `mod` takes floats (the
+  sign of the divisor, as for ints); `asin`, `acos`, `sinh`, `cosh`, `tanh`; `(atan y x)` is `atan2`.
+  Kept, with reasons: tagged values are not callable and `+`/`sin` stay closed (generic arithmetic is a library's
+  own names: opening `+` would slow every program's arithmetic and change what the prelude means); no rationals in
+  the reader yet (a numeric tower is a larger decision than one book); `memoize` still refuses work that calls
+  `gensym` (a fresh name is a question to the world; caching it would make two calls share one). Open: `-c` on the
+  SICM chapters builds in ~60 s for no gain (779 functions, the largest 200 KB of C: the int/float versions of
+  generic code), and float-heavy generic code is 64x the compiled expression.
 - Kept: `swap!`/`update` inside `hold` shares the held value with the step (`%state-step` gives `[s s]`), so an
   `update` of a nested vector copies the small path; the time is the protocol (~600 ns a question), not the copy,
   and taking the value out would lose it if the function raised. Open.

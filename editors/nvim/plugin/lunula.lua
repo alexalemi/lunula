@@ -15,12 +15,12 @@ register()
 vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = register })
 
 -- Tests: :LunulaTest runs the buffer's (test ...) forms (lunula --test FILE) and puts each failure in the quickfix list;
--- :LunulaTestAccept writes what the tests got into the file as their expected values.
+-- :LunulaTestAccept fills in tests with no expected value; :LunulaTestAcceptAll also replaces wrong ones.
 local function test(accept)
   vim.cmd("silent update")
   local file = vim.fn.expand("%:p")
   local args = { "lunula", "--test", file }
-  if accept then table.insert(args, "--accept") end
+  if accept then table.insert(args, accept) end
   local res = vim.system(args, { text = true }):wait()
   local lines = vim.split(res.stderr or "", "\n", { trimempty = true })
   if accept then vim.cmd("edit!") end
@@ -29,4 +29,5 @@ local function test(accept)
   if res.code ~= 0 and not accept then vim.cmd("copen") end
 end
 vim.api.nvim_create_user_command("LunulaTest", function() test(false) end, { desc = "Run this file's tests; failures in the quickfix list" })
-vim.api.nvim_create_user_command("LunulaTestAccept", function() test(true) end, { desc = "Run this file's tests and write in what they got" })
+vim.api.nvim_create_user_command("LunulaTestAccept", function() test("--accept") end, { desc = "Run this file's tests and fill in missing expected values" })
+vim.api.nvim_create_user_command("LunulaTestAcceptAll", function() test("--accept-all") end, { desc = "Run this file's tests and write what they got, replacing wrong values too" })
