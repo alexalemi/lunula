@@ -17,7 +17,6 @@ implicit arguments, so no call writes them. A test can answer them itself, with
 
 | Library | What it is |
 |---|---|
-| [std/test](#stdtest) | `deftest`, `is`, `testing`, `are`, fixtures, and the runner behind `lunula --test` |
 | [std/json](#stdjson) | JSON parse and write |
 | [std/fs](#stdfs) | files, directories, paths and globs |
 | [std/process](#stdprocess) | run programs: `shell`, `sh`, `out` |
@@ -29,51 +28,6 @@ implicit arguments, so no call writes them. A test can answer them itself, with
 | [std/heap](#stdheap) | A priority queue |
 | [std/html](#stdhtml) | HTML from hiccup-style data |
 | [std/time](#stdtime) | UTC dates, ISO 8601, strftime-style formatting |
-
-## std/test
-
-Unit tests in the style of `clojure.test`, and the test runner.
-
-- `(deftest name body...)` defines a test, which is also a function you can call.
-- `(is form)` and `(is form "message")` check that `form` is true.
-  - For `(= expected actual)`, a failure shows both values and where they first differ.
-  - For any other call, such as `(< a b)`, a failure shows the arguments' values.
-  - `(is (raises? kind body...))` passes when the body raises a matching error, and gives back the error. `kind` is an `:error` keyword, a string the message must contain, or `nil` for any error.
-- `(testing "context" body...)` names the context of the assertions inside it.
-- `(are [x y] (= x (inc y)) 2 1 3 2)` writes one `is` per row of arguments.
-- `(use-fixtures :each f)` and `(use-fixtures :once f)` add setup and teardown. Each `f` takes a function to run.
-  A fixture is a `(fn [run] ...)` written there, or the name of a `defn`; one named by a defn is given the host's
-  names, so it may print or start a server. A test, too, is called with them, except that its `*print*` and
-  `*println*` are the runner's, which keep what it prints.
-  A fixture may give the tests earmuffed names: `(run {'*server* s})` calls them with `*server*` bound to `s`
-  (tests/std/http_test.lun starts a server this way).
-- `(run-tests)` runs a file's tests in place when the file is run with plain `lunula file.lun`. Under the runner it does nothing.
-
-`lunula --test [-v | -q] [--filter TEXT] [PATH ...]` finds `*_test.lun`, `*-test.lun` and `test_*.lun` under each path.
-The default path is `tests/` if there is one, else `.`. The runner:
-
-- runs each file in its own process;
-- reports every failure with its `file:line`, the assertion's source, expected and actual values, and what the test printed;
-- counts snapshot tests, `(test expr expected)`, along with the deftests;
-- uses color only when stdout is a terminal, and exits 1 if anything failed.
-
-```clojure
-(import "std/test" :as t)
-(t/deftest addition
-  (t/is (= 4 (+ 2 2)))
-  (t/testing "floats"
-    (t/is (< 0.29 (+ 0.1 0.2) 0.31)))
-  (t/is (raises? :type (+ 1 :a))))
-```
-
-```
- FAIL  tests/math_test.lun  (1 test, 1 failed, 10 ms)
-  ✗ addition › floats
-    tests/math_test.lun:5
-    (t/is (< 0.29 (+ 0.1 0.2) 0.28))
-      expected: a true value
-        actual: (< 0.29 0.30000000000000004 0.28) is false
-```
 
 ## std/json
 

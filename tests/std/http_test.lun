@@ -1,19 +1,17 @@
 ;; std/http: URLs, routing and responses here; a real server and the curl client below
-(import "std/test" :as t)
 (import "std/http" :as http)
 (import "std/fs" :as fs)
 (import "std/json" :as json)
 (def %json-parse (fn [s] (json/parse s {:keywordize true})))
 
-(t/deftest urls
-  (t/is (= "a%20b%2F%C3%A9%3F" (http/url-encode "a b/é?")))
-  (t/is (= "a b/é" (http/url-decode "a%20b%2F%C3%A9")))
-  (t/is (= [1 255] (let [b (http/url-decode "%FF")] [(count b) (ord b)])) "any byte")
-  (t/is (= "a+b" (http/url-decode "a+b")))
-  (t/is (= {"a" "1" "b" "x y" "c" ""} (http/parse-query "a=1&b=x+y&c")))
-  (t/is (= "a=1&b=x%20y" (http/query-string {:a 1 "b" "x y"})))
-  (t/is (= {:method :get :uri "/a%20b/c?x=1" :path "/a b/c" :query-string "x=1" :query {"x" "1"} :headers {} :body nil}
-           (http/request "/a%20b/c?x=1"))))
+;; urls
+(test (http/url-encode "a b/é?") "a%20b%2F%C3%A9%3F")
+(test (http/url-decode "a%20b%2F%C3%A9") "a b/é")
+(test (let [b (http/url-decode "%FF")] [(count b) (ord b)]) [1 255])
+(test (http/url-decode "a+b") "a+b")
+(test (http/parse-query "a=1&b=x+y&c") {"a" "1" "b" "x y" "c" ""})
+(test (http/query-string {:a 1 "b" "x y"}) "a=1&b=x%20y")
+(test (http/request "/a%20b/c?x=1") {:method :get :uri "/a%20b/c?x=1" :path "/a b/c" :query-string "x=1" :query {"x" "1"} :headers {} :body nil})
 
 (def app
   (http/router [[:get "/" (fn [req] "<h1>hi</h1>")]
@@ -22,37 +20,36 @@
                 [:post "/only-post" (fn [req] "posted")]
                 [:any "/boom" (fn [req] (raise {:error :x :message "boom"}))]]))
 
-(t/deftest routing
-  (t/is (= {:status 200 :headers {"Content-Type" "application/json"} :body "{\"q\":{\"a\":\"1\"},\"id\":\"42\"}"}
-           (app (http/request "/users/42?a=1"))))
-  (t/is (= "a/b/c" ((app (http/request "/files/a/b/c")) :body)))
-  (t/is (= "<h1>hi</h1>" (app (http/request "/"))))
-  (t/is (= 404 ((app (http/request "/nope")) :status)))
-  (t/is (= 405 ((app (http/request "/only-post")) :status)))
-  (t/is (= "posted" (app (http/request "/only-post" :post))))
-  (t/is (= 404 ((app (http/request "/users")) :status)) "a :param needs a segment"))
+;; routing
+(test (app (http/request "/users/42?a=1")) {:status 200 :headers {"Content-Type" "application/json"} :body "{\"q\":{\"a\":\"1\"},\"id\":\"42\"}"})
+(test ((app (http/request "/files/a/b/c")) :body) "a/b/c")
+(test (app (http/request "/")) "<h1>hi</h1>")
+(test ((app (http/request "/nope")) :status) 404)
+(test ((app (http/request "/only-post")) :status) 405)
+(test (app (http/request "/only-post" :post)) "posted")
+(test ((app (http/request "/users")) :status) 404)
 
-(t/deftest responses
-  (t/is (= {:status 302 :headers {"Location" "/x" "Content-Type" "text/plain"} :body "see /x"} (http/redirect "/x")))
-  (t/is (= 201 ((http/json {} 201) :status)))
-  (t/is (= "text/css" (http/mime-type "a/b.CSS")))
-  (t/is (= "application/octet-stream" (http/mime-type "a/b"))))
+;; responses
+(test (http/redirect "/x") {:status 302 :headers {"Location" "/x" "Content-Type" "text/plain"} :body "see /x"})
+(test ((http/json {} 201) :status) 201)
+(test (http/mime-type "a/b.CSS") "text/css")
+(test (http/mime-type "a/b") "application/octet-stream")
 
-(t/deftest static-files
-  (fs/with-temp-dir [d]
-    (*spit* (fs/join d "index.html") "<p>home</p>")
-    (*spit* (fs/join d "a.css") "p{}")
-    (let [h (http/files d)]
-      (t/is (= {:status 200 :headers {"Content-Type" "text/css"} :body "p{}"} (h (http/request "/a.css"))))
-      (t/is (= "<p>home</p>" ((h (http/request "/")) :body)))
-      (t/is (= 404 ((h (http/request "/nope")) :status)))
-      (t/is (= 403 ((h (http/request "/../etc/passwd")) :status))))))
+;; static-files
+(fs/with-temp-dir [d]
+  (*spit* (fs/join d "index.html") "<p>home</p>")
+  (*spit* (fs/join d "a.css") "p{}")
+  (let [h (http/files d)]
+    (test (h (http/request "/a.css")) {:status 200 :headers {"Content-Type" "text/css"} :body "p{}"})
+    (test ((h (http/request "/")) :body) "<p>home</p>")
+    (test ((h (http/request "/nope")) :status) 404)
+    (test ((h (http/request "/../etc/passwd")) :status) 403)))
 
 ;; ───── A server in its own process, and the client
 
-;; the tests are given *server*: {:port n :base "http://127.0.0.1:n"} while the server runs; nil when there is no curl
-(defn start-server [run]
-  (if (nil? (fs/which "curl")) (run {'*server* nil})
+;; (with-server f) calls f with {:port n :base "http://127.0.0.1:n"} while the server runs; with nil when there is no curl
+(defn with-server [f]
+  (if (nil? (fs/which "curl")) (f nil)
     (let [port (+ 20000 (rand-int 20000))
           dir (fs/create-temp-dir)
           file (fs/join dir "server.lun")]
@@ -68,29 +65,28 @@
           (if (and (< i 100) (not= 0 ((*sh* ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
             (do (*sleep* 30) (again (+ i 1)))
             nil)) 0)
-        (let [r (try [true (run {'*server* {:port port :base (str "http://127.0.0.1:" port)}})] (catch e [false e]))]
+        (let [r (try [true (f {:port port :base (str "http://127.0.0.1:" port)})] (catch e [false e]))]
           (*sh* ["kill" pid] nil) (fs/delete-tree dir)
           (if (r 0) (r 1) (raise (r 1))))))))
-(t/use-fixtures :once start-server)
 
-(t/deftest client
-  (if (nil? *server*) (*println* "no curl: skipped")
-    (let [base (*server* :base)]
-      (let [r (http/get (str base "/"))]
-        (t/is (= 200 (r :status)))
-        (t/is (= "<h1>hi</h1>" (r :body)))
-        (t/is (= "text/html; charset=utf-8" ((r :headers) "content-type"))))
-      (t/is (= {:q {:a "b c"} :id "42"} (%json-parse ((http/get (str base "/users/42") {:query {:a "b c"}}) :body))))
-      (let [e (t/is (raises? :http (http/get (str base "/boom"))))]
-        (t/is (= [500 "boom"] [(e :status) (e :body)])))
-      (t/is (= 404 ((http/get (str base "/nope") {:throw false}) :status)))
-      (t/is (= "x=1|application/x-www-form-urlencoded" ((http/post (str base "/echo") {:body "x=1" :headers {"Content-Type" "application/x-www-form-urlencoded"}}) :body))
-            "a POST reaches the handler with its body and headers")
-      (t/is (= 405 ((http/post (str base "/") {:body "x" :throw false}) :status)))
-      (let [r (http/get (str base "/go") {:throw false :follow false})]
-        (t/is (= [302 "/"] [(r :status) ((r :headers) "location")]) "a redirect sends its Location"))
-      (let [r (http/get (str base "/cookie"))]
-        (t/is (= ["a=1" "text/x"] [((r :headers) "set-cookie") ((r :headers) "content-type")]) "response headers reach the client"))
-      (let [r (http/head (str base "/"))]
-        (t/is (= [200 "" "11"] [(r :status) (r :body) ((r :headers) "content-length")])))
-      (t/is (raises? :http (http/get "http://127.0.0.1:1/" {:timeout 2})) "a refused connection raises"))))
+;; client
+(with-server (fn [server] (if (nil? server) (*println* "no curl: skipped")
+  (let [base (server :base)]
+    (let [r (http/get (str base "/"))]
+      (test (r :status) 200)
+      (test (r :body) "<h1>hi</h1>")
+      (test ((r :headers) "content-type") "text/html; charset=utf-8"))
+    (test (%json-parse ((http/get (str base "/users/42") {:query {:a "b c"}}) :body)) {:q {:a "b c"} :id "42"})
+    (let [e (try (http/get (str base "/boom")) (catch e e))]
+      (test (e :error) :http)
+      (test [(e :status) (e :body)] [500 "boom"]))
+    (test ((http/get (str base "/nope") {:throw false}) :status) 404)
+    (test ((http/post (str base "/echo") {:body "x=1" :headers {"Content-Type" "application/x-www-form-urlencoded"}}) :body) "x=1|application/x-www-form-urlencoded")
+    (test ((http/post (str base "/") {:body "x" :throw false}) :status) 405)
+    (let [r (http/get (str base "/go") {:throw false :follow false})]
+      (test [(r :status) ((r :headers) "location")] [302 "/"]))
+    (let [r (http/get (str base "/cookie"))]
+      (test [((r :headers) "set-cookie") ((r :headers) "content-type")] ["a=1" "text/x"]))
+    (let [r (http/head (str base "/"))]
+      (test [(r :status) (r :body) ((r :headers) "content-length")] [200 "" "11"]))
+    (test (http/get "http://127.0.0.1:1/" {:timeout 2}) (raises :http))))))

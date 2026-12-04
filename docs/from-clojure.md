@@ -464,8 +464,8 @@ promotion to BigInt and no `*'`. `/` always returns a float: there are no ratios
 | Tool | Clojure counterpart |
 |---|---|
 | `lunula --nrepl [port]` | nREPL for Conjure, CIDER or Calva; writes `.nrepl-port` |
-| `(test expr expected)`, `lunula --judge file.lun [--accept]` | snapshot tests; judge fills in or corrects expected values, like a REPL-driven test |
-| `lunula --test [dir]` | `clojure -X:test`; runs `*_test.lun`, `*-test.lun`, `test_*.lun`. `std/test` has `deftest`, `is`, `testing` and `are` in the manner of `clojure.test` |
+| `deftest`, `is`, `are`, `testing` | `(test expr expected)` at the top level of a `*_test.lun` file (or in a `let` or function); `lunula --test --accept` fills in or corrects expected values, like a REPL-driven test |
+| `lunula --test [dir]` | `clojure -X:test`; runs `*_test.lun`, `*-test.lun`, `test_*.lun`, each in its own process |
 | `lunula --notebook file.lun --serve` | Clerk: `;;` comments as prose, live page |
 | `(doc name)`, `macroexpand-1`, `macroexpand` | the same; `doc` shows a `defn` docstring, or the arity |
 

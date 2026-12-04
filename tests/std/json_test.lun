@@ -1,79 +1,77 @@
 ;; std/json
-(import "std/test" :as t)
 (import "std/json" :as json)
 
-(t/deftest parse-values
-  (t/is (= {"a" [1 -2.5 true false nil]} (json/parse " {\"a\": [1, -2.5, true, false, null]} ")))
-  (t/is (= [0 -0 12 1.5 -1.0e-3 2.0e10 1.0E2] (json/parse "[0, -0, 12, 1.5, -1.0e-3, 2e10, 1E2]")))
-  (t/is (= :int (type (json/parse "42"))))
-  (t/is (= :float (type (json/parse "42.0"))))
-  (t/is (= {} (json/parse "{}")))
-  (t/is (= [[] [[]]] (json/parse "[[],[[]]]")))
-  (t/is (= "" (json/parse "\"\""))))
+;; parse-values
+(test (json/parse " {\"a\": [1, -2.5, true, false, null]} ") {"a" [1 -2.5 true false nil]})
+(test (= [0 -0 12 1.5 -1.0e-3 2.0e10 1.0E2] (json/parse "[0, -0, 12, 1.5, -1.0e-3, 2e10, 1E2]")) true)
+(test (type (json/parse "42")) :int)
+(test (type (json/parse "42.0")) :float)
+(test (json/parse "{}") {})
+(test (json/parse "[[],[[]]]") [[] [[]]])
+(test (json/parse "\"\"") "")
 
-(t/deftest parse-strings
-  (t/is (= "a\"b\\c/d\ne\tf" (json/parse "\"a\\\"b\\\\c\\/d\\ne\\tf\"")))
-  (t/is (= (str (char 8) (char 12) (char 13)) (json/parse "\"\\b\\f\\r\"")))
-  (t/is (= "é" (json/parse "\"\\u00e9\"")))
-  (t/is (= "é" (json/parse "\"\\u00E9\"")))
-  (t/is (= "😀" (json/parse "\"\\ud83d\\ude00\"")) "a surrogate pair is one code point")
-  (t/is (= "aé😀" (json/parse "\"a\\u00e9\\ud83d\\ude00\"")))
-  (t/is (= "λ" (json/parse "\"λ\"")) "UTF-8 passes through"))
+;; parse-strings
+(test (json/parse "\"a\\\"b\\\\c\\/d\\ne\\tf\"") "a\"b\\c/d\ne\tf")
+(test (= (str (char 8) (char 12) (char 13)) (json/parse "\"\\b\\f\\r\"")) true)
+(test (json/parse "\"\\u00e9\"") "é")
+(test (json/parse "\"\\u00E9\"") "é")
+(test (json/parse "\"\\ud83d\\ude00\"") "😀")
+(test (json/parse "\"a\\u00e9\\ud83d\\ude00\"") "aé😀")
+(test (json/parse "\"λ\"") "λ")
 
-(t/deftest parse-keywordize
-  (t/is (= {:a {:b [1]}} (json/parse "{\"a\": {\"b\": [1]}}" {:keywordize true})))
-  (t/is (= {"a" 1} (json/parse "{\"a\": 1}" {:keywordize false}))))
+;; parse-keywordize
+(test (json/parse "{\"a\": {\"b\": [1]}}" {:keywordize true}) {:a {:b [1]}})
+(test (json/parse "{\"a\": 1}" {:keywordize false}) {"a" 1})
 
-(t/deftest parse-errors
-  (t/is (raises? :json (json/parse "[1, 2")))
-  (t/is (raises? :json (json/parse "{\"a\" 1}")))
-  (t/is (raises? :json (json/parse "[1] x")))
-  (t/is (raises? :json (json/parse "\"\\q\"")))
-  (t/is (raises? :json (json/parse "")))
-  (t/is (raises? :json (json/parse "[1,r2]")))
-  (t/is (raises? :json (json/parse "01")))
-  (t/is (raises? :json (json/parse 12)))
-  (t/is (= [1 6] (let [e (t/is (raises? :json (json/parse "[1, 2")))] [(e :line) (e :column)])))
-  (t/is (= "json: expected ':' at line 2, column 5" ((t/is (raises? :json (json/parse "{\n\"a\" 1}"))) :message))))
+;; parse-errors
+(test (json/parse "[1, 2") (raises :json))
+(test (json/parse "{\"a\" 1}") (raises :json))
+(test (json/parse "[1] x") (raises :json))
+(test (json/parse "\"\\q\"") (raises :json))
+(test (json/parse "") (raises :json))
+(test (json/parse "[1,r2]") (raises :json))
+(test (json/parse "01") (raises :json))
+(test (json/parse 12) (raises :json))
+(test (let [e (try (json/parse "[1, 2") (catch e e))] [(e :line) (e :column)]) [1 6])
+(test ((try (json/parse "{\n\"a\" 1}") (catch e e)) :message) "json: expected ':' at line 2, column 5")
 
-(t/deftest write-values
-  (t/is (= "{\"a\":[1,null,true,2.5]}" (json/write {:a [1 nil true 2.5]})))
-  (t/is (= "[\"x\",\"y\"]" (json/write '("x" "y"))))
-  (t/is (= "\"kw\"" (json/write :kw)))
-  (t/is (= "{\"ns/k\":1}" (json/write {:ns/k 1})))
-  (t/is (= "{\"1\":2}" (json/write {1 2})))
-  (t/is (= "[]" (json/write [])))
-  (t/is (raises? :json (json/write ##NaN)))
-  (t/is (raises? :json (json/write inc))))
+;; write-values
+(test (json/write {:a [1 nil true 2.5]}) "{\"a\":[1,null,true,2.5]}")
+(test (json/write '("x" "y")) "[\"x\",\"y\"]")
+(test (json/write :kw) "\"kw\"")
+(test (json/write {:ns/k 1}) "{\"ns/k\":1}")
+(test (json/write {1 2}) "{\"1\":2}")
+(test (json/write []) "[]")
+(test (json/write ##NaN) (raises :json))
+(test (json/write inc) (raises :json))
 
-(t/deftest write-escapes
-  (t/is (= "\"q\\\"b\\\\n\\n\"" (json/write "q\"b\\n\n")))
-  (t/is (= "\"\\r\\u0000\\u0001\\t\"" (json/write (str (char 13) (char 0) (char 1) "\t"))))
-  (t/is (= "\"é😀\"" (json/write "é😀")) "non-ASCII is written as UTF-8"))
+;; write-escapes
+(test (json/write "q\"b\\n\n") "\"q\\\"b\\\\n\\n\"")
+(test (json/write (str (char 13) (char 0) (char 1) "\t")) "\"\\r\\u0000\\u0001\\t\"")
+(test (json/write "é😀") "\"é😀\"")
 
-(t/deftest write-pretty
-  (t/is (= "{\n  \"a\": [\n    1,\n    {\n      \"b\": 2\n    }\n  ]\n}" (json/write {:a [1 {:b 2}]} {:pretty true})))
-  (t/is (= "[]" (json/write [] {:pretty true}))))
+;; write-pretty
+(test (json/write {:a [1 {:b 2}]} {:pretty true}) "{\n  \"a\": [\n    1,\n    {\n      \"b\": 2\n    }\n  ]\n}")
+(test (json/write [] {:pretty true}) "[]")
 
-(t/deftest round-trip
-  (let [data {"name" "Ada" "tags" ["a" "b"] "n" 3 "x" 1.5 "nested" {"ok" true "none" nil} "s" (str "tab\tnl\ncr" (char 13) (char 0) "\"q\"")}]
-    (t/is (= data (json/parse (json/write data))))
-    (t/is (= data (json/parse (json/write data {:pretty true}))))))
+;; round-trip
+(let [data {"name" "Ada" "tags" ["a" "b"] "n" 3 "x" 1.5 "nested" {"ok" true "none" nil} "s" (str "tab\tnl\ncr" (char 13) (char 0) "\"q\"")}]
+  (test (= data (json/parse (json/write data))) true)
+  (test (= data (json/parse (json/write data {:pretty true}))) true))
 
-(t/deftest big-input
-  (let [data (mapv (fn [i] {:id i :name (str "n" i) :xs [i (* i 0.5)]}) (range 2000))
-        s (json/write data)]
-    (t/is (= data (json/parse s {:keywordize true})))
-    (t/is (= 200 (count (json/parse (json/write (zipmap (map str (range 200)) (range 200))))))
-          "an object with many keys")))
+;; big-input
+(let [data (mapv (fn [i] {:id i :name (str "n" i) :xs [i (* i 0.5)]}) (range 2000))
+      s (json/write data)]
+  (test (= data (json/parse s {:keywordize true})) true)
+  (test (count (json/parse (json/write (zipmap (map str (range 200)) (range 200))))) 200))
 
-(t/deftest files
-  (let [p (str (or (*getenv* "TMPDIR") "/tmp") "/lunula-json-test-" (rand-int 1000000000) ".json")]
-    (json/write-file p {:a 1})
-    (t/is (= {:a 1} (json/read-file p {:keywordize true})))
-    (*rm* p)))
+;; files
+(let [p (str (or (*getenv* "TMPDIR") "/tmp") "/lunula-json-test-" (rand-int 1000000000) ".json")]
+  (json/write-file p {:a 1})
+  (test (json/read-file p {:keywordize true}) {:a 1})
+  (*rm* p))
 
-(t/deftest edge-cases
-  (t/is (raises? :json (json/parse (str (str/join (repeat 100000 "[")) (str/join (repeat 100000 "]"))))) "too deep raises, not crashes")
-  (t/is (= 1 (count (json/parse (str (str/join (repeat 300 "[")) (str/join (repeat 300 "]")))))))
-  (t/is (= :float (type (json/parse "12345678901234567890"))) "integers past 61 bits become floats"))
+;; edge-cases
+(test (json/parse (str (str/join (repeat 100000 "[")) (str/join (repeat 100000 "]")))) (raises :json))
+(test (count (json/parse (str (str/join (repeat 300 "[")) (str/join (repeat 300 "]"))))) 1)
+(test (type (json/parse "12345678901234567890")) :float)

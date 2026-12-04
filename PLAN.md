@@ -169,6 +169,21 @@ Each removed name gives a hint naming what replaces it.
 - `condp`, `while`, `cond->`, `cond->>`, `some->>` go (`match`/`cond`, a self-calling function, `let`).
 - `*eprint*`, `pr`, `printf` go: `*eprintln*`, `(*print* (pr-str x))`, `(*print* (format ...))`.
 
+### One kind of test (user asked, 2026-12-04: "just do the judge style tests but make them integrated in the tool")
+
+- std/test (deftest, is, are, testing, fixtures, run-tests and its runner) is gone, and so is `--judge`. A test is
+  `(test expr expected)`; a test file is a `*_test.lun` (or `*-test.lun`, `test_*.lun`) of them, with setup as plain
+  code and `let` to share values. `lunula --test [--accept] [PATH ...]` (C, `test_main`) runs each file in its own
+  process in judge mode (past failures), reports each failure or missing answer as `file:line:` with want/got, shows
+  what a failing file printed (both streams, captured; the report goes to the real stderr through `jout`), and
+  `--accept` writes what each test got into the file (no more `file.tested`: the diff is git's). A plain run still
+  stops at the first failing test. A test in a function called twice keeps its first failure. Expected errors are
+  `(raises :kind)`; a message is checked with `(str/includes? ((try x (catch e e)) :message) "...")`.
+- tests/std/*_test.lun converted (301 tests); tests/test.sh replaces judge.sh; Neovim `:LunulaTest` (quickfix) and
+  `:LunulaTestAccept` replace `:LunulaJudge*`. `deftest` and `(import "std/test")` give hints.
+- The repo's own suites (tests/core.lun ...) keep their local `is` macro (an evaluated expected value, counting
+  failures): they test the implementation and are not the user-facing tool.
+
 ### Older AoC years, and the rest of the open list (user asked "tackle the open things and do the older years", 2026-12-04)
 
 - `str/md5`, `str/sha256` (of a string's bytes, hex; `digest` stays the identity of a value), `bit-set`, `bit-clear`,

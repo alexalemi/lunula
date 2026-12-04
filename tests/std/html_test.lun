@@ -1,27 +1,24 @@
 ;; std/html
-(import "std/test" :as t)
 (import "std/html" :as h)
 
-(t/deftest elements
-  (t/is (= "<p>hi</p>" (h/html [:p "hi"])))
-  (t/is (= "<div class=\"note\">n</div>" (h/html [:.note "n"])))
-  (t/is (= "<ul class=\"list\" id=\"moons\"><li class=\"moon inner\">Io</li><li class=\"moon\">Europa</li></ul>"
-           (h/html [:ul#moons.list (for [m ["Io" "Europa"]] [:li {:class ["moon" (if (= m "Io") "inner")]} m])])))
-  (t/is (= "<br><hr>" (h/html (list [:br] [:hr]))) "void elements have no end tag")
-  (t/is (= "<p>13</p>" (h/html [:p 1 nil 3])))
-  (t/is (= "<a>x</a><b>y</b>" (h/html [:a "x"] [:b "y"]))))
+;; elements
+(test (h/html [:p "hi"]) "<p>hi</p>")
+(test (h/html [:.note "n"]) "<div class=\"note\">n</div>")
+(test (h/html [:ul#moons.list (for [m ["Io" "Europa"]] [:li {:class ["moon" (if (= m "Io") "inner")]} m])]) "<ul class=\"list\" id=\"moons\"><li class=\"moon inner\">Io</li><li class=\"moon\">Europa</li></ul>")
+(test (h/html (list [:br] [:hr])) "<br><hr>")
+(test (h/html [:p 1 nil 3]) "<p>13</p>")
+(test (h/html [:a "x"] [:b "y"]) "<a>x</a><b>y</b>")
 
-(t/deftest attributes
-  (t/is (= "<input checked type=\"checkbox\">" (h/html [:input {:type "checkbox" :checked true :disabled false :x nil}])))
-  (t/is (= "<p style=\"color:red;margin:0\"></p>" (h/html [:p {:style {:color "red" :margin 0}}])))
-  (t/is (= "<a href=\"?a=1&amp;b=&quot;2&quot;\"></a>" (h/html [:a {:href "?a=1&b=\"2\""}])))
-  (t/is (= "<p class=\"a b c\"></p>" (h/html [:p.a {:class ["b" :c]}]))))
+;; attributes
+(test (h/html [:input {:type "checkbox" :checked true :disabled false :x nil}]) "<input checked type=\"checkbox\">")
+(test (h/html [:p {:style {:color "red" :margin 0}}]) "<p style=\"color:red;margin:0\"></p>")
+(test (h/html [:a {:href "?a=1&b=\"2\""}]) "<a href=\"?a=1&amp;b=&quot;2&quot;\"></a>")
+(test (h/html [:p.a {:class ["b" :c]}]) "<p class=\"a b c\"></p>")
 
-(t/deftest escaping
-  (t/is (= "<p>a &lt; b &amp; &quot;c&quot; &#39;d&#39;</p>" (h/html [:p "a < b & \"c\" 'd'"])))
-  (t/is (= "<p><b>x</b></p>" (h/html [:p (h/raw "<b>x</b>")])))
-  (t/is (= "&lt;b&gt;" (h/escape "<b>"))))
+;; escaping
+(test (h/html [:p "a < b & \"c\" 'd'"]) "<p>a &lt; b &amp; &quot;c&quot; &#39;d&#39;</p>")
+(test (h/html [:p (h/raw "<b>x</b>")]) "<p><b>x</b></p>")
+(test (h/escape "<b>") "&lt;b&gt;")
 
-(t/deftest documents
-  (t/is (= "<!DOCTYPE html>\n<html><head><title>x</title></head><body>y</body></html>"
-           (h/document [:head [:title "x"]] [:body "y"]))))
+;; documents
+(test (h/document [:head [:title "x"]] [:body "y"]) "<!DOCTYPE html>\n<html><head><title>x</title></head><body>y</body></html>")

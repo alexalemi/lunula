@@ -1,49 +1,47 @@
 ;; std/process
-(import "std/test" :as t)
 (import "std/process" :as p)
 
-(t/deftest tokenizing
-  (t/are [s want] (= want (p/tokenize s))
-    "ls -la" ["ls" "-la"]
-    "  a   b  " ["a" "b"]
-    "a 'b c' d" ["a" "b c" "d"]
-    "echo \"x \\\"y\\\" z\"" ["echo" "x \"y\" z"]
-    "a\\ b" ["a b"]
-    "x'y'\"z\"" ["xyz"]
-    "''" [""]
-    "" [])
-  (t/is (raises? :invalid (p/tokenize "echo 'oops"))))
+;; tokenizing
+(test (p/tokenize "ls -la") ["ls" "-la"])
+(test (p/tokenize "  a   b  ") ["a" "b"])
+(test (p/tokenize "a 'b c' d") ["a" "b c" "d"])
+(test (p/tokenize "echo \"x \\\"y\\\" z\"") ["echo" "x \"y\" z"])
+(test (p/tokenize "a\\ b") ["a b"])
+(test (p/tokenize "x'y'\"z\"") ["xyz"])
+(test (p/tokenize "''") [""])
+(test (p/tokenize "") [])
+(test (p/tokenize "echo 'oops") (raises :invalid))
 
-(t/deftest running
-  (t/is (= {:exit 0 :out "hi\n" :err "" :cmd ["echo" "hi"]} (p/sh "echo hi")))
-  (t/is (= "a b\n" ((p/sh "echo" "a b") :out)) "extra arguments are not split")
-  (t/is (= "x2\n" ((p/sh {:in "x" :env {"Y" "2"}} "sh -c" "cat; echo $Y") :out)))
-  (t/is (= "/\n" ((p/sh {:dir "/"} "pwd") :out)))
-  (t/is (= "a\n" ((p/sh ["echo" "a"]) :out)) "a vector is the argv as it is")
-  (t/is (= 3 ((p/sh "sh -c 'exit 3'") :exit)))
-  (t/is (= 127 ((p/sh "no-such-program-here") :exit)))
-  (t/is (= "hello" (p/out "echo '  hello  '")))
-  (t/is (= ["a" "b"] (p/lines "printf 'a\\nb\\n'")))
-  (t/is (p/ok? "true"))
-  (t/is (not (p/ok? "false"))))
+;; running
+(test (p/sh "echo hi") {:exit 0 :out "hi\n" :err "" :cmd ["echo" "hi"]})
+(test ((p/sh "echo" "a b") :out) "a b\n")
+(test ((p/sh {:in "x" :env {"Y" "2"}} "sh -c" "cat; echo $Y") :out) "x2\n")
+(test ((p/sh {:dir "/"} "pwd") :out) "/\n")
+(test ((p/sh ["echo" "a"]) :out) "a\n")
+(test ((p/sh "sh -c 'exit 3'") :exit) 3)
+(test ((p/sh "no-such-program-here") :exit) 127)
+(test (p/out "echo '  hello  '") "hello")
+(test (p/lines "printf 'a\\nb\\n'") ["a" "b"])
+(test (p/ok? "true") true)
+(test (not (p/ok? "false")) true)
 
-(t/deftest failing
-  (let [e (t/is (raises? :process (p/shell "sh -c 'echo bad >&2; exit 2'")))]
-    (t/is (= 2 (e :exit)))
-    (t/is (= "process: sh -c echo bad >&2; exit 2 exited with 2: bad" (e :message))))
-  (t/is (raises? :process (p/out "false")))
-  (t/is (= 1 ((p/shell {:continue true :out :string} "false") :exit)))
-  (t/is (= {:exit 0 :out "x\n" :err "" :cmd ["echo" "x"]} (p/check (p/sh "echo x")))))
+;; failing
+(let [e (try (p/shell "sh -c 'echo bad >&2; exit 2'") (catch e e))]
+  (test (e :error) :process)
+  (test (e :exit) 2)
+  (test (e :message) "process: sh -c echo bad >&2; exit 2 exited with 2: bad"))
+(test (p/out "false") (raises :process))
+(test ((p/shell {:continue true :out :string} "false") :exit) 1)
+(test (p/check (p/sh "echo x")) {:exit 0 :out "x\n" :err "" :cmd ["echo" "x"]})
 
-(t/deftest shell-prints
-  (t/is (= "printed\n" (with-out-str (p/shell "echo printed"))))
-  (t/is (= "" (with-out-str (p/shell {:out :string} "echo kept")))))
+;; shell-prints
+(test (with-out-str (p/shell "echo printed")) "printed\n")
+(test (with-out-str (p/shell {:out :string} "echo kept")) "")
 
-(t/deftest faked-by-answers
-  (t/is (= "abc" (let [*sh* (fn [argv opts] {:exit 0 :out "abc\n" :err ""})] (p/out "git rev-parse HEAD")))
-        "(sh argv opts) can be answered in a test")
-  (t/is (= "git rev-parse HEAD" (let [*sh* (fn [argv opts] {:exit 0 :out (str/join " " argv) :err ""})] (p/out "git rev-parse HEAD")))))
+;; faked-by-answers
+(test (let [*sh* (fn [argv opts] {:exit 0 :out "abc\n" :err ""})] (p/out "git rev-parse HEAD")) "abc")
+(test (let [*sh* (fn [argv opts] {:exit 0 :out (str/join " " argv) :err ""})] (p/out "git rev-parse HEAD")) "git rev-parse HEAD")
 
-(t/deftest escaping
-  (t/is (= "'it'\\''s'" (p/escape "it's")))
-  (t/is (= "it's\n" ((p/sh "sh" "-c" (str "echo " (p/escape "it's"))) :out))))
+;; escaping
+(test (p/escape "it's") "'it'\\''s'")
+(test ((p/sh "sh" "-c" (str "echo " (p/escape "it's"))) :out) "it's\n")

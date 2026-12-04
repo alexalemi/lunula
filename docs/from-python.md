@@ -561,7 +561,7 @@ What makes Lunula code fast or slow:
 |---|---|
 | `lunula`, `lunula file.lun`, `lunula -e '(+ 1 2)'` | REPL, script, one-liner (prints the last value) |
 | `(doc name)` | What a name is, and how many arguments it takes |
-| `(test expr expected)`, `lunula --judge file.lun --accept` | Snapshot tests: judge fills in the expected values for you |
+| `(test expr expected)`, `lunula --test --accept` | pytest-style files of tests, whose expected values the tool fills in for you |
 | `lunula --test [dir]` | Run `test_*.lun`, `*_test.lun` and `*-test.lun` files, like pytest |
 | `lunula --notebook file.lun --serve` | A notebook from a plain file: `;;` comments are markdown cells |
 | `lunula --nrepl` | An editor connection (Neovim with Conjure, Emacs with CIDER, VS Code with Calva) |

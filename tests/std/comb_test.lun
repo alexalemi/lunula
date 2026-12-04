@@ -1,19 +1,18 @@
 ;; std/comb
-(import "std/test" :as t)
 (import "std/comb" :as comb)
 
-(t/deftest permutations
-  (t/is (= [[]] (comb/permutations [])))
-  (t/is (= [[1 2 3] [1 3 2] [2 1 3] [2 3 1] [3 1 2] [3 2 1]] (comb/permutations [1 2 3])))
-  (t/is (= 720 (count (comb/permutations (range 6)))))
-  (t/is (= 24 (count (set (comb/permutations "abcd"))))))
+;; permutations
+(test (comb/permutations []) [[]])
+(test (comb/permutations [1 2 3]) [[1 2 3] [1 3 2] [2 1 3] [2 3 1] [3 1 2] [3 2 1]])
+(test (count (comb/permutations (range 6))) 720)
+(test (count (set (comb/permutations "abcd"))) 24)
 
-(t/deftest combinations
-  (t/is (= [[1 2] [1 3] [2 3]] (comb/combinations [1 2 3] 2)))
-  (t/is (= [[]] (comb/combinations [1 2] 0)))
-  (t/is (= [] (comb/combinations [1 2] 3)))
-  (t/is (= 252 (count (comb/combinations (range 10) 5)))))
+;; combinations
+(test (comb/combinations [1 2 3] 2) [[1 2] [1 3] [2 3]])
+(test (comb/combinations [1 2] 0) [[]])
+(test (comb/combinations [1 2] 3) [])
+(test (count (comb/combinations (range 10) 5)) 252)
 
-(t/deftest subsets
-  (t/is (= [[] [1] [2] [1 2]] (comb/subsets [1 2])))
-  (t/is (= 1024 (count (comb/subsets (range 10))))))
+;; subsets
+(test (comb/subsets [1 2]) [[] [1] [2] [1 2]])
+(test (count (comb/subsets (range 10))) 1024)

@@ -5,6 +5,6 @@ cd "$(dirname "$0")/.."
 export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}
 for b in ./lunula ./lunula-asan; do
   [ -x "$b" ] || continue
-  "$b" --test -q tests/std || { echo "std ($b): FAIL"; exit 1; }
+  "$b" --test tests/std 2>/dev/null || { echo "std ($b): FAIL"; exit 1; }
 done
 echo "std: ok"

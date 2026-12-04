@@ -1,5 +1,4 @@
 ;; std/cli
-(import "std/test" :as t)
 (import "std/cli" :as cli)
 
 (def spec {:port {:coerce :long :default 80 :alias :p :desc "port to listen on"}
@@ -7,47 +6,46 @@
            :tag {:coerce [:keyword]}
            :ratio {:coerce :double}})
 
-(t/deftest long-options
-  (t/is (= {:opts {:port 8080 :verbose true} :args []} (cli/parse-args ["--port" "8080" "--verbose"] spec)))
-  (t/is (= {:port 9 :verbose false} (cli/parse-opts ["--port=9" "--no-verbose"] spec)))
-  (t/is (= {:port 80 :ratio 0.5} (cli/parse-opts ["--ratio" "0.5"] spec)))
-  (t/is (= {:port 80 :tag [:a :b]} (cli/parse-opts ["--tag" "a" "--tag=b"] spec)) "[:keyword] collects")
-  (t/is (= {:port 80 :name "x" :dry true :color false} (cli/parse-opts ["--name" "x" "--dry" "--no-color"] spec)) "options not in the spec")
-  (t/is (= {:port 80 :n "-3"} (cli/parse-opts ["--n" "-3"] spec)) "a negative number is a value"))
+;; long-options
+(test (cli/parse-args ["--port" "8080" "--verbose"] spec) {:opts {:port 8080 :verbose true} :args []})
+(test (cli/parse-opts ["--port=9" "--no-verbose"] spec) {:port 9 :verbose false})
+(test (cli/parse-opts ["--ratio" "0.5"] spec) {:port 80 :ratio 0.5})
+(test (cli/parse-opts ["--tag" "a" "--tag=b"] spec) {:port 80 :tag [:a :b]})
+(test (cli/parse-opts ["--name" "x" "--dry" "--no-color"] spec) {:port 80 :name "x" :dry true :color false})
+(test (cli/parse-opts ["--n" "-3"] spec) {:port 80 :n "-3"})
 
-(t/deftest short-options
-  (t/is (= {:opts {:port 8080 :verbose true} :args ["file.txt"]} (cli/parse-args ["-vp" "8080" "file.txt"] spec)))
-  (t/is (= {:port 8 :verbose true} (cli/parse-opts ["-v" "-p8"] spec)))
-  (t/is (= {:port 80 :x true :y true} (cli/parse-opts ["-xy"] spec))))
+;; short-options
+(test (cli/parse-args ["-vp" "8080" "file.txt"] spec) {:opts {:port 8080 :verbose true} :args ["file.txt"]})
+(test (cli/parse-opts ["-v" "-p8"] spec) {:port 8 :verbose true})
+(test (cli/parse-opts ["-xy"] spec) {:port 80 :x true :y true})
 
-(t/deftest positional
-  (t/is (= {:opts {:port 80} :args ["a" "-z" "--port"]} (cli/parse-args ["a" "--" "-z" "--port"] spec)))
-  (t/is (= {:opts {:input "in.txt"} :args ["out"]} (cli/parse-args ["in.txt" "out"] {} {:args->opts [:input]}))))
+;; positional
+(test (cli/parse-args ["a" "--" "-z" "--port"] spec) {:opts {:port 80} :args ["a" "-z" "--port"]})
+(test (cli/parse-args ["in.txt" "out"] {} {:args->opts [:input]}) {:opts {:input "in.txt"} :args ["out"]})
 
-(t/deftest errors
-  (t/is (raises? :cli (cli/parse-args ["--port" "x"] spec)))
-  (t/is (= "--port: expected an integer, got \"x\"" ((t/is (raises? :cli (cli/parse-args ["--port" "x"] spec))) :message)))
-  (t/is (raises? :cli (cli/parse-args ["--port"] spec)))
-  (t/is (raises? "unknown option --zz" (cli/parse-args ["--zz"] spec {:restrict true})))
-  (t/is (raises? "missing required option --out" (cli/parse-args [] {:out {:require true}})))
-  (t/is (= {:n 5} (cli/parse-opts ["--n" "5"] {:n {:coerce :long :validate pos?}})))
-  (t/is (raises? "invalid value" (cli/parse-args ["--n" "-5"] {:n {:coerce :long :validate pos?}}))))
+;; errors
+(test (cli/parse-args ["--port" "x"] spec) (raises :cli))
+(test ((try (cli/parse-args ["--port" "x"] spec) (catch e e)) :message) "--port: expected an integer, got \"x\"")
+(test (cli/parse-args ["--port"] spec) (raises :cli))
+(test (str/includes? ((try (cli/parse-args ["--zz"] spec {:restrict true}) (catch e e)) :message) "unknown option --zz") true)
+(test (str/includes? ((try (cli/parse-args [] {:out {:require true}}) (catch e e)) :message) "missing required option --out") true)
+(test (cli/parse-opts ["--n" "5"] {:n {:coerce :long :validate pos?}}) {:n 5})
+(test (str/includes? ((try (cli/parse-args ["--n" "-5"] {:n {:coerce :long :validate pos?}}) (catch e e)) :message) "invalid value") true)
 
-(t/deftest help-text
-  (t/is (= (str "  -p, --port PORT  port to listen on (default: 80)\n"
-                "  -v, --verbose    say more\n"
-                "      --out FILE   (required)")
-           (cli/help [[:port {:coerce :long :default 80 :alias :p :desc "port to listen on"}]
-                      [:verbose {:coerce :boolean :alias :v :desc "say more"}]
-                      [:out {:require true :ref "FILE"}]]))))
+;; help-text
+(test (= (str "  -p, --port PORT  port to listen on (default: 80)\n"
+              "  -v, --verbose    say more\n"
+              "      --out FILE   (required)")
+         (cli/help [[:port {:coerce :long :default 80 :alias :p :desc "port to listen on"}]
+                    [:verbose {:coerce :boolean :alias :v :desc "say more"}]
+                    [:out {:require true :ref "FILE"}]])) true)
 
 (def table [{:cmds ["add"] :fn (fn [m] [:add m]) :desc "add a thing" :spec {:n {:coerce :long}}}
             {:cmds ["remote" "add"] :fn (fn [m] [:remote-add m]) :desc "add a remote"}
             {:cmds [] :fn (fn [m] [:default (m :args)])}])
 
-(t/deftest subcommands
-  (t/is (= [:add {:opts {:n 2} :args ["x"] :cmds ["add"]}] (cli/dispatch table ["add" "x" "--n" "2"])))
-  (t/is (= [:remote-add {:opts {:f true} :args ["origin"] :cmds ["remote" "add"]}] (cli/dispatch table ["remote" "add" "origin" "--f"])))
-  (t/is (= [:default ["zz"]] (cli/dispatch table ["zz"])))
-  (t/is (= "unknown command \"zz\"; the commands are:\n  add         add a thing\n  remote add  add a remote"
-           ((t/is (raises? :cli (cli/dispatch (pop table) ["zz"]))) :message))))
+;; subcommands
+(test (cli/dispatch table ["add" "x" "--n" "2"]) [:add {:opts {:n 2} :args ["x"] :cmds ["add"]}])
+(test (cli/dispatch table ["remote" "add" "origin" "--f"]) [:remote-add {:opts {:f true} :args ["origin"] :cmds ["remote" "add"]}])
+(test (cli/dispatch table ["zz"]) [:default ["zz"]])
+(test ((try (cli/dispatch (pop table) ["zz"]) (catch e e)) :message) "unknown command \"zz\"; the commands are:\n  add         add a thing\n  remote add  add a remote")

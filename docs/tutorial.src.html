@@ -626,25 +626,25 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(defn twice [x] (* 2 x))
 [(test (twice 21)) (test (map twice [1 2]) [2 4])]</lun>
 <lun error>(test (twice 2) 5)</lun>
-<p>Filling in answers by hand is tedious, so <code>lunula --judge file.lun</code> does it for you. It runs the file's tests without stopping at a failure, prints what changed, and writes the file with the new values to <code>file.lun.tested</code> for you to look over. <code>--accept</code> writes them into the file itself. If a file starts like this:</p>
+<p>Filling in answers by hand is tedious, so <code>lunula --test file.lun</code> runs a file's tests without stopping at a failure and shows each one that failed, or has no answer yet, at its file and line with what it got. <code>--accept</code> writes what they got into the file. If a file starts like this:</p>
 <pre class="code">(defn twice [x] (* 2 x))
 (test (twice 21))
 (test (twice 2) 5)</pre>
-<p>then after <code>lunula --judge file.lun --accept</code> it reads:</p>
+<p>then after <code>lunula --test file.lun --accept</code> it reads:</p>
 <pre class="code">(defn twice [x] (* 2 x))
 (test (twice 21) 42)
 (test (twice 2) 4)</pre>
 <p>Read the diff before accepting: a changed value is either a fix you meant or a bug you did not.</p>
 <h3>Test suites</h3>
-<p>For a project, <code>lunula --test</code> runs every <code>*_test.lun</code> file under <code>tests/</code>, each in its own process, and reports each failure with its file and line, the expression, and what was expected and found. Tests are written with the <code>std/test</code> library, in the style of <code>clojure.test</code>:</p>
-<pre class="code">(import "std/test" :as t)
-(t/deftest arithmetic
-  (t/is (= 4 (+ 2 2)))
-  (t/testing "division"
-    (t/is (raises? :divide (/ 1 0)))))</pre>
-<p><code>-v</code> lists every test, <code>--filter TEXT</code> runs the ones whose names contain the text, and the exit status says whether everything passed, for use in CI.</p>
+<p>There is one kind of test. A test file is a file of <code>(test …)</code> forms, named <code>*_test.lun</code>: set things up with ordinary code at the top, and use <code>let</code> to share values between tests. <code>lunula --test</code> runs every test file under <code>tests/</code> (or the files and folders named), each in its own process, and keeps what the tests print, showing it only for a file that failed. A test can be in a function, too, and checks each time the function is called. An expected error is written <code>(raises :kind)</code>:</p>
+<pre class="code">(test (+ 2 2) 4)
+(test (/ 1 0) (raises :divide))
+(let [xs (range 10)]
+  (test (count xs) 10)
+  (test (reduce + 0 xs) 45))</pre>
+<p>The exit status says whether everything passed, for use in CI.</p>
 <h3>Editors: Neovim and Conjure</h3>
-<p><code>make install</code> installs <code>lunula</code> under <code>~/.local</code> (or <code>PREFIX</code>), along with Neovim support: syntax highlighting, Lisp-style indentation and a filetype for <code>.lun</code> files. <code>lunula --nrepl</code> runs an nREPL server, the protocol Clojure editors speak. If you use <a href="https://github.com/Olical/conjure">Conjure</a>, the Neovim files register Lunula with Conjure's Clojure nREPL client and start the server for you: evaluate a form, a selection or the whole buffer from the editor and see the results inline. <code>:LunulaJudge</code> runs the buffer's tests and shows the changes as a diff; <code>:LunulaJudgeAccept</code> writes them in.</p>
+<p><code>make install</code> installs <code>lunula</code> under <code>~/.local</code> (or <code>PREFIX</code>), along with Neovim support: syntax highlighting, Lisp-style indentation and a filetype for <code>.lun</code> files. <code>lunula --nrepl</code> runs an nREPL server, the protocol Clojure editors speak. If you use <a href="https://github.com/Olical/conjure">Conjure</a>, the Neovim files register Lunula with Conjure's Clojure nREPL client and start the server for you: evaluate a form, a selection or the whole buffer from the editor and see the results inline. <code>:LunulaTest</code> runs the buffer's tests and puts the failures in the quickfix list; <code>:LunulaTestAccept</code> writes in what they got.</p>
 <h3>Notebooks</h3>
 <p>A notebook is an ordinary <code>.lun</code> file where <code>;;</code> comments are prose in markdown. <code>lunula --notebook notes.lun -o notes.html</code> turns it into a page like this one, with live cells. The notebook is itself a Lunula program (<code>tools/notebook.lun</code>): it reads the forms with <code>read-forms</code>, runs each one while collecting what it prints, and serves the page with a small built-in HTTP server; <code>--serve</code> rebuilds the page each time you save. A vector of maps is shown as a table. See <code>docs/notebook.md</code>.</p>
 </section>
@@ -676,7 +676,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>Write a second version of the library, with a <code>size</code> function, to <code>"stack2.lun"</code>, and import it as <code>st2</code> next to <code>st</code>.</p>
 <lun>(doc st/push)</lun>
 <h3>The standard library</h3>
-<p>Some libraries come with Lunula, built into the binary: <code>(import "std/json" :as json)</code> needs no file. They are <code>std/json</code>, <code>std/test</code>, <code>std/fs</code> (files and paths), <code>std/process</code> (running programs), <code>std/cli</code> (command-line options), <code>std/http</code> (a server with a router, and a client), <code>std/csv</code>, <code>std/base64</code>, <code>std/html</code> (pages written as vectors) and <code>std/time</code>. Each is an ordinary Lunula file in <code>lib/std/</code>, imported under the prefix you choose like any other. The ones that only compute also work in this page:</p>
+<p>Some libraries come with Lunula, built into the binary: <code>(import "std/json" :as json)</code> needs no file. They are <code>std/json</code>, <code>std/heap</code> (a priority queue), <code>std/comb</code> (permutations and combinations), <code>std/fs</code> (files and paths), <code>std/process</code> (running programs), <code>std/cli</code> (command-line options), <code>std/http</code> (a server with a router, and a client), <code>std/csv</code>, <code>std/base64</code>, <code>std/html</code> (pages written as vectors) and <code>std/time</code>. Each is an ordinary Lunula file in <code>lib/std/</code>, imported under the prefix you choose like any other. The ones that only compute also work in this page:</p>
 <lun>(import "std/json" :as json)
 (json/parse "{\"name\": \"Ada\", \"langs\": [\"lisp\", \"c\"]}")</lun>
 <p>See <code>docs/std.md</code> for all of them. For scripts, the host gives <code>*args*</code>, <code>*getenv*</code>, <code>*sh*</code> to run a program, and <code>*stat*</code>, <code>*list-dir*</code>, <code>*mkdir*</code> and <code>*rm*</code> for files (chapter 9).</p>
@@ -787,7 +787,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>lunula file.lun</code></td><td>Run a program</td></tr>
 <tr><td><code>lunula -c file.lun</code></td><td>Print the C for a program's functions</td></tr>
 <tr><td><code>lunula -c file.lun out</code></td><td>Build a standalone executable</td></tr>
-<tr><td><code>lunula --judge file.lun [--accept]</code></td><td>Run a file's <code>(test …)</code> forms and fill in or update their expected values</td></tr>
+<tr><td><code>lunula --test [--accept] [path …]</code></td><td>Run the <code>(test …)</code> forms of test files; <code>--accept</code> fills in or updates their expected values</td></tr>
 <tr><td><code>lunula --nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
 <tr><td><code>lunula --test [path …]</code></td><td>Run the <code>*_test.lun</code> files under <code>tests/</code> (or the paths given)</td></tr>
 <tr><td><code>lunula --sha256 file.lun</code></td><td>Print the hash to pin an import with</td></tr>

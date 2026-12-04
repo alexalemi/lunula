@@ -14,20 +14,19 @@ register()
 -- Conjure may load after this file (lazy loading): try again once everything is up
 vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = register })
 
--- Snapshot tests: :LunulaJudge runs the buffer's (test ...) forms and shows what would change in a diff;
--- :LunulaJudgeAccept writes the new expected values into the file.
-local function judge(accept)
+-- Tests: :LunulaTest runs the buffer's (test ...) forms (lunula --test FILE) and puts each failure in the quickfix list;
+-- :LunulaTestAccept writes what the tests got into the file as their expected values.
+local function test(accept)
   vim.cmd("silent update")
   local file = vim.fn.expand("%:p")
-  local args = { "lunula", "--judge", file }
+  local args = { "lunula", "--test", file }
   if accept then table.insert(args, "--accept") end
   local res = vim.system(args, { text = true }):wait()
   local lines = vim.split(res.stderr or "", "\n", { trimempty = true })
-  vim.notify(table.concat(lines, "\n"), res.code == 2 and vim.log.levels.ERROR or vim.log.levels.INFO)
-  if accept then vim.cmd("edit!") return end
-  if res.code == 1 and vim.fn.filereadable(file .. ".tested") == 1 then
-    vim.cmd("diffthis | vertical diffsplit " .. vim.fn.fnameescape(file .. ".tested"))
-  end
+  if accept then vim.cmd("edit!") end
+  vim.fn.setqflist({}, " ", { title = "lunula --test", lines = lines, efm = "%f:%l: %m,%C  %m" })
+  vim.notify(lines[#lines] or "", res.code == 0 and vim.log.levels.INFO or vim.log.levels.WARN)
+  if res.code ~= 0 and not accept then vim.cmd("copen") end
 end
-vim.api.nvim_create_user_command("LunulaJudge", function() judge(false) end, { desc = "Run this file's tests and diff the expected values" })
-vim.api.nvim_create_user_command("LunulaJudgeAccept", function() judge(true) end, { desc = "Run this file's tests and write in the new expected values" })
+vim.api.nvim_create_user_command("LunulaTest", function() test(false) end, { desc = "Run this file's tests; failures in the quickfix list" })
+vim.api.nvim_create_user_command("LunulaTestAccept", function() test(true) end, { desc = "Run this file's tests and write in what they got" })

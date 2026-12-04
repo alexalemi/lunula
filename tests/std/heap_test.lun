@@ -1,20 +1,19 @@
 ;; std/heap
-(import "std/test" :as t)
 (import "std/heap" :as heap)
 
 (defn drain [h acc] (if (empty? h) acc (drain (heap/pop h) (conj acc (heap/peek h)))))
 
-(t/deftest order
-  (t/is (= [] (drain [] [])))
-  (t/is (= nil (heap/peek [])))
-  (t/is (= [] (heap/pop [])))
-  (t/is (= [[1 :a] [2 :b] [3 :c]] (drain (-> [] (heap/push 3 :c) (heap/push 1 :a) (heap/push 2 :b)) [])))
-  (let [xs (map (fn [i] (rem (* i 7919) 1009)) (range 500))
-        h (reduce (fn [h x] (heap/push h x x)) [] xs)]
-    (t/is (= (sort xs) (map first (drain h []))))))
+;; order
+(test (drain [] []) [])
+(test (heap/peek []) nil)
+(test (heap/pop []) [])
+(test (drain (-> [] (heap/push 3 :c) (heap/push 1 :a) (heap/push 2 :b)) []) [[1 :a] [2 :b] [3 :c]])
+(let [xs (map (fn [i] (rem (* i 7919) 1009)) (range 500))
+      h (reduce (fn [h x] (heap/push h x x)) [] xs)]
+  (test (= (sort xs) (map first (drain h []))) true))
 
-(t/deftest values-stay
-  (let [h (-> [] (heap/push 2 :b) (heap/push 1 :a))]
-    (heap/pop h)
-    (t/is (= [1 :a] (heap/peek h)))
-    (t/is (= [[0 "x"] [5 [1 2]]] (drain (-> [] (heap/push 5 [1 2]) (heap/push 0 "x")) [])))))
+;; values-stay
+(let [h (-> [] (heap/push 2 :b) (heap/push 1 :a))]
+  (heap/pop h)
+  (test (heap/peek h) [1 :a])
+  (test (drain (-> [] (heap/push 5 [1 2]) (heap/push 0 "x")) []) [[0 "x"] [5 [1 2]]]))

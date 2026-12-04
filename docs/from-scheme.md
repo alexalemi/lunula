@@ -431,7 +431,7 @@ inside the binary and imports the same way: `(import "std/json" :as json)`.
 |---|---|
 | `lunula` / `lunula file.lun` / `lunula -e '(+ 1 2)'` | REPL, run a file, run a string |
 | `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up |
-| `(test expr expected)` and `lunula --judge file.lun [--accept]` | Snapshot tests whose expected values the tool fills in |
+| `(test expr expected)` and `lunula --test file.lun [--accept]` | Snapshot tests whose expected values the tool fills in |
 | `lunula --test [dir]` | Run `*_test.lun`, `*-test.lun` and `test_*.lun` files |
 | `lunula --nrepl` | An nREPL server for Conjure, CIDER or Calva |
 

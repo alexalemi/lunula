@@ -32,8 +32,8 @@ lunula --help        # every command and environment variable
 | | |
 |---|---|
 | `lunula --nrepl [port]` | An nREPL server for Conjure, CIDER or Calva. It writes `.nrepl-port`. |
-| `lunula --test [PATH ...]` | The test runner: every `*_test.lun` under `tests/` (or the paths given), each in its own process, with `file:line`, expected and actual for every failure. `-v`, `-q`, `--filter TEXT`. Tests are written with `std/test`. |
-| `(test expr expected)` | A snapshot test. `lunula --judge file.lun` writes `file.lun.tested` with every expected value filled in or corrected; `--accept` writes it into the file. |
+| `lunula --test [--accept] [PATH ...]` | The tests: every `*_test.lun` under `tests/` (or the files and folders given), each in its own process, with `file:line`, expected and got for every failure. `--accept` writes what the tests got into the files. |
+| `(test expr expected)` | A test (the only kind): checks a value against its printed form; `(test expr)` has its answer filled in by `lunula --test --accept`; an expected error is `(raises :kind)`. |
 | `lunula --notebook file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page with a REPL in the notebook's environment. `lunula --notebook file.lun --serve [port]` serves it live and rebuilds it on save (see [docs/notebook.md](docs/notebook.md)). |
 | `(import "lib.lun" :as m :sha256 "...")` | A library under the prefix `m/`, pinned to its content. `lunula --sha256 lib.lun` prints the hash. |
 | `(freeze v)` / `(thaw b)` | Any value as bytes, including functions and paused programs. |
@@ -46,13 +46,12 @@ lunula --help        # every command and environment variable
 - `make install` puts syntax highlighting, filetype settings and the Conjure hookup in `~/.local/share/nvim/site`.
 - With [Conjure](https://github.com/Olical/conjure) installed, `.lun` buffers evaluate through `lunula --nrepl`. Conjure starts the server when there is no `.nrepl-port`.
 - With [nvim-parinfer](https://github.com/gpanders/nvim-parinfer) installed, parinfer is on in `.lun` buffers (`vim.g.lunula_parinfer = false` turns that off; `:ParinferToggle` per buffer).
-- `:LunulaJudge` shows what a file's tests would change, and `:LunulaJudgeAccept` writes it.
+- `:LunulaTest` runs a file's tests and lists the failures in the quickfix list; `:LunulaTestAccept` writes in what they got.
 
 ## Standard library
 
 `(import "std/json" :as json)` loads a library that is built into the binary. Each one is a Lunula file in `lib/std/`, and [docs/std.md](docs/std.md) describes them all:
 
-- `std/test`: `deftest`, `is`, `testing`, `are`, fixtures, and the `lunula --test` runner
 - `std/json`: parse and write JSON
 - `std/fs`: files, directories, paths and globs
 - `std/process`: run programs with `shell`, `sh` and `out`
