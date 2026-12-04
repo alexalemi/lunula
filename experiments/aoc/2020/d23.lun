@@ -1,0 +1,24 @@
+; AoC 2020 day 23: crab cups. The circle is a successor vector (next[c] = the cup after c), updated
+; in place: 10M moves over 1M cups. Every read of succ comes before the first assoc: a read of the old
+; vector inside the -> chain keeps it shared, and the move becomes 3x slower (see warts-aoc-2020.md).
+(defn play [cups total moves]
+  (let [n (count cups)
+        all (into cups (range (inc n) (inc total)))
+        succ (reduce (fn [s i] (assoc s (all i) (all (mod (inc i) total)))) (repeat (inc total) 0) (range total))]
+    ((fn move [succ cur k]
+       (if (= k 0) succ
+           (let [a (succ cur) b (succ a) c (succ b)
+                 dest ((fn pick [d] (let [d (if (= d 0) total d)] (if (or (= d a) (= d b) (= d c)) (pick (dec d)) d)))
+                       (dec cur))
+                 after-c (succ c) after-dest (succ dest)
+                 succ (-> succ (assoc cur after-c) (assoc c after-dest) (assoc dest a))]
+             (move succ after-c (dec k)))))
+     succ (first cups) moves)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/23.txt")
+        cups (map parse-int (vec (str/trim (*slurp* path))))
+        s1 (play cups 9 100)
+        s2 (play cups 1000000 10000000)]
+    (*println* "part1" (apply str ((fn walk [c acc] (if (= c 1) acc (walk (s1 c) (conj acc c)))) (s1 1) [])))
+    (*println* "part2" (* (s2 1) (s2 (s2 1))))))

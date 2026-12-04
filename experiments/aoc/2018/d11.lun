@@ -1,0 +1,29 @@
+; AoC 2018 day 11: fuel cells. A summed-area table gives any square's power in four reads.
+(def N 300)
+
+(defn power [serial x y]
+  (let [rack (+ x 10)]
+    (- (rem (quot (* (+ (* rack y) serial) rack) 100) 10) 5)))
+
+(defn sat [serial]                    ; (N+1)^2 table, row-major, index y*(N+1)+x for 0..N
+  (let [w (inc N)]
+    (reduce (fn [t i] (let [x (rem i w) y (quot i w)]
+                        (if (or (= x 0) (= y 0)) t
+                          (assoc t i (+ (power serial x y) (t (- i 1)) (t (- i w)) (- (t (- i w 1))))))))
+            (vec (repeat (* w w) 0)) (range (* w w)))))
+
+(defn best [t s]                      ; [power x y] of the best s-square
+  (let [w (inc N)]
+    (reduce (fn [b [x y]]
+              (let [p (+ (t (+ (* (+ y s -1) w) x s -1)) (t (+ (* (dec y) w) (dec x)))
+                         (- (t (+ (* (dec y) w) x s -1))) (- (t (+ (* (+ y s -1) w) (dec x)))))]
+                (if (> p (first b)) [p x y] b)))
+            [-1000000 0 0] (for [y (range 1 (- (+ N 2) s)) x (range 1 (- (+ N 2) s))] [x y]))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/11.txt")
+        t (sat (parse-int (str/trim (*slurp* path))))
+        [_ x y] (best t 3)
+        [[_ x2 y2] s] (apply max-key #(first (first %)) (map (fn [s] [(best t s) s]) (range 1 (inc N))))]
+    (*println* "part1" (str x "," y))
+    (*println* "part2" (str x2 "," y2 "," s))))

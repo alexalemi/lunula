@@ -1,0 +1,12 @@
+; AoC 2020 day 13: buses. Part 2 sieves the Chinese remainder one bus at a time.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/13.txt")
+        [l1 l2] (str/split-lines (str/trim (*slurp* path)))
+        t0 (parse-int l1)
+        buses (keep-indexed (fn [i b] (when (not= b "x") [i (parse-int b)])) (str/split l2 ","))
+        wait (fn [b] (mod (- b (mod t0 b)) b))
+        best (apply min-key wait (map second buses))]
+    (*println* "part1" (* best (wait best)))
+    (*println* "part2" (first (reduce (fn [[t step] [i b]]
+                                         ((fn find [t] (if (= 0 (mod (+ t i) b)) [t (lcm step b)] (find (+ t step)))) t))
+                                       [0 1] buses)))))

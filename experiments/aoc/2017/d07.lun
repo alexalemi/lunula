@@ -1,0 +1,29 @@
+; AoC 2017 day 7: a tower of programs; find the root, then the one weight that unbalances it.
+(def line-peg '(* (<- :a+) " (" (number :d+) ")" (? (* " -> " (group (* (<- :a+) (any (* ", " (<- :a+))))))) -1))
+
+(defn parse [text]
+  (into {} (map (fn [l] (let [[name w kids] (peg-match line-peg l)] [name {:w w :kids (or kids [])}]))
+                (str/split-lines (str/trim text)))))
+
+(defn root [tower]
+  (let [kids (set (mapcat :kids (vals tower)))]
+    (first (filter #(not (contains? kids %)) (keys tower)))))
+
+;; total weight of a subtree, or raise {:fix w} at the deepest node whose children disagree
+(defn total [tower name]
+  (let [{:w w :kids kids} (tower name)
+        ts (map #(total tower %) kids)]
+    (when (> (count (set ts)) 1)
+      (let [fr (frequencies ts)
+            bad (first (filter #(= 1 (fr %)) ts))
+            good (first (filter #(not= bad %) ts))
+            odd (first (filter #(= bad (total tower %)) kids))]
+        (raise {:fix (+ (:w (tower odd)) (- good bad))})))
+    (+ w (sum ts))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/07.txt")
+        tower (parse (*slurp* path))
+        r (root tower)]
+    (*println* "part1" r)
+    (*println* "part2" (try (total tower r) (catch {:fix w} w)))))

@@ -1,0 +1,12 @@
+; AoC 2018 day 5: polymer reactions with a stack of character codes.
+(defn react [units]                   ; units: vector of ints; a unit and its other case differ by 32
+  (reduce (fn [st u] (if (and (pos? (count st)) (= 32 (abs (- u (peek st))))) (pop st) (conj st u)))
+          [] units))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/05.txt")
+        units (map ord (vec (str/trim (*slurp* path))))
+        reduced (react units)]
+    (*println* "part1" (count reduced))
+    (*println* "part2" (apply min (for [c (range (ord "a") (inc (ord "z")))]
+                                    (count (react (filter #(not (or (= % c) (= % (- c 32)))) reduced))))))))

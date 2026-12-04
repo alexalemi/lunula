@@ -1,0 +1,39 @@
+; AoC 2016 day 11: generators and microchips, BFS over states.
+; A state is [elevator pairs]: pairs is a sorted vector of [generator-floor chip-floor], one per element
+; (elements are interchangeable, so sorting merges equivalent states).
+(defn parse [text]
+  (let [lines (str/split-lines (str/trim text))
+        found (for [[f l] (map-indexed vector lines)
+                    item (peg-match '(any (+ (group (* (<- :a+) (+ (* " generator" (constant :g))
+                                                                    (* "-compatible microchip" (constant :m)))))
+                                             1))
+                                    l)]
+                (conj item f))                       ; [element kind floor]
+        by (group-by first found)]
+    (sort (map (fn [[_ items]] (let [f (into {} (map (fn [[_ k fl]] [k fl]) items))] [(f :g) (f :m)])) by))))
+
+(defn safe? [pairs]
+  (every? (fn [[g m]] (or (= g m) (not (some (fn [[g2 _]] (= g2 m)) pairs)))) pairs))
+
+(defn moves [[e pairs]]                 ; next states
+  (let [items (for [i (range (count pairs)) k [0 1] :when (= e ((pairs i) k))] [i k])
+        loads (into (mapv vector items) (for [a (range (count items)) b (range (inc a) (count items))] [(items a) (items b)]))]
+    (for [e2 [(dec e) (inc e)] :when (<= 0 e2 3)
+          load loads
+          :let [p2 (vec (sort (reduce (fn [ps [i k]] (assoc-in ps [i k] e2)) pairs load)))]
+          :when (safe? p2)]
+      [e2 p2])))
+
+(defn bfs [start]
+  (let [done? (fn [[e pairs]] (every? (fn [[g m]] (= g m 3)) pairs))]
+    ((fn again [frontier seen depth]
+       (if (some done? frontier) depth
+         (let [next (distinct (remove #(contains? seen %) (mapcat moves frontier)))]
+           (again next (into seen next) (inc depth)))))
+     [start] #{start} 0)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/11.txt")
+        pairs (vec (parse (*slurp* path)))]
+    (*println* "part1" (bfs [0 pairs]))
+    (*println* "part2" (bfs [0 (vec (sort (into pairs [[0 0] [0 0]])))]))))

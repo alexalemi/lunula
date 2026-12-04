@@ -1,0 +1,11 @@
+; AoC 2017 day 11: steps on a hex grid, in cube coordinates.
+(def moves {"n" [0 1 -1] "s" [0 -1 1] "ne" [1 0 -1] "sw" [-1 0 1] "nw" [-1 1 0] "se" [1 -1 0]})
+
+(defn dist [p] (apply max (map abs p)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/11.txt")
+        [pos far] (reduce (fn [[p far] m] (let [q (mapv + p (moves m))] [q (max far (dist q))]))
+                          [[0 0 0] 0] (str/split (str/trim (*slurp* path)) ","))]
+    (*println* "part1" (dist pos))
+    (*println* "part2" far)))

@@ -1,0 +1,30 @@
+; AoC 2018 day 7: step ordering (Kahn's algorithm, alphabetical ties), then the same with 5 timed workers.
+(defn parse [text]                    ; step -> set of steps it waits for
+  (reduce (fn [g l] (let [[a b] (peg-match '(* "Step " (<- :w) " must be finished before step " (<- :w)) l)]
+                      (-> g (update b (fnil conj #{}) a) (update a #(or % #{})))))
+          {} (str/split-lines (str/trim text))))
+
+(defn ready [deps done busy]
+  (sort (keep (fn [[s ds]] (when (and (not (contains? done s)) (not (contains? busy s)) (every? #(contains? done %) ds)) s)) deps)))
+
+(defn order [deps]
+  ((fn again [done out]
+     (if-let [s (first (ready deps done #{}))] (again (conj done s) (str out s)) out))
+   #{} ""))
+
+(defn build-time [deps workers base]
+  ; jobs: vector of [finish-time step]. Each turn fills idle workers, then jumps to the earliest finish.
+  ((fn again [t done jobs]
+     (let [free (- workers (count jobs))
+           new (map (fn [s] [(+ t base (- (ord s) 64)) s]) (take free (ready deps done (set (map second jobs)))))
+           jobs (into jobs new)]
+       (if (empty? jobs) t
+         (let [t2 (apply min (map first jobs))]
+           (again t2 (into done (keep (fn [[f s]] (when (= f t2) s)) jobs)) (filter #(> (first %) t2) jobs))))))
+   0 #{} []))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/07.txt")
+        deps (parse (*slurp* path))]
+    (*println* "part1" (order deps))
+    (*println* "part2" (build-time deps 5 60))))

@@ -1,0 +1,13 @@
+; AoC 2020 day 25: find one loop size by stepping the transform, then raise the other key to it.
+(defn loop-size [key]
+  ((fn step [v n] (if (= v key) n (step (mod (* v 7) 20201227) (inc n)))) 1 0))
+
+(defn pow-mod [b e m]
+  (cond (= e 0) 1
+        (odd? e) (mod (* b (pow-mod b (dec e) m)) m)
+        :else (let [h (pow-mod b (quot e 2) m)] (mod (* h h) m))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/25.txt")
+        [card door] (map parse-int (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (pow-mod door (loop-size card) 20201227))))

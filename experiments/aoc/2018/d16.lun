@@ -1,0 +1,25 @@
+; AoC 2018 day 16: which opcode number is which op. Samples narrow each number's candidates;
+; then the numbers with one candidate left fix the rest.
+(import "device.lun" :as dev)
+
+(defn candidates [[before [_ a b c] after]]
+  (set (filter #(= after (dev/exec before [% a b c])) (keys dev/ops))))
+
+(defn resolve-ops [samples]           ; opcode number -> op keyword
+  (let [poss (reduce (fn [m [_ [n] _ :as s]] (update m n #(if % (intersection % (candidates s)) (candidates s))))
+                     {} samples)]
+    ((fn again [poss known]
+       (if (empty? poss) known
+         (let [[n ks] (first (filter #(= 1 (count (second %))) poss)) k (first ks)]
+           (again (into {} (map (fn [[m s]] [m (disj s k)]) (dissoc poss n))) (assoc known n k)))))
+     poss {})))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/16.txt")
+        [samples-text prog-text] (str/split (*slurp* path) "\n\n\n\n")
+        ints (fn [s] (peg-match '(any (+ (number :d+) 1)) s))
+        samples (map #(partition 4 (ints %)) (str/split samples-text "\n\n"))
+        table (resolve-ops samples)
+        prog (partition 4 (ints prog-text))]
+    (*println* "part1" (count (filter #(>= (count (candidates %)) 3) samples)))
+    (*println* "part2" ((reduce (fn [r [n a b c]] (dev/exec r [(table n) a b c])) [0 0 0 0] prog) 0))))

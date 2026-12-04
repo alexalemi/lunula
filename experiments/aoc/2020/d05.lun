@@ -1,0 +1,10 @@
+; AoC 2020 day 5: boarding passes are binary numbers (F/L = 0, B/R = 1).
+(defn seat-id [s]
+  (reduce (fn [n c] (+ (* 2 n) (if (contains? #{"B" "R"} c) 1 0))) 0 s))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/05.txt")
+        ids (set (map seat-id (str/split-lines (str/trim (*slurp* path)))))
+        hi (apply max ids)]
+    (*println* "part1" hi)
+    (*println* "part2" (first (filter #(and (not (ids %)) (ids (dec %)) (ids (inc %))) (range 1 hi))))))

@@ -1,0 +1,25 @@
+; The wrist device of AoC 2018 days 16, 19 and 21: sixteen register ops and an ip-bound program runner.
+(def ops
+  {:addr (fn [r a b] (+ (r a) (r b)))   :addi (fn [r a b] (+ (r a) b))
+   :mulr (fn [r a b] (* (r a) (r b)))   :muli (fn [r a b] (* (r a) b))
+   :banr (fn [r a b] (bit-and (r a) (r b))) :bani (fn [r a b] (bit-and (r a) b))
+   :borr (fn [r a b] (bit-or (r a) (r b)))  :bori (fn [r a b] (bit-or (r a) b))
+   :setr (fn [r a b] (r a))             :seti (fn [r a b] a)
+   :gtir (fn [r a b] (if (> a (r b)) 1 0)) :gtri (fn [r a b] (if (> (r a) b) 1 0)) :gtrr (fn [r a b] (if (> (r a) (r b)) 1 0))
+   :eqir (fn [r a b] (if (= a (r b)) 1 0)) :eqri (fn [r a b] (if (= (r a) b) 1 0)) :eqrr (fn [r a b] (if (= (r a) (r b)) 1 0))})
+
+(defn exec [regs [op a b c]] (assoc regs c ((ops op) regs a b)))
+
+(defn parse-program [text]            ; [ip-register [[op a b c] ...]]
+  (let [[head & lines] (str/split-lines (str/trim text))]
+    [(parse-int (subs head 4))
+     (map (fn [l] (let [[op & args] (str/split l " ")] (into [(keyword op)] (map parse-int args)))) lines)]))
+
+(defn run-program [ipr prog regs stop?]   ; runs until ip leaves the program or (stop? ip regs) is true
+  (let [n (count prog)]
+    ((fn again [regs]
+       (let [ip (regs ipr)]
+         (if (or (< ip 0) (>= ip n) (stop? ip regs)) regs
+           (let [regs (exec regs (prog ip))]
+             (again (assoc regs ipr (inc (regs ipr))))))))
+     regs)))

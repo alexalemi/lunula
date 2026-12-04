@@ -1,0 +1,21 @@
+; AoC 2018 day 12: a 1-D automaton. The live pots are a sorted vector of positions; the pattern
+; eventually just slides, so part 2 extrapolates once the sum grows by a constant.
+(defn step [rules pots]
+  (let [live (set pots)
+        key (fn [p] (apply str (map #(if (contains? live (+ p %)) "#" ".") [-2 -1 0 1 2])))]
+    (filter #(= "#" (rules (key %))) (range (- (first pots) 2) (+ (last pots) 3)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/12.txt")
+        [head body] (str/split (*slurp* path) "\n\n")
+        init (keep-indexed (fn [i c] (when (= c "#") i)) (vec (subs head (count "initial state: "))))
+        rules (into {} (map #(str/split % " => ") (str/split-lines (str/trim body))))
+        gen (fn [n] ((fn again [i pots] (if (= i n) pots (again (inc i) (step rules pots)))) 0 init))
+        ; find a generation after which the sum grows by the same amount for a few steps in a row
+        [g s d] ((fn again [g pots prev-d same]
+                   (let [nx (step rules pots) d (- (sum nx) (sum pots))]
+                     (if (and (= d prev-d) (= same 10)) [(inc g) (sum nx) d]
+                       (again (inc g) nx d (if (= d prev-d) (inc same) 0)))))
+                 0 init nil 0)]
+    (*println* "part1" (sum (gen 20)))
+    (*println* "part2" (+ s (* d (- 50000000000 g))))))

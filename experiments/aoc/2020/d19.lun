@@ -1,0 +1,23 @@
+; AoC 2020 day 19: the rules become a PEG grammar (rule n is :rn). The PEG's ordered choice does not
+; backtrack into a repetition, so part 2's loops (8: 42+, 11: 42^k 31^k) are matched as 42{a} 31{b}
+; with a > b >= 1, counting the matches.
+(defn rule-key [n] (keyword (str "r" n)))
+
+(defn parse-rule [l]
+  (let [[n body] (str/split l ": ")
+        alts (map (fn [alt] (if (str/starts-with? alt "\"")
+                              (subs alt 1 2)
+                              (into '(*) (map #(rule-key (parse-int %)) (str/split alt " ")))))
+                  (str/split body " | "))]
+    [(rule-key (parse-int n)) (if (= 1 (count alts)) (first alts) (into '(+) alts))]))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/19.txt")
+        [rs msgs] (str/split (str/trim (*slurp* path)) "\n\n")
+        rules (into {} (map parse-rule (str/split-lines rs)))
+        msgs (str/split-lines msgs)
+        g1 (assoc rules :main '(* :r0 -1))
+        g2 (assoc rules :main '(* (group (some (* :r42 (constant 1)))) (group (some (* :r31 (constant 1)))) -1))
+        loops? (fn [m] (let [[a b] (peg-match g2 m)] (and a (> (count a) (count b)))))]
+    (*println* "part1" (count (filter #(peg-match g1 %) msgs)))
+    (*println* "part2" (count (filter loops? msgs)))))

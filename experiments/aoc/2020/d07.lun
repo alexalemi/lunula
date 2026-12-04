@@ -1,0 +1,19 @@
+; AoC 2020 day 7: bags inside bags. A graph from one PEG per line, then memoized walks.
+(def line-peg
+  '{:main (* (<- :name) " bags contain " (group (any (* :inner (? ", ")))) "." -1)
+    :name (* :a+ " " :a+)
+    :inner (+ (* "no other bags") (group (* (number :d+) " " (<- :name) " bag" (? "s"))))})
+
+(defn parse [l]
+  (let [[outer inner] (peg-match line-peg l)]
+    [outer (into {} (map (fn [[n b]] [b n]) inner))]))
+
+(def holds-gold?
+  (memoize (fn [g b] (some (fn [[c _]] (or (= c "shiny gold") (holds-gold? g c))) (g b)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/07.txt")
+        g (into {} (map parse (str/split-lines (str/trim (*slurp* path)))))
+        inside (fn inside [b] (sum (map (fn [[c n]] (* n (+ 1 (inside c)))) (g b))))]
+    (*println* "part1" (count (filter #(holds-gold? g %) (keys g))))
+    (*println* "part2" (inside "shiny gold"))))

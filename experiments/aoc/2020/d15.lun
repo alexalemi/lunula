@@ -1,0 +1,16 @@
+; AoC 2020 day 15: the memory game. `seen` is a flat vector of the turn each number was last
+; spoken (0 = never), updated in place by a self-calling loop: 30M turns.
+(defn play [start n]
+  (let [k (count start)
+        seen (reduce (fn [v i] (assoc v (start i) (inc i))) (repeat n 0) (range (dec k)))]
+    ((fn turn [seen t x]              ; x was spoken on turn t
+       (if (= t n) x
+           (let [prev (seen x)]
+             (turn (assoc seen x t) (inc t) (if (= prev 0) 0 (- t prev))))))
+     seen k (last start))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/15.txt")
+        start (map parse-int (str/split (str/trim (*slurp* path)) ","))]
+    (*println* "part1" (play start 2020))
+    (*println* "part2" (play start 30000000))))

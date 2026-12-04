@@ -1,0 +1,76 @@
+; AoC 2018 day 15: elves against goblins. Squares are indices y*w+x, so comparing indices is reading
+; order, and neighbours listed up, left, right, down are in reading order too.
+; units: id -> {:t "E"/"G" :hp :pos}; occ: pos -> id. A move is two BFS: from the unit to choose the
+; nearest in-range square, then from that square back to choose the first step.
+
+(defn bfs [open? w start]             ; distance vector (-1 where unreached) from start over open squares
+  ((fn again [frontier d dist]
+     (if (empty? frontier) dist
+       (let [[nf dist] (reduce (fn [[nf dist] p]
+                                 (reduce (fn [[nf dist] q]
+                                           (if (and (= -1 (dist q)) (open? q)) [(conj nf q) (assoc dist q (inc d))] [nf dist]))
+                                         [nf dist] [(- p w) (dec p) (inc p) (+ p w)]))
+                               [[] dist] frontier)]
+         (again nf (inc d) dist))))
+   [start] 0 (assoc (vec (repeat (count open?) -1)) start 0)))
+
+(defn best-by [f xs]                  ; first x with the smallest (f x) that is not nil
+  (reduce (fn [b x] (let [v (f x)] (if (and v (or (nil? b) (< v (first b)))) [v x] b))) nil xs))
+
+(defn step-toward [walls w occ units id]   ; the square unit id moves to, or nil
+  (let [{:t t :pos pos} (units id)
+        open (mapv (fn [p wall] (and (not wall) (not (contains? occ p)))) (range (count walls)) walls)
+        free? (fn [p] (open p))
+        in-range (for [[_ u] units :when (not= (u :t) t) :let [e (u :pos)]
+                       q [(- e w) (dec e) (inc e) (+ e w)] :when (free? q)] q)
+        from (bfs open w pos)
+        target (best-by (fn [q] (let [d (from q)] (when (>= d 0) (+ (* d 100000) q)))) in-range)]
+    (when target
+      (let [back (bfs open w (second target))]
+        (second (best-by (fn [q] (let [d (back q)] (when (>= d 0) d))) [(- pos w) (dec pos) (inc pos) (+ pos w)]))))))
+
+(defn enemy-at [units occ t p] (let [id (occ p)] (when (and id (not= ((units id) :t) t)) id)))
+
+(defn turn [walls w ap [units occ] id]   ; one unit's turn; gives [units occ]
+  (let [{:t t :pos pos} (units id)
+        adj (fn [p] (keep #(enemy-at units occ t %) [(- p w) (dec p) (inc p) (+ p w)]))
+        pos2 (if (not (empty? (adj pos))) pos (or (step-toward walls w occ units id) pos))
+        occ (-> occ (dissoc pos) (assoc pos2 id))
+        units (assoc-in units [id :pos] pos2)
+        foe (second (best-by (fn [e] (+ (* ((units e) :hp) 100000) ((units e) :pos))) (adj pos2)))]
+    (if (nil? foe) [units occ]
+      (let [hp (- ((units foe) :hp) (ap t))]
+        (if (> hp 0) [(assoc-in units [foe :hp] hp) occ]
+          [(dissoc units foe) (dissoc occ ((units foe) :pos))])))))
+
+(defn combat [walls w units0 elf-ap stop-on-elf-death?]
+  (let [ap {"E" elf-ap "G" 3}
+        elves (fn [units] (count (filter #(= "E" (% :t)) (vals units))))
+        n-elves (elves units0)]
+    ((fn round [r units occ]
+       (let [order (sort-by #((units %) :pos) (keys units))
+             ; the round ends early (and does not count) when a unit finds no enemies left
+             [units occ full?] (escape (fn [*return*]
+                                 (reduce (fn [[units occ] id]
+                                           (cond (not (contains? units id)) [units occ true]
+                                                 (every? #(= (% :t) ((units id) :t)) (vals units)) (*return* [units occ false])
+                                                 :else (conj (turn walls w ap [units occ] id) true)))
+                                         [units occ true] order)))
+             r (if full? (inc r) r)
+             score (fn [] {:outcome (* r (sum (map :hp (vals units)))) :elf-died (< (elves units) n-elves)})]
+         (cond (and stop-on-elf-death? (< (elves units) n-elves)) (score)
+               (not full?) (score)
+               (apply = (map :t (vals units))) (score)
+               :else (round r units occ))))
+     0 units0 (into {} (map (fn [[id u]] [(u :pos) id]) units0)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/15.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        w (count (first rows))
+        cells (vec (mapcat vec rows))
+        walls (mapv #(= % "#") cells)
+        units (into {} (keep-indexed (fn [i c] (when (contains? #{"E" "G"} c) [i {:t c :hp 200 :pos i}])) cells))]
+    (*println* "part1" ((combat walls w units 3 false) :outcome))
+    (*println* "part2" (some (fn [ap] (let [r (combat walls w units ap true)] (when (not (r :elf-died)) (r :outcome))))
+                             (range 4 201)))))

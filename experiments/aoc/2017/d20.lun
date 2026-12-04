@@ -1,0 +1,19 @@
+; AoC 2017 day 20: particles. Part 1 in closed form at a large t; part 2 simulated until the collisions are over (1000 ticks).
+(defn parse [l] (partition 3 (peg-match '(any (+ (number (* (? "-") :d+)) 1)) l)))
+
+(defn tick [[p v a]] (let [v (mapv + v a)] [(mapv + p v) v a]))
+
+(defn manhattan [p] (sum (map abs p)))
+
+;; where a particle is after t ticks: p + v t + a t(t+1)/2
+(defn at-time [[p v a] t] (mapv #(+ %1 (* %2 t) (* %3 (quot (* t (inc t)) 2))) p v a))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/20.txt")
+        ps (map parse (str/split-lines (str/trim (*slurp* path))))
+        survivors (reduce (fn [ps _]
+                            (let [fr (frequencies (map first ps))]
+                              (map tick (filter #(= 1 (fr (first %))) ps))))
+                          ps (range 1000))]
+    (*println* "part1" (apply min-key #(manhattan (at-time (ps %) 1000000)) (range (count ps))))
+    (*println* "part2" (count survivors))))

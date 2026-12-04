@@ -1,0 +1,8 @@
+; AoC 2017 day 4: passphrases with no repeated word / no two anagrams.
+(defn valid? [words] (= (count words) (count (set words))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/04.txt")
+        phrases (map #(str/split % " ") (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (count (filter valid? phrases)))
+    (*println* "part2" (count (filter #(valid? (map (fn [w] (apply str (sort (vec w)))) %)) phrases)))))

@@ -1,0 +1,29 @@
+; AoC 2020 day 16: ticket fields. Invalid values, then fields pinned down by elimination.
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn parse-rule [l]
+  (let [[name nums] (str/split l ": ")] [name (partition 2 (ints nums))]))
+
+(defn fits? [ranges v] (some (fn [[lo hi]] (<= lo v hi)) ranges))
+
+(defn assign [cands]               ; cands: field -> set of columns; peel off the fields with one choice
+  ((fn again [cands done]
+     (if (empty? cands) done
+         (let [[f cs] (first (filter #(= 1 (count (second %))) cands))
+               c (first cs)]
+           (again (into {} (map (fn [[g s]] [g (disj s c)]) (dissoc cands f))) (assoc done f c)))))
+   cands {}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/16.txt")
+        [rs mine near] (str/split (str/trim (*slurp* path)) "\n\n")
+        rules (into {} (map parse-rule (str/split-lines rs)))
+        mine (ints (second (str/split-lines mine)))
+        near (map ints (rest (str/split-lines near)))
+        all-ranges (mapcat identity (vals rules))
+        valid (filter (fn [t] (every? #(fits? all-ranges %) t)) near)
+        cols (range (count mine))
+        cands (into {} (map (fn [[f rg]] [f (set (filter (fn [c] (every? #(fits? rg (% c)) valid)) cols))]) rules))
+        fields (assign cands)]
+    (*println* "part1" (sum (for [t near v t :when (not (fits? all-ranges v))] v)))
+    (*println* "part2" (apply * (for [[f c] fields :when (str/starts-with? f "departure")] (mine c))))))

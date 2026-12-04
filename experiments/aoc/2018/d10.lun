@@ -1,0 +1,22 @@
+; AoC 2018 day 10: moving points that spell a message when they are closest together.
+; Part 1 is the picture itself (printed below the part1 line); part 2 is the second it appears.
+(defn at [pts t] (map (fn [[x y vx vy]] [(+ x (* t vx)) (+ y (* t vy))]) pts))
+
+(defn height [ps] (- (apply max (map second ps)) (apply min (map second ps))))
+
+(defn render [ps]
+  (let [s (set ps) xs (map first ps) ys (map second ps)]
+    (str/join "\n" (for [y (range (apply min ys) (inc (apply max ys)))]
+                     (apply str (for [x (range (apply min xs) (inc (apply max xs)))] (if (contains? s [x y]) "#" ".")))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/10.txt")
+        num '(* :s* (number (* (? "-") :d+)))
+        pts (map #(peg-match `(* "position=<" ~num "," ~num "> velocity=<" ~num "," ~num ">") %)
+                 (str/split-lines (str/trim (*slurp* path))))
+        ; the height shrinks until the message, then grows: walk down while it shrinks
+        t ((fn again [t h] (let [h2 (height (at pts (inc t)))] (if (< h2 h) (again (inc t) h2) t)))
+           0 (height pts))]
+    (*println* "part1")
+    (*println* (render (at pts t)))
+    (*println* "part2" t)))

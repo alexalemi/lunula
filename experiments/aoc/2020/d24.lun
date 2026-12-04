@@ -1,0 +1,17 @@
+; AoC 2020 day 24: hexagonal tiles in axial coordinates; flips, then 100 days of life on the black set.
+(def moves {"e" [1 0] "w" [-1 0] "ne" [1 -1] "nw" [0 -1] "se" [0 1] "sw" [-1 1]})
+(def dirs (vals moves))
+
+(defn tile [l]
+  (reduce #(mapv + %1 (moves %2)) [0 0] (peg-match '(any (<- (+ "e" "w" "ne" "nw" "se" "sw"))) l)))
+
+(defn day [black]
+  (let [counts (frequencies (for [t black d dirs] (mapv + t d)))]
+    (set (for [[t n] counts :when (or (= n 2) (and (= n 1) (contains? black t)))] t))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/24.txt")
+        flips (frequencies (map tile (str/split-lines (str/trim (*slurp* path)))))
+        black (set (for [[t n] flips :when (odd? n)] t))]
+    (*println* "part1" (count black))
+    (*println* "part2" (count (reduce (fn [b _] (day b)) black (range 100))))))

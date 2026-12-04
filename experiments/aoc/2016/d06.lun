@@ -1,0 +1,8 @@
+; AoC 2016 day 6: per column, the most and the least common character.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/06.txt")
+        lines (str/split-lines (str/trim (*slurp* path)))
+        cols (apply map vector (map vec lines))
+        pick (fn [best] (apply str (map #(first (apply best second (frequencies %))) cols)))]
+    (*println* "part1" (pick max-key))
+    (*println* "part2" (pick min-key))))

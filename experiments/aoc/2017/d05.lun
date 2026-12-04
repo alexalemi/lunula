@@ -1,0 +1,12 @@
+; AoC 2017 day 5: jumps through a vector of offsets, changed in place as it goes.
+(defn steps [jumps change]
+  ((fn go [js pc n]
+     (if (or (< pc 0) (>= pc (count js))) n
+       (let [o (js pc)] (go (assoc js pc (change o)) (+ pc o) (inc n)))))
+   jumps 0 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/05.txt")
+        jumps (mapv parse-long (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (steps jumps inc))
+    (*println* "part2" (steps jumps #(if (>= % 3) (dec %) (inc %))))))

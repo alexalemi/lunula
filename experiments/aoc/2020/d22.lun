@@ -1,0 +1,31 @@
+; AoC 2020 day 22: Crab Combat, then the recursive game. Decks are vectors (top first); a seen-set of
+; deck pairs per game.
+(defn score [deck] (sum (map * deck (range (count deck) 0 -1))))
+
+(defn combat [a b]
+  (cond (empty? a) (score b)
+        (empty? b) (score a)
+        :else (let [x (first a) y (first b)]
+                (if (> x y)
+                  (combat (conj (rest a) x y) (rest b))
+                  (combat (rest a) (conj (rest b) y x))))))
+
+(defn game [a b]                    ; [winner deck], winner :a or :b
+  ((fn round [a b seen]
+     (cond (contains? seen [a b]) [:a a]
+           (empty? a) [:b b]
+           (empty? b) [:a a]
+           :else (let [x (first a) y (first b) ra (rest a) rb (rest b)
+                       w (if (and (<= x (count ra)) (<= y (count rb)))
+                           (first (game (slice ra 0 x) (slice rb 0 y)))
+                           (if (> x y) :a :b))]
+                   (if (= w :a)
+                     (round (conj ra x y) rb (conj seen [a b]))
+                     (round ra (conj rb y x) (conj seen [a b]))))))
+   a b #{}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/22.txt")
+        [a b] (map #(map parse-int (rest (str/split-lines %))) (str/split (str/trim (*slurp* path)) "\n\n"))]
+    (*println* "part1" (combat a b))
+    (*println* "part2" (score (second (game a b))))))

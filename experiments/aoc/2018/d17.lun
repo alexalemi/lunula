@@ -1,0 +1,47 @@
+; AoC 2018 day 17: water falling through clay. A flat grid (0 sand, 1 clay, 2 flowing, 3 still)
+; passed through mutually recursive fall and spread, updated in place.
+(def SAND 0) (def CLAY 1) (def FLOW 2) (def STILL 3)
+
+(defn parse [text]                    ; [[x0 x1 y0 y1] ...] clay rectangles
+  (map (fn [l] (let [[a v b lo hi] (peg-match '(* (<- :a) "=" (number :d+) ", " (<- :a) "=" (number :d+) ".." (number :d+)) l)]
+                 (if (= a "x") [v v lo hi] [lo hi v v])))
+       (str/split-lines (str/trim text))))
+
+; The grid is held in *g* (a hold), so the recursion needs no threading of the grid.
+(defn cell [x y] (if (or (< x 0) (>= x *w*) (> y *ymax*)) SAND (@*g* (+ (* y *w*) x))))
+(defn mark [x y v] (swap! *g* assoc (+ (* y *w*) x) v))
+
+(defn fall [x y]                      ; water enters (x, y), a sand or flowing square
+  (mark x y FLOW)
+  (cond (= y *ymax*) nil
+        (= SAND (cell x (inc y))) (do (fall x (inc y))
+                                      (when (= STILL (cell x (inc y))) (spread x y)))
+        (= FLOW (cell x (inc y))) nil
+        :else (spread x y)))
+
+(defn scan [x y dx]                   ; walk sideways from x; [:wall i] at the last square before clay, or [:open]
+  (mark x y FLOW)
+  (let [below (cell x (inc y))]
+    (cond (= below SAND) (do (fall x (inc y)) (if (= STILL (cell x (inc y))) (scan x y dx) [:open]))
+          (= below FLOW) [:open]
+          (= CLAY (cell (+ x dx) y)) [:wall x]
+          :else (scan (+ x dx) y dx))))
+
+(defn spread [x y]
+  (let [[l li] (scan x y -1) [r ri] (scan x y 1)]
+    (when (and (= l :wall) (= r :wall))
+      (doseq [i (range li (inc ri))] (mark i y STILL))
+      (when (= FLOW (cell x (dec y))) (spread x (dec y))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/17.txt")
+        rects (parse (*slurp* path))
+        x0 (- (apply min (map first rects)) 2) x1 (+ (apply max (map second rects)) 2)
+        ymin (apply min (map #(% 2) rects)) ymax (apply max (map #(% 3) rects))
+        w (- x1 x0 -1)
+        g0 (reduce (fn [g [a b c d]] (reduce #(assoc %1 %2 CLAY) g (for [y (range c (inc d)) x (range a (inc b))] (+ (* y w) (- x x0)))))
+                   (vec (repeat (* w (inc ymax)) SAND)) rects)
+        g (hold g0 (fn [*g*] (let [*w* w *ymax* ymax] (fall (- 500 x0) 0) @*g*)))
+        counted (slice g (* ymin w))]
+    (*println* "part1" (count (filter #(>= % FLOW) counted)))
+    (*println* "part2" (count (filter #(= % STILL) counted)))))

@@ -1,0 +1,24 @@
+; AoC 2016 day 8: a 50x6 screen of pixels, as a vector of rows. Part 2 is read off the printed screen.
+(def W 50)
+(def H 6)
+
+(defn rot [v n]                         ; rotate right by n
+  (let [k (- (count v) (mod n (count v)))] (into (vec (drop k v)) (take k v))))
+
+(defn column [g x] (mapv #(% x) g))
+
+(defn step [g l]
+  (match (peg-match '(+ (* (constant :rect) "rect " (number :d+) "x" (number :d+))
+                        (* (constant :row) "rotate row y=" (number :d+) " by " (number :d+))
+                        (* (constant :col) "rotate column x=" (number :d+) " by " (number :d+)))
+                    l)
+    [:rect w h] (reduce (fn [g [x y]] (assoc-in g [y x] true)) g (for [x (range w) y (range h)] [x y]))
+    [:row y n] (update g y rot n)
+    [:col x n] (let [c (rot (column g x) n)] (reduce (fn [g y] (assoc-in g [y x] (c y))) g (range H)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/08.txt")
+        g (reduce step (vec (repeat H (vec (repeat W false)))) (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (count (filter true? (apply concat g))))
+    (*println* "part2")
+    (doseq [row g] (*println* (apply str (map #(if % "#" " ") row))))))

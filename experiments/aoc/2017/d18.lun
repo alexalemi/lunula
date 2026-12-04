@@ -1,0 +1,51 @@
+; AoC 2017 day 18: a small assembly VM. Each program is a run that asks (*io* :snd v) and (*io* :rcv x);
+; part 1 answers with a hold and an escape, part 2 schedules two paused programs with message queues.
+(def operand '(+ (number (* (? "-") :d+)) (<- :a)))
+(defn parse-line [l] (peg-match `(* (<- :a+) " " ~operand (? (* " " ~operand))) l))
+
+(defn exec [prog id]
+  (let [n (count prog)]
+    ((fn go [pc regs]
+       (if (or (< pc 0) (>= pc n)) :done
+         (let [[op x y] (prog pc)
+               val (fn [a] (if (int? a) a (get regs a 0)))]
+           (case op
+             "set" (go (inc pc) (assoc regs x (val y)))
+             "add" (go (inc pc) (assoc regs x (+ (val x) (val y))))
+             "mul" (go (inc pc) (assoc regs x (* (val x) (val y))))
+             "mod" (go (inc pc) (assoc regs x (mod (val x) (val y))))
+             "snd" (do (*io* :snd (val x)) (go (inc pc) regs))
+             "rcv" (go (inc pc) (assoc regs x (*io* :rcv (val x))))
+             "jgz" (go (+ pc (if (> (val x) 0) (val y) 1)) regs)))))
+     0 {"p" id})))
+
+(defn recovered [prog]
+  (hold nil (fn [*last*]
+    (escape (fn [*return*]
+      (let [*io* (fn [op v] (case op :snd (reset! *last* v)
+                                     :rcv (if (= v 0) v (*return* @*last*))))]
+        (exec prog 0)))))))
+
+;; run a program until it ends or waits on an empty inbox: [r inbox sent], r still asking for :rcv
+(defn advance [r inbox]
+  ((fn go [r inbox out]
+     (r (fn [_] [r inbox out])
+        (fn [k op v] (case op
+                       :snd (go (k nil) inbox (conj out v))
+                       :rcv (if (empty? inbox) [r inbox out] (go (k (first inbox)) (rest inbox) out))))))
+   r inbox []))
+
+;; alternate the two programs until neither sends; count what program 1 sent
+(defn duet [prog]
+  ((fn go [r0 q0 r1 q1 sent1]
+     (let [[r0 q0 out0] (advance r0 q0)
+           [r1 q1 out1] (advance r1 (into q1 out0))]
+       (if (and (empty? out0) (empty? out1)) sent1
+         (go r0 (into q0 out1) r1 q1 (+ sent1 (count out1))))))
+   (run (fn [*io*] (exec prog 0))) [] (run (fn [*io*] (exec prog 1))) [] 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/18.txt")
+        prog (mapv parse-line (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (recovered prog))
+    (*println* "part2" (duet prog))))

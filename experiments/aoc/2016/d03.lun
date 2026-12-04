@@ -1,0 +1,9 @@
+; AoC 2016 day 3: triangles, by rows and then by columns in groups of three rows.
+(defn triangle? [t] (let [[a b c] (sort t)] (> (+ a b) c)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/03.txt")
+        rows (map (fn [l] (mapv parse-int (str/split (str/trim l) '(some " ")))) (str/split-lines (str/trim (*slurp* path))))
+        cols (mapcat (fn [three] (apply map vector three)) (partition 3 rows))]
+    (*println* "part1" (count (filter triangle? rows)))
+    (*println* "part2" (count (filter triangle? cols)))))

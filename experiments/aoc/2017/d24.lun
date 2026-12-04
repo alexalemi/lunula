@@ -1,0 +1,23 @@
+; AoC 2017 day 24: bridges of two-port components; the strongest, and the strongest of the longest.
+; One depth-first search gives both. The parts in use are the bits of an int, and each port maps to the
+; parts that have it (this needs fewer than 61 parts). A first version removed the part from a vector at each step
+; ((into (vec (slice ps 0 i)) (slice ps (inc i)))), scanned every part, and searched twice: 3.0 s, against 0.27 s.
+(defn parse [text] (mapv #(peg-match '(* (number :d+) "/" (number :d+)) %) (str/split-lines (str/trim text))))
+
+;; [best strength, best [length strength]] of the bridges that go on from port `end`
+(defn search [parts by-port used end len strength]
+  (reduce (fn [[s1 s2] i]
+            (if (bit-test used i) [s1 s2]
+              (let [[a b] (parts i)
+                    [t1 t2] (search parts by-port (bit-or used (bit-shift-left 1 i)) (if (= a end) b a) (inc len) (+ strength a b))]
+                [(max s1 t1) (if (pos? (compare t2 s2)) t2 s2)])))
+          [strength [len strength]] (get by-port end [])))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/24.txt")
+        parts (parse (*slurp* path))
+        by-port (reduce (fn [m i] (let [[a b] (parts i)] (merge-with into m (if (= a b) {a [i]} {a [i] b [i]}))))
+                        {} (range (count parts)))
+        [p1 [_ p2]] (search parts by-port 0 0 0 0)]
+    (*println* "part1" p1)
+    (*println* "part2" p2)))

@@ -1,0 +1,22 @@
+; AoC 2020 day 21: allergens. Each allergen's candidates are the intersection of the foods naming it,
+; then pinned down by elimination.
+(defn parse [l]
+  (let [[ings alls] (str/split (subs l 0 (dec (count l))) " (contains ")]
+    [(set (str/split ings " ")) (str/split alls ", ")]))
+
+(defn assign [cands]
+  ((fn again [cands done]
+     (if (empty? cands) done
+         (let [[a s] (first (filter #(= 1 (count (second %))) cands))
+               i (first s)]
+           (again (into {} (map (fn [[b t]] [b (disj t i)]) (dissoc cands a))) (assoc done a i)))))
+   cands {}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/21.txt")
+        foods (map parse (str/split-lines (str/trim (*slurp* path))))
+        cands (reduce (fn [m [ings alls]] (reduce (fn [m a] (assoc m a (if (m a) (intersection (m a) ings) ings))) m alls))
+                      {} foods)
+        risky (apply union (vals cands))]
+    (*println* "part1" (count (for [[ings _] foods i ings :when (not (risky i))] i)))
+    (*println* "part2" (str/join "," (map second (sort (assign cands)))))))

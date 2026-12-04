@@ -1,0 +1,25 @@
+; AoC 2016 day 19: elves in a circle stealing presents. Simulated on a vector of next-pointers,
+; updated in place. Part 2 keeps a pointer to the elf just before the one across the circle.
+(defn ring [n] (conj (vec (range 1 n)) 0))
+
+(defn from-left [n]
+  ((fn again [nx cur]
+     (let [victim (nx cur)]
+       (if (= victim cur) (inc cur)
+         (let [nx (assoc nx cur (nx victim))] (again nx (nx cur))))))
+   (ring n) 0))
+
+(defn across [n]
+  ((fn again [nx cur before m]           ; before: the elf before the one across from cur; m elves left
+     (if (= m 1) (inc cur)
+       (let [victim (nx before)
+             nx (assoc nx before (nx victim))
+             before (if (odd? m) (nx before) before)]
+         (again nx (nx cur) before (dec m)))))
+   (ring n) 0 (dec (quot n 2)) n))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/19.txt")
+        n (parse-int (str/trim (*slurp* path)))]
+    (*println* "part1" (from-left n))
+    (*println* "part2" (across n))))

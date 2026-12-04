@@ -480,7 +480,7 @@ Each row was checked against the binary.
 | `(reduce f coll)` | init required: `(reduce f init coll)` |
 | `loop`, `recur` | raise `:syntax`: `((fn again [i acc] ... (again (inc i) acc2)) 0 [])`, a jump when in tail position |
 | `reduced`, `trampoline`, `letfn`, `declare`, `defonce`, `comment` | missing; early exit via a run, tail calls are proper, globals can be named before definition |
-| `(partition n step coll)`, `partition-all` | only `(partition n coll)`, which drops a short tail |
+| `partition-all`, `(partition n step pad coll)` | missing; `(partition n coll)` and `(partition n step coll)` drop a short tail |
 | `(nth coll i not-found)` | the same |
 | `(pr-str a b)` | one argument |
 | `subvec` | `(slice v start end?)` |
@@ -508,7 +508,7 @@ Each row was checked against the binary.
 | `(take n (iterate f x))` | `(ltake n (iterate f x))` |
 | `for` with `:while` | `:let` and `:when` only |
 | `delay`/`force`, `condp`, `cond->`, `cond->>`, `some->>`, `while`, `pr`, `printf` | missing: `(memoize (fn [] e))` is a delayed value, called to get it; `match` or `cond`; `let` steps; a function calling itself; `(*print* (pr-str x))`, `(*print* (format ...))` |
-| `not-any?`, `not-every?`, `when-some`, `if-some`, `key`, `val`, `update-keys`, `update-vals`, `doto`, `run!`, `binding`, `with-redefs` | missing; `doseq` for `run!`, `(not (some f xs))`, `(into {} (map ...))` over entries, earmuffed names and `with` for `binding`/`with-redefs` |
+| `not-any?`, `not-every?`, `when-some`, `if-some`, `key`, `val`, `update-keys`, `update-vals`, `doto`, `run!`, `binding`, `with-redefs` | missing; `doseq` for `run!`, `(not (some f xs))`, `(into {} (map ...))` over entries, earmuffed names bound with `let` for `binding`/`with-redefs` |
 
 <!-- check
 (loop [i 0] i)                  ;; raises :syntax
@@ -531,7 +531,7 @@ Each row was checked against the binary.
 (defonce 1 1)                   ;; raises :undefined
 (comment 1)                     ;; raises :undefined
 (mapv + [1] [2])                ;; => [3]
-(partition 2 1 [1 2 3])         ;; raises :arity
+(partition 2 1 [1 2 3])         ;; => [[1 2] [2 3]]
 (partition-all 2 [1 2 3])       ;; raises :undefined
 (partition 2 [1 2 3])           ;; => [[1 2]]
 (nth [1] 5 :x)                  ;; => :x

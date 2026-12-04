@@ -100,4 +100,6 @@
 (is [(try (eval '(defn take [n c] c)) (catch e (e :error))) (try (eval '(defn filter [x] x)) (catch e (e :error)))] [:type :type])
 (is (let [v (drop 1 (vec (range 20)))] [(count (update v (count v) (fn [x] 1))) (count v) (update (rest [1 2]) 1 (fn [x] 3))]) [20 19 [2 3]])
 (is [(str/md5 "abc") (subs (str/sha256 "abc") 0 8) (bit-set 0 5) (bit-clear 63 0) (ord "abc" 1) (let [v [1 2]] (identical-vec? v))] ["900150983cd24fb0d6963f7d28e17f72" "ba7816bf" 32 62 98 true])
+(is [(apropos "bit-c") (try (int "12") (catch e (e :error))) (some odd? [2 3]) (every? odd? [1 3]) (inc 1) (dec 1) (zero? 0.0) (map inc [1 2])] [(quote [bit-clear]) :type true true 2 0 true [2 3]])
 (*println* "batteries: ok"))
+(is [(map + [1 2] [10 20 30]) (max-key count [1] [2]) (min-key count [1] [2]) (partition 2 1 [1 2 3]) (sort "cba") (try (< 1 "a") (catch e (e :error))) (try (eval '(fn [x x] x)) (catch e (e :error)))] [[11 22] [2] [2] [[1 2] [2 3]] ["a" "b" "c"] :type :invalid])

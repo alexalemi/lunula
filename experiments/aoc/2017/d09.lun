@@ -1,0 +1,19 @@
+; AoC 2017 day 9: groups and garbage in a character stream, one pass over the bytes.
+(defn scan [s]
+  ((fn go [i depth score garbage? garb]
+     (if (>= i (count s)) [score garb]
+       (let [c (get s i)]
+         (cond garbage? (case c "!" (go (+ i 2) depth score true garb)
+                                ">" (go (inc i) depth score false garb)
+                                (go (inc i) depth score true (inc garb)))
+               (= c "{") (go (inc i) (inc depth) (+ score (inc depth)) false garb)
+               (= c "}") (go (inc i) (dec depth) score false garb)
+               (= c "<") (go (inc i) depth score true garb)
+               :else (go (inc i) depth score false garb)))))
+   0 0 0 false 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/09.txt")
+        [score garb] (scan (str/trim (*slurp* path)))]
+    (*println* "part1" score)
+    (*println* "part2" garb)))

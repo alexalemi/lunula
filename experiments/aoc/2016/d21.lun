@@ -1,0 +1,36 @@
+; AoC 2016 day 21: scrambling a password; part 2 undoes the steps in reverse order.
+; A password is a vector of one-character strings.
+(def grammar
+  '(+ (* (constant :swap-pos) "swap position " (number :d+) " with position " (number :d+))
+      (* (constant :swap-letter) "swap letter " (<- :a) " with letter " (<- :a))
+      (* (constant :rotate) "rotate " (+ (* "left" (constant -1)) (* "right" (constant 1))) " " (number :d+) " step")
+      (* (constant :rotate-on) "rotate based on position of letter " (<- :a))
+      (* (constant :reverse) "reverse positions " (number :d+) " through " (number :d+))
+      (* (constant :move) "move position " (number :d+) " to position " (number :d+))))
+
+(defn index-of [v x] (first (keep-indexed #(when (= %2 x) %1) v)))
+(defn rot-right [v n] (let [k (mod (- (count v) n) (count v))] (into (vec (drop k v)) (take k v))))
+(defn rot-on [v x] (let [i (index-of v x)] (rot-right v (+ 1 i (if (>= i 4) 1 0)))))
+(defn move [v x y] (let [c (v x) w (into (vec (take x v)) (drop (inc x) v))] (into (conj (vec (take y w)) c) (drop y w))))
+
+(defn scramble [v op]
+  (match op
+    [:swap-pos x y] (assoc v x (v y) y (v x))
+    [:swap-letter a b] (mapv #(cond (= % a) b (= % b) a :else %) v)
+    [:rotate d n] (rot-right v (* d n))
+    [:rotate-on x] (rot-on v x)
+    [:reverse x y] (into (into (vec (take x v)) (reverse (slice v x (inc y)))) (drop (inc y) v))
+    [:move x y] (move v x y)))
+
+(defn unscramble [v op]
+  (match op
+    [:rotate d n] (rot-right v (- (* d n)))
+    [:rotate-on x] (some (fn [k] (let [w (rot-right v (- k))] (when (= v (rot-on w x)) w))) (range (count v)))
+    [:move x y] (move v y x)
+    _ (scramble v op)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/21.txt")
+        ops (map #(vec (peg-match grammar %)) (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (apply str (reduce scramble (vec "abcdefgh") ops)))
+    (*println* "part2" (apply str (reduce unscramble (vec "fbgdceah") (reverse ops))))))

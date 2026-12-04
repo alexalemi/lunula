@@ -1,0 +1,14 @@
+; AoC 2018 day 19: the device with a bound ip. The program sums the divisors of a number it builds
+; first; part 1 is simulated outright (millions of steps), part 2 runs the setup until it jumps back to ip 1, then sums
+; the divisors of the largest register itself.
+(import "device.lun" :as dev)
+
+(defn divisor-sum [n]
+  (sum (for [d (range 1 (inc (int (sqrt n)))) :when (= 0 (rem n d))] (if (= d (quot n d)) d (+ d (quot n d))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/19.txt")
+        [ipr prog] (dev/parse-program (*slurp* path))
+        setup (fn [r0] (dev/run-program ipr prog (assoc [0 0 0 0 0 0] 0 r0) (fn [ip regs] (= ip 1))))]
+    (*println* "part1" ((dev/run-program ipr prog [0 0 0 0 0 0] (fn [ip regs] false)) 0))
+    (*println* "part2" (divisor-sum (apply max (setup 1))))))

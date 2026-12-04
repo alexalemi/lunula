@@ -1,0 +1,10 @@
+; AoC 2017 day 1: sum the digits that match the digit `off` places ahead, circularly.
+(defn captcha [ds off]
+  (let [n (count ds)]
+    (sum (for [i (range n) :when (= (ds i) (ds (mod (+ i off) n)))] (ds i)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/01.txt")
+        ds (mapv parse-long (vec (str/trim (*slurp* path))))]
+    (*println* "part1" (captcha ds 1))
+    (*println* "part2" (captcha ds (quot (count ds) 2)))))

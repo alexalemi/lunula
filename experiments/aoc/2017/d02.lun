@@ -1,0 +1,9 @@
+; AoC 2017 day 2: spreadsheet checksums.
+(defn ints [s] (peg-match '(any (+ (number :d+) 1)) s))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/02.txt")
+        rows (map ints (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (sum (map #(- (apply max %) (apply min %)) rows)))
+    (*println* "part2" (sum (map (fn [row] (first (for [a row b row :when (and (not= a b) (= 0 (mod a b)))] (quot a b))))
+                                 rows)))))

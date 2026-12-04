@@ -194,6 +194,28 @@ Each removed name gives a hint naming what replaces it.
   file's line (`srcs[]` keeps each imported text, since compiled code points into it; `eloc_*` keeps where a compile
   error was found, as the import puts the program's text back before the error is shown). `renm` keeps form lines.
 - `lunula -c` compiles a program's top level with the host in scope, as it runs (`*println*` there was refused).
+- From AoC 2016/2017/2018/2020 (agents, frozen binary; reports in experiments/warts-aoc-*.md):
+  - `inc`, `dec`, `zero?`, `pos?`, `neg?`, `even?`, `odd?`, `some`, `every?` are inlined like `map`: a 20M count with
+    `inc` ran 3x slower than `(+ i 1)` interpreted and 80x under `-c`; now the same. 2017 day 13 under `-c`:
+    0.55 s -> 0.17 s.
+  - A variadic prelude function called with only its fixed arguments is inlined, its rest bound to `[]`:
+    `(map inc v)` was a call (150 ms interpreted, 200 ms `-c` for the benchmark); now 90 / 23 ms. A function that
+    takes implicit names (`*seed*`) passed as a value is not inlined: it is wrapped where it is named (`filter`
+    had the same bug, which `tests/implicit.lun` now covers through `map`).
+  - `map`/`mapcat`/`mapv` of two collections is a direct loop (`%map2`): 108 -> 24 ms; three or more go through
+    `apply` per element as before.
+  - `max-key`/`min-key` call `f` once per item and keep the last of equal keys, as Clojure does.
+  - `(partition n step coll)`; `(sort "cba")` sorts characters; comparing a number with a non-number names both
+    values and points at `compare`; `(fn [x x] ...)` and a name repeated in a `match` pattern are errors (a repeat
+    does not test equality: the error says to bind two names and add `:when (= a b)`).
+  - `vec` of a vector is that vector (the 2020 report measured the copy on the older binary).
+  - `(apropos "part")`: the globals whose names contain a string. `(int "12")` points at `parse-int`. The LN_CACHE
+    mode error says to chmod 700. `~`/`~@` outside a backquote say so.
+  - 2016 days 5/14/17 use `str/md5`: day 5 both parts 249 s (an MD5 in Lunula) -> 19 s; day 14 both parts 345 s -> 31 s.
+  - Kept: `(v k)` (calling a vector) before an `assoc` makes the update copy where `(get v k)` does not (holds.md
+    ruling 11 counts only `get`/`nth`); `native` of a huge unrolled function makes a
+    huge C file (the bit ops are calls); nested `match` patterns cost ~2x flat ones; a local recursive fn under
+    `memoize` does not cache its inner calls (a top-level `def` does). Open.
 - Kept: `partition-by` allocates a vector per run; 3M items, 2M runs take 170 ms, so a hand loop that counts runs
   without making them stays ~2x faster. `-O` slower on 2022 days 16/20: not reproducible beyond noise (5% either way).
 

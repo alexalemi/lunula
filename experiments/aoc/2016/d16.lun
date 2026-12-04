@@ -1,0 +1,19 @@
+; AoC 2016 day 16: dragon curve data and its checksum, as a vector of 0/1 grown in place.
+; The checksum folds pairs while the length is even, so each checksum digit is the parity of one chunk
+; of (length / odd part) bits: 1 when the chunk has an even number of ones.
+(defn dragon [a]                        ; a, 0, then a reversed and flipped
+  (let [n (count a)]
+    ((fn again [v i] (if (< i 0) v (again (conj v (- 1 (a i))) (dec i)))) (conj a 0) (dec n))))
+
+(defn fill [a len] (if (>= (count a) len) (slice a 0 len) (fill (dragon a) len)))
+
+(defn checksum [v]
+  (let [n (count v)
+        chunk ((fn again [c] (if (odd? (quot n c)) c (again (* 2 c)))) 1)]
+    (apply str (map (fn [k] (if (even? (sum (slice v (* k chunk) (* (inc k) chunk)))) 1 0)) (range (quot n chunk))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/16.txt")
+        a (mapv parse-int (vec (str/trim (*slurp* path))))]
+    (*println* "part1" (checksum (fill a 272)))
+    (*println* "part2" (checksum (fill a 35651584)))))

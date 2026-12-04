@@ -1,0 +1,28 @@
+; AoC 2017 day 14: 128 knot hashes as a grid of bits; count used squares and regions.
+(import "knot.lun" :as knot)
+
+(defn row-bits [key r]
+  (vec (mapcat (fn [b] (map #(if (bit-test b (- 7 %)) 1 0) (range 8))) (knot/hash-bytes (str key "-" r)))))
+
+;; flood fill from cell i, clearing it: grid is a flat vector of 128*128 cells
+(defn clear-region [grid i]
+  ((fn go [g stack]
+     (if (empty? stack) g
+       (let [j (peek stack) stack (pop stack)]
+         (if (= 0 (g j)) (go g stack)
+           (let [r (quot j 128) c (mod j 128)]
+             (go (assoc g j 0)
+                 (into stack (keep (fn [[ok k]] (when ok k))
+                                   [[(> r 0) (- j 128)] [(< r 127) (+ j 128)] [(> c 0) (dec j)] [(< c 127) (inc j)]]))))))))
+   grid [i]))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/14.txt")
+        key (str/trim (*slurp* path))
+        grid (vec (mapcat #(row-bits key %) (range 128)))]
+    (*println* "part1" (sum grid))
+    (*println* "part2" ((fn go [g i n]
+                          (cond (= i (count g)) n
+                                (= 1 (g i)) (go (clear-region g i) (inc i) (inc n))
+                                :else (go g (inc i) n)))
+                        grid 0 0))))

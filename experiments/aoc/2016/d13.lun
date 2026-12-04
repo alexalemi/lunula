@@ -1,0 +1,21 @@
+; AoC 2016 day 13: BFS in a maze given by a formula. There is no popcount: bits counted by hand.
+(defn bits [n] (if (= n 0) 0 (+ (bit-and n 1) (bits (bit-shift-right n 1)))))
+
+(defn open? [fav [x y]]
+  (and (>= x 0) (>= y 0) (even? (bits (+ (* x x) (* 3 x) (* 2 x y) y (* y y) fav)))))
+
+(defn distances [fav start limit]       ; BFS layer by layer up to limit steps: {pos steps}
+  ((fn again [frontier dist d]
+     (if (or (empty? frontier) (= d limit)) dist
+       (let [next (distinct (for [[x y] frontier
+                                  p [[(inc x) y] [(dec x) y] [x (inc y)] [x (dec y)]]
+                                  :when (and (open? fav p) (not (contains? dist p)))]
+                              p))]
+         (again next (reduce #(assoc %1 %2 (inc d)) dist next) (inc d)))))
+   [start] {start 0} 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/13.txt")
+        fav (parse-int (str/trim (*slurp* path)))]
+    (*println* "part1" ((distances fav [1 1] 1000) [31 39]))
+    (*println* "part2" (count (distances fav [1 1] 50)))))

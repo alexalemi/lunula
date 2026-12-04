@@ -1,0 +1,25 @@
+; AoC 2016 day 10: bots passing chips. Holders are [:bot n] / [:output n]; a bot with two chips passes them on.
+(def grammar
+  '{:main (+ :value :gives)
+    :target (* (+ (* "bot" (constant :bot)) (* "output" (constant :output))) " " (number :d+))
+    :value (* (constant :value) "value " (number :d+) " goes to " (group :target))
+    :gives (* (constant :gives) "bot " (number :d+) " gives low to " (group :target) " and high to " (group :target))})
+
+(defn run-bots [lines]
+  (let [parsed (map #(peg-match grammar %) lines)
+        rules (into {} (keep (fn [p] (when (= :gives (first p)) [[:bot (p 1)] [(p 2) (p 3)]])) parsed))
+        start (reduce (fn [h [_ v t]] (update h t #(conj (or % []) v))) {} (filter #(= :value (first %)) parsed))]
+    ((fn again [held seen]                ; seen: bot -> its [low high]
+       (let [full (some (fn [[k vs]] (when (and (= :bot (first k)) (= 2 (count vs))) k)) held)]
+         (if (nil? full) [held seen]
+           (let [[lo hi] (sort (held full))
+                 [lo-to hi-to] (rules full)]
+             (again (-> held (assoc full []) (update lo-to #(conj (or % []) lo)) (update hi-to #(conj (or % []) hi)))
+                    (assoc seen (second full) [lo hi]))))))
+     start {})))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/10.txt")
+        [held seen] (run-bots (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (some (fn [[b pair]] (when (= pair [17 61]) b)) seen))
+    (*println* "part2" (* (first (held [:output 0])) (first (held [:output 1])) (first (held [:output 2]))))))

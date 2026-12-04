@@ -1,0 +1,21 @@
+; AoC 2020 day 9: the first number that is not a sum of two of the 25 before it, then a run summing to it.
+(defn sum-of-two? [window x]
+  (let [s (set window)] (some #(and (not= % (- x %)) (s (- x %))) window)))
+
+(defn first-bad [xs]
+  (some (fn [i] (when-not (sum-of-two? (slice xs (- i 25) i) (xs i)) (xs i))) (range 25 (count xs))))
+
+(defn weakness [xs target]       ; two pointers over a running sum
+  ((fn grow [lo hi s]
+     (cond (and (= s target) (> (- hi lo) 1))
+           (let [run (slice xs lo hi)] (+ (apply min run) (apply max run)))
+           (< s target) (grow lo (inc hi) (+ s (xs hi)))
+           :else (grow (inc lo) hi (- s (xs lo)))))
+   0 0 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/09.txt")
+        xs (map parse-int (str/split-lines (str/trim (*slurp* path))))
+        bad (first-bad xs)]
+    (*println* "part1" bad)
+    (*println* "part2" (weakness xs bad))))

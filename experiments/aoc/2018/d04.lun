@@ -1,0 +1,23 @@
+; AoC 2018 day 4: sleepy guards. Sorted log lines give, per guard, the list of minutes asleep.
+(def line-peg
+  '(* "[" :d+ "-" :d+ "-" :d+ " " :d+ ":" (number :d+) "] "
+      (+ (* "Guard #" (number :d+) (constant :shift))
+         (* "falls" (constant :sleep))
+         (* "wakes" (constant :wake)))))
+
+(defn asleep-minutes [lines]          ; guard -> vector of every minute spent asleep
+  (first (reduce (fn [[m guard from] l]
+                   (match (peg-match line-peg l)
+                     [_ g :shift] [m g nil]
+                     [t :sleep] [m guard t]
+                     [t :wake] [(update m guard (fnil into []) (range from t)) guard nil]))
+                 [{} nil nil] (sort lines))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/04.txt")
+        m (asleep-minutes (str/split-lines (str/trim (*slurp* path))))
+        best-minute (fn [ms] (apply max-key second (frequencies ms)))   ; [minute times]
+        g1 (apply max-key #(count (m %)) (keys m))
+        g2 (apply max-key #(second (best-minute (m %))) (keys m))]
+    (*println* "part1" (* g1 (first (best-minute (m g1)))))
+    (*println* "part2" (* g2 (first (best-minute (m g2)))))))

@@ -1,0 +1,25 @@
+; AoC 2016 day 17: a 4x4 maze whose doors depend on the MD5 of the path so far.
+; Breadth first over all paths: the first to reach the vault is the shortest, the last the longest.
+(def dirs [["U" 0 -1] ["D" 0 1] ["L" -1 0] ["R" 1 0]])
+
+(defn next-states [code [path x y]]
+  (let [h (str/md5 (str code path))
+        open (map #(> (parse-int (subs h % (inc %)) 16) 10) (range 4))]
+    (for [[[d dx dy] o] (map vector dirs open)
+          :let [nx (+ x dx) ny (+ y dy)]
+          :when (and o (<= 0 nx 3) (<= 0 ny 3))]
+      [(str path d) nx ny])))
+
+(defn all-paths [code]                  ; paths to the vault, shortest first
+  ((fn again [frontier found]
+     (if (empty? frontier) found
+       (let [next (mapcat #(next-states code %) frontier)
+             {true done false more} (group-by (fn [[_ x y]] (= [x y] [3 3])) next)]
+         (again (or more []) (into found (map first done))))))
+   [["" 0 0]] []))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/17.txt")
+        paths (all-paths (str/trim (*slurp* path)))]
+    (*println* "part1" (first paths))
+    (*println* "part2" (count (last paths)))))

@@ -1,0 +1,16 @@
+; AoC 2018 day 2: box IDs. Part 2 compares every pair for one differing position.
+(defn checksum [ids]
+  (let [counts (map #(set (vals (frequencies %))) ids)
+        with (fn [k] (count (filter #(contains? % k) counts)))]
+    (* (with 2) (with 3))))
+
+(defn common [a b] (apply str (keep (fn [[x y]] (when (= x y) x)) (map vector (vec a) (vec b)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/02.txt")
+        ids (str/split-lines (str/trim (*slurp* path)))]
+    (*println* "part1" (checksum ids))
+    (*println* "part2" (first (for [[i a] (map-indexed vector ids) b (drop (inc i) ids)
+                                    :let [c (common a b)]
+                                    :when (= (count c) (dec (count a)))]
+                                c)))))

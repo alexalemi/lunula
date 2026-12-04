@@ -1,0 +1,7 @@
+; AoC 2020 day 1: two and three entries summing to 2020, with a set for the last one.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/01.txt")
+        xs (map parse-int (str/split-lines (str/trim (*slurp* path))))
+        s (set xs)]
+    (*println* "part1" (some (fn [x] (when (s (- 2020 x)) (* x (- 2020 x)))) xs))
+    (*println* "part2" (first (for [x xs y xs :let [z (- 2020 x y)] :when (and (< x y) (s z))] (* x y z))))))

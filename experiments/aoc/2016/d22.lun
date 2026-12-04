@@ -1,0 +1,37 @@
+; AoC 2016 day 22: grid computing. Part 2 is a BFS over [empty goal] positions, treating nodes whose
+; data cannot fit on the empty node as walls (the input's intended structure).
+(defn parse [l]
+  (when-let [[x y size used] (peg-match '(* "/dev/grid/node-x" (number :d+) "-y" (number :d+) (some " ") (number :d+) "T"
+                                           (some " ") (number :d+) "T")
+                                        l)]
+    {:pos [x y] :size size :used used :avail (- size used)}))
+
+(defn viable-pairs [nodes]
+  (let [avails (vec (sort (map :avail nodes)))
+        n (count avails)
+        at-least (fn [u] ((fn bs [lo hi] (if (>= lo hi) (- n lo) (let [m (quot (+ lo hi) 2)] (if (< (avails m) u) (bs (inc m) hi) (bs lo m))))) 0 n))]
+    (sum (for [{:keys [used avail]} nodes :when (> used 0)]
+           (- (at-least used) (if (>= avail used) 1 0))))))   ; a node never pairs with itself
+
+(defn fewest-steps [nodes]
+  (let [empty (:pos (first (filter #(= 0 (:used %)) nodes)))
+        room (:size (first (filter #(= 0 (:used %)) nodes)))
+        open (set (map :pos (filter #(<= (:used %) room) nodes)))
+        goal [(apply max (map #(first (:pos %)) nodes)) 0]
+        start [empty goal]]
+    ((fn again [frontier seen d]
+       (if (some (fn [[_ g]] (= g [0 0])) frontier) d
+         (let [next (distinct (for [[[x y :as e] g] frontier
+                                    n [[(inc x) y] [(dec x) y] [x (inc y)] [x (dec y)]]
+                                    :when (contains? open n)
+                                    :let [s [n (if (= n g) e g)]]
+                                    :when (not (contains? seen s))]
+                                s))]
+           (again next (into seen next) (inc d)))))
+     [start] #{start} 0)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/22.txt")
+        nodes (keep parse (str/split-lines (*slurp* path)))]
+    (*println* "part1" (viable-pairs nodes))
+    (*println* "part2" (fewest-steps nodes))))

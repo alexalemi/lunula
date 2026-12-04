@@ -1,0 +1,17 @@
+; AoC 2017 day 19: follow the tubes, collecting letters and counting steps.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/19.txt")
+        rows (vec (filter #(not (str/blank? %)) (str/split-lines (*slurp* path))))
+        at (fn [r c] (let [row (get rows r "")] (if (and (>= c 0) (< c (count row))) (get row c) " ")))
+        letter? (fn [ch] (and (>= (ord ch) 65) (<= (ord ch) 90)))
+        [letters steps]
+        ((fn walk [r c dr dc letters steps]
+           (let [ch (at r c)]
+             (cond (= ch " ") [letters steps]
+                   (= ch "+") (let [[dr dc] (first (filter (fn [[a b]] (not= " " (at (+ r a) (+ c b))))
+                                                           (if (= dr 0) [[1 0] [-1 0]] [[0 1] [0 -1]])))]
+                                (walk (+ r dr) (+ c dc) dr dc letters (inc steps)))
+                   :else (walk (+ r dr) (+ c dc) dr dc (if (letter? ch) (str letters ch) letters) (inc steps)))))
+         0 (str/index-of (rows 0) "|") 1 0 "" 0)]
+    (*println* "part1" letters)
+    (*println* "part2" steps)))

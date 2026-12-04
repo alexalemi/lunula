@@ -1,0 +1,60 @@
+; AoC 2018 day 24: immune system against infection. Groups are maps in a vector; a fight that kills
+; nobody in a round is a stalemate. Part 2 tries boosts upward from 1.
+(def group-peg
+  '{:main (* (number :d+) " units each with " (number :d+) " hit points" (? (* " (" :mods ")"))
+             " with an attack that does " (number :d+) " " (<- :a+) " damage at initiative " (number :d+))
+    :mods (* :mod (? (* "; " :mod)))
+    :mod (group (* (<- (+ "weak" "immune")) " to " :types))
+    :types (group (* (<- :a+) (any (* ", " (<- :a+)))))})
+
+(defn parse-group [side l]
+  (let [xs (peg-match group-peg l)      ; the weak/immune groups are vectors among the plain values
+        [n hp dmg kind init] (filter #(not (vector? %)) xs)
+        m (into {} (map (fn [[k ts]] [k (set ts)]) (filter vector? xs)))]
+    {:side side :n n :hp hp :dmg dmg :kind kind :init init
+     :weak (get m "weak" #{}) :immune (get m "immune" #{})}))
+
+(defn power [g] (* (g :n) (g :dmg)))
+
+(defn damage [a d]
+  (cond (contains? (d :immune) (a :kind)) 0
+        (contains? (d :weak) (a :kind)) (* 2 (power a))
+        :else (power a)))
+
+(defn choose-targets [gs]             ; attacker index -> defender index
+  (let [order (sort-by (fn [i] [(- (power (gs i))) (- ((gs i) :init))]) (range (count gs)))]
+    (first (reduce (fn [[plan taken] i]
+                     (let [a (gs i)
+                           cands (filter #(and (not= ((gs %) :side) (a :side)) (not (contains? taken %))
+                                               (> (damage a (gs %)) 0))
+                                         (range (count gs)))]
+                       (if (empty? cands) [plan taken]
+                         (let [t (first (sort-by (fn [j] [(- (damage a (gs j))) (- (power (gs j))) (- ((gs j) :init))]) cands))]
+                           [(assoc plan i t) (conj taken t)]))))
+                   [{} #{}] order))))
+
+(defn fight [gs]                      ; one round; gives [groups units-killed]
+  (let [plan (choose-targets gs)
+        order (sort-by #(- ((gs %) :init)) (keys plan))
+        [gs killed] (reduce (fn [[gs killed] i]
+                              (let [a (gs i) t (plan i) d (gs t)]
+                                (if (<= (a :n) 0) [gs killed]
+                                  (let [k (min (d :n) (quot (damage a d) (d :hp)))]
+                                    [(assoc-in gs [t :n] (- (d :n) k)) (+ killed k)]))))
+                            [gs 0] order)]
+    [(filter #(> (% :n) 0) gs) killed]))
+
+(defn battle [gs]                     ; [winning side or :stalemate, units left]
+  (let [sides (set (map :side gs))]
+    (if (= 1 (count sides)) [(first sides) (sum (map :n gs))]
+      (let [[gs2 killed] (fight gs)]
+        (if (= killed 0) [:stalemate 0] (battle gs2))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/24.txt")
+        [imm inf] (str/split (str/trim (*slurp* path)) "\n\n")
+        side (fn [k text] (map #(parse-group k %) (rest (str/split-lines text))))
+        gs (into (side :immune imm) (side :infection inf))
+        boosted (fn [b] (mapv #(if (= (% :side) :immune) (update % :dmg + b) %) gs))]
+    (*println* "part1" (second (battle gs)))
+    (*println* "part2" (some (fn [b] (let [[w n] (battle (boosted b))] (when (= w :immune) n))) (range 1 10000)))))

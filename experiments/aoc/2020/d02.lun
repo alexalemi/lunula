@@ -1,0 +1,15 @@
+; AoC 2020 day 2: password policies, parsed with one PEG.
+(defn parse [l]
+  (peg-match '(* (number :d+) "-" (number :d+) " " (<- :a) ": " (<- :a+)) l))
+
+(defn valid1? [[lo hi c pw]]
+  (<= lo (get (frequencies pw) c 0) hi))
+
+(defn valid2? [[lo hi c pw]]
+  (not= (= c (subs pw (dec lo) lo)) (= c (subs pw (dec hi) hi))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/02.txt")
+        rows (map parse (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (count (filter valid1? rows)))
+    (*println* "part2" (count (filter valid2? rows)))))

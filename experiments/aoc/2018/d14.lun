@@ -1,0 +1,21 @@
+; AoC 2018 day 14: the recipe scoreboard, a vector of digits grown in place (tens of millions for part 2).
+(defn ends-with? [board pat at]       ; does pat occur in board ending just before index at?
+  (let [n (count pat) s (- at n)]
+    (and (>= s 0) ((fn again [i] (or (= i n) (and (= (board (+ s i)) (pat i)) (again (inc i))))) 0))))
+
+(defn run-until [done?]               ; grows the board until (done? board) gives a value
+  ((fn again [board a b]
+     (let [ra (board a) rb (board b) t (+ ra rb)
+           board (if (>= t 10) (conj (conj board 1) (- t 10)) (conj board t))
+           n (count board)]
+       (or (done? board) (again board (rem (+ a ra 1) n) (rem (+ b rb 1) n)))))
+   [3 7] 0 1))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/14.txt")
+        s (str/trim (*slurp* path)) n (parse-int s)
+        pat (map parse-int (vec s))]
+    (*println* "part1" (run-until (fn [b] (when (>= (count b) (+ n 10)) (apply str (slice b n (+ n 10)))))))
+    (*println* "part2" (run-until (fn [b] (let [c (count b)]
+                                            (cond (ends-with? b pat c) (- c (count pat))
+                                                  (ends-with? b pat (dec c)) (- c 1 (count pat)))))))))

@@ -1,0 +1,11 @@
+; AoC 2018 day 3: fabric claims on a 1000x1000 grid, counted in one flat vector updated in place.
+(defn parse [l] (peg-match '(* "#" (number :d+) " @ " (number :d+) "," (number :d+) ": " (number :d+) "x" (number :d+)) l))
+
+(defn cells [[_ x y w h]] (for [j (range y (+ y h)) i (range x (+ x w))] (+ (* j 1000) i)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/03.txt")
+        claims (map parse (str/split-lines (str/trim (*slurp* path))))
+        grid (reduce (fn [g c] (reduce #(update %1 %2 inc) g (cells c))) (vec (repeat 1000000 0)) claims)]
+    (*println* "part1" (count (filter #(> % 1) grid)))
+    (*println* "part2" (some (fn [c] (when (every? #(= 1 (grid %)) (cells c)) (first c))) claims))))

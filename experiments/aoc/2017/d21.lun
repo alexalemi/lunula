@@ -1,0 +1,34 @@
+; AoC 2017 day 21: fractal art. Patterns are vectors of row strings; each rule is entered under
+; all eight rotations and flips of its left side.
+(defn rotate [p] (let [n (count p)] (mapv (fn [c] (apply str (map #(get (p %) c) (reverse (range n))))) (range n))))
+(defn flip [p] (mapv #(apply str (reverse %)) p))
+
+(defn variants [p] (let [rs (ltake 4 (iterate rotate p))] (into rs (map flip rs))))
+
+(defn parse-rules [text]
+  (into {} (mapcat (fn [l] (let [[from to] (map #(str/split % "/") (str/split l " => "))]
+                             (map (fn [v] [v to]) (variants from))))
+                   (str/split-lines (str/trim text)))))
+
+(defn enhance [rules grid]
+  (let [n (count grid)
+        k (if (even? n) 2 3)
+        m (quot n k)]
+    (vec (mapcat (fn [br]
+                   (let [blocks (map (fn [bc] (rules (mapv #(subs (grid (+ (* br k) %)) (* bc k) (* (inc bc) k)) (range k))))
+                                     (range m))]
+                     (apply map str blocks)))
+                 (range m)))))
+
+;; [x (f x) (f (f x)) ...], n applications (there is no reductions)
+(defn reductions-of [f x n] (reduce (fn [acc _] (conj acc (f (peek acc)))) [x] (range n)))
+
+(defn on [grid] (sum (map #(count (filter (fn [c] (= c "#")) (vec %))) grid)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/21.txt")
+        rules (parse-rules (*slurp* path))
+        grids (reductions-of (fn [g] (enhance rules g)) [".#." "..#" "###"] 18)]
+    (*println* "part1" (on (grids 5)))
+    (*println* "part2" (on (grids 18)))))
+

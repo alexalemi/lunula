@@ -1,0 +1,20 @@
+; AoC 2020 day 18: arithmetic with odd precedence, evaluated by PEGs that fold as they match.
+(defn fold [a & xs]                ; a op b op c ... left to right
+  ((fn again [a i] (if (< i (count xs)) (again ((xs i) a (xs (inc i))) (+ i 2)) a)) a 0))
+
+(def flat                          ; + and * at one level
+  `{:main (* :expr -1)
+    :expr (/ (* :atom (any (* (/ (* " " (<- (set "+*")) " ") {"+" ~+ "*" ~*}) :atom))) ~fold)
+    :atom (+ (number :d+) (* "(" :expr ")"))})
+
+(def plus-first                    ; + binds tighter than *
+  `{:main (* :prod -1)
+    :prod (/ (* :sum (any (* " * " :sum))) ~*)
+    :sum (/ (* :atom (any (* " + " :atom))) ~+)
+    :atom (+ (number :d+) (* "(" :prod ")"))})
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/18.txt")
+        lines (str/split-lines (str/trim (*slurp* path)))]
+    (*println* "part1" (sum (map #(first (peg-match flat %)) lines)))
+    (*println* "part2" (sum (map #(first (peg-match plus-first %)) lines)))))

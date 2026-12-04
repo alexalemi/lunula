@@ -1,0 +1,34 @@
+; AoC 2018 day 23: nanobots. Part 2 splits a cube covering every bot into eighths, always
+; exploring first the cube that the most bots reach (then the nearest to the origin, then the smallest),
+; with std/heap; the first single point taken off the heap is the answer.
+(import "std/heap" :as heap)
+
+(defn dist [[a b c] [x y z]] (+ (abs (- a x)) (abs (- b y)) (abs (- c z))))
+
+(defn axis-gap [v lo size] (cond (< v lo) (- lo v) (>= v (+ lo size)) (- v (+ lo size -1)) :else 0))
+
+(defn reaches? [[x y z r] [bx by bz s]]   ; is any point of the cube within the bot's range?
+  (<= (+ (axis-gap x bx s) (axis-gap y by s) (axis-gap z bz s)) r))
+
+(defn origin-dist [[bx by bz s]] (+ (axis-gap 0 bx s) (axis-gap 0 by s) (axis-gap 0 bz s)))
+
+(defn push-box [q bots box]
+  (heap/push q [(- (count (filter #(reaches? % box) bots))) (origin-dist box) (box 3)] box))
+
+(defn best-point [bots]
+  (let [lo (apply min (mapcat #(slice % 0 3) bots)) hi (apply max (mapcat #(slice % 0 3) bots))
+        size ((fn grow [s] (if (>= (+ lo s) hi) s (grow (* 2 s)))) 1)]
+    ((fn again [q]
+       (let [[[_ d s] [bx by bz]] (heap/peek q) q (heap/pop q)]
+         (if (= s 1) d
+           (let [h (quot s 2)]
+             (again (reduce #(push-box %1 bots %2) q
+                            (for [dx [0 h] dy [0 h] dz [0 h]] [(+ bx dx) (+ by dy) (+ bz dz) h])))))))
+     (push-box [] bots [lo lo lo size]))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/23.txt")
+        bots (map #(peg-match '(any (+ (number (* (? "-") :d+)) 1)) %) (str/split-lines (str/trim (*slurp* path))))
+        strongest (apply max-key #(% 3) bots)]
+    (*println* "part1" (count (filter #(<= (dist % strongest) (strongest 3)) bots)))
+    (*println* "part2" (best-point bots))))

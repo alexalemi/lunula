@@ -1,0 +1,14 @@
+; AoC 2017 day 17: a spinlock inserting into a circular buffer.
+(defn insert-at [v i x] (into (conj (vec (slice v 0 i)) x) (slice v i)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/17.txt")
+        step (parse-long (str/trim (*slurp* path)))
+        [buf pos] (reduce (fn [[buf pos] x] (let [p (inc (mod (+ pos step) x))] [(insert-at buf p x) p]))
+                          [[0] 0] (range 1 2018))]
+    (*println* "part1" (buf (mod (inc pos) (count buf))))
+    ;; 0 stays at index 0, so only insertions at index 1 matter
+    (*println* "part2" ((fn go [x pos after0]
+                          (if (> x 50000000) after0
+                            (let [p (inc (mod (+ pos step) x))] (go (inc x) p (if (= p 1) x after0)))))
+                        1 0 0))))

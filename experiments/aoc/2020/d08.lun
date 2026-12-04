@@ -1,0 +1,24 @@
+; AoC 2020 day 8: a tiny machine; find the loop, then the one flipped instruction that ends it.
+(defn parse [l] (let [[op n] (str/split l " ")] [(keyword op) (parse-int n)]))
+
+(defn run-prog [prog]       ; [:loop acc] or [:done acc]
+  ((fn step [pc acc seen]
+     (cond (= pc (count prog)) [:done acc]
+           (contains? seen pc) [:loop acc]
+           :else (let [[op n] (prog pc) seen (conj seen pc)]
+                   (case op
+                     :acc (step (inc pc) (+ acc n) seen)
+                     :jmp (step (+ pc n) acc seen)
+                     :nop (step (inc pc) acc seen)))))
+   0 0 #{}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/08.txt")
+        prog (map parse (str/split-lines (str/trim (*slurp* path))))
+        flip {:jmp :nop :nop :jmp}]
+    (*println* "part1" (second (run-prog prog)))
+    (*println* "part2" (some (fn [i] (let [[op n] (prog i)]
+                                       (when (flip op)
+                                         (let [[how acc] (run-prog (assoc prog i [(flip op) n]))]
+                                           (when (= how :done) acc)))))
+                             (range (count prog))))))

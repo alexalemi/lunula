@@ -1,0 +1,29 @@
+; AoC 2017 day 3: spiral memory.
+; Part 1 by arithmetic on the ring; part 2 walks the spiral, keeping the values in a map of [x y].
+(defn distance [n]
+  (if (= n 1) 0
+    (let [k ((fn ring [k] (if (>= (* (+ (* 2 k) 1) (+ (* 2 k) 1)) n) k (ring (inc k)))) 0)
+          side (* 2 k)
+          last-of-prev (* (dec side) (dec side))
+          off (mod (- n last-of-prev) side)]   ; position along the current side
+      (+ k (abs (- off k))))))
+
+;; the moves of the spiral: 1 right, 1 up, 2 left, 2 down, 3 right, ...
+(def dirs [[1 0] [0 1] [-1 0] [0 -1]])
+
+(defn first-larger [target]
+  ((fn walk [grid x y dir len left turns]
+     (let [[dx dy] (dirs (mod dir 4))
+           x (+ x dx) y (+ y dy)
+           v (sum (for [ax [-1 0 1] ay [-1 0 1]] (get grid [(+ x ax) (+ y ay)] 0)))]
+       (cond (> v target) v
+             (> left 1) (walk (assoc grid [x y] v) x y dir len (dec left) turns)
+             :else (let [turns (inc turns) len (if (even? turns) (inc len) len)]
+                     (walk (assoc grid [x y] v) x y (inc dir) len len turns)))))
+   {[0 0] 1} 0 0 0 1 1 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/03.txt")
+        n (parse-long (str/trim (*slurp* path)))]
+    (*println* "part1" (distance n))
+    (*println* "part2" (first-larger n))))

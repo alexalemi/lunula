@@ -1,0 +1,6 @@
+; AoC 2020 day 6: customs answers per group, union and intersection of sets.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/06.txt")
+        groups (map #(map set (str/split-lines %)) (str/split (str/trim (*slurp* path)) "\n\n"))]
+    (*println* "part1" (sum (map #(count (apply union %)) groups)))
+    (*println* "part2" (sum (map #(count (apply intersection %)) groups)))))

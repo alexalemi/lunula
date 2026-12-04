@@ -1,0 +1,14 @@
+; AoC 2016 day 15: timing the capsule through spinning discs. Disc k (1-based) must be at 0 at time t+k;
+; discs are added one at a time, stepping t by the product of the sizes so far (the sizes are prime).
+(defn parse [l] (vec (peg-match '(* "Disc #" (number :d+) " has " (number :d+) " positions; at time=0, it is at position " (number :d+)) l)))
+
+(defn first-time [discs]
+  (first (reduce (fn [[t step] [k n p]]
+                   [((fn again [t] (if (= 0 (mod (+ p t k) n)) t (again (+ t step)))) t) (* step n)])
+                 [0 1] discs)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/15.txt")
+        discs (mapv parse (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (first-time discs))
+    (*println* "part2" (first-time (conj discs [(inc (count discs)) 11 0])))))

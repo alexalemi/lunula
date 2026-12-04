@@ -1,0 +1,21 @@
+; AoC 2017 day 12: connected groups of programs.
+(defn parse [text]
+  (into {} (map (fn [l] (let [[a & bs] (peg-match '(any (+ (number :d+) 1)) l)] [a bs]))
+                (str/split-lines (str/trim text)))))
+
+(defn group-of [g start]
+  ((fn go [seen todo]
+     (if (empty? todo) seen
+       (let [x (peek todo)]
+         (if (contains? seen x) (go seen (pop todo))
+           (go (conj seen x) (into (pop todo) (g x)))))))
+   #{} [start]))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/12.txt")
+        g (parse (*slurp* path))]
+    (*println* "part1" (count (group-of g 0)))
+    (*println* "part2" ((fn go [left n]
+                          (if (empty? left) n
+                            (go (difference left (group-of g (first left))) (inc n))))
+                        (set (keys g)) 0))))

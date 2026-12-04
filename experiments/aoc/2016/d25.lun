@@ -1,0 +1,30 @@
+; AoC 2016 day 25: the smallest a for which the assembunny program outputs 0 1 0 1 ...
+; Each candidate runs until a wrong output, or 16 good ones. Instructions are flattened to
+; [op a-is-reg a b-is-reg b] and dispatched with case (match on nested operands was 2.5x slower, day 12).
+(def regs {"a" 0 "b" 1 "c" 2 "d" 3})
+(defn parse [l]
+  (let [[op & args] (str/split l " ")
+        ops (mapcat (fn [s] (if-let [r (regs s)] [true r] [false (parse-int s)])) args)]
+    (into [(keyword op)] (concat ops (repeat (- 4 (count ops)) 0)))))
+
+(defn clock? [prog a]
+  (let [n (count prog)]
+    ((fn exec [pc r want good]
+       (cond (= good 16) true
+             (>= pc n) false
+             :else
+             (let [[op ar x br y] (prog pc)
+                   vx (if ar (r x) x)]
+               (case op
+                 :cpy (exec (inc pc) (assoc r y vx) want good)
+                 :inc (exec (inc pc) (update r x inc) want good)
+                 :dec (exec (inc pc) (update r x dec) want good)
+                 :jnz (exec (if (= 0 vx) (inc pc) (+ pc (if br (r y) y))) r want good)
+                 :out (and (= vx want) (exec (inc pc) r (- 1 want) (inc good)))))))
+     0 [a 0 0 0] 0 0)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/25.txt")
+        prog (mapv parse (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" ((fn again [a] (if (clock? prog a) a (again (inc a)))) 1))
+    (*println* "part2" "none (day 25 has one puzzle)")))

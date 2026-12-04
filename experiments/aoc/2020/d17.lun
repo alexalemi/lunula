@@ -1,0 +1,20 @@
+; AoC 2020 day 17: Conway cubes in 3 and 4 dimensions, as a set of active cells.
+(defn offsets [dim]
+  (let [all ((fn grow [vs d] (if (= d 0) vs (grow (for [v vs x [-1 0 1]] (conj v x)) (dec d)))) [[]] dim)]
+    (filter #(not (every? zero? %)) all)))
+
+(defn step [offs active]
+  (let [counts (frequencies (for [c active o offs] (mapv + c o)))]
+    (set (for [[c n] counts :when (or (= n 3) (and (= n 2) (contains? active c)))] c))))
+
+(defn boot [cells dim]
+  (let [offs (offsets dim)
+        start (set (map #(into % (repeat (- dim 2) 0)) cells))]
+    (count (reduce (fn [a _] (step offs a)) start (range 6)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/17.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        cells (for [[y row] (map-indexed vector rows) [x c] (map-indexed vector (vec row)) :when (= c "#")] [x y])]
+    (*println* "part1" (boot cells 3))
+    (*println* "part2" (boot cells 4))))

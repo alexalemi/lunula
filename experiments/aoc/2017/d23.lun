@@ -1,0 +1,29 @@
+; AoC 2017 day 23: the day-18 VM with sub/jnz. Part 2's program counts the composite numbers
+; from b to c by a fixed step; we run the program's setup to get b and c, then count them directly.
+(def operand '(+ (number (* (? "-") :d+)) (<- :a)))
+(defn parse-line [l] (peg-match `(* (<- :a+) " " ~operand " " ~operand) l))
+
+;; run until pc leaves the program or reaches stop: [regs muls]
+(defn exec [prog regs stop]
+  ((fn go [pc regs muls]
+     (if (or (< pc 0) (>= pc (count prog)) (= pc stop)) [regs muls]
+       (let [[op x y] (prog pc)
+             val (fn [a] (if (int? a) a (get regs a 0)))]
+         (case op
+           "set" (go (inc pc) (assoc regs x (val y)) muls)
+           "sub" (go (inc pc) (assoc regs x (- (val x) (val y))) muls)
+           "mul" (go (inc pc) (assoc regs x (* (val x) (val y))) (inc muls))
+           "jnz" (go (+ pc (if (not= (val x) 0) (val y) 1)) regs muls)))))
+   0 regs 0))
+
+(defn prime? [n] (and (> n 1) (not (some #(= 0 (mod n %)) (range 2 (inc (int (sqrt n))))))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/23.txt")
+        prog (mapv parse-line (str/split-lines (str/trim (*slurp* path))))
+        last-pc (dec (count prog))
+        loop-start (+ last-pc (get-in prog [last-pc 2]))     ; the final jnz jumps back to the outer loop
+        [regs _] (exec prog {"a" 1} loop-start)
+        step (- (get-in prog [(dec last-pc) 2]))]            ; the sub on b just before that jump
+    (*println* "part1" (second (exec prog {} -1)))
+    (*println* "part2" (count (filter #(not (prime? %)) (range (regs "b") (inc (regs "c")) step))))))

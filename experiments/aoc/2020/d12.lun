@@ -1,0 +1,26 @@
+; AoC 2020 day 12: steering a ship, then steering a waypoint around it.
+(defn parse [l] [(subs l 0 1) (parse-int (subs l 1))])
+
+(defn turn [[x y] deg]            ; rotate left by deg
+  (case (mod deg 360) 0 [x y] 90 [(- y) x] 180 [(- x) (- y)] 270 [y (- x)]))
+
+(def compass {"N" [0 1] "S" [0 -1] "E" [1 0] "W" [-1 0]})
+
+(defn sail [moves move-waypoint? wp]
+  (let [[x y] (first (reduce (fn [[[x y] [wx wy]] [a n]]
+                               (cond (compass a)
+                                     (let [[dx dy] (compass a)]
+                                       (if move-waypoint?
+                                         [[x y] [(+ wx (* n dx)) (+ wy (* n dy))]]
+                                         [[(+ x (* n dx)) (+ y (* n dy))] [wx wy]]))
+                                     (= a "L") [[x y] (turn [wx wy] n)]
+                                     (= a "R") [[x y] (turn [wx wy] (- n))]
+                                     :else [[(+ x (* n wx)) (+ y (* n wy))] [wx wy]]))
+                             [[0 0] wp] moves))]
+    (+ (abs x) (abs y))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/12.txt")
+        moves (map parse (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (sail moves false [1 0]))
+    (*println* "part2" (sail moves true [10 1]))))

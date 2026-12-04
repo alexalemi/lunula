@@ -1,0 +1,8 @@
+; AoC 2017 day 13: a packet through scanners; part 2 searches for the first safe delay.
+(defn caught? [delay [depth rng]] (= 0 (mod (+ delay depth) (* 2 (dec rng)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/13.txt")
+        layers (sort-by second (map #(peg-match '(any (+ (number :d+) 1)) %) (str/split-lines (str/trim (*slurp* path)))))]
+    (*println* "part1" (sum (map (fn [[d r]] (* d r)) (filter #(caught? 0 %) layers))))
+    (*println* "part2" ((fn try-delay [t] (if (some #(caught? t %) layers) (try-delay (inc t)) t)) 0))))

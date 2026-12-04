@@ -1,0 +1,28 @@
+; AoC 2018 day 20: a regex of directions describes a map of rooms. Walking it with a stack of
+; branch points gives the doors; a BFS from the start gives every room's distance.
+(def moves {"N" [0 -1] "S" [0 1] "E" [1 0] "W" [-1 0]})
+
+(defn doors [re]                      ; room -> set of neighbouring rooms
+  (first (reduce (fn [[adj pos stack] c]
+                   (case c
+                     "(" [adj pos (conj stack pos)]
+                     "|" [adj (peek stack) stack]
+                     ")" [adj (peek stack) (pop stack)]
+                     (if-let [[dx dy] (moves c)]
+                       (let [q [(+ (first pos) dx) (+ (second pos) dy)]]
+                         [(-> adj (update pos (fnil conj #{}) q) (update q (fnil conj #{}) pos)) q stack])
+                       [adj pos stack])))
+                 [{} [0 0] []] (vec re))))
+
+(defn distances [adj]
+  ((fn again [frontier d dist]
+     (if (empty? frontier) dist
+       (let [nxt (distinct (for [p frontier q (adj p) :when (not (contains? dist q))] q))]
+         (again nxt (inc d) (reduce #(assoc %1 %2 (inc d)) dist nxt)))))
+   [[0 0]] 0 {[0 0] 0}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/20.txt")
+        dist (vals (distances (doors (str/trim (*slurp* path)))))]
+    (*println* "part1" (apply max dist))
+    (*println* "part2" (count (filter #(>= % 1000) dist)))))

@@ -1,0 +1,38 @@
+; AoC 2016 day 23: assembunny with tgl. Part 2 (a = 12) runs about 12! loop turns, so the interpreter
+; spots the nested multiply loop (cpy b c / inc a / dec c / jnz c -2 / dec d / jnz d -5) and does
+; a += b*d at once. tgl can rewrite the program, so the check is made each time pc reaches it.
+(def regs {"a" 0 "b" 1 "c" 2 "d" 3})
+(defn operand [s] (if-let [r (regs s)] [:reg r] [:num (parse-int s)]))
+(defn parse [l] (let [[op & args] (str/split l " ")] (into [(keyword op)] (map operand args))))
+
+(defn toggle [[op & args]]
+  (into [(case op :inc :dec :dec :inc :tgl :inc :jnz :cpy :cpy :jnz)] args))
+
+(defn multiply [prog pc]                ; [a b d c] registers/operand of a multiply loop at pc, or nil
+  (when (<= (+ pc 6) (count prog))
+    (match (slice prog pc (+ pc 6))
+      [[:cpy b [:reg c]] [:inc [:reg a]] [:dec [:reg c2]] [:jnz [:reg c3] [:num -2]] [:dec [:reg d]] [:jnz [:reg d2] [:num -5]]]
+      (when (and (= c c2 c3) (= d d2) (not (contains? #{c d} a))) [a b d c])   ; match does not unify repeated names
+      _ nil)))
+
+(defn run-prog [prog r]
+  ((fn exec [prog pc r]
+     (if (>= pc (count prog)) r
+       (let [val (fn [[k x]] (if (= k :reg) (r x) x))]
+         (if-let [[a b d c] (multiply prog pc)]
+           (exec prog (+ pc 6) (-> r (update a + (* (val b) (r d))) (assoc c 0 d 0)))
+           (match (prog pc)
+             [:cpy x [:reg y]] (exec prog (inc pc) (assoc r y (val x)))
+             [:inc [:reg x]] (exec prog (inc pc) (update r x inc))
+             [:dec [:reg x]] (exec prog (inc pc) (update r x dec))
+             [:jnz x y] (exec prog (if (= 0 (val x)) (inc pc) (+ pc (val y))) r)
+             [:tgl x] (let [t (+ pc (val x))]
+                        (exec (if (< -1 t (count prog)) (update prog t toggle) prog) (inc pc) r))
+             _ (exec prog (inc pc) r))))))       ; an instruction tgl made invalid is skipped
+   prog 0 r))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/23.txt")
+        prog (mapv parse (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" ((run-prog prog [7 0 0 0]) 0))
+    (*println* "part2" ((run-prog prog [12 0 0 0]) 0))))

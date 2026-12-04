@@ -1,0 +1,36 @@
+; AoC 2018 day 13: mine carts. Each tick moves carts in reading order; a crash removes both carts.
+(def dirs {"^" [0 -1] "v" [0 1] "<" [-1 0] ">" [1 0]})
+
+(defn left [[dx dy]] [dy (- dx)])
+(defn right [[dx dy]] [(- dy) dx])
+
+(defn move [grid [x y [dx dy :as d] t]]
+  (let [nx (+ x dx) ny (+ y dy) c (get (grid ny) nx)]
+    (case c
+      "/"  [nx ny [(- dy) (- dx)] t]
+      "\\" [nx ny [dy dx] t]
+      "+"  [nx ny (case (rem t 3) 0 (left d) 1 d 2 (right d)) (inc t)]
+      [nx ny d t])))
+
+(defn tick [grid carts crashes]       ; carts: vector of [x y dir turns]; gives [carts crashes]
+  (let [order (sort-by (fn [[x y]] [y x]) carts)]
+    ((fn again [i live crashes]       ; live: [x y] -> cart, for every cart not yet removed
+       (if (= i (count order)) [(vals live) crashes]
+         (let [[x y :as c] (order i)]
+           (if (not= (live [x y]) c) (again (inc i) live crashes)   ; it was hit earlier this tick
+             (let [[nx ny :as m] (move grid c) live (dissoc live [x y])]
+               (if (contains? live [nx ny])
+                 (again (inc i) (dissoc live [nx ny]) (conj crashes [nx ny]))
+                 (again (inc i) (assoc live [nx ny] m) crashes)))))))
+     0 (into {} (map (fn [[x y :as c]] [[x y] c]) order)) crashes)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/13.txt")
+        grid (str/split-lines (*slurp* path))
+        carts (for [[y l] (map-indexed vector grid) [x c] (map-indexed vector (vec l)) :when (dirs c)] [x y (dirs c) 0])
+        [last crashes] ((fn again [carts crashes]
+                          (if (<= (count carts) 1) [(first carts) crashes]
+                            (let [[cs cr] (tick grid carts crashes)] (again cs cr))))
+                        carts [])]
+    (*println* "part1" (str/join "," (first crashes)))
+    (*println* "part2" (str/join "," (slice last 0 2)))))

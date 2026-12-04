@@ -1,0 +1,45 @@
+; AoC 2018 day 21: the program halts when register 0 equals a value it computes at one eqrr.
+; Part 1 is the first value checked there, part 2 the last new one before they repeat.
+; The program's inner loop divides by counting up (t+1)*c > x; the runner finds that loop by its shape
+; (addi t 1 u; muli u c u; gtrr u x u) and replaces it with t = x quot c, then jumps to its `setr t _ x`.
+(import "device.lun" :as dev)
+
+(defn find-index [prog pred] (first (keep-indexed (fn [i ins] (when (pred i ins) i)) prog)))
+
+(defn division-loop [prog]            ; {:at start :t t :x x :c c :exit j} or nil
+  (when-let [k (find-index prog (fn [i [op u c u2]]
+                                  (and (= op :muli) (= u u2) (> i 1) (< i (dec (count prog)))
+                                       (let [[op1 t one u1] (prog (dec i)) [op2 u3 x u4] (prog (inc i))]
+                                         (and (= op1 :addi) (= one 1) (= u1 u) (= op2 :gtrr) (= u3 u) (= u4 u))))))]
+    (let [[_ u c _] (prog k) [_ t _ _] (prog (dec k)) [_ _ x _] (prog (inc k))]
+      {:at (- k 2) :t t :x x :c c
+       :exit (find-index prog (fn [i [op a _ d]] (and (> i k) (= op :setr) (= a t) (= d x))))})))
+
+(defn checked-values [ipr prog]       ; calls (*yield* v) for each value compared with register 0
+  (let [n (count prog)
+        e (find-index prog (fn [_ [op a b]] (and (= op :eqrr) (or (= a 0) (= b 0)))))
+        other (let [[_ a b] (prog e)] (if (= a 0) b a))
+        {:at at :t t :x x :c c :exit exit} (division-loop prog)]
+    ((fn again [regs]
+       (let [ip (regs ipr)]
+         (cond (or (< ip 0) (>= ip n)) nil
+               (= ip at) (again (-> regs (assoc t (quot (regs x) c)) (assoc ipr exit)))
+               :else (do (when (= ip e) (*yield* (regs other)))
+                         (let [regs (dev/exec regs (prog ip))]
+                           (again (assoc regs ipr (inc (regs ipr)))))))))
+     [0 0 0 0 0 0])))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/21.txt")
+        [ipr prog] (dev/parse-program (*slurp* path))
+        ; stop at the first repeat: escape out of the generator with the last new value
+        [first-v last-v] (escape (fn [*return*]
+                                   (hold [nil nil #{}]
+                                     (fn [*st*]
+                                       (let [*yield* (fn [v]
+                                                       (let [[f l seen] @*st*]
+                                                         (if (contains? seen v) (*return* [f l])
+                                                           (reset! *st* [(or f v) v (conj seen v)]))))]
+                                         (checked-values ipr prog))))))]
+    (*println* "part1" first-v)
+    (*println* "part2" last-v)))

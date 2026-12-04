@@ -1,0 +1,17 @@
+; AoC 2018 day 6: Manhattan Voronoi areas over the bounding box. An area touching the edge is infinite.
+(defn dist [[a b] [c d]] (+ (abs (- a c)) (abs (- b d))))
+
+(defn nearest [pts p]                 ; index of the single nearest point, or nil on a tie
+  (let [ds (map #(dist % p) pts) m (apply min ds) is (keep-indexed (fn [i d] (when (= d m) i)) ds)]
+    (when (= 1 (count is)) (first is))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/06.txt")
+        pts (map #(peg-match '(* (number :d+) ", " (number :d+)) %) (str/split-lines (str/trim (*slurp* path))))
+        x0 (apply min (map first pts)) x1 (apply max (map first pts))
+        y0 (apply min (map second pts)) y1 (apply max (map second pts))
+        cells (for [x (range x0 (inc x1)) y (range y0 (inc y1))] [x y])
+        owner (map #(nearest pts %) cells)
+        edge (set (keep (fn [[[x y] o]] (when (or (= x x0) (= x x1) (= y y0) (= y y1)) o)) (map vector cells owner)))]
+    (*println* "part1" (apply max (vals (frequencies (filter #(and % (not (contains? edge %))) owner)))))
+    (*println* "part2" (count (filter (fn [p] (< (sum (map #(dist % p) pts)) 10000)) cells)))))

@@ -1,0 +1,51 @@
+; AoC 2020 day 20: jigsaw of tiles. A tile is a vector of rows, each a vector of "#"/"." strings.
+; Corners have two edges no other tile shares; the picture is laid out from one corner, row by row.
+(defn rot [g] (for [x (range (count (first g)))] (for [y (range (dec (count g)) -1 -1)] ((g y) x))))
+(defn flip [g] (map reverse g))
+(defn orients [g] (let [rs (ltake 4 (iterate rot g))] (into rs (map flip rs))))
+
+(defn top [g] (first g))
+(defn bottom [g] (last g))
+(defn left [g] (map first g))
+(defn right [g] (map last g))
+(defn edges [g] [(top g) (bottom g) (left g) (right g)])
+(defn canon [e] (let [r (reverse e)] (if (neg? (compare e r)) e r)))   ; an edge and its reverse are the same edge
+
+(defn parse-tile [block]
+  (let [[head & rows] (str/split-lines block)]
+    [(first (peg-match '(* "Tile " (number :d+)) head)) (map vec rows)]))
+
+(def monster ["                  # " "#    ##    ##    ###" " #  #  #  #  #  #   "])
+(def monster-cells (for [[y row] (map-indexed vector monster) [x c] (map-indexed vector (vec row)) :when (= c "#")] [x y]))
+
+(defn count-monsters [g]
+  (let [h (count g) w (count (first g))]
+    (count (for [y (range (- h 2)) x (range (- w 19))
+                 :when (every? (fn [[dx dy]] (= "#" ((g (+ y dy)) (+ x dx)))) monster-cells)]
+             1))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/20.txt")
+        tiles (into {} (map parse-tile (str/split (str/trim (*slurp* path)) "\n\n")))
+        shared (frequencies (for [[_ g] tiles e (edges g)] (canon e)))
+        outer? (fn [e] (= 1 (shared (canon e))))
+        corners (filter (fn [[id g]] (= 2 (count (filter outer? (edges g))))) tiles)
+        n (int (sqrt (count tiles)))
+        [cid cg] (first corners)
+        start (first (filter #(and (outer? (top %)) (outer? (left %))) (orients cg)))
+        all-orients (into {} (map (fn [[id g]] [id (orients g)]) tiles))
+        fits (fn [used ok?] (first (for [[id os] all-orients :when (not (used id)) o os :when (ok? o)] [id o])))
+        placed (reduce (fn [[grid used] i]          ; grid: position -> oriented tile
+                         (let [r (quot i n) c (mod i n)
+                               [id o] (if (> c 0)
+                                        (fits used #(= (left %) (right (grid (dec i)))))
+                                        (fits used #(= (top %) (bottom (grid (- i n))))))]
+                           [(assoc grid i o) (conj used id)]))
+                       [{0 start} #{cid}] (range 1 (* n n)))
+        grid (first placed)
+        inner (fn [g] (map #(slice % 1 (dec (count %))) (slice g 1 (dec (count g)))))
+        image (for [r (range n) y (range 8)]
+                (mapcat (fn [c] ((inner (grid (+ (* r n) c))) y)) (range n)))
+        found (apply max (map count-monsters (orients image)))]
+    (*println* "part1" (apply * (map first corners)))
+    (*println* "part2" (- (count (filter #(= "#" %) (mapcat identity image))) (* found (count monster-cells))))))

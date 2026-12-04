@@ -1,0 +1,16 @@
+; AoC 2017 day 15: two generators; count pairs whose low 16 bits agree.
+(defn gen [x f] (mod (* x f) 2147483647))
+(defn gen-multiple [x f m] (let [y (gen x f)] (if (= 0 (mod y m)) y (gen-multiple y f m))))
+
+(defn judge [a b n step-a step-b]
+  ((fn go [a b i hits]
+     (if (= i n) hits
+       (let [a (step-a a) b (step-b b)]
+         (go a b (inc i) (if (= (bit-and a 0xffff) (bit-and b 0xffff)) (inc hits) hits)))))
+   a b 0 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/15.txt")
+        [a b] (peg-match '(any (+ (number :d+) 1)) (*slurp* path))]
+    (*println* "part1" (judge a b 40000000 #(gen % 16807) #(gen % 48271)))
+    (*println* "part2" (judge a b 5000000 #(gen-multiple % 16807 4) #(gen-multiple % 48271 8)))))

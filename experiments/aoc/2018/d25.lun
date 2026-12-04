@@ -1,0 +1,18 @@
+; AoC 2018 day 25: constellations of 4-D points; count the connected groups (links of distance <= 3).
+(defn dist [a b] (sum (map #(abs (- %1 %2)) a b)))
+
+(defn groups [pts]
+  (let [n (count pts)
+        nbrs (mapv (fn [i] (filter #(and (not= % i) (<= (dist (pts i) (pts %)) 3)) (range n))) (range n))
+        flood (fn flood [seen stack]  ; marks everything reachable from the stack
+                (if (empty? stack) seen
+                  (let [i (peek stack) new (filter #(not (contains? seen %)) (nbrs i))]
+                    (flood (into seen new) (into (pop stack) new)))))]
+    (first (reduce (fn [[k seen] i] (if (contains? seen i) [k seen] [(inc k) (flood (conj seen i) [i])]))
+                   [0 #{}] (range n)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/25.txt")
+        pts (map #(peg-match '(any (+ (number (* (? "-") :d+)) 1)) %) (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (groups pts))
+    (*println* "part2" "none (day 25 has one puzzle)")))

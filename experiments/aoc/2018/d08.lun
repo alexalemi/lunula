@@ -1,0 +1,18 @@
+; AoC 2018 day 8: a tree in a flat list of numbers. parse gives [node next-index].
+(defn parse [xs i]
+  (let [nc (xs i) nm (xs (inc i))
+        [kids j] (reduce (fn [[kids j] _] (let [[k j2] (parse xs j)] [(conj kids k) j2])) [[] (+ i 2)] (range nc))]
+    [{:kids kids :meta (slice xs j (+ j nm))} (+ j nm)]))
+
+(defn total [n] (+ (sum (n :meta)) (sum (map total (n :kids)))))
+
+(defn value [{:kids kids :meta meta}]
+  (if (empty? kids) (sum meta)
+    (sum (map #(if (<= 1 % (count kids)) (value (kids (dec %))) 0) meta))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/08.txt")
+        xs (map parse-int (str/split (str/trim (*slurp* path)) " "))
+        tree (first (parse xs 0))]
+    (*println* "part1" (total tree))
+    (*println* "part2" (value tree))))

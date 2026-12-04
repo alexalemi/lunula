@@ -1,0 +1,9 @@
+; AoC 2017 day 10: the knot hash.
+(import "knot.lun" :as knot)
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/10.txt")
+        text (str/trim (*slurp* path))
+        v (knot/sparse 256 (peg-match '(any (+ (number :d+) 1)) text) 1)]
+    (*println* "part1" (* (v 0) (v 1)))
+    (*println* "part2" (knot/hex text))))

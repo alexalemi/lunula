@@ -1,0 +1,16 @@
+; AoC 2017 day 8: registers changed under conditions.
+(def line-peg '(* (<- :a+) " " (<- :a+) " " (number (* (? "-") :d+)) " if " (<- :a+) " " (<- (some (set "<>=!"))) " " (number (* (? "-") :d+))))
+
+(def tests {"<" < ">" > "<=" <= ">=" >= "==" = "!=" not=})
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/08.txt")
+        instrs (map #(peg-match line-peg %) (str/split-lines (str/trim (*slurp* path))))
+        [regs high] (reduce (fn [[regs high] [r op n c cmp k]]
+                              (if ((tests cmp) (get regs c 0) k)
+                                (let [v ((if (= op "inc") + -) (get regs r 0) n)]
+                                  [(assoc regs r v) (max high v)])
+                                [regs high]))
+                            [{} 0] instrs)]
+    (*println* "part1" (apply max (vals regs)))
+    (*println* "part2" high)))

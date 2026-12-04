@@ -1,0 +1,18 @@
+; AoC 2016 day 4: room checksums, then a shift cipher.
+(defn parse [l]
+  (let [[name sector sum] (peg-match '(* (<- (some (+ :a "-"))) (<- :d+) "[" (<- :a+) "]") l)]
+    {:name (subs name 0 (dec (count name))) :sector (parse-int sector) :sum sum}))
+
+(defn real? [{:keys [name sum]}]
+  (let [freq (frequencies (remove #{"-"} (vec name)))
+        top (take 5 (sort-by (fn [[ch n]] [(- n) ch]) freq))]
+    (= sum (apply str (map first top)))))
+
+(defn shift [ch k] (if (= ch "-") " " (char (+ 97 (mod (+ (- (ord ch) 97) k) 26)))))
+(defn decrypt [{:keys [name sector]}] (apply str (map #(shift % sector) (vec name))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/04.txt")
+        rooms (filter real? (map parse (str/split-lines (str/trim (*slurp* path)))))]
+    (*println* "part1" (sum (map :sector rooms)))
+    (*println* "part2" (:sector (first (filter #(str/includes? (decrypt %) "northpole") rooms))))))

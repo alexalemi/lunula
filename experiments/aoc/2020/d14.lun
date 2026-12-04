@@ -1,0 +1,27 @@
+; AoC 2020 day 14: 36-bit masks over values, then over addresses with floating bits.
+(defn parse [l]
+  (if (str/starts-with? l "mask")
+    [:mask (subs l 7)]
+    (into [:mem] (peg-match '(* "mem[" (number :d+) "] = " (number :d+)) l))))
+
+(defn bits-of [mask c]               ; the number with a 1 where mask has c
+  (reduce (fn [n ch] (+ (* 2 n) (if (= ch c) 1 0))) 0 mask))
+
+(defn v1 [mask v]
+  (bit-or (bit-and v (bit-not (bits-of mask "0"))) (bits-of mask "1")))
+
+(defn addresses [mask a]
+  (let [a (bit-or a (bits-of mask "1"))
+        xs (keep-indexed (fn [i c] (when (= c "X") (bit-shift-left 1 (- 35 i)))) mask)]
+    (reduce (fn [as b] (mapcat (fn [a] [(bit-and a (bit-not b)) (bit-or a b)]) as)) [a] xs)))
+
+(defn run-prog [prog write]
+  (sum (vals (second (reduce (fn [[mask mem] [op a b]]
+                               (if (= op :mask) [a mem] [mask (write mem mask a b)]))
+                             [nil {}] prog)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/14.txt")
+        prog (map parse (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (run-prog prog (fn [mem mask a v] (assoc mem a (v1 mask v)))))
+    (*println* "part2" (run-prog prog (fn [mem mask a v] (reduce #(assoc %1 %2 v) mem (addresses mask a)))))))

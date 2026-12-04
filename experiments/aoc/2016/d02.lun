@@ -1,0 +1,20 @@
+; AoC 2016 day 2: keypad codes. A keypad is a vector of rows; " " marks no key.
+(def pad1 ["123" "456" "789"])
+(def pad2 ["  1  " " 234 " "56789" " ABC " "  D  "])
+
+(defn key-at [pad [r c]]
+  (let [row (get pad r)] (when (and row (< -1 c (count row)) (not= " " (get row c))) (get row c))))
+
+(def moves {"U" [-1 0] "D" [1 0] "L" [0 -1] "R" [0 1]})
+
+(defn code [pad start lines]
+  (first (reduce (fn [[out pos] line]
+                   (let [end (reduce (fn [p ch] (let [q (mapv + p (moves ch))] (if (key-at pad q) q p))) pos (vec line))]
+                     [(str out (key-at pad end)) end]))
+                 ["" start] lines)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/02.txt")
+        lines (str/split-lines (str/trim (*slurp* path)))]
+    (*println* "part1" (code pad1 [1 1] lines))
+    (*println* "part2" (code pad2 [2 0] lines))))

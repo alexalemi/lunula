@@ -1,0 +1,25 @@
+; Knot hash (AoC 2017 days 10 and 14), shared by d10.lun and d14.lun.
+;; reverse the circular run of `len` items of v starting at pos, in place
+(defn reverse-run [v pos len]
+  (let [n (count v)]
+    ((fn swap [v i j k]
+       (if (>= k (quot len 2)) v
+         (let [a (v i) b (v j)]
+           (swap (assoc (assoc v i b) j a) (mod (inc i) n) (mod (+ j (dec n)) n) (inc k)))))
+     v pos (mod (+ pos len -1) n) 0)))
+
+;; one round over the lengths: state is [v pos skip]
+(defn knot-round [state lengths]
+  (reduce (fn [[v pos skip] len]
+            [(reverse-run v pos len) (mod (+ pos len skip) (count v)) (inc skip)])
+          state lengths))
+
+(defn sparse [n lengths rounds]
+  (first (reduce (fn [st _] (knot-round st lengths)) [(vec (range n)) 0 0] (range rounds))))
+
+(defn dense [sp] (map #(reduce bit-xor 0 %) (partition 16 sp)))
+
+;; the 16 bytes of the knot hash of a string
+(defn hash-bytes [s] (dense (sparse 256 (into (map ord (vec s)) [17 31 73 47 23]) 64)))
+
+(defn hex [s] (apply str (map #(format "%02x" %) (hash-bytes s))))

@@ -1,0 +1,12 @@
+; AoC 2016 day 20: blocked IP ranges, merged after sorting.
+(defn merge-ranges [rs]
+  (reduce (fn [out [lo hi]]
+            (let [[plo phi] (peek out)]
+              (if (and phi (<= lo (inc phi))) (conj (pop out) [plo (max phi hi)]) (conj out [lo hi]))))
+          [] (sort rs)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/20.txt")
+        blocked (merge-ranges (map #(mapv parse-int (str/split % "-")) (str/split-lines (str/trim (*slurp* path)))))]
+    (*println* "part1" (if (> (ffirst blocked) 0) 0 (inc (second (first blocked)))))
+    (*println* "part2" (- 4294967296 (sum (map (fn [[lo hi]] (inc (- hi lo))) blocked))))))

@@ -1,0 +1,23 @@
+; AoC 2016 day 14: one-time pad keys from MD5 (str/md5); part 2 stretches each hash 2016 more times.
+(defn run-of [h n]                      ; the hex digits that start a run of n equal digits, in order
+  (keep (fn [i] (let [x (subs h i (inc i))] (when (every? #(= x (subs h (+ i %) (+ i % 1))) (range 1 n)) x)))
+        (range (- 33 n))))
+
+(defn info [h] [(first (run-of h 3)) (set (run-of h 5))])
+
+(defn key-index [hash-of]               ; index of the 64th key; hash-of: index -> hex digest
+  ((fn again [infos i found]            ; infos: index -> [triple quints], computed 1000 ahead
+     (let [infos ((fn fill [v] (if (> (count v) (+ i 1000)) v (fill (conj v (info (hash-of (count v))))))) infos)
+           [t _] (infos i)
+           key? (and t (some (fn [j] (contains? (second (infos j)) t)) (range (inc i) (+ i 1001))))
+           found (if key? (inc found) found)]
+       (if (= found 64) i (again infos (inc i) found))))
+   [] 0 0))
+
+(defn stretched [h n] (if (= n 0) h (stretched (str/md5 h) (dec n))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/14.txt")
+        salt (str/trim (*slurp* path))]
+    (*println* "part1" (key-index #(str/md5 (str salt %))))
+    (*println* "part2" (key-index #(stretched (str/md5 (str salt %)) 2016)))))

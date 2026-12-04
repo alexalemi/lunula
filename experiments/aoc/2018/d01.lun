@@ -1,0 +1,13 @@
+; AoC 2018 day 1: frequency drift. Part 2 cycles the changes until a sum repeats.
+(defn first-repeat [ds]
+  (let [n (count ds)]
+    ((fn again [i f seen]
+       (if (contains? seen f) f
+         (again (if (= (inc i) n) 0 (inc i)) (+ f (ds i)) (conj seen f))))
+     0 0 #{})))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/01.txt")
+        ds (map parse-int (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" (sum ds))
+    (*println* "part2" (first-repeat ds))))

@@ -1,0 +1,22 @@
+; AoC 2016 day 12: assembunny. Registers in a vector [a b c d]; an operand is a register index or a number.
+(def regs {"a" 0 "b" 1 "c" 2 "d" 3})
+(defn operand [s] (if-let [r (regs s)] [:reg r] [:num (parse-int s)]))
+(defn parse [l] (let [[op & args] (str/split l " ")] (into [(keyword op)] (map operand args))))
+
+(defn run-prog [prog r]
+  (let [n (count prog)]
+    ((fn exec [pc r]
+       (if (>= pc n) r
+         (let [val (fn [[k x]] (if (= k :reg) (r x) x))]
+           (match (prog pc)
+             [:cpy x [:reg y]] (exec (inc pc) (assoc r y (val x)))
+             [:inc [:reg x]] (exec (inc pc) (update r x inc))
+             [:dec [:reg x]] (exec (inc pc) (update r x dec))
+             [:jnz x y] (exec (if (= 0 (val x)) (inc pc) (+ pc (val y))) r)))))
+     0 r)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/12.txt")
+        prog (mapv parse (str/split-lines (str/trim (*slurp* path))))]
+    (*println* "part1" ((run-prog prog [0 0 0 0]) 0))
+    (*println* "part2" ((run-prog prog [0 0 1 0]) 0))))

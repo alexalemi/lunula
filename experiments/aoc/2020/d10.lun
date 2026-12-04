@@ -1,0 +1,10 @@
+; AoC 2020 day 10: joltage adapters. Differences, then counting arrangements with a running reduce.
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/10.txt")
+        xs (sort (map parse-int (str/split-lines (str/trim (*slurp* path)))))
+        chain (into [0] (conj xs (+ 3 (last xs))))
+        diffs (frequencies (map - (rest chain) chain))
+        ways (reduce (fn [ways x] (assoc ways x (+ (get ways (- x 1) 0) (get ways (- x 2) 0) (get ways (- x 3) 0))))
+                     {0 1} (rest chain))]
+    (*println* "part1" (* (diffs 1) (diffs 3)))
+    (*println* "part2" (ways (last chain)))))

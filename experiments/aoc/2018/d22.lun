@@ -1,0 +1,43 @@
+; AoC 2018 day 22: a cave of rocky/wet/narrow regions. Erosion levels fill a flat grid row by row;
+; part 2 is Dijkstra over (square, tool) with std/heap.
+(import "std/heap" :as heap)
+
+(defn erosion-grid [depth tx ty w h]
+  (reduce (fn [g i]
+            (let [x (rem i w) y (quot i w)
+                  geo (cond (or (= i 0) (and (= x tx) (= y ty))) 0
+                            (= y 0) (* x 16807)
+                            (= x 0) (* y 48271)
+                            :else (* (g (dec i)) (g (- i w))))]
+              (conj g (rem (+ geo depth) 20183))))
+          [] (range (* w h))))
+
+; tools: 0 neither, 1 torch, 2 climbing gear. Region type r (0 rocky, 1 wet, 2 narrow) forbids tool r.
+(defn rescue [types w h tx ty]
+  (let [goal (+ (* 3 (+ (* ty w) tx)) 1)]
+    ((fn again [q best]
+       (let [[d s] (heap/peek q) q (heap/pop q)]
+         (cond (= s goal) d
+               (> d (get best s 1000000000)) (again q best)
+               :else
+               (let [i (quot s 3) tool (rem s 3) x (rem i w) y (quot i w)
+                     other (- 3 tool (types i))   ; the third tool, allowed here as well
+                     steps (into [[(+ (* 3 i) other) (+ d 7)]]
+                                 (for [[nx ny] [[x (dec y)] [(dec x) y] [(inc x) y] [x (inc y)]]
+                                       :when (and (< -1 nx w) (< -1 ny h))
+                                       :let [j (+ (* ny w) nx)]
+                                       :when (not= tool (types j))]
+                                   [(+ (* 3 j) tool) (inc d)]))
+                     [q best] (reduce (fn [[q best] [s2 d2]]
+                                        (if (< d2 (get best s2 1000000000)) [(heap/push q d2 s2) (assoc best s2 d2)] [q best]))
+                                      [q best] steps)]
+                 (again q best)))))
+     (heap/push [] 0 1) {1 0})))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/22.txt")
+        [depth tx ty] (peg-match '(any (+ (number :d+) 1)) (*slurp* path))
+        w (+ tx 200) h (+ ty 200)          ; the best path may wander well past the target (+60 was too little)
+        types (mapv #(rem % 3) (erosion-grid depth tx ty w h))]
+    (*println* "part1" (sum (for [y (range (inc ty)) x (range (inc tx))] (types (+ (* y w) x)))))
+    (*println* "part2" (rescue types w h tx ty))))

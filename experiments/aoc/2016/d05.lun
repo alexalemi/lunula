@@ -1,0 +1,20 @@
+; AoC 2016 day 5: door passwords from MD5 hashes starting with five zeros (str/md5; ~26M hashes).
+(defn interesting [door i]               ; next index >= i whose hash starts 00000, and that hash
+  (let [h (str/md5 (str door i))]
+    (if (str/starts-with? h "00000") [i h] (interesting door (inc i)))))
+
+(defn passwords [door]                   ; both passwords from one scan
+  ((fn again [i p1 p2]
+     (if (and (>= (count p1) 8) (= 8 (count p2)))
+       [(apply str (take 8 p1)) (apply str (map p2 (range 8)))]
+       (let [[j h] (interesting door i)
+             six (subs h 5 6) pos (parse-int six 16)]
+         (again (inc j) (conj p1 six)
+                (if (and (< pos 8) (not (contains? p2 pos))) (assoc p2 pos (subs h 6 7)) p2)))))
+   0 [] {}))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/05.txt")
+        [p1 p2] (passwords (str/trim (*slurp* path)))]
+    (*println* "part1" p1)
+    (*println* "part2" p2)))

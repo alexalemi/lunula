@@ -1,0 +1,18 @@
+; AoC 2018 day 9: the marble game. The circle is a doubly linked list in two int vectors (next, prev),
+; updated in place; part 2 places 100x the marbles.
+(defn high-score [players last]
+  ((fn again [nxt prv scores cur m]
+     (if (> m last) (apply max scores)
+       (if (= 0 (rem m 23))
+         (let [r (nth prv (nth prv (nth prv (nth prv (nth prv (nth prv (nth prv cur)))))))
+               a (prv r) b (nxt r) p (rem m players)]
+           (again (assoc nxt a b) (assoc prv b a) (update scores p + m r) b (inc m)))
+         (let [a (nxt cur) b (nxt a)]          ; insert m between a and b
+           (again (-> nxt (assoc a m) (assoc m b)) (-> prv (assoc b m) (assoc m a)) scores m (inc m))))))
+   (assoc (vec (repeat (inc last) 0)) 0 0) (vec (repeat (inc last) 0)) (vec (repeat players 0)) 0 1))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2018/input/09.txt")
+        [players last] (peg-match '(* (number :d+) " players; last marble is worth " (number :d+)) (*slurp* path))]
+    (*println* "part1" (high-score players last))
+    (*println* "part2" (high-score players (* 100 last)))))

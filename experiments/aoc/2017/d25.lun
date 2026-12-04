@@ -1,0 +1,21 @@
+; AoC 2017 day 25: a Turing machine read from its blueprint. The tape is a map of position to 1.
+(def peg-blueprint
+  '{:main (* "Begin in state " (<- :a) ".\n" "Perform a diagnostic checksum after " (number :d+) " steps.\n"
+             (group (some :state)))
+    :state (* :s* "In state " (<- :a) ":\n" :case :case)
+    :case (group (* :s* "If the current value is " :d ":\n"
+                    :s* "- Write the value " (number :d) ".\n"
+                    :s* "- Move one slot to the " (+ (* "right" (constant 1)) (* "left" (constant -1))) ".\n"
+                    :s* "- Continue with state " (<- :a) ".\n"))})
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/25.txt")
+        [start steps states] (peg-match peg-blueprint (*slurp* path))
+        ;; state name -> [[write move next] for 0, [write move next] for 1]
+        table (into {} (map (fn [[name c0 c1]] [name [c0 c1]]) (partition 3 states)))
+        tape ((fn go [tape pos state i]
+                (if (= i steps) tape
+                  (let [[w m nxt] ((table state) (get tape pos 0))]
+                    (go (if (= w 1) (assoc tape pos 1) (dissoc tape pos)) (+ pos m) nxt (inc i)))))
+              {} 0 start 0)]
+    (*println* "part1" (count tape))))

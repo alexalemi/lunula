@@ -1,0 +1,25 @@
+; AoC 2017 day 16: sixteen programs dance; a billion dances by finding the cycle.
+(def move-peg '(+ (* "s" (constant :s) (number :d+))
+                  (* "x" (constant :x) (number :d+) "/" (number :d+))
+                  (* "p" (constant :p) (<- :a) "/" (<- :a))))
+
+(defn index-of [v x] (first (filter #(= x (v %)) (range (count v)))))
+
+(defn swap [v i j] (let [a (v i) b (v j)] (assoc (assoc v i b) j a)))
+
+(defn dance [v moves]
+  (reduce (fn [v [op a b]]
+            (case op
+              :s (let [cut (- (count v) a)] (into (vec (slice v cut)) (slice v 0 cut)))
+              :x (swap v a b)
+              :p (swap v (index-of v a) (index-of v b))))
+          v moves))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/16.txt")
+        moves (map #(peg-match move-peg %) (str/split (str/trim (*slurp* path)) ","))
+        start (mapv char (range 97 113))
+        ;; every position until the line comes back to the start
+        seen ((fn go [v acc] (let [w (dance v moves)] (if (= w start) acc (go w (conj acc w))))) start [start])]
+    (*println* "part1" (apply str (seen 1)))
+    (*println* "part2" (apply str (seen (mod 1000000000 (count seen)))))))

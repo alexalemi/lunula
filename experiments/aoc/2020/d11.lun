@@ -1,0 +1,36 @@
+; AoC 2020 day 11: seats fill and empty until nothing changes. The grid is one flat vector;
+; each seat's neighbours (adjacent, or first seat seen in each direction) are found once.
+(def dirs (for [dy [-1 0 1] dx [-1 0 1] :when (not (and (= dx 0) (= dy 0)))] [dx dy]))
+
+(defn neighbours [g w h far?]
+  (map-indexed
+   (fn [i c]
+     (if (= c ".") []
+         (let [x (mod i w) y (quot i w)]
+           (keep (fn [[dx dy]]
+                   ((fn look [x y]
+                      (let [x (+ x dx) y (+ y dy)]
+                        (cond (or (< x 0) (< y 0) (>= x w) (>= y h)) nil
+                              (not= "." (g (+ x (* y w)))) (+ x (* y w))
+                              far? (look x y)
+                              :else nil)))
+                    x y))
+                 dirs))))
+   g))
+
+(defn settle [g nb crowd]
+  (let [step (fn [g] (map-indexed (fn [i c]
+                                    (let [n (count (filter #(= "#" (g %)) (nb i)))]
+                                      (cond (and (= c "L") (= n 0)) "#"
+                                            (and (= c "#") (>= n crowd)) "L"
+                                            :else c)))
+                                  g))]
+    ((fn again [g] (let [g2 (step g)] (if (= g g2) (count (filter #(= "#" %) g)) (again g2)))) g)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/11.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        w (count (first rows)) h (count rows)
+        g (mapcat vec rows)]
+    (*println* "part1" (settle g (neighbours g w h false) 4))
+    (*println* "part2" (settle g (neighbours g w h true) 5))))

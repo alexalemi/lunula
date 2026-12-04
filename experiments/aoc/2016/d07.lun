@@ -1,0 +1,21 @@
+; AoC 2016 day 7: IPv7 addresses. Split into supernet (outside brackets) and hypernet parts.
+(defn parts [l]                         ; [outside inside], each a vector of strings
+  (let [pieces (str/split l '(+ "[" "]"))]
+    [(keep-indexed #(when (even? %1) %2) pieces) (keep-indexed #(when (odd? %1) %2) pieces)]))   ; no take-nth
+
+(defn windows [n s] (map #(subs s % (+ % n)) (range (inc (- (count s) n)))))
+
+(defn abba? [s] (some (fn [[a b c d]] (and (= a d) (= b c) (not= a b))) (map vec (windows 4 s))))
+(defn abas [s] (keep (fn [w] (let [[a b c] (vec w)] (when (and (= a c) (not= a b)) w))) (windows 3 s)))
+(defn bab [aba] (let [[a b] (vec aba)] (str b a b)))
+
+(defn tls? [l] (let [[out in] (parts l)] (and (some abba? out) (not (some abba? in)))))
+(defn ssl? [l]
+  (let [[out in] (parts l)]
+    (some (fn [aba] (some #(str/includes? % (bab aba)) in)) (mapcat abas out))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/07.txt")
+        lines (str/split-lines (str/trim (*slurp* path)))]
+    (*println* "part1" (count (filter tls? lines)))
+    (*println* "part2" (count (filter ssl? lines)))))

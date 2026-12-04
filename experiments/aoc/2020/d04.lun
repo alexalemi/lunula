@@ -1,0 +1,26 @@
+; AoC 2020 day 4: passports, checked field by field with PEGs.
+(defn parse [block]
+  (into {} (map #(str/split % ":") (str/split (str/trim block) '(some :s)))))
+
+(def needed ["byr" "iyr" "eyr" "hgt" "hcl" "ecl" "pid"])
+
+(defn year-in [lo hi] (fn [v] (let [n (peg-match '(* (number (4 :d)) -1) v)] (and n (<= lo (first n) hi)))))
+
+(def rules
+  {"byr" (year-in 1920 2002)
+   "iyr" (year-in 2010 2020)
+   "eyr" (year-in 2020 2030)
+   "hgt" (fn [v] (match (peg-match '(* (number :d+) (<- (+ "cm" "in")) -1) v)
+                   [n "cm"] (<= 150 n 193)
+                   [n "in"] (<= 59 n 76)
+                   _ false))
+   "hcl" (fn [v] (peg-match '(* "#" (6 (range "09" "af")) -1) v))
+   "ecl" (fn [v] (contains? #{"amb" "blu" "brn" "gry" "grn" "hzl" "oth"} v))
+   "pid" (fn [v] (peg-match '(* (9 :d) -1) v))})
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2020/input/04.txt")
+        ps (map parse (str/split (*slurp* path) "\n\n"))
+        complete (filter (fn [p] (every? #(contains? p %) needed)) ps)]
+    (*println* "part1" (count complete))
+    (*println* "part2" (count (filter (fn [p] (every? (fn [k] ((rules k) (p k))) needed)) complete)))))

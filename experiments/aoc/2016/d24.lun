@@ -1,0 +1,29 @@
+; AoC 2016 day 24: shortest route through numbered points in a maze. BFS from each point, then
+; every visiting order by all-results / *choose*.
+(defn bfs [grid start]                  ; {pos dist}
+  ((fn again [frontier dist d]
+     (if (empty? frontier) dist
+       (let [next (distinct (for [[r c] frontier
+                                  p [[(inc r) c] [(dec r) c] [r (inc c)] [r (dec c)]]
+                                  :when (and (not= "#" (get-in grid p "#")) (not (contains? dist p)))]
+                              p))]
+         (again next (reduce #(assoc %1 %2 (inc d)) dist next) (inc d)))))
+   [start] {start 0} 0))
+
+(defn shortest [dists points back?]     ; best route from point 0 through all
+  (apply min (all-results (fn [*choose*]
+    ((fn walk [at left total]
+       (if (empty? left) (+ total (if back? ((dists at) 0) 0))
+         (let [nx (*choose* (vec left))] (walk nx (disj left nx) (+ total ((dists at) nx))))))
+     0 (disj (set points) 0) 0)))))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/24.txt")
+        grid (mapv vec (str/split-lines (str/trim (*slurp* path))))
+        spots (into {} (for [r (range (count grid)) c (range (count (grid r)))
+                             :let [ch ((grid r) c)] :when (not (#{"#" "."} ch))]
+                         [(parse-int ch) [r c]]))
+        dists (into {} (for [[k p] spots :let [d (bfs grid p)]]
+                         [k (into {} (for [[k2 p2] spots] [k2 (d p2)]))]))]
+    (*println* "part1" (shortest dists (keys spots) false))
+    (*println* "part2" (shortest dists (keys spots) true))))

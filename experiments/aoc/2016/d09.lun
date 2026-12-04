@@ -1,0 +1,18 @@
+; AoC 2016 day 9: decompressed length; part 2 expands markers inside markers too (counted, never built).
+(defn dlen [s from to deep?]            ; decompressed length of s[from, to)
+  ((fn again [i acc]
+     (if (>= i to) acc
+       (if (= "(" (get s i))
+         (let [close (str/index-of s ")" i)
+               [n times] (map parse-int (str/split (subs s (inc i) close) "x"))
+               start (inc close)
+               inner (if deep? (dlen s start (+ start n) true) n)]
+           (again (+ start n) (+ acc (* times inner))))
+         (again (inc i) (inc acc)))))
+   from 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/09.txt")
+        s (str/replace (*slurp* path) '(some :s) "")]
+    (*println* "part1" (dlen s 0 (count s) false))
+    (*println* "part2" (dlen s 0 (count s) true))))

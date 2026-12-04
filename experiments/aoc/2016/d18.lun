@@ -1,0 +1,16 @@
+; AoC 2016 day 18: rows of traps. A tile is a trap when exactly one of its upper left and upper right
+; neighbours is (the rule's four cases reduce to that). Rows are vectors of booleans.
+(defn next-row [row]
+  (let [n (count row)]
+    (mapv (fn [i] (not= (and (> i 0) (row (dec i))) (and (< i (dec n)) (row (inc i))))) (range n))))
+
+(defn safe-count [row rows]
+  ((fn again [row k acc]
+     (if (= k 0) acc (again (next-row row) (dec k) (+ acc (count (remove identity row))))))
+   row rows 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/18.txt")
+        row (mapv #(= % "^") (vec (str/trim (*slurp* path))))]
+    (*println* "part1" (safe-count row 40))
+    (*println* "part2" (safe-count row 400000))))

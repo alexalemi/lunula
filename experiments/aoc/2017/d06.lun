@@ -1,0 +1,17 @@
+; AoC 2017 day 6: redistribute the fullest bank until a configuration repeats.
+(defn redistribute [banks]
+  (let [n (count banks)
+        mx (apply max banks)
+        i (first (filter #(= mx (banks %)) (range n)))]
+    ((fn give [bs j left]
+       (if (= left 0) bs (give (update bs j inc) (mod (inc j) n) (dec left))))
+     (assoc banks i 0) (mod (inc i) n) mx)))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/06.txt")
+        banks (peg-match '(any (+ (number :d+) 1)) (*slurp* path))
+        [steps first-seen] ((fn go [bs seen n]
+                              (if (contains? seen bs) [n (seen bs)] (go (redistribute bs) (assoc seen bs n) (inc n))))
+                            banks {} 0)]
+    (*println* "part1" steps)
+    (*println* "part2" (- steps first-seen))))

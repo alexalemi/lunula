@@ -1,0 +1,22 @@
+; AoC 2017 day 22: a virus walking an infinite grid. The grid is a map of [x y] to state.
+(def turns {:clean 3 :weakened 0 :infected 1 :flagged 2})     ; how many right turns
+(def dirs [[0 -1] [1 0] [0 1] [-1 0]])                         ; up right down left
+
+(defn bursts [grid n next-state]
+  ((fn go [grid x y d i infections]
+     (if (= i n) infections
+       (let [s (get grid [x y] :clean)
+             d (mod (+ d (turns s)) 4)
+             s2 (next-state s)
+             [dx dy] (dirs d)]
+         (go (assoc grid [x y] s2) (+ x dx) (+ y dy) d (inc i) (if (= s2 :infected) (inc infections) infections)))))
+   grid 0 0 0 0 0))
+
+(defn main []
+  (let [path (or (first *args*) "/home/alemi/projects/advent/2017/input/22.txt")
+        rows (str/split-lines (str/trim (*slurp* path)))
+        h (quot (count rows) 2)
+        grid (into {} (for [y (range (count rows)) x (range (count (rows y))) :when (= "#" (get (rows y) x))]
+                        [[(- x h) (- y h)] :infected]))]
+    (*println* "part1" (bursts grid 10000 {:clean :infected :infected :clean}))
+    (*println* "part2" (bursts grid 10000000 {:clean :weakened :weakened :infected :infected :flagged :flagged :clean}))))
