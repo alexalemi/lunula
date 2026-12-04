@@ -2828,7 +2828,7 @@ static const char usage[]=
 "  lunula --nrepl [PORT]        an nREPL server on 127.0.0.1 (Conjure, CIDER, Calva); writes .nrepl-port\n"
 "  lunula --notebook FILE.lun [-o OUT.html | --serve [PORT]]\n"
 "                               a notebook: ;; prose and code cells as a page, or served live\n"
-"  lunula --test [--accept] [PATH ...]\n"
+"  lunula --test [--accept|--accept-all] [PATH ...]\n"
 "                               run the (test expr expected) forms of test files (*_test.lun) or of the\n"
 "                               files named (default: tests/), each failure shown with what it got;\n"
 "                               --accept fills in missing expected values, --accept-all also replaces wrong ones\n"
@@ -2871,7 +2871,7 @@ int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
  if(c>2&&!strcmp(v[1],"--sha256")){FILE*f=fopen(v[2],"rb");if(!f){perror(v[2]);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);u8 d[32];sha256((const u8*)b.s,b.n,d);for(int i=0;i<32;i++)printf("%02x",d[i]);printf("  %s\n",v[2]);return 0;}
  if(c>2&&!strcmp(v[1],"-e")){io_vis=true;if(eval_src(v[2],strlen(v[2]),&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}if(o!=NIL){Buf b={0};pr(&b,o,true);fwrite(b.s,1,b.n,stdout);fputc('\n',stdout);}return 0;} /* a nil result is not printed: (*println* x) prints x alone */
  if(c>1&&!strcmp(v[1],"-")){Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,stdin)))bput(&b,t,n);io_vis=true;int e=eval_src(b.s,b.n,&o);free(b.s);if(e){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return 0;} /* - : the program on stdin, as if typed at the REPL: io is in scope */
- if(c>1){{const char*sl=strrchr(v[1],'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-v[1]),v[1]);}FILE*f=fopen(v[1],"rb");if(!f){perror(v[1]);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);io_vis=true;if(eval_src(b.s,b.n,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main();}
+ if(c>1){{const char*sl=strrchr(v[1],'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-v[1]),v[1]);}FILE*f=fopen(v[1],"rb");if(!f){const char*w=v[1]+(v[1][0]=='-')+(v[1][0]=='-'&&v[1][1]=='-');if(!strcmp(w,"judge")||!strcmp(w,"test")){fprintf(stderr,"lunula: there is no %s: the tests are run by lunula --test [--accept|--accept-all] [PATH ...]\n  --accept fills in tests with no expected value; --accept-all also replaces wrong ones (what --judge --accept did)\n",v[1]);return 2;}if(v[1][0]=='-'){fprintf(stderr,"lunula: unknown option %s (lunula --help lists them)\n",v[1]);return 2;}perror(v[1]);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);io_vis=true;if(eval_src(b.s,b.n,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main();}
  io_vis=true;char t[8192];while(fputs("> ",stdout),fflush(stdout),fgets(t,sizeof t,stdin)){if(eval_src(t,strlen(t),&o))printf("%s\n",errshow());else{Buf b={0};pr(&b,o,true);puts(b.s);free(b.s);dec(o);}}return 0;
 #endif
 }
