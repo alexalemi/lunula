@@ -249,7 +249,7 @@ Escape, the most common use of `call/cc`: an `ask` that never calls `k`.
 (find-first even? [1 3 4 5 6])                     ;; => 4
 ```
 
-Generators and coroutines: call `k` once, now or later. `yields` collects; stepping a run
+Generators and coroutines: call `k` once, now or later. `yields` collects; `generate` gives a sequence that runs the producer only as far as it is read (SICP's streams are `(lazy-cons x more)`, read with `take`, `first` and `rest`); stepping a run
 by hand gives a pull-style iterator, and the `k` it gives is a value you may resume
 again. A name in earmuffs, like `*yield*`, is passed for you to the
 functions that use it:

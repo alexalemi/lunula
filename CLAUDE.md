@@ -76,8 +76,11 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 
 ## Writing Lunula (it is not Clojure)
 
-- No lazy sequences: `map`, `filter`, `for` and friends return vectors. `map`/`mapv`/`mapcat` take several
-  collections. Strings and maps work as collections (characters as one-character strings; `[k v]` entries).
+- One kind of sequence (PLAN Revision 20): `map`, `filter`, `for` and friends return vectors from collections; from a
+  sequence made as it is read (`#seq [x next inf]`, `(type s)` :seq: `(range)`, `iterate`, `cycle`, `(repeat x)`,
+  `generate`, `lazy-cons`) they return another, and `take`/`first`/`nth`/`some` read it. The natives read one on their
+  slow paths (`seqvec`, `seqnext` in lunula.c); reading all of one known never to end raises :invalid. No `l` forms.
+  `map`/`mapv`/`mapcat` take several collections. Strings and maps work as collections (characters as one-character strings; `[k v]` entries).
 - `reduce` always takes an initial value. Multi-arity `fn`/`defn` work: the compiler rewrites them (`%fn-arities` in
   the prelude) into one variadic fn that dispatches on the count; a call to its own name goes through the dispatch.
   `def` takes a symbol only (no destructuring).

@@ -258,6 +258,14 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>Equal maps print, hash and iterate in the same order, however they were built. Any value can be a key, including vectors, maps and functions:</p>
 <lun>(let [m (into {} (map (fn [w] [w (count w)]) ["new" "crescent" "gibbous"]))]
   [(keys m) (m "crescent") (dissoc m "new") ({[1 2] :pair} [1 2]) (get m "full" :none)])</lun>
+<p>The same functions take sequences that never end. <code>(range)</code> counts up forever, <code>iterate</code> applies a function again and again, <code>cycle</code> repeats a collection. Their items are worked out only as they are read, so you build the whole sequence and then <code>take</code> what you need. Whatever the input, you write the same <code>map</code>, <code>filter</code> and <code>take</code>; mixed with a collection, the result is as long as the collection:</p>
+<lun>[(take 5 (iterate #(* 2 %) 1))
+ (take 3 (map #(* % %) (filter odd? (range))))
+ (first (filter #(&gt; (* % %) 50) (range)))
+ (map vector (range) [:new :full])
+ (take 5 (cycle [:wax :wane]))]</lun>
+<p>Counting or summing one of these would never finish, so it is an error straight away:</p>
+<lun error>(reduce + 0 (range))</lun>
 <p>Looking a missing key up in a map gives <code>nil</code>. Indexing past the end of a vector is an error, because it is almost always a bug:</p>
 <lun error>(nth [:new :full] 5)</lun>
 <h3 class="try">Try it</h3>
@@ -431,7 +439,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <thead><tr><th>For</th><th>The code asks</th><th>Answered by</th><th>Which gives</th></tr></thead>
 <tbody>
 <tr><td>Early return</td><td><code>(*return* v)</code></td><td><code>escape</code></td><td><code>v</code> there and then, or the value at the end</td></tr>
-<tr><td>Generators</td><td><code>(*yield* x)</code></td><td><code>yields</code></td><td>every <code>x</code>, in order</td></tr>
+<tr><td>Generators</td><td><code>(*yield* x)</code></td><td><code>yields</code>, <code>generate</code></td><td>every <code>x</code>, in order: <code>yields</code> runs to the end for a vector, <code>generate</code> runs only as far as the sequence is read</td></tr>
 <tr><td>Search</td><td><code>(*choose* xs)</code>; <code>(*choose* [])</code> gives up</td><td><code>all-results</code>, <code>first-result</code></td><td>every value, or the first</td></tr>
 <tr><td>State</td><td><code>@*st*</code>, <code>(swap! *st* f)</code></td><td><code>(hold v (fn [*st*] …))</code></td><td>the body's value (chapter 11)</td></tr>
 <tr><td>The world</td><td><code>(*println* x)</code>, <code>(*slurp* p)</code>, <code>(*getenv* k)</code>…</td><td>the host, around everything (chapter 9)</td><td>whatever the host does</td></tr>
@@ -442,6 +450,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 (defn coin [] (*choose* [:heads :tails]))
 [(escape (fn [*return*] (find-neg [3 -1 4])))
  (yields (fn [*yield*] (count-to 5)))
+ (take 3 (generate (fn [*yield*] (count-to 1000000))))
  (all-results (fn [*choose*] [(coin) (coin)]))
  (first-result (fn [*choose*] (let [a (*choose* [1 2 3]) b (*choose* [1 2 3])] (if (= 5 (+ a b)) [a b] (*choose* [])))))]</lun>
 <p>A coroutine is a run stepped by hand: <code>step</code> below gives what it yielded and the rest of it, <code>k</code>, which you resume with the answer to that <code>*yield*</code>. Resume the same one twice and it carries on twice:</p>
@@ -524,11 +533,11 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>A function that prints is not cached, because a cached call would not print. So it prints each time, and nothing is quietly lost:</p>
 <lun>(def noisy-square (memoize (fn [x] (*println* "computing" x) (* x x))))
 [(noisy-square 4) (noisy-square 4)]</lun>
-<p>A memoized function of no arguments is a delayed value: <code>(memoize (fn [] e))</code> computes <code>e</code> the first time it is called, then remembers it. Delayed values make infinite sequences possible: here, all the Fibonacci numbers and all the primes, of which we take ten each:</p>
-<lun>(defn fibs [a b] [a (memoize (fn [] (fibs b (+ a b))))])
+<p>A memoized function of no arguments is a delayed value: <code>(memoize (fn [] e))</code> computes <code>e</code> the first time it is called, then remembers it. The sequences of section 5 are made of these. <code>(lazy-cons x more)</code> makes your own: <code>more</code> is worked out when it is first read, once. Here are all the Fibonacci numbers and all the primes, of which we take ten each:</p>
+<lun>(defn fibs [a b] (lazy-cons a (fibs b (+ a b))))
 (defn sieve [s]
-  [(nth s 0) (memoize (fn [] (sieve (let [p (nth s 0)] (lfilter (fn [x] (&gt; (mod x p) 0)) (lrest s))))))])
-[(ltake 10 (fibs 0 1)) (ltake 10 (sieve (iterate inc 2)))]</lun>
+  (lazy-cons (first s) (sieve (filter #(&gt; (mod % (first s)) 0) (rest s)))))
+[(take 10 (fibs 0 1)) (take 10 (sieve (iterate inc 2)))]</lun>
 <h3 class="try">Try it</h3>
 <p>Memoize a function that counts the ways to climb <code>n</code> stairs taking 1 or 2 steps at a time, and compute it for 70.</p>
 <lun>(def ways (memoize (fn [n] (if (&lt; n 2) 1 (+ (ways (- n 1)) (ways (- n 2)))))))

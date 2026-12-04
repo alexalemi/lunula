@@ -3,7 +3,7 @@
 (defn rotate [p] (let [n (count p)] (mapv (fn [c] (apply str (map #(get (p %) c) (reverse (range n))))) (range n))))
 (defn flip [p] (mapv #(apply str (reverse %)) p))
 
-(defn variants [p] (let [rs (ltake 4 (iterate rotate p))] (into rs (map flip rs))))
+(defn variants [p] (let [rs (take 4 (iterate rotate p))] (into rs (map flip rs))))
 
 (defn parse-rules [text]
   (into {} (mapcat (fn [l] (let [[from to] (map #(str/split % "/") (str/split l " => "))]

@@ -1,6 +1,6 @@
 ;; SICP 3.5: streams, in Lunula.
 ;; A stream is [head delayed-tail], the delayed tail a memoized thunk: this is the prelude's own
-;; representation (iterate, lmap, lfilter, ltake, lrest), so SICP's cons-stream is a one-line macro.
+;; representation (iterate, map, filter, take, rest), so SICP's cons-stream is a one-line macro.
 
 (defn expect [label got want]
   (if (= got want) :ok
@@ -14,9 +14,9 @@
 (def the-empty-stream nil)
 (defn stream-null? [s] (nil? s))
 (defn stream-car [s] (nth s 0))
-(defn stream-cdr [s] (lrest s))            ; = (force (cdr s))
+(defn stream-cdr [s] (rest s))            ; = (force (cdr s))
 (defn stream-ref [s n] (if (= n 0) (stream-car s) (stream-ref (stream-cdr s) (- n 1))))
-;; the prelude's lmap takes one stream; SICP's stream-map (ex 3.50) takes several:
+;; the prelude's map takes one stream; SICP's stream-map (ex 3.50) takes several:
 (defn stream-map [proc & ss]
   (if (stream-null? (first ss)) the-empty-stream
     (cons-stream (apply proc (map stream-car ss)) (apply stream-map proc (map stream-cdr ss)))))
@@ -26,7 +26,7 @@
         :else (stream-filter pred (stream-cdr s))))
 (defn stream-enumerate-interval [lo hi]
   (if (> lo hi) the-empty-stream (cons-stream lo (stream-enumerate-interval (+ lo 1) hi))))
-(defn stream-take [n s] (ltake n s))
+(defn stream-take [n s] (take n s))
 (defn smallest-divisor [n] ((fn again [d] (cond (> (* d d) n) n (= 0 (mod n d)) d :else (again (+ d 1)))) 2))
 (defn prime? [n] (and (> n 1) (= n (smallest-divisor n))))
 
@@ -59,7 +59,7 @@
           s3 @*sum*
           r (stream-ref y 7)
           s4 @*sum*
-          zs (ltake 100 z)
+          zs (take 100 z)
           s5 @*sum*]
       [s1 s2 s3 r s4 s5]))))
 (*println* "ex 3.52 sums (SICP: 1 6 10 136 136 210):" ex352)
@@ -198,7 +198,7 @@
 (expect-near "solve-native e" (stream-ref (solve-native (fn [v] v) 1.0 0.001) 1000) 2.716923932235896 1e-12)
 ;; ex 3.78 solve-2nd: y'' = a y' + b y. With the native style, carry [y dy]:
 (defn solve-2nd [a b dt y0 dy0]
-  (lmap first (iterate (fn [[v dv]] [(+ v (* dt dv)) (+ dv (* dt (+ (* a dv) (* b v))))]) [y0 dy0])))
+  (map first (iterate (fn [[v dv]] [(+ v (* dt dv)) (+ dv (* dt (+ (* a dv) (* b v))))]) [y0 dy0])))
 (expect-near "solve-2nd: y''=y, y(1) ~ e" (stream-ref (solve-2nd 0 1 0.0001 1.0 1.0) 10000) 2.718 0.001)
 
 ;; ───── 3.5.5 modularity of functional programs and objects ─────

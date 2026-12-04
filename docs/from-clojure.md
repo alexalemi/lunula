@@ -52,28 +52,43 @@ you use most are built in under the `str/` prefix, with no `require`:
 `str/join`, `str/split`, `str/trim`, `str/upper-case`, `str/replace`, `str/includes?`,
 `str/starts-with?`, `str/index-of`, `str/split-lines`, `str/blank?`, `str/capitalize`.
 
-## Eager, and vectors everywhere
+## One kind of sequence: vectors, and sequences made as they are read
 
-There are no lazy sequences and no `seq` abstraction. Every sequence function takes a
-vector (or a map, as its `[k v]` entries, or a set) and returns a vector. So results can
-be counted, compared, printed and indexed without forcing anything, and pipelines never
-hold onto a head or leak a dynamic binding out of a lazy body.
+Every sequence function takes any sequence: a vector, a list, a map (as its `[k v]`
+entries), a set, a string, or a sequence that is made as it is read, such as `(range)`,
+`(iterate f x)`, `(cycle xs)`, `(repeat x)` or a generator. There is no `l` version of
+anything and no `seq` to call first.
+
+What comes back follows one rule. From collections you get a vector, so results can be
+counted, compared, printed and indexed without forcing anything. From a sequence made as
+it is read you get another one, and `take`, `take-while`, `first`, `nth` and `some` take
+what you need from it, as in Clojure:
 
 ```lunula
-(map inc [1 2 3])            ;; => [2 3 4]
-(type (filter odd? (range 5))) ;; => :vector
-((map inc [1 2 3]) 0)        ;; => 2
-(map (fn [[k v]] [k (inc v)]) {:a 1})  ;; => [[:a 2]]
-(into {} (map (fn [[k v]] [k (inc v)]) {:a 1}))  ;; => {:a 2}
+(map inc [1 2 3])                              ;; => [2 3 4]
+(type (filter odd? (range 5)))                 ;; => :vector
+((map inc [1 2 3]) 0)                          ;; => 2
+(into {} (map (fn [[k v]] [k (inc v)]) {:a 1})) ;; => {:a 2}
+(take 3 (iterate inc 0))                       ;; => [0 1 2]
+(take 4 (map #(* % %) (filter odd? (range))))  ;; => [1 9 25 49]
+(first (filter #(> (* % %) 50) (range)))       ;; => 8
+(map vector (range) [:a :b])                   ;; => [[0 :a] [1 :b]]
+(take 5 (cycle [1 2]))                         ;; => [1 2 1 2 1]
+(defn fibs [a b] (lazy-cons a (fibs b (+ a b))))
+(nth (fibs 0 1) 50)                            ;; => 12586269025
 ```
 
-The consequences:
-
-- No infinite sequences in ordinary code: `(range)` and `cycle` do not exist.
-  `range` takes an end, or a start, an end and an optional step, and returns a vector.
-- `iterate` returns a stream `[x rest]`, `rest` a memoized function giving the next
-  stream, to be used with `ltake`, `lrest`, `lmap` and `lfilter` (tour §12). `take` does not understand it.
-- Infinite or on-demand streams are generators: a run (below).
+- Mixing the two gives a vector as long as the shortest collection: `(map vector (range) xs)`
+  numbers `xs`.
+- `(lazy-cons x more)` is Clojure's `(lazy-seq (cons x more))`: `more` is worked out when it is
+  first read. `generate` is a generator that runs only as far as it is read:
+  `(take 3 (generate (fn [*yield*] ...)))`.
+- `count`, `reduce`, `sort`, `last` and `into` read the whole sequence. On one that is known never to end
+  (`(range)`, `iterate`, `cycle`, `repeat`, and what `map`, `filter` and the rest make from them) they raise
+  `:invalid` at once instead of running for good; take what you need first.
+- Each item is worked out once and kept, as Clojure's are, unless working it out asked something of the
+  host (printing, say): then reading it again works it out again.
+- A sequence prints with parentheses, its first ten items and `...` if there are more: `(0 1 2 3 4 5 6 7 8 9 ...)`.
 - `reduce` with an early exit uses a run instead of `reduced`.
 - `rest` and `drop` share the vector they come from, so walking a vector with `first` and
   `rest` costs what a list would. `(cons x v)` copies.
@@ -81,12 +96,15 @@ The consequences:
   since they would change with it. One nothing else uses, such as `gcd` or `sum`, a
   program may define for itself.
 
-```lunula
-(map #(+ 2 (* 3 %)) (range 4))     ;; => [2 5 8 11]
-(take 3 (iterate inc 0))           ;; => [0 #fn]
-(ltake 3 (iterate inc 0))          ;; => [0 1 2]
-(range 2 5)                        ;; => [2 3 4]
-```
+<!-- check
+(count (range))                 ;; raises :invalid
+(reduce + 0 (iterate inc 0))    ;; raises :invalid
+(take 2 (rest (range)))         ;; => [1 2]
+(count (generate (fn [*yield*] (*yield* 1) (*yield* 2))))  ;; => 2
+(take 3 (repeat :x))            ;; => [:x :x :x]
+(take-while #(< % 3) (range))   ;; => [0 1 2]
+(type (range))                  ;; => :seq
+-->
 
 Lists exist only as code. A quoted list is a vector with a flag that prints it with
 parentheses, so `(vector? '(1 2))` is true and `conj` adds to the **end** of a list too.
@@ -493,8 +511,8 @@ Each row was checked against the binary.
 
 | Clojure | In Lunula |
 |---|---|
-| `seq`, `next`, `cons`, `lazy-seq`, `doall`, `dorun`, `realized?`, `cycle`, `repeatedly` | missing: collections are their own sequences, all eager. `(into [x] xs)` for `cons` |
-| `(range)`, `(range a b)`, `(range a b step)` | the finite ones, as vectors |
+| `seq`, `next`, `cons`, `lazy-seq`, `doall`, `dorun`, `realized?`, `repeatedly` | collections are their own sequences: `(into [x] xs)` for `cons`, `(lazy-cons x more)` for `lazy-seq`, `(generate (fn [*yield*] ...))` for `repeatedly` |
+| `(range)`, `(range a b)`, `(range a b step)` | the same: `(range)` never ends, the others are vectors |
 | `(reduce f coll)` | init required: `(reduce f init coll)` |
 | `loop`, `recur` | raise `:syntax`: `((fn again [i acc] ... (again (inc i) acc2)) 0 [])`, a jump when in tail position |
 | `reduced`, `trampoline`, `letfn`, `declare`, `defonce`, `comment` | missing; early exit via a run, tail calls are proper, globals can be named before definition |
@@ -523,7 +541,6 @@ Each row was checked against the binary.
 | `(count "λ")` | 2: bytes |
 | `(keys m)` order | hash order, the same for equal maps |
 | `{:keys [a]}`, `{a :a}`, `:as`, `:or` | all but `{a :a}`, which is written `{:a a}` |
-| `(take n (iterate f x))` | `(ltake n (iterate f x))` |
 | `for` with `:while` | `:let` and `:when` only |
 | `delay`/`force`, `condp`, `cond->`, `cond->>`, `some->>`, `while`, `pr`, `printf` | missing: `(memoize (fn [] e))` is a delayed value, called to get it; `match` or `cond`; `let` steps; a function calling itself; `(*print* (pr-str x))`, `(*print* (format ...))` |
 | `not-any?`, `not-every?`, `when-some`, `if-some`, `key`, `val`, `update-keys`, `update-vals`, `doto`, `run!`, `binding`, `with-redefs` | missing; `doseq` for `run!`, `(not (some f xs))`, `(into {} (map ...))` over entries, earmuffed names bound with `let` for `binding`/`with-redefs` |
@@ -539,7 +556,7 @@ Each row was checked against the binary.
 (doall [1])                     ;; raises :undefined
 (dorun [1])                     ;; raises :undefined
 (realized? 1)                   ;; raises :undefined
-(cycle [1])                     ;; raises :undefined
+(take 2 (cycle [1]))            ;; => [1 1]
 (repeatedly 2 rand)             ;; raises :undefined
 (range 1 3)                     ;; => [1 2]
 (reduced 1)                     ;; raises :undefined
@@ -617,7 +634,7 @@ Each row was checked against the binary.
 (count "λ")                     ;; => 2
 (let [{:keys [a]} {:a 1}] a)    ;; => 1
 (let [{:a a} {:a 1}] a)         ;; => 1
-(ltake 2 (iterate inc 5))       ;; => [5 6]
+(take 2 (iterate inc 5))        ;; => [5 6]
 (for [x [1 2] :while true] x)   ;; raises :invalid
 (not-any? odd? [1])             ;; raises :undefined
 (not-every? odd? [1])           ;; raises :undefined

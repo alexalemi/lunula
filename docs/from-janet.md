@@ -189,8 +189,9 @@ stack. In place of a bare `loop`, apply a named `fn` to the starting values at o
 (map + [1] [2])                                     ;; => [3]
 -->
 
-Everything is eager: `map` and `filter` return vectors. For lazy streams there are
-generators (below) and streams built with `memoize`, read with `ltake` (tour §12).
+`map` and `filter` return vectors from collections. They also take sequences made as they are
+read, such as `(range)`, `(iterate f x)` and `(generate (fn [*yield*] ...))`, Janet's fibers as
+generators, and give one back: `(take 3 (map inc (range)))` is `[1 2 3]` (tour §12).
 
 ## PEGs: Janet's dialect, with differences
 

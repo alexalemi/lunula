@@ -17,7 +17,7 @@ each one constrains those after it. Evidence labels: **[M]** measured here,
 **V0 works**: `lunula.c` (about 600 dense lines, 75 KB stripped), `make test`. Reader, macros, last-use
 compiler, register VM, refcounting, flat canonical collections. No handlers yet.
 
-Decided: `+` closed on built-ins, open on a miss; hash-order maps; no lazy seqs; integer
+Decided: `+` closed on built-ins, open on a miss; hash-order maps; no lazy seqs (reversed in Revision 20); integer
 overflow performs an operation that raises by default; C built with zig cc. Also ruled: code
 lists are vectors with a flag, so there is one sequence type; functions cannot be map keys
 (address hashes would make order irreproducible).
@@ -114,6 +114,43 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
+
+## Revision 20 (2026-12-04, branch kernel): one kind of sequence
+
+The user (2026-12-04): "In the spirit of the invisible speed, I don't like that I have to keep track of the
+differences between seqs and vectors and streams and use the special l forms", then "go for it". This reverses
+"no lazy seqs" (Status) and "Lazy seqs: drop them" (section 2) in part: the memo write that made them a cycle risk
+is memoize's, which already exists and is checked; a sequence adds no other mutation.
+
+1. **Every sequence function takes every sequence.** A sequence made as it is read is `#seq [x next inf]`: its
+   first item, `next` a memoized function of no arguments giving the rest (another one, or a collection that ends
+   it), and `inf` true when it is known never to end. `(type s)` is `:seq`. The natives that take a collection
+   (`first`, `rest`, `nth`, `count`, `drop`, `sort`, `apply`, `str/join`, `concat`, `entries`) read one by
+   calling `next` (`gen_safe`), on their slow paths only, so a vector costs what it did.
+2. **One rule for what comes back.** From collections, a vector, as before. From a sequence made as it is read,
+   another: `map`, `filter`, `remove`, `keep`, `mapcat`, `map-indexed`, `distinct`, `take-nth`, `partition`,
+   `partition-all`, `interleave`, `concat`, `drop`, `drop-while`, `rest`. `take`, `take-while`, `first`, `nth`,
+   `some`, `every?` cut it down. Mixed with a collection (`(map vector (range) xs)`, `zipmap`, `interleave`), the
+   result is a vector as long as the shortest collection.
+3. **Sources**: `(range)`, `(iterate f x)`, `(cycle xs)`, `(repeat x)` never end; `(generate (fn [*yield*] ...))` is
+   a generator that runs only as far as it is read (its rest resumes the run's `k`); `(lazy-cons x more)` is the
+   constructor, `more` worked out on first read. `ltake`, `lmap`, `lfilter`, `lrest` are gone, with hints.
+4. **Reading a sequence known never to end to its end raises** `:invalid` at once (`count`, `reduce`, `into`,
+   `sort`, `last`, `vec`...) instead of running for good. `inf` is sound because a sequence made by `map`,
+   `filter` and the rest from one that never ends can never be read to its end either (a `filter` may find
+   nothing more and search for good, as in Clojure). A generator's is unknown, so it is read.
+5. **Each item is worked out once** (memoize's rule): unless working it out asked the host something, in which case
+   reading it again asks again. Printing shows the first ten items, working them out, then `...`.
+6. `doseq` walks a sequence an item at a time (`%chunk`), so `(doseq [x (range)] ... (*return* x))` works. `for`
+   is still eager (a vector).
+7. Rulings: `empty?` of a sequence is false without reading (it has a first item by construction). Each wrapped
+   built-in that the compiler inlines binds its collection once (`(let [%coll %coll] ...)`), since the check and
+   the body would otherwise both evaluate the argument expression (the inline fuzzer found it). The fusion of
+   `reduce` over `map`/`filter` chains is unchanged: over a sequence it reads it whole, which a `reduce` would.
+   `err` no longer raises again from DEEP while it builds the error's value (a prelude too deep for the browser
+   build looped there instead of reporting).
+8. Not done: fusing `(take n (map f (filter p (iterate g x))))` into a loop. The lazy path allocates a cell and a
+   memo per item; the benchmarks are unchanged since vectors take the old path.
 
 ## Revision 19 (2026-12-04, branch kernel): generic functions, and numbers as a library
 

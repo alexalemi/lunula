@@ -2,7 +2,7 @@
 ; Corners have two edges no other tile shares; the picture is laid out from one corner, row by row.
 (defn rot [g] (for [x (range (count (first g)))] (for [y (range (dec (count g)) -1 -1)] ((g y) x))))
 (defn flip [g] (map reverse g))
-(defn orients [g] (let [rs (ltake 4 (iterate rot g))] (into rs (map flip rs))))
+(defn orients [g] (let [rs (take 4 (iterate rot g))] (into rs (map flip rs))))
 
 (defn top [g] (first g))
 (defn bottom [g] (last g))

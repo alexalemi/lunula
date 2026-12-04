@@ -1,0 +1,50 @@
+; One kind of sequence (PLAN Revision 20): every sequence function takes a sequence made as it is read.
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
+(defn times [f n] ((fn again [i] (if (< i n) (do (f i) (again (+ i 1))) nil)) 0))
+(defmacro noleak [expr] `(let [f# (fn [i#] ~expr)] (do (f# 0) (f# 0) (let [a# (%live)] (do (times f# 30) (let [d# (- (%live) a#)] (if (= d# 0) nil (do (test-fail "LEAK" d# (quote ~expr)) (raise {:error :test :message "a test failed: see FAIL above"})))))))))
+(defn kind [f] (try (f) (catch {:error k} k)))
+(defn note [z] (*println* "note" z) z)
+
+; sources
+(is (take 5 (range)) [0 1 2 3 4]) (is (take 3 (iterate #(* 2 %) 1)) [1 2 4]) (is (take 5 (cycle [1 2])) [1 2 1 2 1])
+(is (take 2 (repeat :a)) [:a :a]) (is (repeat 2 :b) [:b :b]) (is (range 3) [0 1 2]) (is (take 2 (apply range [])) [0 1]) (is (cycle []) [])
+(defn from [n] (lazy-cons n (from (+ n 1)))) (is (take 3 (from 5)) [5 6 7]) (is (lazy-cons 1 [2 3]) (lazy-cons 1 [2 3])) (is (vec (lazy-cons 1 [2 3])) [1 2 3])
+(is (vec (lazy-cons 1 nil)) [1]) (is (rest (lazy-cons 1 nil)) [])
+(def g3 (generate (fn [*yield*] (*yield* 1) (*yield* 2) (*yield* 3))))
+(is [(count g3) (vec g3) (last g3) (reduce + 0 g3) (into #{} g3) (str/join "," g3) (apply + g3) (sort (map - g3))] [3 [1 2 3] 3 6 #{1 2 3} "1,2,3" 6 [-3 -2 -1]])
+(is (take 4 (generate (fn [*yield*] ((fn go [n] (*yield* n) (go (* n 2))) 1)))) [1 2 4 8])
+(is (vec (generate (fn [*yield*] nil))) [])
+(is (type (range)) :seq) (is (type g3) :seq) (is (empty? (range)) false) (is (empty? (generate (fn [*yield*] nil))) true)
+; what comes back
+(is (take 3 (map inc (range))) [1 2 3]) (is (take 3 (filter odd? (range))) [1 3 5]) (is (take 3 (remove odd? (range))) [0 2 4])
+(is (take 3 (keep #(when (even? %) (* 10 %)) (range))) [0 20 40]) (is (take 5 (mapcat (fn [x] [x x]) (range))) [0 0 1 1 2])
+(is (take 3 (map-indexed vector (iterate inc 10))) [[0 10] [1 11] [2 12]]) (is (take 3 (distinct (cycle [1 2 1 3]))) [1 2 3])
+(is (take 3 (take-nth 3 (range))) [0 3 6]) (is (take 2 (partition 2 (range))) [[0 1] [2 3]]) (is (take 2 (partition-all 3 1 (range))) [[0 1 2] [1 2 3]])
+(is (take 6 (interleave (range) (repeat :x))) [0 :x 1 :x 2 :x]) (is (take 5 (concat [:a :b] (range))) [:a :b 0 1 2]) (is (concat [1] g3 [4]) (concat [1] g3 [4]))
+(is (vec (concat [1] g3 [4])) [1 1 2 3 4]) (is (take 4 (drop 3 (range))) [3 4 5 6]) (is (take 2 (rest (range))) [1 2]) (is (take-while #(< % 3) (range)) [0 1 2])
+(is (take 2 (drop-while #(< % 3) (range))) [3 4]) (is (some #(when (> % 3) [:at %]) (range)) [:at 4]) (is (every? #(< % 3) (range)) false)
+(is (first (filter #(> (* % %) 50) (range))) 8) (is (nth (iterate inc 0) 1000) 1000) (is (nth (range) 5 :none) 5) (is (nth g3 7 :none) :none) (is (second (range)) 1)
+(is (map vector (range) [:a :b]) [[0 :a] [1 :b]]) (is (zipmap (range) [:a :b]) {0 :a 1 :b}) (is (interleave [1 2] (range)) [1 0 2 1]) (is (take 2 (map + (range) (range))) [0 2])
+(is (take 2 (partition 2 g3)) [[1 2]]) (is (vec (partition-all 2 g3)) [[1 2] [3]]) (is (map inc g3) (map inc g3)) (is (vec (map inc g3)) [2 3 4])
+; reading all of one that never ends
+(is [(kind (fn [] (count (range)))) (kind (fn [] (reduce + 0 (iterate inc 0)))) (kind (fn [] (vec (map inc (range))))) (kind (fn [] (last (cycle [1])))) (kind (fn [] (sort (repeat 1))))] [:invalid :invalid :invalid :invalid :invalid])
+(is (kind (fn [] (into [] (filter odd? (range))))) :invalid)
+; printing
+(is (pr-str (range)) "(0 1 2 3 4 5 6 7 8 9 ...)") (is (pr-str g3) "(1 2 3)") (is (str (lazy-cons 1 [2])) "(1 2)")
+; doseq walks one an item at a time
+(is (escape (fn [*return*] (doseq [x (range)] (when (> x 4) (*return* x))))) 5)
+(is (hold [] (fn [*s*] (doseq [x (take 3 (range)) y g3] (swap! *s* conj [x y])) (count @*s*))) 9)
+; each item once, unless working it out asked the host
+(is (let [s (map (fn [x] (* x x)) (range))] [(nth s 3) (nth s 3)]) [9 9])
+; inlined built-ins evaluate their collection once
+(is (with-out-str (filter (fn [b] true) (mapcat (fn [p] [(note p)]) [1 2]))) "note 1\nnote 2\n")
+; hints
+(is (kind (fn [] (eval '(ltake 1 [1])))) :undefined)
+; nothing is kept
+(noleak (take 20 (map inc (range)))) (noleak (let [s (iterate inc 0)] [(take 20 (map inc s)) (take 30 s)])) (noleak (vec g3))
+(noleak (take 7 (generate (fn [*yield*] ((fn go [n] (*yield* n) (go (+ n 1))) 0))))) (noleak (take 9 (concat [1 2] (cycle [3 4]))))
+(noleak (take 4 (partition 3 1 (range)))) (noleak (take 3 (distinct (cycle [1 2 3])))) (noleak (map vector (range) [1 2 3])) (noleak (pr-str (range)))
+(noleak (escape (fn [*return*] (doseq [x (range)] (when (> x 4) (*return* x)))))) (noleak (try (count (range)) (catch e 0)))
+(noleak (let [s (from 0)] [(take 10 s) (nth s 5) (take 3 (drop 4 s))]))
+(defn main [] (*println* "seq: ok"))

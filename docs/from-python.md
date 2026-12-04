@@ -237,8 +237,11 @@ under you, so there is no "unhashable type".
 
 ## Comprehensions
 
-`map` and `filter` return vectors right away (there are no lazy iterators). `for` is a
-list comprehension, with `:when` for the condition and `:let` for a local:
+`map` and `filter` over a collection return vectors right away. Over an endless source such as
+`(range)`, `(iterate f x)`, `(cycle xs)` or a generator, they give a sequence worked out as it is
+read, like an iterator you can read twice: `(take 3 (filter odd? (range)))` is `[1 3 5]`, and
+`(map vector (range) xs)` is `enumerate`. `for` is a list comprehension, with `:when` for the
+condition and `:let` for a local:
 
 | Python | Lunula |
 |---|---|
@@ -395,6 +398,15 @@ the suspended generator. Calling `(k nil)` resumes it, like `next()`, and gives 
   (if (= n 0) []
     (r (fn [v] []) (fn [k x] (into [x] (take-yields (dec n) (k nil)))))))
 (take-yields 3 (run (fn [*yield*] (evens))))  ;; => [0 2 4]
+```
+
+`generate` does this for you: it gives the yielded values as a sequence that runs the
+producer only as far as it is read, so the plain sequence functions work on it:
+
+```lunula
+(defn evens [] ((fn again [i] (*yield* i) (again (+ i 2))) 0))
+(take 3 (generate (fn [*yield*] (evens))))           ;; => [0 2 4]
+(first (filter #(> % 7) (generate (fn [*yield*] (evens)))))  ;; => 8
 ```
 
 Calling `(k a)` makes the paused `(*yield* x)` return `a`, like `send()`. The same mechanism gives you things Python needs libraries for: early exit from
