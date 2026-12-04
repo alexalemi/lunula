@@ -2020,6 +2020,7 @@ static const struct LnAot*aots[64];static int naots;
 static void natattach(Proto*p){const u8*d=digest(p);for(int i=naots;i--;){int lo=0,hi=aots[i]->n;while(lo<hi){int m=(lo+hi)/2,c=memcmp(aots[i]->e[m].dig,d,32);if(!c){p->nat=aots[i]->e[m].f;return;}if(c<0)lo=m+1;else hi=m;}}}
 static void natadd(Proto*p){if(nnp==cnp){cnp=cnp?cnp*2:64;nps=realloc(nps,sizeof*nps*(size_t)cnp);}nps[nnp++]=p;if(naots)natattach(p);}
 static void natload(const struct LnAot*a){rt_init();if(a->abi!=LN_ABI)err("compiled code is for another version");if(naots==64)err("too many compiled modules");*a->rt=rt;aots[naots++]=a;}
+static const bool*efastset; // the protos of this module that have a fast tier
 typedef struct{u8 t[256];}Ctx;typedef struct{int pc;Ctx c;bool done;}Ver;
 typedef struct{Buf*b;Proto*p;Ver*v;int nv,cv;bool*join;Set*own;Proto**all;int nall;bool budget;}Em;
 #define EM(...) bfmt(e->b,__VA_ARGS__)
@@ -2101,6 +2102,11 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
   case OP_CLOS:for(int i=0;i<cc;i++)espill(e,b+i,&c);EM("r[%d]=R.clos((void*)K[%d],r+%d,%d);",a,q->k,b,cc);c.t[a]=0;break;
   case OP_TAKE:espill(e,b,&c);espill(e,cc,&c);esee(e,pc,&c);EM("R.take(r,code+%d);",pc);c.t[a]=0;break;
   case OP_CALL:case OP_CALLG:{bool g=q->op==OP_CALLG;int me=-1;if(g){V f=gl[q->k].v;if(IS(f,T_FN)&&FN(f)->p->sig==cc)for(int i=0;i<e->nall;i++)if(e->all[i]==FN(f)->p)me=i;}
+   if(g&&me>=0&&efastset&&efastset[me]){bool fl=false;for(int i=1;i<=cc;i++)fl|=c.t[a+i]=='F';
+    if(!fl){EM("if(fzskip%d==0&&({V f=GLOB(%d);ISFN(f)&&FNP(f)->nat==fn%d;})",me,q->k,me);for(int i=1;i<=cc;i++)if(!c.t[a+i])EM("&&ISINT(r[%d])",a+i);EM("&&fzok%d()){fzat(r,fs);i64 v=fz%d(",me,me);
+     for(int i=1;i<=cc;i++){if(c.t[a+i])EM("%si%d",i>1?",":"",a+i);else EM("%s(i64)r[%d]",i>1?",":"",a+i);}
+     EM(");if(LIKELY(!(v&7))){i%d=v;",a);Ctx x=c;for(int i=1;i<=cc;i++)x.t[a+i]=0;x.t[a]='I';ego(e,pc+1,x,false);
+     EM("fzmiss%d++;fzskip%d=v==9?1u<<20:1u<<(fzmiss%d<20?fzmiss%d:20);}\n",me,me,me,me);}} /* the fast tier straight from here: no frame, and the result stays an int */
    for(int i=g?1:0;i<=cc;i++)espill(e,a+i,&c);EM("{V f=");if(g)EM("GLOB(%d)",q->k);else EM("r[%d]",a);EM(";Pr*p;");
    EM("if(LIKELY(ISFN(f)&&(p=FNP(f))->sig==%d&&p->nat)){",cc);esee(e,pc,&c);EM("fs->ip=code+%d;fs->r=r;fs->p=K;",pc+1);
    if(g)EM("if(p->ncap){inc(f);r[%d]=f;}else r[%d]=0;",a,a);else EM("if(!p->ncap){((Obj*)(f-2))->rc--;r[%d]=0;}",a);
@@ -2118,9 +2124,72 @@ static void eproto(Buf*b,Proto*p,int id,Proto**all,int nall){Em E={b,p,0,0,0,cal
  for(int i=0;i<e->nv;i++)if(!e->v[i].done)eblock(e,i);
  bfmt(b,"static V fn%d(V*r,Fr*fs,V*K,int e){const Ins*code=((Pr*)K[-1])->code;int t;(void)t;",id);
  for(int i=0;i<p->nreg;i++)bfmt(b,"i64 i%d;double f%d;(void)i%d;(void)f%d;",i,i,i,i);
- bfmt(b,"\nif(UN(e==0&&(r+%d>R.stk_end||fs+4>R.fr_end||*R.cstack-(char*)__builtin_frame_address(0)>4000000)))return leave(code+1,r,fs,K);\nswitch(e){",p->nreg+600);
+ bfmt(b,"\nif(UN(e==0&&(r+%d>R.stk_end||fs+4>R.fr_end||*R.cstack-(char*)__builtin_frame_address(0)>4000000)))return leave(code+1,r,fs,K);\n",p->nreg+600);
+ if(efastset&&efastset[id]){bfmt(b,"if(e==0&&(fzskip%d==0||(fzskip%d--,0))",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,"&&ISINT(r[%d])",i);bfmt(b,"&&fzok%d()){fzat(r,fs);i64 x=fz%d(",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,"%s(i64)r[%d]",i>1?",":"",i);bfmt(b,");if(LIKELY(!(x&7))){fzmiss%d=0;return (V)x;}fzmiss%d++;fzskip%d=x==9?1u<<20:1u<<(fzmiss%d<20?fzmiss%d:20);}\n",id,id,id,id,id);}
+ bfmt(b,"switch(e){");
  for(int i=0;i<ne;i++){cnorm(e,ent[i],&z);bfmt(b,"case %d:if(UN(r+%d>R.stk_end||fs+4>R.fr_end)){at(code+%d,r,fs,K);R.err(\"stack overflow\");}goto L%d;",ent[i],p->nreg+600,ent[i],version(e,ent[i],&z));} /* entered mid-function (a loop head, after a call): the stacks may be full too */bfmt(b,"default:__builtin_unreachable();}\n");
  bput(b,body.s,body.n);bfmt(b,"}\n");free(body.s);free(e->v);free(e->join);}
+// ───── The fast tier: inferred from the code, invisible in what it does
+// A function whose arguments are ints, whose every value is an int, and which calls only such functions (by global name)
+// is also written as plain C on tagged i64s, with no frames. Such code asks nothing, allocates nothing and changes
+// nothing, so when it meets what it does not handle (an overflow, a division by zero, a deep stack) it gives up, and the
+// function runs again from its start the usual way: running it twice cannot be seen. A result of 1 (no int has low
+// bits) means it gave up, 9 that the stack ran out (no use trying again soon, deeper down). The usual entry tries the fast code when every argument is an int and every global it calls
+// still holds the function it was written against; after a give-up it waits 2, 4, 8 ... entries before it tries again.
+static int fastcallee(const Ins*q,Proto**all,int nall){V f=gl[q->k].v;if(!IS(f,T_FN))return -1;Proto*t=FN(f)->p;if(t->sig!=q->c)return -1;for(int i=0;i<nall;i++)if(all[i]==t)return i;return -1;}
+static int fastnat(Proto*p,const Ins*q){V t=p->k[q->k];if(!IS(t,T_NATIVE)||q->c!=2)return 0;const char*s=((Native*)OBJ(t))->name;static const char*ok[]={"quot","rem","mod","min","max"};for(int i=0;i<5;i++)if(!strcmp(s,ok[i]))return i+1;return 0;}
+static bool fastshape(Proto*p,const bool*fast,Proto**all,int nall){if(p->ncap||p->rest||p->sig<1||p->sig!=p->npar||p->npar>16||!compilable(p))return false;
+ Set w;memset(&w,0,sizeof w);for(int i=1;i<=p->npar;i++)add(&w,i);
+ #define RD(x) if(!has(&w,(x)))return false
+ #define WR(x) add(&w,(x))
+ for(int pass=0;pass<2;pass++)for(int pc=0;pc<p->ncode;pc++){const Ins*q=p->code+pc;bool chk=pass==1;switch(q->op){ /* pass 0 learns what is written; pass 1 checks every read */
+  case OP_ENTER:case OP_JMP:case OP_HALT:break; /* a HALT that is reached gives up */
+  case OP_LOADV:if(!ISINT((V)(i64)q->k))return false;WR(q->a);break;
+  case OP_LOADK:if(!ISINT(p->k[q->k]))return false;WR(q->a);break;
+  case OP_MOV:case OP_COPY:if(chk){RD(q->b);}WR(q->a);break;
+  case OP_DROP:if(chk){RD(q->a);}break;
+  case OP_ADD:case OP_SUB:case OP_MUL:if(chk){RD(q->b);RD(q->c);}WR(q->a);break;
+  case OP_ADDI:if(chk){RD(q->b);}WR(q->a);break;
+  case OP_JNLT:case OP_JNLE:case OP_JNEQ:if(chk){RD(q->a);RD(q->b);}break;
+  case OP_JNLTI:case OP_JNLEI:case OP_JNEQI:case OP_JNGTI:case OP_JNGEI:if(chk){RD(q->a);}pc++;break;
+  case OP_NATIVE:if(!fastnat(p,q))return false;if(chk){RD(q->b);RD(q->b+1);}WR(q->a);break;
+  case OP_CALLG:case OP_TCALLG:{int j=fastcallee(q,all,nall);if(j<0||!fast[j])return false;if(chk)for(int i=1;i<=q->c;i++){RD(q->a+i);}WR(q->a);break;}
+  case OP_RET:if(chk){RD(q->a);}break;
+  default:return false;}}
+ #undef RD
+ #undef WR
+ return true;}
+static void efast(Buf*b,Proto*p,int id,Proto**all,int nall){
+ bfmt(b,"static i64 fz%d(",id);for(int i=1;i<=p->npar;i++)bfmt(b,"%si64 x%d",i>1?",":"",i);bfmt(b,"){");for(int i=0;i<p->nreg;i++)if(i<1||i>p->npar)bfmt(b,"i64 x%d;(void)x%d;",i,i);
+ bfmt(b,"int t;(void)t;\nP0:if(UN((char*)__builtin_frame_address(0)<fzlim))return 9;\n");
+ for(int pc=1;pc<p->ncode;pc++){const Ins*q=p->code+pc;int a=q->a,bb=q->b,c=q->c;bfmt(b,"P%d:;",pc);switch(q->op){
+  case OP_ENTER:break;
+  case OP_LOADV:bfmt(b,"x%d=%lldll;",a,(long long)(i64)q->k);break;
+  case OP_LOADK:bfmt(b,"x%d=%lldll;",a,(long long)(i64)p->k[q->k]);break;
+  case OP_MOV:case OP_COPY:bfmt(b,"x%d=x%d;",a,bb);break;
+  case OP_DROP:break;
+  case OP_ADD:case OP_SUB:case OP_MUL:{static const char*nm3[]={"add","sub","mul"};int op=q->op-OP_ADD;bfmt(b,"if(UN(__builtin_%s_overflow(x%d%s,x%d,&x%d)))return 1;",nm3[op],bb,op==2?">>3":"",c,a);break;}
+  case OP_ADDI:bfmt(b,"if(UN(__builtin_add_overflow(x%d,%lldll,&x%d)))return 1;",bb,(long long)q->k*8,a);break;
+  case OP_JMP:bfmt(b,"goto P%d;",pc+q->k);break;
+  case OP_JNLT:case OP_JNLE:case OP_JNEQ:bfmt(b,"t=x%d%sx%d;if(%st)goto P%d;",a,cc2[q->op-OP_JNLT],bb,c&4?"":"!",pc+q->k);break;
+  case OP_JNLTI:case OP_JNLEI:case OP_JNEQI:{int kd=q->op==OP_JNLTI?0:q->op==OP_JNLEI?1:2;i64 k=q[1].k;
+   if(kd==2&&bb&2)bs(b,"t=0;");else bfmt(b,"t=x%d%s%lldll;",a,cc2[kd],(long long)k*8);bfmt(b,"if(%st)goto P%d;",bb&4?"":"!",pc+q->k);pc++;bfmt(b,"P%d:;",pc);break;}
+  case OP_JNGTI:case OP_JNGEI:bfmt(b,"t=x%d%s%lldll;if(%st)goto P%d;",a,q->op==OP_JNGTI?">":">=",(long long)q[1].k*8,bb&4?"":"!",pc+q->k);pc++;bfmt(b,"P%d:;",pc);break;
+  case OP_NATIVE:{int n=fastnat(p,q);if(n<=3){bfmt(b,"{i64 x=x%d>>3,y=x%d>>3;if(UN(!y||y==-1))return 1;x%d=",bb,bb+1,a);bs(b,n==1?"(x/y)*8;}":n==2?"(x%y)*8;}":"({i64 m=x%y;(m&&(m<0)!=(y<0)?m+y:m)*8;});}");}
+   else bfmt(b,"x%d=x%d%sx%d?x%d:x%d;",a,bb+1,n==4?"<":">",bb,bb+1,bb);break;}
+  case OP_CALLG:case OP_TCALLG:{int j=fastcallee(q,all,nall);bool self=q->op==OP_TCALLG&&all[j]==p;
+   if(self){bs(b,"{");for(int i=1;i<=c;i++)bfmt(b,"i64 a%d=x%d;",i,a+i);for(int i=1;i<=c;i++)bfmt(b,"x%d=a%d;",i,i);bs(b,"goto P0;}");break;}
+   bfmt(b,"%s fz%d(",q->op==OP_TCALLG?"return":"{i64 v=",j);for(int i=1;i<=c;i++)bfmt(b,"%sx%d",i>1?",":"",a+i);bfmt(b,q->op==OP_TCALLG?");":");if(UN(v&7))return v;x%d=v;}",a);break;}
+  case OP_RET:bfmt(b,"return x%d;",a);break;
+  default:bs(b,"return 1;");break;}
+  bs(b,"\n");}
+ bs(b,"return 1;}\n");}
+// the globals a fast function's code may reach, checked when it is entered
+static void efastok(Buf*b,Proto*p,int id,const bool*fast,Proto**all,int nall){bool*seen=calloc((size_t)nall,1);int*st=malloc(sizeof(int)*(size_t)nall),ns=0;seen[id]=true;st[ns++]=id;int gs[256],ng=0;
+ bfmt(b,"static int fzok%d(void){",id);while(ns){Proto*q=all[st[--ns]];for(int pc=0;pc<q->ncode;pc++){const Ins*x=q->code+pc;if(x->op>=OP_JNLTI&&x->op<=OP_JNEQI)pc++;if(x->op!=OP_CALLG&&x->op!=OP_TCALLG)continue;int j=fastcallee(x,all,nall);
+  bool dup=false;for(int i=0;i<ng;i++)dup|=gs[i]==x->k;if(dup)continue;if(ng<256)gs[ng++]=x->k;
+  bfmt(b,"{V g=GLOB(%d);if(!ISFN(g)||FNP(g)->nat!=fn%d)return 0;}",x->k,j);if(!seen[j]){seen[j]=true;st[ns++]=j;}}}
+ bs(b,"return 1;}\n");free(seen);free(st);(void)p;(void)fast;}
 static int digcmp(const void*a,const void*b){return memcmp(digest(*(Proto*const*)a),digest(*(Proto*const*)b),32);}
 static void bcstr(Buf*b,const char*s,size_t n){bs(b,"\"");for(size_t i=0;i<n;i++){u8 c=(u8)s[i];char t[8];if(c=='\n'){bs(b,"\\n\"\n\"");continue;}if(c=='"'||c=='\\'||c<32||c>126||c=='?')snprintf(t,8,"\\%03o",c);else{t[0]=(char)c;t[1]=0;}bs(b,t);}bs(b,"\"");}
 static V cpart(int i,int k){return VEC(VEC(VEC(cmods[i])->d[1])->d[2])->d[1+k];}
@@ -2128,7 +2197,14 @@ static Buf ctext(int i){Buf b={0};bput(&b,"",0);bs(&b,rt_preamble);bs(&b,ffi_pre
 // C for every proto in nps, with the program's source when it is a program.
 static Buf emitc(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Written by lunula.\n");bs(&b,rt_preamble);bfmt(&b,"#define LN_ABI %uu\n#define GLOBSZ %zu\n#define GLOBV %zu\n",LN_ABI,sizeof(Glob),offsetof(Glob,v));Proto**ps=malloc(sizeof*ps*(size_t)(nnp+1));int m=0;for(int i=0;i<nnp;i++)if(compilable(nps[i]))ps[m++]=nps[i];
  qsort(ps,(size_t)m,sizeof*ps,digcmp);int k=0;for(int i=0;i<m;i++)if(!k||memcmp(digest(ps[k-1]),digest(ps[i]),32))ps[k++]=ps[i];m=k;
- for(int i=0;i<m;i++)bfmt(&b,"static V fn%d(V*,Fr*,V*,int);",i);bs(&b,"\n");for(int i=0;i<m;i++)eproto(&b,ps[i],i,ps,m);
+ for(int i=0;i<m;i++)bfmt(&b,"static V fn%d(V*,Fr*,V*,int);",i);bs(&b,"\n");
+ bool*fast=calloc((size_t)m+1,1);if(!getenv("LN_NOFAST")){for(int i=0;i<m;i++)fast[i]=true;for(bool ch=true;ch;){ch=false;for(int i=0;i<m;i++)if(fast[i]&&!fastshape(ps[i],fast,ps,m)){fast[i]=false;ch=true;}}} /* assume all, drop what fails, until nothing changes */
+ for(int i=0;i<m;i++)if(fast[i]){bfmt(&b,"static i64 fz%d(",i);for(int j=1;j<=ps[i]->npar;j++)bfmt(&b,"%si64",j>1?",":"");bfmt(&b,");static int fzok%d(void);static unsigned fzmiss%d,fzskip%d;",i,i,i);}int nrm=1;for(int i=0;i<m;i++)if(fast[i]&&ps[i]->nreg>nrm)nrm=ps[i]->nreg;
+ /* No deeper than the usual way could go from here (each level takes a frame, fewer than nrm registers and at least 16
+    bytes of C stack), so a recursion too deep for it fails the same way, and no deeper than 4 MB of C stack. */
+ bfmt(&b,"static char*fzlim;static __attribute__((unused,noinline)) void fzat(V*r,Fr*fs){long nf=(long)(R.fr_end-fs)-8,nr=((long)(R.stk_end-r)-%d)/%d,d=nf<nr?nf:nr;if(d<0)d=0;char*h=(char*)__builtin_frame_address(0)-d*16,*c=*R.cstack-4000000;fzlim=h>c?h:c;}\n",nrm+700,nrm);
+ for(int i=0;i<m;i++)if(fast[i]){efast(&b,ps[i],i,ps,m);efastok(&b,ps[i],i,fast,ps,m);}
+ efastset=fast;for(int i=0;i<m;i++)eproto(&b,ps[i],i,ps,m);efastset=0;free(fast);
  bs(&b,"static const struct LnAotE es[]={");for(int i=0;i<m;i++){bs(&b,"{\"");const u8*d=digest(ps[i]);for(int j=0;j<32;j++)bfmt(&b,"\\%03o",d[j]);bfmt(&b,"\",fn%d},",i);}bs(&b,"{\"\",0}};\n");
  if(src&&ncmods){for(int i=0;i<ncmods;i++)bfmt(&b,"extern const struct LnFn ln_fns_%d[];extern Rt*ln_rt_%d;",i,i);bs(&b,"static const struct LnC cs[]={");for(int i=0;i<ncmods;i++){Buf t=ctext(i);u8 d[32];sha256((u8*)t.s,t.n,d);free(t.s);bs(&b,"{\"");for(int j=0;j<32;j++)bfmt(&b,"\\%03o",d[j]);bfmt(&b,"\",ln_fns_%d,&ln_rt_%d},",i,i);}bs(&b,"};\n");}
  if(src){bs(&b,"static const char src[]=");bcstr(&b,src,n);bs(&b,";\n");}
@@ -2158,10 +2234,20 @@ static V eval_native(V form);
 static char*cpend;
 NAT(f_cload){ND;free(cpend);cpend=0;impure("defc");if(!IS(a[0],T_STR)||!IS(a[1],T_STR))err("defc: takes strings");Buf b={0};bput(&b,"",0);bs(&b,rt_preamble);bs(&b,ffi_preamble);bput(&b,STR(a[0])->s,OBJ(a[0])->n);rt_init();u8 d[32];sha256((u8*)b.s,b.n,d);const struct LnC*e0=0;for(int i=0;i<naots&&!e0;i++)for(int j=0;j<aots[i]->nc;j++)if(!memcmp(aots[i]->c[j].dig,d,32))e0=aots[i]->c+j;
  const struct LnFn*e;Rt**r;if(e0){free(b.s);e=e0->fns;r=e0->rt;}else{cpend=b.s;void*l=cload(b.s,b.n,STR(a[1])->s);cpend=0;free(b.s);e=dlsym(l,"ln_fns");r=dlsym(l,"ln_rt");}if(!e||!r)err("defc: bad object");**r=rt;V o=PTR(mkvec(0));for(;e->s;e++){Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=(Nat)e->f;t->name=e->s;t->lo=t->hi=e->n;t->fl=0;o=vpush(o,immortal(PTR(t)));}dec(a[0]);dec(a[1]);return o;}
-NAT(f_native){ND;impure("native");V x=a[0];a[0]=NIL;immortal(x);return eval_native(x);}
+static V native_global(V x);
+NAT(f_native){ND;impure("native");V x=a[0];a[0]=NIL;if(IS(x,T_FN)){V y=native_global(x);if(y){dec(x);return y;}}immortal(x);return eval_native(x);}
 static V eval_native(V form){bool on=natmode;struct Nl mine={0},*up=nl;nl=&mine;natmode=true;Arena*sa=arena;Fc*sf=curf;int sd=ndont;arena=0;curf=0;Fc f={0};Node*b=an(&f,form,true);Proto*p=compile_fn(&f,b,0,0,NIL,0);curf=sf;ndont=sd;while(arena){Arena*a=arena;arena=a->next;free(a);}arena=sa;natmode=on;
  free(cpend);Buf c=emitc(0,0);cpend=c.s;const struct LnAot*m=dlsym(cload(c.s,c.n,""),"ln_aot");cpend=0;free(c.s);if(!m)err("compile: no code in the object");bool have=false;for(int i=0;i<naots;i++)have|=aots[i]==m;if(!have)natload(m);for(int i=0;i<nnp;i++)natattach(nps[i]);free(nps);nl=up;return call(p->self,0,0);}
 
+// (native f) for a function defined with def or defn: its definition, and those of the functions it names, are
+// compiled again with code (equal by content, so nothing else changes) and given C. 0 when f is no such function.
+static V native_global(V x){int g=-1;for(u32 i=0;i<ngl;i++)if(gl[i].v==x&&gl[i].form&&!gl[i].std){g=(int)i;break;}if(g<0)return 0;
+ int*todo=malloc(sizeof(int)*ngl),nt=0;bool*seen=calloc(ngl,1);todo[nt++]=g;seen[g]=true;
+ for(int i=0;i<nt;i++){V u=gl[todo[i]].uses;if(!u)continue;for(u32 j=0;j<OBJ(u)->n;j+=2){int d=gfind(VEC(u)->d[j]);if(d>=0&&!seen[d]&&gl[d].form&&!gl[d].std&&IS(gl[d].v,T_FN)){seen[d]=true;todo[nt++]=d;}}}
+ bool on=natmode;struct Nl mine={0},*up=nl;nl=&mine;natmode=true;jmp_buf jb,*old=err_jb;if(setjmp(jb)){err_jb=old;natmode=on;nl=up;free(mine.a);free(todo);free(seen);longjmp(*err_jb,1);}err_jb=&jb;
+ for(int i=nt;i--;){V r=eval(gl[todo[i]].form);dec(r);}natmode=on;
+ free(cpend);Buf c=emitc(0,0);cpend=c.s;const struct LnAot*m=dlsym(cload(c.s,c.n,""),"ln_aot");cpend=0;free(c.s);if(!m)err("compile: no code in the object");bool have=false;for(int i=0;i<naots;i++)have|=aots[i]==m;if(!have)natload(m);for(int i=0;i<nnp;i++)natattach(nps[i]);
+ err_jb=old;free(nps);nl=up;free(todo);free(seen);V y=gl[g].v;inc(y);return y;}
 static bool simpledef(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||!OBJ(x)->n)return false;V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_defmacro||h==s_defop)return true;if(h!=s_def||OBJ(x)->n!=3)return false;V y=VEC(x)->d[2];if(!IS(y,T_VEC))return !ISSYM(y);return isfn(y)||(OBJ(y)->n&&VEC(y)->d[0]==s_quote);}
 static void imp_cascade(void);
 static V eval(V form){Arena*sa=arena;Fc*sc=curf;int sd=ndont;arena=0;curf=0;Fc f={0};
@@ -2402,7 +2488,8 @@ static const char usage[]=
 "  LN_CACHE    where native code built by native, defc and -c is kept (default ~/.cache/lunula)\n"
 "  LN_CC       the C compiler for native code (default clang, else cc)\n"
 "  LN_HOME     where lunula.c lives, for -c (default: next to the binary, or ../share/lunula)\n"
-"  LN_DIS=1    list the bytecode of each function as it is compiled, on stderr\n\n"
+"  LN_DIS=1    list the bytecode of each function as it is compiled, on stderr\n"
+"  LN_NOFAST=1 compiled code without its fast tier (plain C for functions of ints), to compare\n\n"
 "In code: (doc name) says what a global is; the tour is docs/tutorial.html.\n";
 /* A program is its definitions; the host then calls (main), when there is a main. */
 /* called, not compiled: code main loads (import, eval) does not see io */

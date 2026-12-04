@@ -1,0 +1,37 @@
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
+; The fast tier of compiled code (tests/native runs this file compiled; run.sh also runs it interpreted): functions of
+; ints run as plain C, and give up to the usual way on what they do not handle. Every answer here is the interpreter's.
+(defmacro is [expr want] `(let [g# (try (pr-str ~expr) (catch e# (str "raised " (pr-str e#)))) w# (pr-str ~want)] (if (= g# w#) nil (do (test-fail "FAIL" (quote ~expr) "got" g# "want" w#) (raise {:error :test :message "a test failed: see FAIL above"})))))
+(defn kind [f] (try (f) (catch {:error k} k)))
+(def lo -1152921504606846976) (def hi 1152921504606846975)
+(defn fib [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+(is (fib 25) 75025) (is (fib 2.0) 1.0) (is (fib 10.0) 55.0) (is (kind (fn [] (fib nil))) :type)
+; overflow, and quot, rem, mod by 0 and by -1 at the lowest int
+(defn add [a b] (+ a b)) (defn sub [a b] (- a b)) (defn mul [a b] (* a b)) (defn inc1 [a] (+ a 1))
+(is [(add hi 0) (sub lo 0) (mul 3 7) (inc1 41)] [hi lo 21 42])
+(is (map (fn [f] (kind f)) [(fn [] (add hi 1)) (fn [] (sub lo 1)) (fn [] (mul hi 2)) (fn [] (mul lo -1)) (fn [] (inc1 hi))]) [:overflow :overflow :overflow :overflow :overflow])
+(defn q [a b] (quot a b)) (defn r [a b] (rem a b)) (defn m [a b] (mod a b))
+(is [(q 7 2) (q -7 2) (r -7 2) (m -7 2) (m 7 -2) (q lo 1) (r lo -1) (m lo -1)] [3 -3 -1 1 -1 lo 0 0])
+(is [(kind (fn [] (q 1 0))) (kind (fn [] (r 1 0))) (kind (fn [] (m 1 0))) (kind (fn [] (q lo -1)))] [:divide :divide :divide :overflow])
+(defn mm [a b] [(min a b) (max a b)]) (defn mn [a b] (+ (min a b) (max a b)))
+(is [(mn 3 -4) (mn lo hi) (mn 2.5 1)] [-1 -1 3.5])
+; deep recursion: as deep as the usual way goes, and the same error past it
+(defn down [n] (if (= n 0) 0 (+ 1 (down (- n 1)))))
+(is [(down 0) (down 1000) (down 40000)] [0 1000 40000])
+(is (kind (fn [] (down 10000000))) :depth)
+(is (down 40000) 40000)
+; calls between fast functions, a tail call to another one, mutual recursion
+(defn ev [n] (if (= n 0) 1 (od (- n 1)))) (defn od [n] (if (= n 0) 0 (ev (- n 1))))
+(is [(ev 10) (ev 7) (od 100001)] [1 0 1])
+(defn acc [n s] (if (= n 0) s (acc (- n 1) (mod (+ (* s 31) n) 1000003))))
+(is [(acc 100000 1) (acc 3 1) (kind (fn [] (acc 3 2.5)))] [719312 32737 :type])
+(defn tw [n] (if (< n 0) n (tw2 (- n 3)))) (defn tw2 [n] (tw (+ n 1)))
+(is (tw 100) -2)
+; a fast function called from code that is not fast, with ints and without
+(defn sq [x] (+ (* x x) 1))
+(defn total [v] ((fn again [i s] (if (< i (count v)) (again (+ i 1) (+ s (sq (nth v i)))) s)) 0 0))
+(is [(total [1 2 3]) (total [1 2.0 3]) (kind (fn [] (total [1 :x])))] [17 17.0 :type])
+; a give-up deep inside, then the same functions again: still right, and fast again later
+(defn t [n x] (if (= n 0) (* x 100000000000) (+ (t (- n 1) x) (t (- n 1) (+ x 1)))))
+(is [(kind (fn [] (t 16 1000000))) (t 16 1) (t 3 1)] [:overflow 58982400000000000 2000000000000])
+(defn main [] (println "fast: ok"))

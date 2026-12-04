@@ -115,6 +115,42 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 14 (2026-12-03, branch kernel): the fast tier
+
+Asked for inference to speed the language up. What it buys was measured first: in the C that `-c` writes for `fib`,
+the arithmetic was already unboxed; the time went to the call (reloading the global, saving the position for the
+interpreter, a frame, stack checks) and to testing the kind of each result. A hand-written frameless `fib` on raw ints
+ran 4x faster (146 -> 36 ms).
+
+1. **Inference.** For the protos of one compiled module: assume every function is "ints in, int out, asks nothing",
+   and drop any whose code does something else (an op other than int arithmetic, compares, jumps, `quot`/`rem`/`mod`/
+   `min`/`max`, calls by global name to functions still in the set, its own tail calls), or that reads a register
+   no int was written to. Repeat until nothing drops. Earmuffs make this sound: a function that can ask must name an
+   earmuffed parameter, call a function value or call a function outside the set, and each of those drops it.
+2. **Fast code.** Each survivor is also written as `static i64 fzN(i64...)` on tagged ints, with no frames. A tail
+   call to itself is a jump; other calls are direct C calls.
+3. **Giving up is rerunning.** Fast code cannot ask, allocate or change anything, so on an overflow, a division by 0
+   (or by -1, for the lowest int) or a deep stack it returns 1 (9 for the stack), every caller passes that up, and the
+   function runs from its start the usual way. Running a pure computation twice cannot be seen, so errors, their
+   messages and their kinds are the usual way's. This is the ruling that makes the tier invisible.
+4. **Entry.** The usual code of a fast function tries the fast code at its start when every argument is an int and
+   every global its fast code may reach still holds the function it was written against (a redefined callee turns it
+   off; `tests/c.lun` checks). A usual-code call to a fast function does the same at the call site, checking the
+   callee too, and keeps the result as an unboxed int. After a give-up an entry waits 2, 4, 8 ... entries before
+   trying again; after a stack give-up, 2^20.
+5. **Depth.** Fast code goes no deeper than the usual way could from where it starts (each level takes a frame, fewer
+   than the module's largest register count, and at least 16 bytes of C stack) and no deeper than 4 MB of C stack, so a
+   recursion too deep fails with `:depth` exactly as before.
+6. **`native` fixed.** `(native f)` for a defined function compiled nothing: its argument is a value, and only
+   functions written inside the form got code. It now compiles the function's definition again with code (equal by
+   content, so the global and everything equal to it keep working), with every user function it names.
+7. **Not done:** floats, vectors and maps (`trees`, `map`, `sieve` are unchanged), and the interpreter, which gets
+   nothing from this. `LN_NOFAST=1` turns the tier off; `tests/fast.lun` and `tests/fast.py` compare it with the
+   interpreter and with the compiled code without it.
+
+Measured (`bench/compare`, ms, best of 5): `-c` fib 152 -> 40 (C 16), loop 115 -> 109, a loop calling a small int
+helper 17.3 -> 2.9, a recursion 40,000 deep 3.2 -> 1.2. A recursion too deep, which fails, costs one fast attempt more.
+
 ## Revision 13 (2026-12-03, branch kernel): implicit arguments
 
 The user proposed (2026-12-03) that names in asterisks be arguments "you don't have to write in each call", as a

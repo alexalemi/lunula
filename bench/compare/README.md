@@ -15,14 +15,14 @@ Five small programs written once per language, with the same algorithm and size.
 
 Wall time in ms for the whole process, best of 5 (best of 3 for runs over 3 s), with the multiple of C in brackets. Every number includes startup, which is the `empty` column, except `clojure-warm`. That row times `(run)` inside one JVM after 3 warmup calls, best of 10.
 
-Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lunula was a snapshot of the build current that day. The three Lunula rows were measured again on 2026-12-03, after the lazy prelude and the first round of interpreter work (native fast paths, direct `recur` writes, `NTHI`, tests at the bottom of loops). The other rows are from 2026-12-02; Chez, re-run the same day, was within 15% of them.
+Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lunula was a snapshot of the build current that day. The three Lunula rows were measured again on 2026-12-03, after the lazy prelude and the first round of interpreter work (native fast paths, direct `recur` writes, `NTHI`, tests at the bottom of loops). They were measured once more on 2026-12-03 after the fast tier of compiled code (below), which took `lunula -c` fib from 152 to 40 ms; C, timed alongside, gave 16, 86, 71, 22 and 18 ms, and the multiples use the C row of the table. The other rows are from 2026-12-02; Chez, re-run the same day, was within 15% of them.
 
 | ms (x C) | empty | fib | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | C (gcc -O2) | 0.5 | 16 | 89 | 91 | 24 | 21 |
-| lunula | 1.7 | 229 (14x) | 265 (3.0x) | 191 (2.1x) | 218 (9.1x) | 440 (21x) |
-| lunula -O | 1.8 | 229 (14x) | 263 (3.0x) | 197 (2.2x) | 219 (9.1x) | 431 (21x) |
-| lunula -c | 1.3 | 152 (9.5x) | 115 (1.3x) | 138 (1.5x) | 181 (7.5x) | 230 (11x) |
+| lunula | 1.7 | 224 (14x) | 264 (3.0x) | 177 (1.9x) | 215 (9.0x) | 430 (20x) |
+| lunula -O | 1.3 | 225 (14x) | 264 (3.0x) | 174 (1.9x) | 214 (8.9x) | 434 (21x) |
+| lunula -c | 1.7 | 40 (2.5x) | 109 (1.2x) | 140 (1.5x) | 176 (7.3x) | 227 (11x) |
 | Chez Scheme | 58 | 130 (8.0x) | 218 (2.5x) | 94 (1.0x) | 120 (5.0x) | 249 (12x) |
 | Racket CS | 94 | 154 (9.4x) | 253 (2.8x) | 141 (1.5x) | 466 (19x) | 336 (16x) |
 | Guile | 8.8 | 269 (16x) | 404 (4.5x) | 191 (2.1x) | 336 (14x) | 274 (13x) |
@@ -47,6 +47,11 @@ Versions:
 - babashka 1.13.230, Clojure 1.12.3 on OpenJDK 21.
 
 ## What each language uses
+
+- **Lunula's fast tier:** `lunula -c` and `native` also write a function as plain C on integers, with no frames, when
+  every value in it is an int and it calls only such functions. That covers `fib` and `loop` here. It asks nothing and
+  allocates nothing, so on an overflow, a division by zero or a deep stack it gives up and the function runs again the
+  usual way. `trees`, `map` and `sieve` use vectors and maps, which it does not handle yet. `LN_NOFAST=1` turns it off.
 
 - **Lunula:** persistent vectors and maps, updated in place when nothing else holds them. Its `map` uses `(assoc m k (+ 1 (get m k 0)))`; the same program with `(update m k (fnil inc 0))` takes 2.5 times as long. `-O` makes no difference here, since these programs never call one function with arguments of different kinds.
 - **Clojure and babashka:** the headline `map` and `sieve` rows use transients, which are what `frequencies` and `into` use. The persistent versions are in the table above. Clojure has `^long` hints on `fib` and `mk`; bb ignores them. A `boolean-array` sieve would run near C speed on the JVM; it was not used because it is not the persistent-collection idiom.

@@ -537,20 +537,21 @@ startup included):
 | CPython 3.12 | 17 | 1150 | 2052 | 652 | 527 | 527 |
 | PyPy | 46 | 130 | 131 | 170 | 220 | 275 |
 
-The interpreter is 2–5× faster than CPython on function calls, integer loops, allocation
-and hash-map updates, and slower on the sieve, a tight loop over one big vector (799
-against 527 ms). PyPy's JIT is faster than the interpreter everywhere. `lunula -c`, which
-compiles a program to a native executable through C, is a little faster than PyPy on
-`loop` and `trees` and slower on the rest. Startup is 3 ms against CPython's 17.
+In `bench/compare`, the interpreter is 2–8× faster than CPython on function calls, integer
+loops, allocation and hash-map updates, and a little faster on the sieve, a tight loop over
+one big vector (430 against 527 ms). PyPy's JIT is faster than the interpreter except on
+`map`. `lunula -c`, which compiles a program to a native executable through C, is faster
+than PyPy on all five: `fib` takes 40 ms against 130, since a function of ints becomes
+plain C. Startup is 2 ms against CPython's 17.
 
 What makes Lunula code fast or slow:
 
 - Updates to values nothing else holds are in place. Carry accumulators as
-  arguments of a function calling itself, or through `reduce`, not refs or globals.
+  arguments of a function calling itself, or through `reduce`.
 - A value shared by two names, or held by a global, is copied (or for big values,
   overlaid) on its first update. `spec/holds.md` gives the exact rules.
-- `(native f)` compiles one hot function to C in process, if a C compiler is installed
-  (tour §18).
+- `(native f)` compiles a hot function, and the functions it calls, to C in process, if a
+  C compiler is installed (tour §18).
 
 ## Tools
 

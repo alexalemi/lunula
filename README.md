@@ -7,7 +7,8 @@ A small, embeddable, fast Lisp where every value is immutable. It is one C file.
 - **State is kept by the code around it.** `(with-state [*st* v] body)` keeps a value that body reads with `@*st*` and replaces with `swap!`; a name in earmuffs is passed for you to the functions that use it. There are no refs and no global state: nothing outlives its `with-state`.
 - **PEGs** instead of regular expressions, **tagged data** with optional structural contracts, and **identity by content** (`digest`).
 - **Native code and C:**
-  - `native` compiles a function in process.
+  - `native` compiles a function, and those it calls, in process.
+  - Compiled functions of ints also become plain C with no frames (the fast tier): `fib` runs 2.5× C.
   - `lunula -c` builds a program.
   - `defc` calls C from a prototype.
 - **Six special forms:** `quote if let fn def defmacro`. Everything else is a macro or a function.
@@ -39,7 +40,7 @@ lunula --help        # every command and environment variable
 | `(slurp path)`, `(spit path x)`, `(spit path x :append true)` | Read and write a whole file. They ask the host, so an embedding app decides what a program may touch. |
 | `comp`, `partial`, `juxt`, `complement`, `constantly`, `fnil`; `(sort-by keyfn comparator coll)` | Clojure's function builders, and sorts that take a comparator (a number like `compare`, or a boolean like `>`). Maps sort as their `[k v]` entries. `(exit code)` ends a script. |
 | `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up from the REPL. `defn` takes a docstring. |
-| `*command-line-args*`, `(sh ["prog" "arg"] opts)`, `getenv`, `stat`, `list-dir`, ... | Scripting: the arguments after the script, programs, the environment and the file system. |
+| `(command-line-args)`, `(sh ["prog" "arg"] opts)`, `getenv`, `stat`, `list-dir`, ... | Scripting: the arguments after the script, programs, the environment and the file system. |
 
 **Neovim:**
 - `make install` puts syntax highlighting, filetype settings and the Conjure hookup in `~/.local/share/nvim/site`.
