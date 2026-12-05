@@ -154,6 +154,13 @@ The user (2026-12-04), after a list of distinctions Lunula still made them keep 
    `*choose*`) still cannot cross the native's C frame and raises :pause with a hint to read with first, rest, take or
    doseq. Making those cross would mean compiling `=`, `count` and `nth` with a Lunula slow path behind every one
    (a branch the ownership, liveness, fast-tier and C emitter passes would all have to learn); not done.
+8. **Review follow-ups.** `read-forms` gives `:start`/`:end` in characters (the notebook sliced source with them and
+   lost prose before cells with non-ASCII text). A negated peg class (`:S`, `:D`, `:W`, `:A`) matches a whole
+   character. `for` skips the sequence check at a level when it and every level after it iterate over a literal
+   collection or a `(range ...)` call with arguments (none can make a sequence), and the check is one native
+   (`%seq2?`) where it stays: a nested `for` over `(range n)` costs what it did before, since the compiler's counted
+   loop for `(reduce f a (range n))` is kept. `(range 0 ##Inf)` (or a NaN end) raises :invalid instead of building
+   forever. `--fmt` keeps blank lines inside strings. The Neovim stale-port check counts a server on `::1` as alive.
 7. **Fusion of chains: not done, on purpose.** Over collections, `(map f (filter p xs))` runs p on every item and then
    f; fused, they would interleave, which changes the order effects happen in ("nothing changes"). Over sequences the
    stages already interleave item by item, and fusing would save only a wrapper per stage.

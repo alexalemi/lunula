@@ -17,11 +17,16 @@ end
 local pf = stale_port_file()
 local port = pf and tonumber((vim.fn.readfile(pf, "", 1)[1] or ""):match("%d+") or "")
 if pf and port and vim.uv then
-  local tcp, state = vim.uv.new_tcp(), nil
-  tcp:connect("127.0.0.1", port, function(err) state = err and "dead" or "live" end)
-  vim.wait(300, function() return state ~= nil end, 10)
-  if not tcp:is_closing() then tcp:close() end
-  if state == "dead" then os.remove(pf) end
+  -- live if anything answers on either loopback address
+  local answers = function(host)
+    local tcp, state = vim.uv.new_tcp(), nil
+    local ok = pcall(tcp.connect, tcp, host, port, function(err) state = err and "dead" or "live" end)
+    if ok then vim.wait(300, function() return state ~= nil end, 10) end
+    if not tcp:is_closing() then tcp:close() end
+    return state
+  end
+  local a = answers("127.0.0.1")
+  if a == "dead" and answers("::1") == "dead" then os.remove(pf) end
 end
 
 -- Conjure sets up its buffer commands and keys on FileType, for the filetypes it knew when it loaded. Lunula may be added

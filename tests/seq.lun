@@ -55,6 +55,9 @@
 (is (with-out-str (*print* (= (map (fn [x] (*print* x) x) (take 3 (range))) [0 1 2]) (sort (map (fn [x] (*print* x) (- x)) (take 2 (range)))))) "01201true [-1 0]")
 (is (hold 0 (fn [*n*] (try (nth (map (fn [x] (swap! *n* inc) (if (= x 2) (raise {:error :boom}) x)) (range)) 5) (catch e [(e :error) @*n*])))) [:boom 3])
 (noleak (hold 0 (fn [*n*] (nth (map (fn [x] (swap! *n* inc) x) (range)) 4))))
+;; for: literal collections and (range n) need no check; a sequence anywhere still makes the result one
+(is [(for [i (range 2) j [:a :b]] [i j]) (take 2 (for [i [1 2] j (range)] [i j])) (take 3 (for [i (range) j (range 2)] [i j])) (type (for [x (range 3)] x))] [[[0 :a] [0 :b] [1 :a] [1 :b]] [[1 0] [1 1]] [[0 0] [0 1] [1 0]] :vector])
+(is [(kind (fn [] (range 0 ##Inf))) (kind (fn [] (range ##NaN))) (range 2.5)] [:invalid :invalid [0 1 2]])
 (noleak (with-out-str (count (map (fn [x] (*print* x) x) (take 3 (range))))))
 ; a tag no reader writes: #seq is ordinary tagged data
 (is [(pr-str #seq 5) (pr-str #seq [:a :b]) (kind (fn [] (count #seq [1 2]))) (tag (range)) (kind (fn [] (untag (range))))] ["#seq 5" "#seq [:a :b]" :type nil :type])

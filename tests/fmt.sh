@@ -26,6 +26,13 @@ three")
 (g #tag
    x #(+ % 1) @y)'
 got=$(./lunula --fmt < "$d/a.lun"); [ "$got" = "$want" ] || { echo "fmt: the sample:"; printf '%s\n' "$got" | diff - "$(printf '%s' "$want" > "$d/w"; echo "$d/w")"; bad=1; }
+s='(def s "a
+
+
+b")
+(f "x
+
+")'; [ "$(printf '%s\n' "$s" | ./lunula --fmt)" = "$s" ] || { echo "fmt: blank lines inside a string should stay"; bad=1; }
 [ "$(printf '(a' | ./lunula --fmt 2>/dev/null)" = "(a" ] || { echo "fmt: an error should give the text back"; bad=1; }
 cp "$d/a.lun" "$d/b.lun"; ./lunula --fmt --check "$d/b.lun" >/dev/null && { echo "fmt: --check should exit 1 for a file it would change"; bad=1; }
 cmp -s "$d/a.lun" "$d/b.lun" || { echo "fmt: --check changed the file"; bad=1; }

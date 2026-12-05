@@ -97,8 +97,8 @@
         emit (fn [st text] (assoc st :cur (str (st :cur) text)))
         endline (fn [st cmt raw]
                   (let [l (if raw (st :cur) (%fmt-rtrim (st :cur))) lines (st :lines)
-                        blank (= l "") lastblank (and (> (count lines) 0) (= "" (nth (peek lines) 0)))]
-                    (assoc st :lines (if (and blank (or lastblank (= 0 (count lines)))) lines (conj lines [l cmt raw]))
+                        blank (= l "") lastblank (and (> (count lines) 0) (= "" (nth (peek lines) 0)) (not (nth (peek lines) 2)))]
+                    (assoc st :lines (if (and blank (not raw) (or lastblank (= 0 (count lines)))) lines (conj lines [l cmt raw]))
                            :cur "" :bol true :ws nil :cmt false)))
         step
         (fn [st [kind text]]

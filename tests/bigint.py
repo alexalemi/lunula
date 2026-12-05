@@ -39,11 +39,13 @@ for _ in range(N):
             f"[{a >> k} {a << k} {'true' if (a >> k) & 1 else 'false'} {a | (1 << k)} {a & ~(1 << k)}]"))
     else:
         x = a * b; cases.append((f"[(parse-int (str {lit(x)})) (= (- (+ {lit(x)} 1) 1) {lit(x)}) (= (hash (- (+ {lit(x)} 1) 1)) (hash {lit(x)}))]", f"[{x} true true]"))
-FN = {"+": lambda a, b: a + b, "-": lambda a, b: a - b, "*": lambda a, b: a * b, "quot": quot, "rem": rem, "mod": lambda a, b: a % b}
+FN = {"+": lambda a, b: a + b, "-": lambda a, b: a - b, "*": lambda a, b: a * b, "quot": quot, "rem": rem, "mod": lambda a, b: a % b, "bit-and": lambda a, b: a & b, "bit-or": lambda a, b: a | b, "bit-xor": lambda a, b: a ^ b,
+      "bit-shift-right": lambda a, b: a >> (abs(b) % 200), "bit-shift-left": lambda a, b: a << (abs(b) % 200)}
 fcases = []
 for _ in range(N // 2):
     a, b = num(), num(); op = R.choice(list(FN))
     if op in ("quot", "rem", "mod") and b == 0: b = 3
+    if op.startswith("bit-shift"): b = abs(b) % 200
     c = FN[op](a, b); d = c + 1
     fcases.append((f"(f{len(fcases)} {lit(a)} {lit(b)})", f"(defn f{len(fcases)} [a b] (let [c ({op} a b) d (+ c 1)] [c d (< c d) (= (- d 1) c) (quot d (if (= b 0) 1 b)) (* c 2)]))",
                    f"[{c} {d} true true {quot(d, b if b else 1)} {c * 2}]"))
