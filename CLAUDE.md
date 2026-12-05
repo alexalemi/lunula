@@ -137,3 +137,6 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - `~/projects/clove` is related earlier work: read it, never write to it.
 - Never `pkill -f` with a pattern that matches your own shell; `pkill -x lunula` is fine.
 - Docs are plain and exact: say what something does, with an example whose output is checked where possible.
+- Write for people who know other languages but not earlier Lunula (the user, 2026-12-04): no messages, hints, docs or
+  help text that mention how Lunula used to be (old flags, renamed or removed names). Error hints point from other
+  languages' names to Lunula's. History belongs in PLAN.md.

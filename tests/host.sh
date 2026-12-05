@@ -10,8 +10,8 @@ printf '(*println* "lib")\n(defn f [] 1)\n' > "$d/lib.lun"; printf '(import "lib
 want "a library's top level" "$(./lunula "$d/u.lun" 2>&1)" "*println* is not given here"
 want "eval, inside the host" "$(./lunula -e "(eval '(*println* 1))" 2>&1)" "1"
 want "println" "$(./lunula -e '(println 1)' 2>&1)" "the host gives it as *println*"
-want "read-file" "$(./lunula -e '(read-file "x")' 2>&1)" "use *slurp*"
-want "*io*" "$(./lunula -e '(defn f [] (*io* :write 1)) (f)' 2>&1)" "the host gives each thing by its own name"
+want "slurp" "$(./lunula -e '(slurp "x")' 2>&1)" "the host gives it as *slurp*"
+want "*out*" "$(./lunula -e '(defn f [] (*out* 1)) (f)' 2>&1)" "printing is (*print* x)"
 want "a raw question is not a name" "$(./lunula -e '(*write* "x")' 2>&1)" "*write* is not given here"
 want "a host question's arity" "$(./lunula -e '(*now* 1)' 2>&1)" "*now*: expected 0 arguments"
 (cd "$d" && "$OLDPWD/lunula" -e '(*spit* "f.bin" (freeze [(fn [] (*getenv* "LN_HOST_T")) (fn [] (*println* "p") 1)])) 0' >/dev/null)

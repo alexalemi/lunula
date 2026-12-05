@@ -31,5 +31,4 @@ printf '(test (symbol "1/2"))\n(test "a\\"b")\n' > "$d/r_test.lun"; ./lunula tes
 [ "$(cat "$d/r_test.lun")" = '(test (symbol "1/2"))
 (test "a\"b" "a\"b")' ] || { echo "test: --accept wrote a value that does not read back"; cat "$d/r_test.lun"; exit 1; }
 [ "$(./lunula -e '(test (+ 1 1) 2) (test (+ 1 1) 3) :not-reached' 2>&1 | head -1)" = "error: test failed: (+ 1 1)" ] || { echo "test: a plain run stops at a failing test"; exit 1; }
-./lunula --judge "$d/t_test.lun" 2>&1 | grep -q "lunula test" || { echo "test: --judge should point to lunula test"; exit 1; }
 echo "test: ok"

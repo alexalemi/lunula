@@ -121,7 +121,7 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
    ergonomic"). `lunula` is the REPL and `lunula FILE` runs a file, as before; the tools are `lunula test`, `fmt`,
    `notebook`, `nrepl`, `build` (was `-c`), `hash` (was `--sha256`), `eval` (also `-e`), `repl`, `run` (for a file named
    like a subcommand), `help` (also `-h`, `--help`). `-O` and `-e` stay as the short forms people expect from other
-   interpreters. An old flag says what replaced it, and does nothing else (no backwards compatibility). The tools
+   interpreters. The tools
    written in Lunula still read `%argv`, whose first item is now the subcommand.
 2. **The REPL keeps history, and nothing changes.** Each prompt is a new top-level form, so the REPL can give it names
    for what came before without any value changing: `*1 *2 *3` and `*e` (Clojure's), and `In`/`Out` (IPython's),
@@ -143,6 +143,10 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
 7. **`lunula build` uses the C compiler lunula was built with** (`LN_CCDEF`, from the Makefile's `CC`), then clang, then
    cc; `LN_CC` overrides. The runtime in a compiled program ran up to 1.5x slower built by clang 18 than by zig cc
    (clang 22), which made compiled code slower than the interpreter on some AoC puzzles.
+8. **Nothing points to an earlier Lunula** (the user: "assume they have no context on the prior versions of lunula,
+   only prior context from other languages"). No message for an old flag, and no hint for a name Lunula itself once
+   had (`alone`, `world`, `cell`, `lmap`, `*io*`, ...): an unknown name gets a spelling suggestion, or a hint for what
+   it is called in Clojure, Scheme, Python, Janet, Lua or JavaScript. The design history stays here in PLAN.md only.
 
 ## Revision 22 (2026-12-04, branch kernel): strings by character; `for` over sequences
 

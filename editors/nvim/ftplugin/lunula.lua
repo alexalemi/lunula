@@ -6,7 +6,7 @@ b["conjure#client#clojure#nrepl#connection#auto_repl#hidden"] = true
 b["conjure#client#clojure#nrepl#eval#pretty_print"] = false
 b["conjure#client#clojure#nrepl#eval#auto_require"] = false
 
--- A .nrepl-port left by a server that is gone (killed, or an older Lunula that did not remove it) makes Conjure try that
+-- A .nrepl-port left by a server that is gone (killed before it could remove it) makes Conjure try that
 -- port, fail, and never start its own server. If nothing answers on the port Conjure would find, remove the file.
 local function stale_port_file()
   for _, dir in ipairs({ vim.fn.expand("%:p:h"), vim.fn.getcwd() }) do

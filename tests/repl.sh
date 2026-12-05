@@ -1,6 +1,5 @@
 #!/bin/sh
-# The REPL and the subcommands: numbered inputs (In, Out, *1, *e) and ,commands through a pipe; the old flags and
-# what replaced them; and, on a terminal 40 columns wide (a pty, with a small terminal emulator to read the screen),
+# The REPL and the subcommands: numbered inputs (In, Out, *1, *e) and ,commands through a pipe; the subcommands; and, on a terminal 40 columns wide (a pty, with a small terminal emulator to read the screen),
 # line editing, long lines that wrap, completion, history recalled with comments in it, ctrl-c and ,edit.
 cd "$(dirname "$0")/.."; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; bad=0
 want() { case "$2" in *"$3"*) ;; *) echo "repl: $1: want [$3] in [$2]"; bad=1;; esac; }
@@ -15,7 +14,7 @@ want ",who" "$out" 'x'
 want ",save" "$(cat "$d/s.lun")" '(def x 41)'
 want "Out rebuilt after (def Out 5)" "$out" '2
 2'
-for f in --test --fmt --notebook --nrepl --sha256 -c; do o=$(./lunula $f x 2>&1); [ $? = 2 ] || { echo "repl: $f should exit 2"; bad=1; }; want "$f points to its subcommand" "$o" "is now a subcommand"; done
+o=$(./lunula --bogus 2>&1); [ $? = 2 ] || { echo "repl: an unknown option should exit 2"; bad=1; }; want "an unknown option" "$o" "lunula help"
 printf '(defn main [] (*println* *args*))\n' > "$d/a.lun"
 want "a file" "$(./lunula "$d/a.lun" p q)" '["p" "q"]'
 want "run -O" "$(./lunula run -O "$d/a.lun" r)" '["r"]'
