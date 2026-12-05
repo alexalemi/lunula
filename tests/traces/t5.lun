@@ -1,0 +1,6 @@
+(defn g [x] (nth x 5))
+(defn f [x]
+  (g x))
+(defn h [x]
+  (f [x]))
+(defn main [] (h 1))

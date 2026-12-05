@@ -1,0 +1,7 @@
+(defn w [x] (+ x 1))
+(defn u [x]
+  (* 2 (w x)))
+(defn w [x]
+  (nth [x] 3))
+(defn main []
+  (u 1))

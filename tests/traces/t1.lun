@@ -1,0 +1,5 @@
+(defn third [v] (nth v 2))
+(defn use-third [v]
+  (+ 1
+     (third v)))
+(defn main [] (use-third [1]))

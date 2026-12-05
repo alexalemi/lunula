@@ -1,0 +1,8 @@
+(defn chk [x]
+  (if (< x 3) x
+    (raise {:error :big :message "too big"})))
+(defn sum [xs]
+  (reduce (fn [a x]
+            (+ a (chk x))) 0 xs))
+(defn main []
+  (sum [1 2 3]))

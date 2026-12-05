@@ -229,6 +229,90 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
   five of them the call of `first`, which inlining small global functions would remove; `(m :k)` and `(:k m)` still
   go through `CALL` (`QGET` and the `NATIVE` shortcuts for `get`/`assoc` take int keys only: a loop of four
   keyword lookups a step runs 64 ns a step, 10% better than before from the hash alone).
+- **Integer operations as instructions; the program's small functions copied into their callers.** The target was
+   2017 day 15 (4.05 s interpreted, 1.10 s built, OCaml 0.54 s): 140M calls of a one-line `gen`, through two fn
+   literals given to a `judge` whose loop is a named fn. An instruction count showed two things: `mod` and `bit-and`
+   each cost a NATIVE call with its argument moves, and the calls themselves (argument moves, frames, `CALL` of a
+   closure) were most of the rest. Writing the program out by hand (the loop in `main`, `gen` in place) gave the
+   bound: 2.05 s interpreted, 0.53 s built.
+   - **`mod`, `quot`, `rem`, `bit-and`, `bit-or`, `bit-xor`, `bit-shift-left`, `bit-shift-right` are three-address
+     instructions** like `ADD` (`MOD`..`SHR`, and `MODI`..`SHRI`, `MULI` with the right operand in the instruction when
+     it is an int that fits 32 bits). On two small ints the VM, the C emitter and the fast tier compute in place (the
+     tagged values directly for `mod`, `rem` and the bit operations); anything else (a bigint, a float, a zero divisor,
+     a shift past 60, a value with a method) goes to the native of that name (`ari_slow`), so results and errors are
+     the native's. The natives' fast paths in `O(NATIVE)` are gone. `ARI3`/`ARI3I` name the two groups for the code
+     walkers.
+   - **A call of a small function of the program gets the function's body, behind a check** (`gcopy`). The check is
+     one instruction, `JNG`: is the global still the function whose body follows? If not it jumps to the call, which
+     is compiled as the other branch. So defining the name again (to a function of another shape, to a vector, to a
+     memoized version of itself, from an `eval` while the caller runs) changes what runs at the next call, as before;
+     `tests/inline.lun` pins these against the behaviour with no copies (`LN_NOINLINE=1`). This is not `-O`'s
+     copying, which is unchecked and makes redefinition an error; `-O` keeps that for calls given fn literals and
+     gets the checked kind for the rest.
+     What is copied: a `defn` at top level of at most 80 nodes and 8 plain parameters, with no rest, that does not
+     mention itself or `recur`, takes no *names*, and expanded none of the program's own macros when it was compiled
+     (expanding one again could repeat what the macro does). Where: only in code that runs more than once (inside a
+     fn or a loop), at most three deep, 400 nodes a function. Arguments are bound with `let` in the order written;
+     an argument that is a fn literal used once or twice in the body is bound as a form and runs in place, and
+     inside a copy `((fn name [..] ..) args)` becomes a loop as it does at top level. That pair is what turns
+     `judge` with its two literals into one loop in `main`.
+     The body is analysed again where the call is, so it must come out as it did: nothing is copied whose analysis
+     could differ (a name in it became a macro since, `newmac`; a built-in was redefined since, `stdchg`), and a body whose
+     analysis raises is left a call (a `setjmp` around the attempt; the arguments are analysed before it, once). The global must hold exactly the function the
+     saved form compiled to (`Glob.gsrc`/`srcp`, set together when the `def`'s code is generated).
+     A fn's name used other than as a tail call, inside a copied body, used to be looked up past the copy's scope
+     barrier as a global; `lookup` now checks the loop names that belong to the same side of the barrier.
+   - **Traces say what the program says.** An instruction's line carries, above bit 20, the number of the copy it
+     belongs to; each function keeps a table of its copies (`Proto.inl`: the function copied, the line of the call,
+     whether the call was in tail position), and `trace_add` writes the frames the calls would have left, a tail
+     call replacing its caller as the VM's own do. `tests/traces.sh` compares thirteen error traces (three of them also
+     built) with the text `LN_NOINLINE=1` gives.
+   - What can be told apart: `(= f g)` and the digest of two functions with the same text now also depend on the
+     functions they copied (a function compiled before its callee was defined differs from one compiled after).
+     A function frozen with a copy inside carries the callee; thawed elsewhere its check fails and it calls.
+   - In the fast tier a `JNG` is checked once, on entry (`efastok`), and the call behind it is dead code there.
+   - **Divisions divide the values, not the tagged words.** `mod`, `rem` and the bit operations give the same bits on
+     the tagged words, and the first version computed them there. For the bit operations that is right. A division
+     takes longer the longer its operands (Zen 3+ here), and the three tag bits cost 2017d15's part two a quarter
+     of its time built (hand-written, 347 ms before, 443 with tagged words, 339 with values). The VM and the fast
+     tier divide the values; the usual tier divides tagged words only by a constant, where the C compiler multiplies
+     and it measured faster (158 against 176 ms for part one).
+   - Measured (ms, best of 3, before and after run alternately on a quiet machine; before is a9777c2):
+
+     | | interpreted before | after | built before | after |
+     |---|---|---|---|---|
+     | 2015d10 | 1488 | 1499 | 1028 | 1020 |
+     | 2015d18 | 1278 | 1370 | 295 | 297 |
+     | 2015d20 | 1108 | 1100 | 498 | 359 |
+     | 2016d12 | 1065 | 1055 | 415 | 412 |
+     | 2016d16 | 1197 | 1195 | 722 | 717 |
+     | 2017d05 | 928 | 680 | 303 | 86 |
+     | 2017d15 | 3829 | 1946 | 1044 | 533 |
+     | 2017d22 | 1643 | 1662 | 1160 | 1139 |
+     | 2018d14 | 2053 | 1791 | 722 | 657 |
+     | 2018d18 | 1651 | 1688 | 482 | 477 |
+     | 2019d16 | 871 | 715 | 180 | 168 |
+     | 2020d15 | 1155 | 1164 | 726 | 726 |
+     | 2020d23 | 599 | 604 | 241 | 256 |
+     | 2022d20 | 1286 | 1282 | 832 | 767 |
+     | 2023d17 | 679 | 700 | 492 | 493 |
+     | 2024d06 | 1194 | 1182 | 449 | 462 |
+     | fib | 237 | 244 | 44 | 44 |
+     | loop | 272 | 226 | 111 | 104 |
+     | trees | 188 | 192 | 126 | 125 |
+     | map | 174 | 161 | 135 | 136 |
+     | sieve | 370 | 372 | 177 | 181 |
+
+     Three rows are slower and stay so over seven runs: 2015d18 interpreted (1312 to 1348), 2020d23 built (238 to
+     255), 2024d06 built (445 to 457). `LN_NOINLINE=1` gives the same times for them, and they run almost none of
+     the new instructions, so it is where the code landed (the VM has 18 more handlers), not what it does.
+     2017d15 built is at OCaml's 0.54 s, and the same program written out by hand is 0.49 s. By part, built: the
+     first (40M steps of the loop) 158 ms, 4 ns a step; the second 339 ms for 60M steps of `gen-multiple`, 5.6 ns
+     each with two divisions, which is what is left.
+     Compile time did not move (tests/core.lun 0.2 s, `lunula test tests/std` 0.24 s); a twelve-deep nest of calls
+     given fn literals compiles in 8 ms, and each argument is analysed once whatever becomes of the copy.
+   - Not done: a function that mentions itself is never copied (2017d15's `gen-multiple`), and a function that
+     uses one of the program's macros is not either.
 
 ## Revision 25 (2026-12-05, branch kernel): speed
 

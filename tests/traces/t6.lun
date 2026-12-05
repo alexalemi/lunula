@@ -1,0 +1,6 @@
+(defn add [a b] (+ a b))
+(defn use [m]
+  (add 1
+       (m :k)))
+(use {:k "s"})
+(defn main [] 0)

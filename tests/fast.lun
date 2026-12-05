@@ -92,4 +92,37 @@
 (is [(alias-loop 4) (alias-try (fill 3 0)) (alias-try (fill 11 0))] [[0 1 2 3] [3 :range] [0 0 0 0 0 0 0 0 0 0 0]])
 (defn churn [] (do (alias-loop 5) (alias-try (fill 3 0)) (alias-try (fill 11 :k)) (try (sput (hash-set 1)) (catch e 0)) (gets {1 "a"} 2) (gets [7 8] 1) (try (bump {1 "a"} 1) (catch e 0)) (try (bump [3] 1) (catch e 0)) (twice (fill 3 0) [1]) (sharedv (fill 3 :o)) (mput {1 "a"} 1) (mput {1 "a"} 2) (fz 20) (keep-old (fill 50 true)) (nest 5) (grow 10) (mark (fill 10 true) 2 10) (try (swap2 [1]) (catch e 0)) (try (mark (fill 10 true) 3 13) (catch e 0)) nil))
 (is (do (churn) (let [a (%live)] (churn) (churn) (- (%live) a))) 0)
+; mod, quot, rem and the bit operations are instructions (operands in registers, or the right one in the instruction).
+; On anything but two small ints they are the native, which apply calls here: the two must agree on every pair, errors too.
+(def a3-vals [0 1 -1 2 -2 3 7 -7 8 59 60 61 62 63 64 255 -256 65535 2147483647 -2147483648 1000003 lo hi (+ lo 1) (- hi 1) (* hi hi) (- (* hi hi)) (* hi 8) 2.5 -0.5 nil "s" [1] :k])
+(defn a3-try [f] (try (f) (catch e [(e :error) (e :message)])))
+(defmacro a3-op [op] `[(fn [a# b#] (~op a# b#)) ~op])
+(defn a3-agree [[f g] skip?] (reduce (fn [bad a] (reduce (fn [bad b] (if (or (skip? a b) (= (a3-try (fn [] (f a b))) (a3-try (fn [] (apply g [a b]))))) bad (conj bad [a b]))) bad a3-vals)) [] a3-vals))
+(defn a3-none [a b] false) (defn a3-long [a b] (and (= (type b) :int) (> b 300))) ; a shift that far is a long number
+(is [(a3-agree (a3-op mod) a3-none) (a3-agree (a3-op quot) a3-none) (a3-agree (a3-op rem) a3-none)] [[] [] []])
+(is [(a3-agree (a3-op bit-and) a3-none) (a3-agree (a3-op bit-or) a3-none) (a3-agree (a3-op bit-xor) a3-none)] [[] [] []])
+(is [(a3-agree (a3-op bit-shift-left) a3-long) (a3-agree (a3-op bit-shift-right) a3-none)] [[] []])
+(defmacro a3-k [op & ks] (vec (map (fn [k] `[~k (fn [a#] (~op a# ~k))]) ks)))
+(defn a3-kagree [g fs] (reduce (fn [bad [k f]] (reduce (fn [bad a] (if (= (a3-try (fn [] (f a))) (a3-try (fn [] (apply g [a k])))) bad (conj bad [a k]))) bad a3-vals)) [] fs))
+(is (a3-kagree mod (a3-k mod 0 1 -1 2 7 -7 255 2147483647 -2147483648 2147483648)) [])
+(is (a3-kagree quot (a3-k quot 0 1 -1 2 7 -7 255 2147483647 -2147483648 2147483648)) [])
+(is (a3-kagree rem (a3-k rem 0 1 -1 2 7 -7 255 2147483647 -2147483648 -2147483649)) [])
+(is (a3-kagree * (a3-k * 0 1 -1 2 7 -7 255 2147483647 -2147483648 2147483648)) [])
+(is [(a3-kagree bit-and (a3-k bit-and 0 1 -1 255 -256 65535 2147483647 -2147483648)) (a3-kagree bit-or (a3-k bit-or 0 1 -1 255 -256 2147483647 -2147483648)) (a3-kagree bit-xor (a3-k bit-xor 0 1 -1 255 -256 2147483647 -2147483648))] [[] [] []])
+(is [(a3-kagree bit-shift-left (a3-k bit-shift-left 0 1 3 59 60 61 62 63 64 200 -1)) (a3-kagree bit-shift-right (a3-k bit-shift-right 0 1 3 59 60 61 62 63 64 200 -1 2147483647))] [[] []])
+(defn a3-ar [a b] [(mod a b) (quot a b) (rem a b)]) (defn a3-bt [a] [(bit-and a 0xffff) (bit-or a 1) (bit-xor a -1) (bit-shift-left a 3) (bit-shift-right a 2) (* a 3) (mod a 7)])
+(is [(a3-ar 17 5) (a3-ar -17 5) (a3-ar 17 -5) (a3-ar -17 -5) (a3-ar lo -1) (a3-ar hi lo)] [[2 3 2] [3 -3 -2] [-3 -3 2] [-2 3 -2] [0 1152921504606846976 0] [-1 0 1152921504606846975]])
+(is [(a3-bt 100) (a3-bt -100) (a3-bt hi)] [[100 101 -101 800 25 300 2] [65436 -99 99 -800 -25 -300 5] [65535 1152921504606846975 -1152921504606846976 9223372036854775800 288230376151711743 3458764513820540925 0]])
+(is [(mod 7.5 2) (mod 7 2.5) (mod -7.5 2.0) (kind (fn [] (a3-ar 7.5 2))) (kind (fn [] (a3-ar 1 0))) (kind (fn [] (a3-bt 2.5))) (kind (fn [] (a3-bt "s")))] [1.5 2.0 0.5 :type :divide :type :type])
+(is [(bit-and 12 10 6) (bit-or 1 2 4) (bit-xor 1 3 7) (map mod [7 8 9] [2 3 4]) (reduce bit-or 0 [1 2 4])] [0 7 5 [1 2 1] 7])
+; an operand that is not a number is still held by its register when the native raises, and is counted right
+(defn a3-hold [s] (let [r (try (mod s 3) (catch e :e))] [r s]))
+(is [(a3-hold "str") (a3-hold [1 2]) (a3-hold (* hi 8))] [[:e "str"] [:e [1 2]] [0 9223372036854775800]])
+(defn a3-churn [] (do (a3-hold (str "a" "b")) (a3-hold (* hi hi)) (try (a3-ar (str "x" "y") 1) (catch e 0)) (try (a3-bt (vector 1 2)) (catch e 0)) (try (bit-shift-left (str "q") 2) (catch e 0)) (a3-ar (* hi 3) 7) (a3-ar 7 (* hi 3)) (a3-bt (* hi 3)) (bit-xor (* hi 3) (* hi 5)) 1))
+(is (do (a3-churn) (let [a (%live)] (a3-churn) (a3-churn) (- (%live) a))) 0)
+; a method for a value that is not a number is found from the instruction as from the native
+(defmethod mod [#a3 a :int b] [:a3 a b]) (defmethod quot [#a3 a #a3 b] [:q a b])
+(is [(a3-ar 7 2) (mod #a3 5 3) (quot #a3 1 #a3 2) ((fn [x] (mod x 3)) #a3 9) (a3-try (fn [] (rem #a3 1 2))) (a3-try (fn [] ((fn [x] (quot x 3)) #a3 9)))] [[1 3 1] [:a3 5 3] [:q 1 2] [:a3 9 3] [:type "rem: no method for :a3 among its arguments"] [:type "quot: no method for :a3 among its arguments"]])
+; frozen and thawed, the code is the same code
+(is (let [g (thaw (freeze a3-ar)) h (thaw (freeze a3-bt))] [(g -17 5) (g (* hi hi) 7) (h -100) (= g a3-ar) (= (freeze a3-bt) (freeze h))]) [[3 -3 -2] [0 189889713683559410085423435866664375 0] [65436 -99 99 -800 -25 -300 5] true true])
 (defn main [] (*println* "fast: ok"))

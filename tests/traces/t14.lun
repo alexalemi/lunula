@@ -1,0 +1,11 @@
+(defmethod - [#pt [a] #pt [b]] (raise {:error :boom :message "minus failed"}))
+(defn sub [a b]
+  (let [r (- a b)] [r]))
+(defn third [v] (nth v 2))
+(defn work [ps]
+  (count (sort-by (fn [p] (sub p #pt [1])) ps)))
+(defn work2 [ps]
+  (count (sort-by (fn [p] (third p)) ps)))
+(defn main []
+  [(try (work2 [[1 2 3] [4 5 6]]) (catch e 0))
+   (work [#pt [5] #pt [6]])])

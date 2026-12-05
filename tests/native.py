@@ -19,7 +19,11 @@ def num(d,vs):
     if d>0 and c>.2 and R.random()<.1:return coll(d,vs)
     if d<=0 or c<.2:return R.choice(vs) if vs and R.random()<.7 else R.choice(NUM[:8] if R.random()<.8 else NUM)
     if c<.48:return f'({R.choice("+-**")} {num(d-1,vs)} {num(d-1,vs)})'.replace('**','*')
-    if c<.58:return f'({R.choice(["quot","rem","mod","/","min","max"])} {num(d-1,vs)} {num(d-1,vs)})'
+    if c<.58:
+        o=R.choice(["quot","rem","mod","/","min","max","quot","rem","mod","bit-and","bit-or","bit-xor","shl","shr","k"])
+        if o=="shl" or o=="shr":return f'(bit-shift-{"left" if o=="shl" else "right"} {num(d-1,vs)} {R.choice(["0","1","3","7","58","60","61","70"]) if R.random()<.6 else "(bit-and "+num(d-1,vs)+" 63)"})'
+        if o=="k":return f'({R.choice(["quot","rem","mod","bit-and","bit-or","bit-xor","*","*"])} {num(d-1,vs)} {R.choice(["0","1","-1","2","7","-7","255","65535","2147483647","-2147483648","1000003"])})'
+        return f'({o} {num(d-1,vs)} {num(d-1,vs)})'
     if c<.61:return f'(sqrt {num(d-1,vs)})'
     if c<.71:return f'(if {test(d-1,vs)} {num(d-1,vs)} {num(d-1,vs)})'
     if c<.77:
@@ -57,6 +61,8 @@ with tempfile.TemporaryDirectory() as d:
     f=d+'/p.lun';open(f,'w').write('\n'.join(src))
     a=subprocess.run([root+'/lunula-asan',f],capture_output=True,text=True,timeout=200,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
     b=subprocess.run([root+'/tests/native',f],capture_output=True,text=True,timeout=200,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+    c=subprocess.run([root+'/lunula',f],capture_output=True,text=True,timeout=200,env={**os.environ,'LN_NOINLINE':'1'}) # every call a call: copying a function into its callers changes nothing
+    if c.stdout!=a.stdout or c.returncode!=a.returncode:print('seed',seed,'copied functions change the output');b=c
     if a.stdout!=b.stdout or a.returncode!=b.returncode or not a.stdout.endswith('0\n'):
         for x,y in zip(a.stdout.split('\n'),b.stdout.split('\n')):
             if x!=y:

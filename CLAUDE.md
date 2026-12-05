@@ -72,6 +72,17 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   (`copied()` keeps a list). While a copied body is analysed the outermost `Fc` has `copying` set: `top()` is false
   and macro expansions are kept by form (`cx_find`). The local's id is taken when the `let` binds: trial analyses wind `nid` back. `an_`'s frame is paid at every level of nesting and the WebAssembly engine
   has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
+- `mod`, `quot`, `rem` and the bit operations are instructions (`MOD`..`SHR`, with an immediate `MODI`..`SHRI`,
+  `MULI`; the case lists `ARI3`, `ARI3I`). They compute two small ints in place and give everything else to the native
+  of that name through `ari_slow`, so a change of meaning is made in the native.
+- A call of a small `defn` of the program is compiled as the function's body behind `JNG` (jump when the global no
+  longer holds that function; `gcopy`, PLAN Revision 26), with the call as the other branch. `JNG` has a second word
+  holding the global (`gword()`, like `kwword()`) and its `a`/`c` hold a constant's number (`JNGK`), not registers.
+  `LN_NOINLINE=1` turns the copies off: `tests/inline.lun`, `tests/traces.sh` and the fuzzers compare with it. A line
+  in `Proto.lines` has the number of the copy it belongs to above bit `LNB` (mask with `LNM` to print one); `an_line`
+  carries it during analysis, and whatever analyses a form bound elsewhere (`Sc.own`) must switch it (`OWN`).
+  Anything that makes a function's analysis depend on more than its text and the globals must be added to what
+  `gcopy` refuses, or a copy will differ from the function it stands for.
 - Compiled code has a **fast tier** (`fastshape`, `efast`, `efastok` in lunula.c, PLAN Revision 14): functions whose
   every value is an int are also plain C, and give up by rerunning the usual way. An op whose meaning changes must
   change there too. `LN_NOFAST=1` turns it off; `tests/fast.lun` and `tests/fast.py` compare it with the interpreter.
@@ -85,7 +96,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   (`looptest`); `tests/native` runs core, data, batteries and seq built, which is what checks the prelude's C.
   The C names symbols and globals by number: it carries both lists (`ln_names`, `ln_globs`) and `boot()` in a built
   program gives each its number before anything else is interned or defined (PLAN Revision 26).
-- Hot natives have inline fast paths in `O(NATIVE)`, chosen by an id in `Native.fl>>8` (assoc, conj, mod, quot, rem,
+- Hot natives have inline fast paths in `O(NATIVE)`, chosen by an id in `Native.fl>>8` (assoc, conj,
   get). `(assoc v i x)` and `(conj v x)` also get a `QSET` in front of their argument moves (see `qset()`): an in-place
   shortcut that jumps past the moves and the NATIVE; `(get m i)`/`(get m i d)` get a `QGET`.
   Anything heavier in that handler slows every native call: measure.
