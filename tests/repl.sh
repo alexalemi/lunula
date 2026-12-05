@@ -27,6 +27,37 @@ want "run -O" "$(./lunula run -O "$d/a.lun" r)" '["r"]'
 want "eval" "$(./lunula eval '(+ 1 2)')$(./lunula -e '(+ 2 2)')" '34'
 want "hash" "$(./lunula hash "$d/a.lun")" "$d/a.lun"
 ./lunula build "$d/a.lun" "$d/a" >/dev/null 2>&1 && want "build" "$("$d/a" z)" '["z"]' || { echo "repl: build failed"; bad=1; }
+# A built program prints what the interpreter prints, an error's lines and trace too (here raised by a method, under a
+# prelude function, from a top-level form), with the whole prelude loaded at its start (LN_EAGER) or at its build, and
+# with names eval defines as it runs.
+cat > "$d/b.lun" <<'E'
+(eval '(def made-late 5))
+(let [k 1] (def lx (+ k 1)) (def ly (+ lx 14)))
+(defmethod + [#pt [a] #pt [b]] #pt [(+ a b)])
+(defmethod - [#pt [a] #pt [b]] (raise {:error :boom :message "minus failed"}))
+(defn deep [n] (if (= n 0) (count (str n)) (+ 1 (deep (- n 1)))))
+(defn sub [a b]
+  (let [r (- a b)] [r]))
+(defn work [ps]
+  (*println* [lx ly made-late (symbol (str "new" 1)) :a-keyword])
+  (*println* (deep 3000) (+ #pt [1] #pt [2]) (group-by odd? (map inc [1 2 3])))
+  (count (sort-by (fn [p] (sub p #pt [1])) ps)))
+(*println* (work [#pt [5] #pt [6]]))
+E
+./lunula "$d/b.lun" > "$d/b.want" 2>&1
+want "an error's trace" "$(cat "$d/b.want")" '[2 16 5 new1 :a-keyword]
+3001 #pt [3] {true [3], false [2 4]}
+error: minus failed [:boom]
+    4 | (defmethod - [#pt [a] #pt [b]] (raise {:error :boom :message "minus failed"}))
+  in --method, line 4
+  called from sub, line 7
+  called from work, line 11
+  from the top-level form at line 12'
+if ./lunula build "$d/b.lun" "$d/b" >/dev/null 2>&1 && LN_EAGER=1 ./lunula build "$d/b.lun" "$d/be" >/dev/null 2>&1; then
+  "$d/b" > "$d/b.got" 2>&1; cmp -s "$d/b.want" "$d/b.got" || { echo "repl: a built program differs from the interpreter:"; diff "$d/b.want" "$d/b.got"; bad=1; }
+  LN_EAGER=1 "$d/b" > "$d/b.got" 2>&1; cmp -s "$d/b.want" "$d/b.got" || { echo "repl: a built program run with LN_EAGER differs:"; diff "$d/b.want" "$d/b.got"; bad=1; }
+  "$d/be" > "$d/b.got" 2>&1; cmp -s "$d/b.want" "$d/b.got" || { echo "repl: a program built with LN_EAGER differs:"; diff "$d/b.want" "$d/b.got"; bad=1; }
+else echo "repl: build of b.lun failed"; bad=1; fi
 want "help" "$(./lunula help)" 'lunula notebook'
 want "(def In 5) then ,hist" "$(printf '(def In 5)\n,hist\n' | ./lunula 2>&1; echo rc=$?)" 'rc=0'
 command -v python3 >/dev/null || { [ $bad = 0 ] && echo "repl: ok (no python3: the terminal part was skipped)"; exit $bad; }

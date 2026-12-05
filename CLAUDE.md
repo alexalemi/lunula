@@ -94,6 +94,8 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - `lunula build` and the program it builds also give the prelude functions they load `ENTER` and native code
   (`natboot`). A function must hash the same with and without `ENTER`: `digest` skips it and a loop's second test
   (`looptest`); `tests/native` runs core, data, batteries and seq built, which is what checks the prelude's C.
+  The C names symbols and globals by number: it carries both lists (`ln_names`, `ln_globs`) and `boot()` in a built
+  program gives each its number before anything else is interned or defined (PLAN Revision 26).
 - Hot natives have inline fast paths in `O(NATIVE)`, chosen by an id in `Native.fl>>8` (assoc, conj,
   get). `(assoc v i x)` and `(conj v x)` also get a `QSET` in front of their argument moves (see `qset()`): an in-place
   shortcut that jumps past the moves and the NATIVE; `(get m i)`/`(get m i d)` get a `QGET`.

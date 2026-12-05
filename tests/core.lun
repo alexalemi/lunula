@@ -155,14 +155,15 @@
 ; A fn that let binds stays a fn: def inside it is refused, the let body is analysed once (a macro in it expands
 ; once, however the fn is used and however deep the lets nest), and a name used both ways is both copied and made.
 (defn lf-app [f x] (f x))
-(let [k (fn [v] (+ v 1))] (def lf-x (lf-app k 1)) (def lf-y (let [a 5 b 6] (+ a b (k 1) (lf-app k lf-x)))))
-(is [lf-x lf-y] [2 16])
 (defn top-err [form] (try (eval form) (catch e (get e :message))))
 (is (top-err '(let [d (fn [x] (def lf-d1 x))] (d 1) (d 2))) "def belongs at top level; let makes local names")
 (is (top-err '(let [d (fn [x] (defn lf-d2 [] x))] (d 1))) "def belongs at top level; let makes local names")
 (is (top-err '(let [d (fn [x] (defmacro lf-d3 [] x))] (d 1))) "def belongs at top level; let makes local names")
 (is (top-err '(let [d (fn [x] (defmethod lf-d4 [#sq s] (* s x)))] (d 1))) "def belongs at top level; let makes local names")
 (is (top-err '(let [d (fn [x] x)] (d (def lf-d5 5)) lf-d5)) 5)
+; after the evals above: a name eval defines while the program runs takes no built name's place
+(let [k (fn [v] (+ v 1))] (def lf-x (lf-app k 1)) (def lf-y (let [a 5 b 6] (+ a b (k 1) (lf-app k lf-x)))))
+(is [lf-x lf-y] [2 16])
 (def expansions 0)
 (defmacro counted [x] (eval '(def expansions (+ expansions 1))) x)
 (is (let [k (fn [v] (+ v 1))] (counted (lf-app k 1))) 2)

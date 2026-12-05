@@ -117,7 +117,114 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
 
 ## Revision 26 (2026-12-05, branch kernel): more speed
 
-1. **Integer operations as instructions; the program's small functions copied into their callers.** The target was
+- **A PEG capture that tags** (asked for by the user): `(tagged sym patt)` captures `(tagged 'sym x)`, so a grammar's
+  results go straight into `match` on `#sym` patterns. x is patt's one capture, the text matched when patt captures
+  nothing (so `(tagged num :d+)` works without `<-`), or a vector of the captures when there are several (as `group`).
+  Shorter than `(/ patt ~(fn [m] (tagged 'sym m)))`, and the tag is checked to be a symbol when the grammar runs. Named
+  after the function, with its argument order; Janet has no such operator. An optional last part is a backref tag, as
+  for the other captures.
+
+- **`import` checks its options** (the user found `(import "std/comb" as :comb)` accepted: the options went into a
+  map, `as` was an unknown key, and the library loaded with no prefix). Now the options must come in pairs, each `:as`
+  (a symbol) or `:sha256` (a string), once; anything else is a :syntax error that names the fault and shows
+  `(import "path" :as name)`. A bare `as` or `sha256` is told to be a keyword.
+
+- **fixes.** Four things Revision 25 found and left, each with a test that fails on the code before.
+  - **A built program holds its names and globals at the numbers they had in the build.** The C names a global by its
+    slot (`GLOB(448)`) and a symbol or keyword by its number, both given in order of first use, and the program runs
+    its source again to make the same ones in the same order. Anything numbered at run time before a name the build
+    knew shifted every later one: a global `eval` defines took the slot of the next one the program made (a `def`
+    inside a top-level `let`, one a macro writes; top-level `def`s escaped because they are declared before the file
+    runs), so `(eval '(def a 5)) (let [k 1] (def x (+ k 1)) (def y (+ x 14))) [x y]` printed `[5 2]`; and with
+    `LN_EAGER=1` the whole prelude took names first and the program refused to start. Now the C carries the globals'
+    names in slot order beside the names (`ln_globs`, `ln_names`), and `boot()` in a built program interns and
+    `gslot`s them all, in order, before it does anything else: the prelude, eager or lazy, and whatever the program
+    makes as it runs come after. So a program built with `LN_EAGER=1` runs without it and the other way round, with
+    the same output. (Eager at run time compiles the prelude before the program's C is loaded, so those functions run
+    interpreted: a flag for finding prelude errors, not for speed.) The test in `tests/core.lun` that had been placed
+    before the `eval`s to pass built is after them again; `tests/native.lun` reads such globals from a compiled
+    `defn`; `tests/repl.sh` builds one program both ways and compares three runs with the interpreter's output.
+  - **A method called from a native runs on the frame at `cur.fs`, not one past the compiled code's.** `gen_safe`
+    took the higher of the VM's frame and `rt_topf + 1`. But compiled code calls `at()` before every native call that
+    can reach a method (`esee`: all 3675 such calls in `tests/generic.lun` built), so `cur.fs` is already its frame;
+    `rt_topf` was the same frame, plus one, or a frame kept from some earlier, deeper call. Either way `call()` put
+    its frame above one or more frames nothing had written, and the trace walk read them as live: null by luck under
+    UBSan (`tests/generic.lun` built), otherwise whatever an earlier call left, a `K` that may be freed. Now the
+    frame is `cur.fs`. `rt_topf` is still stored by compiled code (`*R.topf=fs`, two copies of `Rt` in `lunula_rt.h`)
+    and no longer read: left for whoever next changes those emitter lines. `tests/generic.lun` is in the list that
+    `tests/run.sh` runs built under ASan and UBSan.
+  - **A built program shows an error at its top level as the interpreter does**: kind, source line, trace, hint. It
+    printed the message alone (`main` already went through `errshow`). Traces of programs tried by hand (nested functions, a
+    function given to `map`, `reduce`, `sort-by`, `group-by`, a method raising under `+`, a vector called out of
+    range, a deep recursion before a method) are the same interpreted, built, and built with `LN_EAGER=1`.
+  - **`tests/fast.py` counts the program's own fast functions.** It counted every `fz` function in the C, and since
+    Revision 25 item 3 that includes the prelude's (`inc`): "6 of 5 functions fast", and its guard against a program
+    with no fast function could not fire. The C now names each function that has a fast tier (`// fast: f0`, one
+    line each, functions that hash the same included: `(defn a [n] (+ n 1))` and `inc` share one body), and the test
+    counts the names that are the program's, says how many of the prelude's came with them, and fails when none of
+    the program's is fast.
+
+- **Small vectors, their hashes, and three prelude functions (targets: 2015 day 10, 2017 day 22, 2023 day 17).**
+  gprof and a build that counts instructions and native calls showed three different things. 2017d22 runs 393M
+  instructions in 1.7 s, 4.3 ns each, so its time is under the instructions: five calls of `vhash_` per step (the key
+  `[x y]` hashed three times, by `get`, by `assoc`'s check that a key can be hashed, and by the write; two keyword
+  lookups that hashed the keyword's name byte by byte each time), `mfind`, and `=` on two key vectors going through
+  the general comparison. 2015d10 ran 662M instructions of which about 420M were `partition-by`'s loop (25 an item:
+  a call of `identity`, `empty?`, `=`, `conj`), the rest `mapcat` (a call of `into` per item, which asks `entries`
+  first). 2023d17 by hand: `(update b k (fnil conj []) x)` written as `assoc`/`conj`/`get` is slower (it copies the
+  bucket), but `(sum (map f (range 1 (inc k))))` as a loop took 665 -> 485 ms, and most of that was `range` itself:
+  a variadic function, some 40 instructions and a `conj` per item for a vector of three ints.
+  - **A name keeps the hash of its bytes** (`Nm.h`, filled by `intern`): the hash of a keyword or symbol is one
+    `mix`. **A flat vector under 64 items is hashed at the top of `vhash_`** and two strings or two flat vectors are
+    compared at the top of `veq_`, before the checks the rarer kinds need; `veq` answers at once when either side is
+    an int, a keyword, nil or a boolean. `kchk` skips a vector of up to 8 immediates (its hash cannot raise). Every
+    hash value is what it was: maps and sets print in the same order (checked by md5 on a spread of keys).
+  - **A vector is freed where its count reaches zero** (`freeobj`): its items are dropped in place and only those
+    that reach zero themselves wait in `dead`, so a vector of immediates, or of items something else holds, never
+    goes through the queue or `osize`. Still iterative: an item that reaches zero is queued, never freed by a nested call.
+  - **`partition-by` splits in a native when no key's `=` can run code** (`%runs items keys`, `%plain?`). A key is
+    plain when it is an immediate, a string, a float, a big integer, or a flat vector of up to 8 of those; a
+    sequence made as it is read is not, since comparing reads it (and reading may print, raise, or call
+    `partition-by` again). Bytecode calls `f` once an item, in order, and collects the keys while they are plain;
+    then the native splits where two keys next to each other differ, by `veq` as `=` does. At the first key that is
+    not plain it hands the keys so far to the loop `partition-by` was (`%pby`), which uses them and calls `f` only
+    for the items after: `f` is never called twice, and its calls and the reads stay in the order they had. When `f`
+    is `identity` itself (`%same?`, the same object) no key is computed: the items are the keys. `%runs` checks the
+    keys again before it allocates anything and gives nil if one is not plain.
+    `%mapcat1` hands a vector result straight to `%into`
+    (which now takes an overlay too). **`range` of small ints with a step that is not 0 is one native** (`%range`);
+    anything else (floats, big ints, a wrong type, step 0) gets nil from it and takes the loop, so values and errors
+    are the loop's.
+
+  Measured (ms, best of 5, the build before and after run alternately on a machine other work was loading, so the
+  columns compare and the absolute numbers are high; every output the same by md5), interpreted and built:
+
+  | | interpreted | built |
+  |---|---|---|
+  | 2015d10 | 1575 -> 912 | 1083 -> 742 |
+  | 2017d22 | 2078 -> 1657 | 1376 -> 1177 |
+  | 2023d17 | 780 -> 639 | 583 -> 466 |
+  | 2022d20 | 1372 -> 1255 | 879 -> 781 |
+  | 2018d18 | 1872 -> 1777 | 538 -> 497 |
+  | 2020d15 | 1351 -> 1377 | 934 -> 865 |
+  | 2019d16 | 1026 -> 965 | 191 -> 190 |
+  | 2024d06 | 1298 -> 1248 | 477 -> 478 |
+
+  The other eight (2015d18, 2015d20, 2016d12, 2016d16, 2017d05, 2017d15, 2018d14, 2020d23) are within 4% either way
+  in both columns over repeated runs. Instructions: 2015d10 662M -> 263M, 2023d17 264M -> 203M.
+  `partition-by` alone over a million ints, five times each with `odd?` and with a fn literal: 557 -> 397 ms; with
+  `identity`, ten times: 487 -> 129. `bench/compare`:
+  fib 259/258, loop 299/297, trees 212/194, map 180/184 interpreted, and built the same within noise; sieve 366 ->
+  383 interpreted, which is where the code landed (the same source with one unused function added runs it in 372,
+  360 ms of CPU against 360 before). Start-up 2.2 ms both.
+  Not done, with what was measured: 2017d22 still spends its time in the map (a 90,000-entry map of `[x y]` keys
+  is 6 MB of slots plus the keys, and a `get` of it costs 55-75 ns against 10 for a small one: cache misses on the
+  slot and on the stored key, which a hash kept in the vector would not remove) and in 39 instructions a step;
+  2015d10 is now 22 instructions and two small vectors per run in `%mapcat1` (44 ns a run; `partition-by` is 17),
+  five of them the call of `first`, which inlining small global functions would remove; `(m :k)` and `(:k m)` still
+  go through `CALL` (`QGET` and the `NATIVE` shortcuts for `get`/`assoc` take int keys only: a loop of four
+  keyword lookups a step runs 64 ns a step, 10% better than before from the hash alone).
+- **Integer operations as instructions; the program's small functions copied into their callers.** The target was
    2017 day 15 (4.05 s interpreted, 1.10 s built, OCaml 0.54 s): 140M calls of a one-line `gen`, through two fn
    literals given to a `judge` whose loop is a named fn. An instruction count showed two things: `mod` and `bit-and`
    each cost a NATIVE call with its argument moves, and the calls themselves (argument moves, frames, `CALL` of a
