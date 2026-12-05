@@ -172,6 +172,11 @@ The user (2026-12-04), after a list of distinctions Lunula still made them keep 
    them. Methods of the built-in `+ - * / <` and math functions are unchanged: C calls them, so their *names* are
    where they are defined. A side effect: a method may now ask the code around it (`*yield*` in a method reaches the
    caller's `yields`), which used to raise :pause.
+10. **Startup back to 0.7 ms of prelude.** Revision 20 ended the prelude with a vector naming the sequence helpers
+   (`%lmap`, `%for-lazy`, ...), which compiled them and what they call, about 60 functions, at every start: 2.9 ms of
+   a 5 ms `empty`. It was not needed: a lazy prelude definition compiles when first named (`gfind` forces it), from C
+   (`cat`'s `%lconcat`) as from code, and freeze/thaw across processes does not depend on the order. Gone. The `loop`
+   benchmark defined `run`, a built-in since Revision 18, and failed; its function is `steps` now.
 7. **Fusion of chains: not done, on purpose.** Over collections, `(map f (filter p xs))` runs p on every item and then
    f; fused, they would interleave, which changes the order effects happen in ("nothing changes"). Over sequences the
    stages already interleave item by item, and fusing would save only a wrapper per stage.

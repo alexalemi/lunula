@@ -2431,8 +2431,6 @@ static const char prelude[]=
 "(defn %ltakenth [n s] (%lazy (first s) (fn [] (let [r (drop n s)] (if (%seq? r) (%ltakenth n r) (take-nth n r)))) (%inf? s)))\n"
 "(defn %linterleave [a b] (if (and (%seq? a) (%seq? b)) (let [inf (and (%inf? a) (%inf? b))] (%lazy (first a) (fn [] (%lazy (first b) (fn [] (%linterleave (rest a) (rest b))) inf)) inf)) (apply interleave (%fin [a b]))))\n"
 "(defn %ldistinct [s seen] (%loop [s s] (if (%seq? s) (let [x (first s)] (if (contains? seen x) (%recur (rest s)) (%lazy x (fn [] (%ldistinct (rest s) (conj seen x))) (%inf? s)))) (distinct (remove (fn [x] (contains? seen x)) s)))))\n"
-";; map and the rest were made before these: naming them here makes them, so that those find them\n"
-"[%for-lazy %range0 %repeat1 %lazy %snext %ltake %ldrop %inf? %lmap %lmap-any %lmapn %fin %lfilter %lappend %lcat %lconcat %ltakewhile %ldropwhile %lsome %levery %lpart %ltakenth %linterleave %ldistinct iterate]\n"
 "(defn frequencies [%coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc {}] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (assoc %acc %x (+ 1 (get %acc %x 0))))) %acc))))\n";
 
 // ───── Compiled code
