@@ -4,7 +4,7 @@ import os, random, subprocess, sys, tempfile
 seed, n = int(sys.argv[1]), int(sys.argv[2]); random.seed(seed)
 d = tempfile.mkdtemp(); src = f'{d}/a.bin'
 subprocess.run(['./lunula', '-e', '(%defop yield [x]) (def p (%handle ((fn again [i] (if (< i 3) (do (yield i) (again (+ i 1))) :done)) 0) (yield [x] k [x k])))'
-                f' (*spit* "{src}" (freeze [p {{:a [1 2.5 "s"]}} (fn [x] (+ x 1)) #tg [1] (memoize (fn [] 1))]))'], check=True, capture_output=True)
+                f' (*spit* "{src}" (freeze [p {{:a [1 2.5 "s"]}} (fn [x] (+ (dec x) 2)) #tg [1] (memoize (fn [] 1))]))'], check=True, capture_output=True)
 b = open(src, 'rb').read()[:-8]
 def fnv(x):
     h = 0xcbf29ce484222325

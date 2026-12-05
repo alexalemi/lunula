@@ -1,0 +1,13 @@
+(defn small [x]
+  (+ 1 (dec x)))
+
+(defn pick [v i]
+  (let [a (small i)
+        b (map (fn [x] (dec x)) v)]
+    [a (sum b)]))
+
+(defn main []
+  (*println* (pick [1 2] 1))
+  (eval '(defn dec [x] (nth [1] x)))
+  (*println* (pick [0 0] 0))
+  (*println* (pick [1 2] 0)))
