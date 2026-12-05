@@ -4,8 +4,19 @@ root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));seed=int(sys.ar
 nv=[0]
 def fresh():nv[0]+=1;return f'v{nv[0]}'
 NUM=['0','1','2','3','-1','7','0.5','-2.25','1e300','1e-300','576460752303423487','-576460752303423488','100000007','1.0']
+def coll(d,vs): # collections called, read and compared in a chain: compiled code answers these with no call
+    k=R.random();i=R.choice(["0","1","2","3","-1","0.5",num(d-2,vs)])
+    if k<.3:
+        v=fresh();return f'(let [{v} [{num(d-2,vs)} {num(d-2,vs)} {num(d-2,vs)}]] (+ ({v} {i}) ({v} (+ 1 ({v} 0)))))'
+    if k<.45:return f'([{num(d-2,vs)} {num(d-2,vs)}] {i})'
+    if k<.6:return f'({{:a {num(d-2,vs)} 1 {num(d-2,vs)}}} {R.choice([":a","1",":b",i])})'
+    if k<.7:return f'(:a {{:a {num(d-2,vs)}}})'
+    if k<.8:return f'(get [{num(d-2,vs)} {num(d-2,vs)}] {i})'
+    if k<.9:return f'(if ({R.choice(["<","<=",">",">="])} {num(d-2,vs)} {num(d-2,vs)} {num(d-2,vs)}) {num(d-1,vs)} {num(d-1,vs)})'
+    v=fresh();return f'(let [{v} (assoc [{num(d-2,vs)} 0 {num(d-2,vs)}] 1 {num(d-2,vs)})] (+ ({v} 1) (count (conj {v} ({v} {i})))))'
 def num(d,vs):
     c=R.random()
+    if d>0 and c>.2 and R.random()<.1:return coll(d,vs)
     if d<=0 or c<.2:return R.choice(vs) if vs and R.random()<.7 else R.choice(NUM[:8] if R.random()<.8 else NUM)
     if c<.48:return f'({R.choice("+-**")} {num(d-1,vs)} {num(d-1,vs)})'.replace('**','*')
     if c<.58:return f'({R.choice(["quot","rem","mod","/","min","max"])} {num(d-1,vs)} {num(d-1,vs)})'
