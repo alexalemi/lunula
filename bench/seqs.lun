@@ -1,0 +1,24 @@
+; What a pipeline over a sequence that never ends costs, five ways (PLAN Revision 27, item 7). ./lunula bench/seqs.lun
+(defn tm [label f] (let [t0 (*now*) r (f) t1 (*now*)] (*println* label (- t1 t0) r)))
+(def N 300000)
+(defn tri [x] (* x 3))
+;; 1. eager, not fused: stages held in variables
+(tm "eager, stages in lets, N items out    " (fn [] (let [a (range (* 2 N)) b (filter odd? a) c (map tri b)] (reduce + 0 c))))
+(tm "eager fused reduce/map/filter         " (fn [] (reduce + 0 (map tri (filter odd? (range (* 2 N)))))))
+;; lazy today
+(tm "lazy today: take/map/filter/(range)   " (fn [] (reduce + 0 (take N (map tri (filter odd? (range)))))))
+;; 2. pull floor: cells with a plain thunk, no memo
+(defn pfrom [i] (%mkseq [i (fn [] (pfrom (+ i 1))) true]))
+(defn pnext [s] ((nth (%seqp s) 1)))
+(defn pfirst [s] (nth (%seqp s) 0))
+(defn pfilter [p s] (loop [s s] (let [x (pfirst s)] (if (p x) (%mkseq [x (fn [] (pfilter p (pnext s))) true]) (recur (pnext s))))))
+(defn pmap [f s] (%mkseq [(f (pfirst s)) (fn [] (pmap f (pnext s))) true]))
+(defn ptake-sum [n s] (loop [s s n n acc 0] (if (= n 0) acc (recur (if (= n 1) nil (pnext s)) (- n 1) (+ acc (pfirst s))))))
+(tm "pull floor: cells, plain thunks       " (fn [] (ptake-sum N (pmap tri (pfilter odd? (pfrom 0))))))
+;; 3. push floor: step functions, early exit by a done flag in the accumulator
+(defn xmap [f] (fn [rf] (fn [acc x] (rf acc (f x)))))
+(defn xfilter [p] (fn [rf] (fn [acc x] (if (p x) (rf acc x) acc))))
+(defn xtake-sum [n] (fn [[k s] x] (let [k (+ k 1)] (if (= k n) #done [k (+ s x)] [k (+ s x)]))))
+(defn drive-from [i step acc] (loop [i i acc acc] (let [a (step acc i)] (if (tag a) (untag a) (recur (+ i 1) a)))))
+(tm "push floor: composed step fns         " (fn [] (nth (drive-from 0 ((xfilter odd?) ((xmap tri) (xtake-sum N))) [0 0]) 1)))
+(tm "loop by hand                          " (fn [] (loop [i 0 k 0 s 0] (if (< k N) (if (odd? i) (recur (+ i 1) (+ k 1) (+ s (* i 3))) (recur (+ i 1) k s)) s))))

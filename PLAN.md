@@ -149,6 +149,20 @@ the work:
    form and its expected value lie in the text, nested ones included, so `--accept` can write values in place;
    taking it out would mean the reader recording a span for every list, or a second reader. It is six lines, and off
    unless `lunula test` runs.
+7. **Sequences against separate streams, measured** (the user asked to look again at item 4, after a third review
+   proposed finite collections, transducers and explicit streams). `bench/seqs.lun`, 300K items out of
+   `take`/`map`/`filter` over a source that never ends, ms: a loop by hand 7; eager and fused 14; eager, not fused 17;
+   step functions composed and pushed (what transducers are before any fusion) 30; cells with a plain thunk and no
+   memo (the least a pull can cost) 97; sequences as built 390. A memoized thunk is ~150 ns against ~20 for a
+   closure, so most of the 390 is the general `memoize` under `%lazy`, not the design. `rest` on a vector pays ~10 ns
+   for `%seq?`. Outside tests and docs, no program here (`aoc/`, `lib/std`, `tools/`, `bench/`) uses `(range)`,
+   `iterate`, `cycle`, `generate` or `lazy-cons`. Ruling: item 4 stands. A split would delete the `%l` functions
+   (about 25), the `%seq?` branch in about 15 prelude functions and the `inf` rule, and add a second arity to each of
+   those functions, `comp`/`into` forms, an early-exit protocol and a second vocabulary to teach, to win 3x on
+   pipelines that are rare and that nothing fuses. Natives would still read a generator (`sort`, `count`), so
+   `gen_safe` and `:pause` stay either way. Two speedups that change nothing a program can see are open, neither
+   urgent: a cell of its own under `%lazy` in place of `memoize` (it must keep the quiet check), and fusing
+   `take`-ended chains (Revision 20.12), which `spec/ir.md` stage 4 does not cover: it rewrites `reduce` only.
 
 ## Revision 26 (2026-12-05, branch kernel): more speed
 
