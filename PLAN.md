@@ -183,6 +183,31 @@ the work:
    (no flag that means nothing); the five opcodes no compiler emits keep their numbers until the digest's version
    changes on purpose; the trace is the one `LN_NOINLINE=1` gives; functions taking `*names*` or naming themselves are
    not copied yet; `imp_def`'s probe analyses are out of scope.
+   - **Stage 0, assignment removed.** Done. Nothing used `%set!` (not the prelude, the std library or the tools),
+     so the compiler's side of it is deleted: `anset` and its places, `N_SET`, `target`, `redo`/`dont`/`crossed`,
+     `conflict`/`clash`/`asg`/`strict` and the strict branch of every argument order, `box`/`unbox`/`put`/`conv`,
+     the `%mark` scopes, `Lf.bad` and `anlet`'s retry, and with them all of `Cell` (every field led only to `cap`
+     or `set`), `Fc.par/capcell/bx/nbx`, `noval`, and the hint for "cannot assign". 77 lines of `lunula.c`
+     (3709 -> 3632). `%set!` raises what `set!` raises (`:syntax`, "names do not change"). The VM, the verifier,
+     the C emitter and thaw keep `WITH CELL CPUT RCELL RPUT` as ruled.
+     Checked before deleting, on a build of the start commit that wrote a line to a file at every such place
+     (entry of each function named above, each `strict`/`clash`/`boxed` that would answer true, each `->cap` test
+     that would pass, each `conflict=true` and `bad=true`, the second trip of `anlet`'s loop, `asg` adding a
+     variable): all of `tests/run.sh` (both builds, `-O`, ASan, the fuzzers, built code, `LN_EAGER=1`,
+     `tests/web.sh`), then every suite, `aoc/`, `bench/` and `tests/std` under `LN_NOINLINE=1`, `LN_EAGER=1 -O` and
+     `lunula build`, and the 255 programs of `experiments/aoc`. No place was reached (a mark put in `newid` was).
+     **Digests unchanged**: name and digest of every function compiled by the start commit and by this one, over
+     `tests/*.lun`, `tests/std`, `aoc/`, `bench/`, `bench/compare`, `tools/`, `experiments/aoc` (with their inputs)
+     and the whole prelude (`LN_EAGER=1`), plain, `-O`, `LN_NOINLINE=1` and `lunula build`: 1225 runs, 254,980
+     lines, equal in every file. One thing the comparison found: a `QGET` holds its keyword by number and `digest`
+     hashes that number, so a digest depends on how many names were interned before the keyword. Dropping the
+     intern of `%mark` at boot moved `:%none` and changed `get-in`'s digest; the intern is kept (one call in
+     `boot()`), to go with the five opcodes when the digest's version changes, when `digest` should also write
+     that keyword by name as it does for `JNEQI` (`kwword`).
+     Speed, start commit twice (as is, and with the digest dump added) and this one, alternating, best of 5,
+     interpreted, ms: 2017d15 1774/1719/1732, 2016d12 1077/1064/1080, 2023d17 526/529/535, 2018d14
+     1749/1751/1780, 2020d15 1129/1119/1126: the bytecode is the same, and the three builds lie within 3% of each
+     other in no fixed order.
 4. **Sequences stay values** (Revision 20): a sequence read as it goes compares, hashes and prints as a collection. No
    separate stream type; transducer-style fusion may come later as an optimization users cannot see.
 5. **Implicit `*names*` and handlers stay two mechanisms.** The first is lexical (what a function needs travels with

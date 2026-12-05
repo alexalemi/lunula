@@ -1,8 +1,10 @@
 # Design: one core form and one inliner (PLAN Revision 27, item 3)
 
-Read from `lunula.c` at bb6d60d (branch `kernel`). Assumes item 1 has landed: every copy of a global sits behind a
-guard (`N_GUARD`/`JNG`), `Glob.inlined`, `copied()`, `used()` and the "copied into earlier code" error are gone.
-Nothing here is implemented. Line counts are of the dense C.
+Read from `lunula.c` at bb6d60d (branch `kernel`), before item 1 landed. Item 1 as it landed: every copy of a
+global is the `N_IF` of an `N_GUARD`, which is no instruction but an entry in the function's table of copies
+(`Gsite`, `Proto.gs`; a `def` that changes the global patches the copy's first instruction into a jump to the call);
+`copied()` and `used()` are how a copying path names the globals it relied on; the "copied into earlier code" error
+is gone. Stage 0 of section 4 is implemented; the rest is not. Line counts are of the dense C.
 
 ## 1. What exists now
 
@@ -40,13 +42,11 @@ prelude with one more binding rule (pipe). `lfapply` and the literal arguments o
 purity analyses: `pureform`/`purefn` on forms (for fusion) and `pure()`/`ordr`/`wrnat` on nodes (for the order
 siblings are evaluated in). `LN_NOINLINE` turns off `gcopy` only.
 
-**Dead code (checked).** The prelude, `std.h` and `tools/` contain no `%set!`, and `anset` needs `booting`. A build
-with `abort()` in `anset`, `target`, `redo`, `redom`, `box`, and wherever `strict()`, `clash()` or `boxed()` would be
-true ran the prelude eagerly, sixteen suites plain and `-O`, and `lunula test tests/std` without reaching one. So
-`N_SET`, `target`, `redo/dont/crossed`, `conflict/clash/asg`, `strict` and its branches in `chain`, `livea`,
-`operands`, `gargs`, `N_RECUR`, `Cell.cap/set`, `box/unbox/put/conv`, the `%mark` scopes, `Lf.bad` and `anlet`'s
-retry loop are unreachable, and the compiler never emits `WITH`, `CELL`, `CPUT`, `RCELL`, `RPUT`. CLAUDE.md and
-Revision 25 ("only the prelude assigns") are out of date on this.
+**Assignment is gone (stage 0).** Nothing used `%set!`, and what served it was unreachable: `anset`, `N_SET`,
+`target`, `redo/dont/crossed`, `conflict/clash/asg`, `strict` and its branches in `chain`, `livea`, `operands`,
+`gargs`, `N_RECUR`, the whole of `Cell` (`cap`, `set` and the fields only those two led to), `box/unbox/put/conv`,
+the `%mark` scopes, `Lf.bad` and `anlet`'s retry loop. All of it is deleted; `%set!` is the `:syntax` error `set!`
+is. The compiler never emits `WITH`, `CELL`, `CPUT`, `RCELL`, `RPUT`; the VM keeps them (question 1).
 
 **The node kinds are already a core form**: closed (names resolved), macro-free, with primitives chosen.
 
@@ -57,7 +57,7 @@ Revision 25 ("only the prelude assigns") are out of date on this.
 - calls: `N_CALL` (`a[0]` the callee: `N_GLOBAL` is a call by name, `CALLG`/`ASK`), `N_APPLY`, `N_PRIM`, `N_NAT`,
   `N_UPDATE`, `N_VEC`.
 - `N_FN` (its `Fc`, body, parameter ids, `a[]` the captured nodes of the enclosing fn, `p` made lazily by `code()`),
-  `N_DEF`, `N_SET` (dead).
+  `N_DEF`.
 - facts on a node: `line` (with the copy's number above bit `LNB`), and, written by `live()`: `last`, `dropv`,
   `d0/d1`.
 
@@ -191,7 +191,7 @@ dump). A stage is labelled "digests unchanged" or its changes are listed in PLAN
 timing is needed; elsewhere compare instruction counts (the counting build of Revision 25) first and wall time
 second, builds alternating, since layout alone moves timings 10%.
 
-0. **Remove assignment.** Delete what section 1 lists as dead, on the compiler's side only: `anset`, `target`,
+0. **Remove assignment.** *Done* (PLAN Revision 27, item 3): 77 lines, digests unchanged in every mode. Delete what section 1 lists as dead, on the compiler's side only: `anset`, `target`,
    `redo` and friends, `conflict`/`clash`/`asg`/`strict`, `N_SET`, `Cell.cap/set`, `box`/`put`/`conv`, `%mark`,
    `Lf.bad` and the retry in `anlet`. `%set!` keeps its `:syntax` error. The five opcodes keep their numbers and VM
    handlers (question 1). About 60 lines go. *Risk*: a path the abort build did not reach. *Check*: digests
@@ -229,7 +229,7 @@ second, builds alternating, since layout alone moves timings 10%.
    `bindform`, `formof`, `Sc.form/at/own/gc`, `OWN`, the `ngstk||inuser` condition deleted. One order function
    where `ordr`/`pure` were; guard merging if question 5 says yes; CLAUDE.md's compiler notes rewritten. *Risk*:
    trace entries of nested copies; a literal argument shared between the copy and the call. *Check*:
-   `tests/inline.lun`, `tests/traces.sh`, `tests/fast.lun`/`fast.py` (a `JNG` in a fast function), freeze/thaw of
+   `tests/inline.lun`, `tests/traces.sh`, `tests/fast.lun`/`fast.py` (a copy in a fast function), freeze/thaw of
    a function with a copy inside, 2017d15 and 2017d05 by instruction count (`judge` must still become one loop).
 
 A path moves to the pass only after everything its copied bodies feed into has moved, which fixes the order 3-6.
@@ -249,9 +249,9 @@ A path moves to the pass only after everything its copied bodies feed into has m
    gives": program functions and the literals given to them get entries, the rest do not. It is what
    `tests/traces.sh` pins, and prelude code has no lines to show.
 4. **`LN_NOINLINE=2`** as a second level. *Recommend*: yes; values and errors must match it, traces need not.
-5. **Guards inside a fused or copied body.** After item 1 a loop that copied `inc` tests a guard per item.
-   *Recommend*: in stage 6, drop a guard that the same guard dominates when `eff` shows nothing between them can
-   run unknown code; measure first, and leave it out if the count of `JNG` run is under 1% of instructions.
+5. **Guards inside a fused or copied body.** Settled by item 1 as it landed: a guard is an entry in `Proto.gs` and
+   costs the VM nothing while the global is unchanged, so there is nothing to merge there. What remains is compiled
+   C, which tests `*R.gsbad` where a copy starts: merge those checks only if a measurement shows them.
 6. **Digests.** *Recommend*: stages 0-2 and 5 "unchanged in plain mode" as a gate; stages 3, 4 and 6 may change
    the digest of a function that contains copies, recorded as a list of names with before and after; the string
    `lunula1` stays, since the meaning of no instruction changes.

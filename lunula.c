@@ -502,16 +502,14 @@ static bool qset(const Ins*code,int n,int i,const V*kt,int nk,Ins*out){int op=co
  u32 k=(unsigned)s<<10;if(last)k|=im?(256u|16384u|imm<<16):((unsigned)src[na-1]|(unsigned)own[na-1]<<8);
  if(op==OP_QSET){if(na==2)k|=512;}else{if(na==3)k|=512;if(own[0])k|=32768;if(id==7)k|=65536;} /* 65536: %nth0, a vector only */
  *out=(Ins){(u8)op,(u8)src[0],(u8)src[0],(u8)(op==OP_QSET&&na==2?0:src[1]),(int32_t)k};return true;}
-enum{N_CONST,N_LOCAL,N_CAP,N_GLOBAL,N_IF,N_LET,N_DO,N_LOOP,N_RECUR,N_FN,N_CALL,N_PRIM,N_NAT,N_VEC,N_DEF,N_UPDATE,N_APPLY,N_TRY,N_HANDLE,N_SET,N_GUARD};
+enum{N_CONST,N_LOCAL,N_CAP,N_GLOBAL,N_IF,N_LET,N_DO,N_LOOP,N_RECUR,N_FN,N_CALL,N_PRIM,N_NAT,N_VEC,N_DEF,N_UPDATE,N_APPLY,N_TRY,N_HANDLE,N_GUARD};
 enum{P_ADD,P_SUB,P_MUL,P_LT,P_LE,P_GT,P_GE,P_EQ,P_NTH,P_GET,P_COUNT,P_ECOUNT,P_MOD,P_QUOT,P_REM,P_BAND,P_BOR,P_BXOR,P_SHL,P_SHR};
 static bool wither(const Frame*x){return MARKED(x)&&x->ip->op==OP_WITH;}static bool isunm(const Frame*x){return MARKED(x)&&x->ip->op==OP_UNM;}
 static bool samepos(const Frame*x,const Frame*y){if(x->p==y->p)return x->ip==y->ip;Proto*p=(Proto*)(uintptr_t)((V*)x->p)[-1],*q=(Proto*)(uintptr_t)((V*)y->p)[-1];return x->ip-p->code==y->ip-q->code&&SAME(p,q);}
 static u64 frpos(const Frame*x){Proto*p=(Proto*)(uintptr_t)((V*)x->p)[-1];u64 h;memcpy(&h,digest(p),8);return h+(u64)(x->ip-p->code);}
 typedef struct Set{u64 w[4];}Set;
 static bool has(Set*s,int i){return s->w[i>>6]>>(i&63)&1;}static void add(Set*s,int i){s->w[i>>6]|=1ull<<(i&63);}static void del(Set*s,int i){s->w[i>>6]&=~(1ull<<(i&63));}
-// op on N_LOCAL/N_CAP: 2 the variable's place, not its value; 4 move the value out of its place
-typedef struct Node{u8 k,op;bool last,dropv;int id,n,argc,line;V v;struct Node**a;Set d0,d1;Proto*p;struct Node*loop;struct Cell*cell;struct Fc*fc;struct Node*body;int*ids;int npar,rest;Set*as,*rs;}Node;
-typedef struct Cell{int reg,vid,cap_;bool cap,set;struct Fc*home;}Cell;   // a variable. cap: assigned from a lifted block, so it lives in a marked place and is reached by label
+typedef struct Node{u8 k,op;bool last,dropv;int id,n,argc,line;V v;struct Node**a;Set d0,d1;Proto*p;struct Node*loop;struct Fc*fc;struct Node*body;int*ids;int npar,rest;}Node;
 /* A copied body keeps its own place in a trace. Each copy made into a function gets a number there (1 and up; 0 is the
    function's own code): whose code it is (p: the function copied, or a stand-in with no name for a fn literal run in
    place), where it was called from (at: a line with the caller's number above bit LNB) and whether that call was in
@@ -533,10 +531,10 @@ typedef struct Arena{struct Arena*next;}Arena;static Arena*arena;
 // an error unwinding out of eval drops the analysis arenas it had made
 static Arena*afree(Arena*keep){while(arena&&arena!=keep){Arena*a=arena;arena=a->next;free(a);}return keep;}
 static void*anew(size_t n){Arena*a=calloc(1,sizeof(Arena)+n);a->next=arena;arena=a;return a+1;}
-typedef struct Lf{bool bad,val;int uses,left,id;struct Cell*cell;}Lf; // a fn literal that let binds, copied into its calls. id: the local for it as a closure, filled when something wants the value (val); bad: no copy of it stands (the prelude assigns across it)
+typedef struct Lf{bool val;int uses,left,id;}Lf; // a fn literal that let binds, copied into its calls. id: the local for it as a closure, filled when something wants the value (val)
 typedef struct Cx{V f,e;}Cx;
-typedef struct Sc{V sym;int id;struct Sc*up;Cell*cell;V form;struct Sc*at;Lf*lf;int own;bool gc;int pre;}Sc; /* own: where the form was written (see ctxnew); gc: an argument of a function copied behind a check */   // sym 0: nothing local is visible past here; form: an inlined argument and its scope
-typedef struct Fc{struct Fc*up;Sc*sc;int nid;V self;Node**caps;V*capsym;int ncap,ccap;Node*loop;Ins*code;int n,c;V*k;int nk,ck;int top,max;int reg[256];int depth;bool thru,inrest;Cell**capcell;Node*selfloop,*inll[32];V selfps;bool wantself,inlb[32];V inln[32],inlpend,inlform;struct Sc*inlat[32];int ninl;Cell*par[256];int bx[64];int nbx;bool selfref,multi;int line,*lines;int copying;Cx*cx;u32 ncx,ccx;struct Inl*oinl;int noinl,gbud;struct Gsite*gs;int ngs;struct Pend{Node*n;int gi,dst,top,line,nbx,join;}*pend;int npend;const char*src0,*src0e;}Fc; // copying, in the outermost: inside the copied body of a fn that let binds; cx: what the macro calls in such bodies expanded to, for this one compilation
+typedef struct Sc{V sym;int id;struct Sc*up;V form;struct Sc*at;Lf*lf;int own;bool gc;int pre;}Sc; /* own: where the form was written (see ctxnew); gc: an argument of a function copied behind a check */   // sym 0: nothing local is visible past here; form: an inlined argument and its scope
+typedef struct Fc{struct Fc*up;Sc*sc;int nid;V self;Node**caps;V*capsym;int ncap,ccap;Node*loop;Ins*code;int n,c;V*k;int nk,ck;int top,max;int reg[256];int depth;bool thru,inrest;Node*selfloop,*inll[32];V selfps;bool wantself,inlb[32];V inln[32],inlpend,inlform;struct Sc*inlat[32];int ninl;bool selfref,multi;int line,*lines;int copying;Cx*cx;u32 ncx,ccx;struct Inl*oinl;int noinl,gbud;struct Gsite*gs;int ngs;struct Pend{Node*n;int gi,dst,top,line,join;}*pend;int npend;const char*src0,*src0e;}Fc; // copying, in the outermost: inside the copied body of a fn that let binds; cx: what the macro calls in such bodies expanded to, for this one compilation
 static int an_line;static const char*esrc,*esrc_e;
 #define OWN(o) (an_line=(an_line&LNM)|(o)<<LNB)
 static int cold,inpre;static void copied(int g);static bool pristine(int g);static Node*guard(struct Gn*G,Node*b,Node*fb);
@@ -548,7 +546,7 @@ static int ctxnew(Fc*f,Proto*p,bool tail,int site){if(f->noinl>=1000)return 0;if
 /* a fn's own code starts at 0, in the source of the code it is written in */
 static int fcenter(Fc*f,Fc*g){g->src0=ctxsrc(f,&g->src0e);int ol=an_line;an_line&=LNM;return ol;}
 static Node*node(int k,int n){Node*x=anew(sizeof*x);x->k=k;x->n=n;x->a=n?anew(n*sizeof(Node*)):0;return x;}
-static int newid(Fc*f,V s){if(f->nid>=255)err("function has too many locals");Sc*c=anew(sizeof*c);*c=(Sc){s,f->nid,f->sc,anew(sizeof(Cell)),0,0};c->cell->home=f;f->sc=c;return f->nid++;}
+static int newid(Fc*f,V s){if(f->nid>=255)err("function has too many locals");Sc*c=anew(sizeof*c);*c=(Sc){s,f->nid,f->sc,0,0};f->sc=c;return f->nid++;}
 static Node*konst(V v){Node*x=node(N_CONST,0);x->v=v;return x;}
 static Node*an(Fc*f,V x,bool tail);
 /* ───── Implicit arguments: a name like *seed* is an argument passed for you. A function's are the *names* it uses
@@ -564,24 +562,24 @@ static V cur_env=NIL,cmd_args=NIL;static bool io_vis;static V hostget(V k);V ln_
 static bool mentions(V x,V s);
 static Fc*outermost(Fc*f){while(f->up)f=f->up;return f;}
 // The value of a fn that let binds and copies into its calls: a local, which the let then fills with the closure.
-static Node*lfval(Sc*c){Lf*l=c->lf;l->val=true;Node*x=node(N_LOCAL,0);x->id=l->id;x->cell=l->cell;x->v=c->sym;return x;}
+static Node*lfval(Sc*c){Lf*l=c->lf;l->val=true;Node*x=node(N_LOCAL,0);x->id=l->id;x->v=c->sym;return x;}
 static bool shadowed(Fc*f,V s){for(Sc*c=f->sc;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return false;}
 static Node*lookup(Fc*f,V s){
- Sc*bar=0;for(Sc*c=f->sc;c;c=c->up){if(!c->sym){bar=c;break;}if(c->sym==s){if(c->id<0){if(c->lf&&!cold)return lfval(c);Sc*sv=f->sc;int ol=an_line,op=inpre;OWN(c->own);inpre=c->pre;f->sc=c->at;Node*r=an(f,c->form,false);f->sc=sv;an_line=ol;inpre=op;return r;}Node*x=node(N_LOCAL,0);x->id=c->id;x->cell=c->cell;x->v=s;return x;}}
+ Sc*bar=0;for(Sc*c=f->sc;c;c=c->up){if(!c->sym){bar=c;break;}if(c->sym==s){if(c->id<0){if(c->lf&&!cold)return lfval(c);Sc*sv=f->sc;int ol=an_line,op=inpre;OWN(c->own);inpre=c->pre;f->sc=c->at;Node*r=an(f,c->form,false);f->sc=sv;an_line=ol;inpre=op;return r;}Node*x=node(N_LOCAL,0);x->id=c->id;x->v=s;return x;}}
  for(int j=f->ninl-1;j>=0;j--)if(f->inln[j]==s){Sc*b=f->inlat[j];while(b&&b->sym)b=b->up;if(b!=bar)continue; /* a loop's name outside the copied body this is in: not this name */f->inlb[j]=true;return konst(NIL);}
  if(bar)return 0;
  if(f->self==s){f->selfref=true;Node*x=node(N_CAP,0);x->id=-1;return x;}
  if(!f->up)return 0;
- for(int i=0;i<f->ncap;i++)if(f->capsym[i]==s){Node*x=node(N_CAP,0);x->id=i;x->cell=f->capcell[i];x->v=s;return x;}
+ for(int i=0;i<f->ncap;i++)if(f->capsym[i]==s){Node*x=node(N_CAP,0);x->id=i;x->v=s;return x;}
  Node*o=lookup(f->up,s);if(!o)return 0;
- if(f->ncap==f->ccap){int c=f->ccap?f->ccap*2:8;Node**nc=anew(c*sizeof*nc);V*ns=anew(c*sizeof*ns);Cell**cc=anew(c*sizeof*cc);if(f->ncap){memcpy(cc,f->capcell,f->ncap*sizeof*cc);memcpy(nc,f->caps,f->ncap*sizeof*nc);memcpy(ns,f->capsym,f->ncap*sizeof*ns);}f->caps=nc;f->capsym=ns;f->capcell=cc;f->ccap=c;}
- f->caps[f->ncap]=o;f->capsym[f->ncap]=s;Node*x=node(N_CAP,0);x->v=s;x->cell=o->cell;if(f->thru)o->op=2;else{x->cell=anew(sizeof(Cell));x->cell->home=f;x->cell->cap_=f->ncap;}f->capcell[f->ncap]=x->cell;x->id=f->ncap++;return x;}
+ if(f->ncap==f->ccap){int c=f->ccap?f->ccap*2:8;Node**nc=anew(c*sizeof*nc);V*ns=anew(c*sizeof*ns);if(f->ncap){memcpy(nc,f->caps,f->ncap*sizeof*nc);memcpy(ns,f->capsym,f->ncap*sizeof*ns);}f->caps=nc;f->capsym=ns;f->ccap=c;}
+ f->caps[f->ncap]=o;f->capsym[f->ncap]=s;Node*x=node(N_CAP,0);x->v=s;x->id=f->ncap++;return x;}
 static V data(V x);static int in_macro;static Node*lift(Fc*f,V x,bool tail);static bool copyable(V x,V name);static V call(V f,V*a,int n);static Node*an(Fc*f,V x,bool tail);static V flat(V v);static Proto*compile_fn(Fc*f,Node*body,int npar,int rest,V name,int*pid);static bool top(Fc*f){while(f->up&&f->thru)f=f->up;return !f->up&&!f->copying;}
-static Node*strip(Node*n){Node*r=n;if(n->k==N_LET)n->a[1]=strip(n->a[1]);else if(n->k==N_DO&&n->op==7)r=strip(n->a[0]);else if(n->k==N_DO&&n->n)n->a[n->n-1]=strip(n->a[n->n-1]);else if(n->k==N_SET)n->op=1;return r;} // the value is not wanted
+static Node*strip(Node*n){Node*r=n;if(n->k==N_LET)n->a[1]=strip(n->a[1]);else if(n->k==N_DO&&n->op==7)r=strip(n->a[0]);else if(n->k==N_DO&&n->n)n->a[n->n-1]=strip(n->a[n->n-1]);return r;} // the value is not wanted
 static Node*body(Fc*f,V x,u32 from,bool tail){u32 n=OBJ(x)->n;if(from>=n)return konst(NIL);if(n-from==1)return an(f,VEC(x)->d[from],tail);
  Node*d=node(N_DO,n-from);for(u32 i=from;i<n;i++){Node*q=an(f,VEC(x)->d[i],tail&&i+1==n);d->a[i-from]=i+1<n?strip(q):q;}return d;}
 static struct{const char*s;int op,ar;}prims[]={{"+",P_ADD,2},{"-",P_SUB,2},{"*",P_MUL,2},{"<",P_LT,2},{"<=",P_LE,2},{">",P_GT,2},{">=",P_GE,2},{"=",P_EQ,2},{"nth",P_NTH,2},{"get",P_GET,2},{"count",P_COUNT,1},{"%count-e",P_ECOUNT,1},{"mod",P_MOD,2},{"quot",P_QUOT,2},{"rem",P_REM,2},{"bit-and",P_BAND,2},{"bit-or",P_BOR,2},{"bit-xor",P_BXOR,2},{"bit-shift-left",P_SHL,2},{"bit-shift-right",P_SHR,2},{0,0,0}};
-static V s_fn,s_let,s_if,s_do,s_def,s_quote,s_loop,s_recur,s_amp,s_qq,s_uq,s_uqs,s_defmacro,s_update,s_hm,s_set,s_mark,s_handle,s_try,s_catch,s_finally,s_defop,s_apply;
+static V s_fn,s_let,s_if,s_do,s_def,s_quote,s_loop,s_recur,s_amp,s_qq,s_uq,s_uqs,s_defmacro,s_update,s_hm,s_set,s_handle,s_try,s_catch,s_finally,s_defop,s_apply;
 static V*keep;static u32 nkeep,ckeep;static V immortal(V v){if(ISPTR(v)&&OBJ(v)->rc<IMMORTAL){OBJ(v)->rc+=IMMORTAL;if(nkeep==ckeep){ckeep=ckeep?ckeep*2:256;keep=realloc(keep,ckeep*8);}keep[nkeep++]=v;}return v;}
 static i64 gsn;
 static V qqf(V x){ // `x as a form: what quasiquote expands to
@@ -670,30 +668,13 @@ static Node*fnform(Fc*f,V x,u32 i,V name,bool thru){Vec*v=VEC(x);if(i<v->o.n&&IS
  if(pat){V np=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){V q=ps->d[j];if(ISSYM(q)){inc(q);np=vpush(np,q);continue;}char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);np=vpush(np,s);bs_=destruct(q,s,bs_);}
   V y=list(3,s_fn,np,bodylet(x,i+1,bs_));Node*r=fnform(f,y,1,name,thru);immortal(y);return r;}
  Fc*g=anew(sizeof*g);g->up=f;g->self=name;g->thru=thru;g->gbud=ngstk?f->gbud:0; /* a fn inside copied code: its copies count with the code around's (or literals inside literals would multiply) */g->multi=ps->o.n&&ps->d[0]==SYM("%argc");int np=0,rest=0;int*ids=anew(256*sizeof(int));
- for(u32 j=0;j<ps->o.n;j++){V s=ps->d[j];if(!ISSYM(s))err("parameter must be a symbol");if(s!=s_amp&&nm(s)[0]=='&')err("%s: a parameter cannot start with &. Optional arguments are [x & [y]], the rest are [x & more]",nm(s));if(s==s_amp){if(j+2!=ps->o.n)err("& must be followed by one name");rest=1;continue;}if(*nm(s)!='_')for(u32 k=0;k<j;k++)if(ps->d[k]==s)err("%s is a parameter twice: each parameter needs its own name",nm(s));ids[np++]=newid(g,s);g->par[np-1]=g->sc->cell;if(np>200)err("too many parameters");}
+ for(u32 j=0;j<ps->o.n;j++){V s=ps->d[j];if(!ISSYM(s))err("parameter must be a symbol");if(s!=s_amp&&nm(s)[0]=='&')err("%s: a parameter cannot start with &. Optional arguments are [x & [y]], the rest are [x & more]",nm(s));if(s==s_amp){if(j+2!=ps->o.n)err("& must be followed by one name");rest=1;continue;}if(*nm(s)!='_')for(u32 k=0;k<j;k++)if(ps->d[k]==s)err("%s is a parameter twice: each parameter needs its own name",nm(s));ids[np++]=newid(g,s);if(np>200)err("too many parameters");}
  /* a named fn that calls itself: its body is a loop over its parameters, and a self call in tail position jumps */
  g->selfps=v->d[i];bool sl=false;if(!rest&&!g->multi)for(u32 j=i+1;j<OBJ(x)->n;j++)if((name!=NIL&&np>0&&mentions(VEC(x)->d[j],name))||mentions(VEC(x)->d[j],SYM("recur")))sl=true; /* recur in it: the same loop */
  int oal=fcenter(f,g);Node*b;if(sl){V lb=PTR(mkvec(0));for(int j=0;j<np;j++){V q=ps->d[j];lb=vpush(vpush(lb,q),q);}V y=list(2,s_loop,lb);for(u32 j=i+1;j<OBJ(x)->n;j++){inc(VEC(x)->d[j]);y=vpush(y,VEC(x)->d[j]);}g->wantself=true;b=an(g,y,true);g->wantself=false;immortal(y);}
  else b=body(g,x,i+1,true);an_line=oal;Node*r=node(N_FN,g->ncap);for(int j=0;j<g->ncap;j++)r->a[j]=g->caps[j];r->fc=g;r->body=b;r->npar=np;r->rest=rest;r->v=name;r->ids=ids;return r;}
-static Proto*code(Node*n){if(!n->p)n->p=compile_fn(n->fc,n->body,n->npar,n->rest,n->v,n->ids);return n->p;} // not before every assignment in the form has been seen
+static Proto*code(Node*n){if(!n->p)n->p=compile_fn(n->fc,n->body,n->npar,n->rest,n->v,n->ids);return n->p;}
 static Node*fold(Fc*f,int op,Vec*v){Node*l=an(f,v->d[1],false);for(u32 i=2;i<v->o.n;i++){Node*p=node(N_PRIM,2);p->op=op;p->a[0]=l;p->a[1]=an(f,v->d[i],false);l=p;}return l;}
-// Find a variable to assign. A fn assigns its own copy of what it captured; try and handle blocks reach the enclosing
-// variable; a literal copied into its caller by the optimiser must not, so it is recorded and the copy is redone without it.
-static V dont[256];static int ndont,crossed;
-static void redo(V form){for(int i=0;i<ndont;i++)if(dont[i]==form)return;if(ndont<256){crossed++;dont[ndont++]=form;}}
-static void redom(Sc*c){if(c->lf)c->lf->bad=true;redo(c->form);}
-static Node*target(Fc*f,V s){
- for(Fc*g=f;;g=g->up){int m=0;Sc*mk_[32];bool hit=false;
-  for(Sc*c=g->sc;c&&c->sym;c=c->up){if(c->sym==s_mark){if(m<32)mk_[m++]=c;}else if(c->sym==s){if(c->id<0){if(c->lf)c->lf->bad=true;redo(c->form);return 0;}hit=true;break;}}
-  if(hit){while(m)redom(mk_[--m]);break;}
-  if(g->self==s)err("%s names this function and cannot be assigned",nm(s));
-  if(!g->up)return 0;
-  if(!g->thru){if(!lookup(g,s))return 0;while(m)redom(mk_[--m]);break;}   // a captured variable: the fn's own copy
-  if(g->inrest&&lookup(f,s))err("%s is outside a handle whose clause resumes k, so its body cannot assign it: bind it inside, or return it",nm(s));
-  if(m&&lookup(g->up,s))while(m)redom(mk_[--m]);}
- Node*l=lookup(f,s);if(!l||!l->cell)return 0;l->op=2;l->cell->set=true;
- for(Fc*g=f;g!=l->cell->home;g=g->up){if(!g)err("cannot assign %s",nm(s));if(g->thru)l->cell->cap=true;}
- return l;}
 /* (loop [a ea b eb] body) as (let [a ea b eb] (%loop [a a b b] body)): each init sees the names before it. Kept out of
    an(), whose frame every level of nesting pays for */
 NI static V loopform(Vec*v,u32 n){if(n<2||!IS(v->d[1],T_VEC)||OBJ(v->d[1])->n&1)err("loop needs a vector of pairs, as let does");Vec*b=VEC(v->d[1]);u32 m=b->o.n/2;
@@ -742,12 +723,12 @@ static Node*lift(Fc*f,V x,bool tail){(void)tail;Fc*g=anew(sizeof*g);g->up=f;g->d
 // Copying library functions into their callers. A parameter bound to a function literal (or a global's name) is
 // replaced by it, so (map (fn [x] ...) v) becomes one loop; stages that can do no more than raise a built-in
 // error are fused, which is why the spec leaves open which of several failing stages reports.
-static int ordr(Node*n);static bool strict(Node**a,int n);static bool clash(Node*x,Node*y);static bool conflict;static u32 defseq,macchg,stdchg,umx;static bool nocopy;static int gstk[4],ngstk,inuser;static bool gcopyable(V x,V name);static Node*gcopy(Fc*f,V x,int g,bool tail); /* defseq counts definitions; macchg, stdchg: the last that made or unmade a macro, that replaced a built-in; umx counts expansions of the program's macros; nocopy: LN_NOINLINE; gstk: the functions being copied */static bool booting,optimise,natmode,defsonly,natboot;static V cmods[64];static int ncmods; // what defc expanded to, while compiling a program
+static int ordr(Node*n);static u32 defseq,macchg,stdchg,umx;static bool nocopy;static int gstk[4],ngstk,inuser;static bool gcopyable(V x,V name);static Node*gcopy(Fc*f,V x,int g,bool tail); /* defseq counts definitions; macchg, stdchg: the last that made or unmade a macro, that replaced a built-in; umx counts expansions of the program's macros; nocopy: LN_NOINLINE; gstk: the functions being copied */static bool booting,optimise,natmode,defsonly,natboot;static V cmods[64];static int ncmods; // what defc expanded to, while compiling a program
 static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
-static Sc*bindform(Sc*up,V sym,V form,Sc*at){Lf*lf=0;int own=an_line>>LNB,pre=inpre;bool gc=false;for(Sc*c;ISSYM(form)&&(c=formof(at,form));){form=c->form;at=c->at;lf=c->lf;own=c->own;gc=c->gc;pre=c->pre;}Sc*c=anew(sizeof*c);*c=(Sc){sym,-1,up,0,form,at,lf,own,gc,pre};return c;}
-static bool isfn(V x){for(int i=0;i<ndont;i++)if(dont[i]==x)return false;if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp)return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],SYM("recur")))return false; /* its recur needs its own loop */return true;}
+static Sc*bindform(Sc*up,V sym,V form,Sc*at){Lf*lf=0;int own=an_line>>LNB,pre=inpre;bool gc=false;for(Sc*c;ISSYM(form)&&(c=formof(at,form));){form=c->form;at=c->at;lf=c->lf;own=c->own;gc=c->gc;pre=c->pre;}Sc*c=anew(sizeof*c);*c=(Sc){sym,-1,up,form,at,lf,own,gc,pre};return c;}
+static bool isfn(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp)return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],SYM("recur")))return false; /* its recur needs its own loop */return true;}
 static int gcall(Fc*f,Sc*at,V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||!OBJ(x)->n||!ISSYM(VEC(x)->d[0])||VEC(x)->d[0]==s_fn||local(f,at,VEC(x)->d[0]))return -1;return gfind(VEC(x)->d[0]);}
 static int gsym(const char*s){return gfind(SYM(s));}
 static bool intact(const char*n){int g=gsym(n);return g>=0&&gl[g].src!=NIL&&!gl[g].user&&(booting||pristine(g));}
@@ -765,14 +746,14 @@ static bool hides(V ps,V x){x=flat(x);if(!IS(x,T_VEC))return false;Vec*v=VEC(x);
 static bool purefn(Fc*f,V x,Sc*at){Sc*c=bindform(0,s_fn,x,at);x=c->form;at=c->at;
  if(ISSYM(x)){if(local(f,at,x))return false;int g=gfind(x);if(g<0)return false;if(gl[g].closed)return IS(gl[g].v,T_NATIVE)&&!(((Native*)OBJ(gl[g].v))->fl&4);V q=list(2,x,NIL);bool r=pureform(f,0,q,0);dec(q);return r;}
  if(!isfn(x))return false;Vec*v=VEC(x);for(u32 i=2;i<v->o.n;i++)if(hides(v->d[1],v->d[i])||!pureform(f,at,v->d[i],0))return false;return true;}
-static Node*chain(Fc*f,Node**in,int*ids,Cell**cl,int n,Node*bd){(void)f;Node*nn[256];int m=0;for(int i=0;i<n;i++)if(in[i]){if(clash(in[i],bd))conflict=true;nn[m++]=in[i];}if(strict(nn,m)){for(int i=n-1;i>=0;i--)if(in[i]){Node*l=node(N_LET,2);l->id=ids[i];l->cell=cl[i];l->a[0]=in[i];l->a[1]=bd;bd=l;}return bd;}
- for(int p=2;p>=0;p--)for(int i=n-1;i>=0;i--)if(in[i]&&ordr(in[i])==p){Node*l=node(N_LET,2);l->id=ids[i];l->cell=cl[i];l->a[0]=in[i];l->a[1]=bd;bd=l;}return bd;}
+static Node*chain(Fc*f,Node**in,int*ids,int n,Node*bd){(void)f;
+ for(int p=2;p>=0;p--)for(int i=n-1;i>=0;i--)if(in[i]&&ordr(in[i])==p){Node*l=node(N_LET,2);l->id=ids[i];l->a[0]=in[i];l->a[1]=bd;bd=l;}return bd;}
 // ((fn [params] body) args): args are analysed where they stand, the body where the literal was written.
 /* own: where the literal was written. gc: it was given to a function copied behind a check, and is run in place here: a piece of code of its own (ctxnew), as its frame would be */
-static Node*beta_(Fc*f,V fn,Sc*at,V call,Lf*lf,int own,bool gc,bool tail){Vec*q=VEC(fn),*ps=VEC(q->d[1]),*v=VEC(call);u32 n=ps->o.n;if(v->o.n-1!=n)err("fn: expected %u arguments, got %u",n,v->o.n-1);Node**in=anew((n+1)*sizeof*in);int*ids=anew((n+1)*sizeof*ids);Cell**cl=anew((n+1)*sizeof*cl); /* not on the stack: this nests as deep as the code does */
+static Node*beta_(Fc*f,V fn,Sc*at,V call,Lf*lf,int own,bool gc,bool tail){Vec*q=VEC(fn),*ps=VEC(q->d[1]),*v=VEC(call);u32 n=ps->o.n;if(v->o.n-1!=n)err("fn: expected %u arguments, got %u",n,v->o.n-1);Node**in=anew((n+1)*sizeof*in);int*ids=anew((n+1)*sizeof*ids); /* not on the stack: this nests as deep as the code does */
  Sc*save=f->sc;Node*ol=f->loop;f->loop=0;for(u32 i=0;i<n;i++)in[i]=an(f,v->d[i+1],false);
- f->sc=at;if(!n||!ISSYM(ps->d[0])||nm(ps->d[0])[0]!='%'||nm(ps->d[0])[1]<'a'){Sc*mk_=anew(sizeof*mk_);*mk_=(Sc){s_mark,0,f->sc,0,fn,0,lf};f->sc=mk_;}V bs_=PTR(mkvec(0));for(u32 i=0;i<n;i++){V p=ps->d[i];if(!ISSYM(p)){char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);bs_=destruct(p,s,bs_);p=s;}newid(f,p);ids[i]=f->sc->id;cl[i]=f->sc->cell;}
- V y=bodylet(fn,2,bs_);Fc*o=outermost(f);int oal=an_line,site=an_line,opre=inpre;inpre=own>>24;own&=0xffffff;OWN(own);if(gc){int c_=ctxnew(f,0,tail,site);if(c_)OWN(c_);else gc=false;}f->depth++;o->copying+=!!lf;Node*b=an(f,y,gc);o->copying-=!!lf;f->depth--;an_line=oal;inpre=opre;dec(y);f->sc=save;f->loop=ol;return chain(f,in,ids,cl,n,b);}
+ f->sc=at;V bs_=PTR(mkvec(0));for(u32 i=0;i<n;i++){V p=ps->d[i];if(!ISSYM(p)){char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);bs_=destruct(p,s,bs_);p=s;}newid(f,p);ids[i]=f->sc->id;}
+ V y=bodylet(fn,2,bs_);Fc*o=outermost(f);int oal=an_line,site=an_line,opre=inpre;inpre=own>>24;own&=0xffffff;OWN(own);if(gc){int c_=ctxnew(f,0,tail,site);if(c_)OWN(c_);else gc=false;}f->depth++;o->copying+=!!lf;Node*b=an(f,y,gc);o->copying-=!!lf;f->depth--;an_line=oal;inpre=opre;dec(y);f->sc=save;f->loop=ol;return chain(f,in,ids,n,b);}
 static V form(const char*src,V*sub_,int n){Rd r={src,src+strlen(src),0}; /* line 0: a template has no line of its own */V x=rd(&r);for(int i=0;i<n;i++){char t[16];snprintf(t,16,"%%%c",'A'+i);V nm_=SYM(t);
   V stack[64];int sp=0;stack[sp++]=x;while(sp){V y=stack[--sp];if(IS(y,T_VEC))for(u32 j=0;j<OBJ(y)->n;j++){V*e=&VEC(y)->d[j];if(*e==nm_){inc(sub_[i]);*e=sub_[i];}else if(IS(*e,T_VEC)&&sp<63)stack[sp++]=*e;}}}return x;}
 /* The globals whose bodies the copy being made has taken (from gbase on): the copy goes behind a guard on them (gwrap).
@@ -808,17 +789,17 @@ static Node*inreduce(Fc*f,V x,Sc*at){Vec*v=VEC(x);if(v->o.n!=4||!intact("reduce"
  char a[8];snprintf(a,8,"%%y%d",ns);V sb[3]={SYM(a),step,e};
  V w=form(rng?"(let [%a %I %n %C_] (%loop [%k 0 %z %a] (if (< %k %n) (%recur (+ %k 1) (let [%A %k] %B)) %z)))":"(let [%a %I %v (entries %C_) %n (count %v)] (%loop [%k 0 %z %a] (if (< %k %n) (%recur (+ %k 1) (let [%A (nth %v %k)] %B)) %z)))",sb,2);dec(step);
  sc=bindform(sc,SYM("%C_"),rng?VEC(c)->d[1]:c,ca);
- Node*ol=f->loop;f->loop=0;f->sc=sc;f->depth++;inpre++;Node*r=an(f,w,false);inpre--;f->depth--;f->sc=save;f->loop=ol;immortal(w);for(Node*q=r;q->k==N_LET;q=q->a[1])if(clash(q->a[0],q->a[1]))conflict=true;return r;} // an argument assigns what a copied literal mentions
+ Node*ol=f->loop;f->loop=0;f->sc=sc;f->depth++;inpre++;Node*r=an(f,w,false);inpre--;f->depth--;f->sc=save;f->loop=ol;immortal(w);return r;}
 static int uses(V x,V s){x=flat(x);if(x==s)return 1;int n=0;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=uses(VEC(x)->d[i],s);return n;}
 static int fsize(V x){x=flat(x);int n=1;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=fsize(VEC(x)->d[i]);return n;}
 static bool copyable(V x,V name){if(!isfn(x)||OBJ(VEC(x)->d[1])->n>8||fsize(x)>80)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(!ISSYM(p->d[i]))return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],name)||mentions(VEC(x)->d[i],SYM("recur")))return false;return true;}
 static Node*inlineuser(Fc*f,V x,int g){Vec*v=VEC(x),*q=VEC(gl[g].src),*ps=VEC(q->d[1]);u32 n=ps->o.n;if(v->o.n-1!=n||f->depth>6||f->nid>100)return 0;
- bool any=false;Sc*save=f->sc;Node*in[8]={0};int ids[8];Cell*cl[8];bool lit[8];
+ bool any=false;Sc*save=f->sc;Node*in[8]={0};int ids[8];bool lit[8];
  for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);int u=0;for(u32 j=2;j<q->o.n;j++)u+=uses(q->d[j],ps->d[i]);lit[i]=isfn(b->form)&&u>0&&u<=2;any|=lit[i];}
  if(!any)return 0;Node*ol=f->loop;f->loop=0;for(u32 i=0;i<n;i++)if(!lit[i])in[i]=an(f,v->d[i+1],false);
  Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0};
- for(u32 i=0;i<n;i++){if(lit[i])sc=bindform(sc,ps->d[i],v->d[i+1],save);else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;cl[i]=f->sc->cell;sc=f->sc;f->sc=save;}}
- copied(g);f->sc=sc;f->depth++;inuser++;int opre=inpre;inpre=0;Node*b=body(f,gl[g].src,2,false);inpre=opre;inuser--;f->depth--;f->sc=save;f->loop=ol;return chain(f,in,ids,cl,n,b);}
+ for(u32 i=0;i<n;i++){if(lit[i])sc=bindform(sc,ps->d[i],v->d[i+1],save);else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;sc=f->sc;f->sc=save;}}
+ copied(g);f->sc=sc;f->depth++;inuser++;int opre=inpre;inpre=0;Node*b=body(f,gl[g].src,2,false);inpre=opre;inuser--;f->depth--;f->sc=save;f->loop=ol;return chain(f,in,ids,n,b);}
 /* A call of a small function of the program gets the function's body, behind a check that the name still holds that
    function (N_GUARD, Gsite); the call itself is the other branch, so defining the name again changes what runs at once.
    The body is analysed where the call is, among the globals as they are now: so nothing is copied that could come out
@@ -831,16 +812,16 @@ NI static bool newmac(V x,u32 seq){x=flat(x);if(ISSYM(x)){int h=gfind(x);return 
 NI static Node*gcopy(Fc*f,V x,int g,bool tail){Glob*G=&gl[g];if(nocopy||cold||inpre||no_imp||!G->srcp||G->macro||G->v!=G->srcp->self||!IS(G->v,T_FN)||impn(g)||!(f->up||f->loop||f->depth))return 0;
  Vec*v=VEC(x),*q=VEC(G->gsrc),*ps=VEC(q->d[1]);u32 n=ps->o.n;if(v->o.n-1!=n||n>8||ngstk>=3||f->depth>8||f->nid>60||f->noinl>900||G->seq<stdchg)return 0;for(int i=0;i<ngstk;i++)if(gstk[i]==g)return 0;
  V gs=G->gsrc,gv=G->v,gy=G->sym;Proto*gp=G->srcp;u32 gq=G->seq;int sz=fsize(gs);if(f->gbud+sz>400)return 0;if(macchg>G->seq&&newmac(gs,gq))return 0;
- Sc*save=f->sc;Node*ol=f->loop;int oal=an_line,od=f->depth,ong=ngstk,c0=crossed,nd=ndont;Fc*o=outermost(f);int ocp=o->copying;bool cf=conflict;Node**in=anew(8*sizeof*in);int*ids=anew(8*sizeof*ids);Cell**cl=anew(8*sizeof*cl);bool lit[8];
+ Sc*save=f->sc;Node*ol=f->loop;int oal=an_line,od=f->depth,ong=ngstk;Fc*o=outermost(f);int ocp=o->copying;Node**in=anew(8*sizeof*in);int*ids=anew(8*sizeof*ids);bool lit[8];
  for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);int u=0;for(u32 j=2;j<q->o.n;j++)u+=uses(q->d[j],ps->d[i]);lit[i]=isfn(b->form)&&u>0&&u<=2;}
  f->loop=0;for(u32 i=0;i<n;i++)in[i]=lit[i]?0:an(f,v->d[i+1],false); /* the arguments, once: whatever happens to the body below, they are not analysed again */
- Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0,0,0,0};for(u32 i=0;i<n;i++){if(lit[i]){sc=bindform(sc,ps->d[i],v->d[i+1],save);sc->gc=true;}else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;cl[i]=f->sc->cell;sc=f->sc;f->sc=save;}}
+ Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0,0,0,0};for(u32 i=0;i<n;i++){if(lit[i]){sc=bindform(sc,ps->d[i],v->d[i+1],save);sc->gc=true;}else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;sc=f->sc;f->sc=save;}}
  int opre=inpre;int c=ctxnew(f,gp,tail,an_line),onid=f->nid,obud=f->gbud;Node*volatile b=0;gstk[ngstk++]=g;o->copying++;f->depth++;f->sc=sc;
- if(c){jmp_buf jb,*oj=err_jb;int gst[5]={cold,inpre,gact,gbase,ngacc};bool gbd=gbad;if(!setjmp(jb)){err_jb=&jb;an_line=c<<LNB|(OBJ(gs)->flag==1?OBJ(gs)->pad:0);f->gbud+=sz;if(!od)conflict=false;b=body(f,gs,2,tail);if(!od&&(conflict||crossed!=c0))b=0;}
-  err_jb=oj;cold=gst[0];inpre=gst[1];gact=gst[2];gbase=gst[3];ngacc=gst[4];gbad=gbd;if(!b){f->nid=onid;f->gbud=obud;}if(!od){conflict=cf;ndont=nd;}} /* a body that raised, or that the prelude's own copying took back: the call alone */
+ if(c){jmp_buf jb,*oj=err_jb;int gst[5]={cold,inpre,gact,gbase,ngacc};bool gbd=gbad;if(!setjmp(jb)){err_jb=&jb;an_line=c<<LNB|(OBJ(gs)->flag==1?OBJ(gs)->pad:0);f->gbud+=sz;b=body(f,gs,2,tail);}
+  err_jb=oj;cold=gst[0];inpre=gst[1];gact=gst[2];gbase=gst[3];ngacc=gst[4];gbad=gbd;if(!b){f->nid=onid;f->gbud=obud;}} /* a body that raised: the call alone */
  an_line=oal;f->sc=sc;f->loop=0;f->depth=od+1;ngstk=ong+1;o->copying=ocp+1;V cfm=list(1,gy);for(u32 i=0;i<n;i++)cfm=vpush(cfm,ps->d[i]);immortal(cfm);cold++;Node*fb=an(f,cfm,tail);cold--; /* the call, should the name hold another function: the arguments are the locals, and the literals written again */
- f->sc=save;f->loop=ol;f->depth=od;ngstk=ong;o->copying=ocp;inpre=opre;if(!b)return chain(f,in,ids,cl,n,fb);
- struct Gn*GN=anew(sizeof*GN);GN->n=1;GN->g[0]=g;GN->v[0]=gv;return chain(f,in,ids,cl,n,guard(GN,b,fb));}
+ f->sc=save;f->loop=ol;f->depth=od;ngstk=ong;o->copying=ocp;inpre=opre;if(!b)return chain(f,in,ids,n,fb);
+ struct Gn*GN=anew(sizeof*GN);GN->n=1;GN->g[0]=g;GN->v[0]=gv;return chain(f,in,ids,n,guard(GN,b,fb));}
 static Node*inlinecall(Fc*f,V x,int g){if(gl[g].user)return inlineuser(f,x,g);Vec*v=VEC(x);V src=gl[g].src;if(src==NIL||f->depth>12||f->nid>100||!intact("reduce"))return 0;
  if(!strcmp(nm(gl[g].sym),"reduce"))return inreduce(f,x,f->sc);
  Vec*q=VEC(src),*ps=VEC(q->d[1]);u32 n=ps->o.n;
@@ -851,35 +832,15 @@ static Node*inlinecall(Fc*f,V x,int g){if(gl[g].user)return inlineuser(f,x,g);Ve
    inc(q->d[2]);V body=list(3,s_let,bv,q->d[2]);cache[ci][1]=immortal(list(3,s_fn,fx,body));cache[ci][0]=src;}
   q=VEC(cache[ci][1]);ps=VEC(q->d[1]);n=ps->o.n;}
  for(u32 i=0;i<n;i++)if(ps->d[i]==s_amp)return 0;
- if(v->o.n-1!=n)return 0;bool fnarg=false;Node*in[8]={0};int ids[8];Cell*cl[8];Sc*save=f->sc;
+ if(v->o.n-1!=n)return 0;bool fnarg=false;Node*in[8]={0};int ids[8];Sc*save=f->sc;
  for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);if(ISSYM(b->form)&&!local(f,b->at,b->form)){int h=gfind(b->form);if(h>=0&&impn(h))return 0;} /* a function that takes names from here: named as a value it is wrapped where it is named */if(isfn(b->form)||(ISSYM(b->form)&&!local(f,b->at,b->form)&&gfind(b->form)>=0&&!gl[gfind(b->form)].macro))fnarg=true;}
  if(!fnarg&&n>1&&strcmp(nm(gl[g].sym),"into"))return 0;
  Sc*base=anew(sizeof*base);*base=(Sc){0,0,0,0,0,0};Sc*sc=base;
  for(u32 i=0;i<n;i++){Sc*b=bindform(sc,ps->d[i],v->d[i+1],save);int h=gcall(f,b->at,b->form);bool pipe=i+1==n&&h>=0&&((gl[h].src!=NIL&&!gl[h].user)||(gl[h].std&&!strcmp(nm(gl[h].sym),"range")));
   bool fl=isfn(b->form)||(ISSYM(b->form)&&!local(f,b->at,b->form)&&gfind(b->form)>=0&&!gl[gfind(b->form)].macro);
   if(fl||pipe){sc=b;continue;}
-  Node*ol=f->loop;f->loop=0;in[i]=an(f,v->d[i+1],false);f->loop=ol;f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;cl[i]=f->sc->cell;sc=f->sc;f->sc=save;}
- used(nm(gl[g].sym));Node*ol=f->loop;f->loop=0;f->sc=sc;f->depth++;inpre++;Node*b=an(f,q->d[2],false);inpre--;f->depth--;f->sc=save;f->loop=ol;return chain(f,in,ids,cl,n,b);}
-static V gens(const char*p){char t[32];snprintf(t,32,"%s%lld",p,(long long)gsn++);return SYM(t);}
-static bool atom(V x){x=flat(x);return !IS(x,T_VEC)&&!ISSYM(x);}
-static V bindtmp(V x,V*bd){if(atom(x)){inc(x);return x;}V t=gens("k__");inc(x);*bd=vpush(vpush(*bd,t),x);return t;}
-// A place is a name, or a call that reads one: (m k), (:k m), (get m k), (nth v i), nested. Returns it (owned) with its keys bound to names.
-static int plkey(V pl,V*c,V*k){Vec*v=VEC(pl);if(OBJ(pl)->flag!=1||v->o.n<2)return 0;V h=v->d[0];if(ISKW(h)&&v->o.n==2){*c=v->d[1];*k=h;return 1;}
- if(ISSYM(h)&&(!strcmp(nm(h),"get")||!strcmp(nm(h),"nth"))&&v->o.n==3){*c=v->d[1];*k=v->d[2];return 1;}if(v->o.n==2&&(ISSYM(h)||IS(h,T_VEC))){*c=h;*k=v->d[1];return 1;}return 0;}
-static V place(V pl,V*bd){pl=flat(pl);if(ISSYM(pl))return pl;V c=NIL,k=NIL;if(!IS(pl,T_VEC)||!plkey(pl,&c,&k))err("not a place that can be assigned");V b=place(c,bd);return list(3,SYM("get"),b,bindtmp(k,bd));}
-static Node*anset(Fc*f,V pl,V rhs){pl=flat(pl);
- if(ISSYM(pl)){int c0=crossed;Node*t=target(f,pl);
-  if(!t){if(crossed!=c0||lookup(f,pl))return konst(NIL);int g=gfind(pl);if((g<0||gl[g].v==HOLE)&&!defsonly)err("undefined: %s",nm(pl));if(g<0)g=gslot(pl);if(!top(f))err("%s is global: only top-level code can assign it",nm(pl));for(Fc*u=f;u;u=u->up)if(u->inrest)err("%s is outside a handle whose clause resumes k, so its body cannot assign it: bind it inside, or return it",nm(pl));V q=SYM("%g"),bd=PTR(mkvec(0));inc(rhs);bd=vpush(vpush(bd,q),rhs);V y=list(4,s_let,bd,list(3,s_def,pl,q),q);immortal(y);return an(f,y,false);}
-  Node*n=node(N_SET,2);n->a[0]=an(f,rhs,false);n->a[1]=t;n->v=pl;return n;}
- V bd=PTR(mkvec(0));V q=place(pl,&bd);V ks[32];int nk=0;V b=q;while(IS(b,T_VEC)){if(nk==32)err("place nested too deeply");ks[nk++]=VEC(b)->d[2];b=VEC(b)->d[1];}
- V in;V r0=flat(rhs);bool up=IS(r0,T_VEC)&&OBJ(r0)->flag==1&&OBJ(r0)->n>1&&ISSYM(VEC(r0)->d[0])&&veq(VEC(r0)->d[1],pl);if(up){V h=VEC(r0)->d[0];int g=gfind(h);up=local(f,f->sc,h)||(g>=0&&!gl[g].macro&&h!=s_update&&h!=s_apply);for(u32 i=2;i<OBJ(r0)->n;i++)if(!atom(VEC(r0)->d[i])&&!ISSYM(VEC(r0)->d[i]))up=false;}
- V cs=nk>1?SYM("%c"):b,val; // (set! (m k) (f (m k) ...)) moves the part out, so it can change in place
- if(up){in=list(4,s_update,cs,ks[0],VEC(r0)->d[0]);inc(ks[0]);for(u32 i=2;i<OBJ(r0)->n;i++){inc(VEC(r0)->d[i]);in=vpush(in,VEC(r0)->d[i]);}inc(q);val=q;}
- else{val=bindtmp(rhs,&bd);inc(val);inc(ks[0]);in=list(4,SYM("assoc"),cs,ks[0],val);}
- for(int i=1;i<nk;i++){V ps=PTR(mkvec(0));ps=vpush(ps,SYM("%c"));inc(ks[i]);in=list(4,s_update,i+1<nk?SYM("%c"):b,ks[i],list(3,s_fn,ps,in));}
- V st=list(3,s_set,b,in),y=list(4,s_let,bd,st,val);immortal(y);Sc*save=f->sc;
- Node*first=0,*prev=0;Vec*bv=VEC(bd);for(u32 i=0;i<bv->o.n;i+=2){Node*l=node(N_LET,2);l->a[0]=an(f,bv->d[i+1],false);l->id=newid(f,bv->d[i]);l->cell=f->sc->cell;if(prev)prev->a[1]=l;else first=l;prev=l;}
- Node*d=node(N_DO,2);d->op=7;d->a[0]=strip(an(f,st,false));d->a[1]=an(f,val,false);f->sc=save;if(!prev)return d;prev->a[1]=d;return first;}
+  Node*ol=f->loop;f->loop=0;in[i]=an(f,v->d[i+1],false);f->loop=ol;f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;sc=f->sc;f->sc=save;}
+ used(nm(gl[g].sym));Node*ol=f->loop;f->loop=0;f->sc=sc;f->depth++;inpre++;Node*b=an(f,q->d[2],false);inpre--;f->depth--;f->sc=save;f->loop=ol;return chain(f,in,ids,n,b);}
 static V mktag(V t,V v){Cache*c=(Cache*)mk(sizeof(Cache),T_TAGD,0,0);c->f=t;c->v=v;return PTR(c);}
 static bool islit(V x){if(!IS(x,T_VEC))return false;if(OBJ(x)->flag>1)return true;for(u32 i=0;i<OBJ(x)->n;i++)if(islit(VEC(x)->d[i]))return true;return false;}
 static V data(V x){DEEP();if(!islit(x)){inc(x);return x;}Vec*v=VEC(x);if(v->o.flag==2){V m=PTR(mknew(0,4));for(u32 i=1;i+1<v->o.n;i+=2)m=mset(m,data(v->d[i]),data(v->d[i+1]));return m;}
@@ -896,28 +857,26 @@ NI static int updby(Fc*f,V s){if(!ISSYM(s)||isear(s))return 0;const char*z=nm(s)
    the literal's body, as ((fn [params] body) args) is. Tried first, and analysed again the plain way if the name is used
    as a value or from another fn, is called with the wrong count, or is never called (its body must still be checked).
    Kept out of an(), whose frame every level of nesting pays for */
-NI static bool lfcall(Fc*f,Lf*l,V h,V x){int z=fsize(h);if(l->bad||OBJ(x)->n-1!=OBJ(VEC(h)->d[1])->n||f->depth>6||f->nid>100||l->left<z||cstack-(char*)__builtin_frame_address(0)>LN_DEEP/3)return false; /* the body is analysed as deep as the call is: only with stack to spare */l->left-=z;l->uses++;return true;}
+NI static bool lfcall(Fc*f,Lf*l,V h,V x){int z=fsize(h);if(OBJ(x)->n-1!=OBJ(VEC(h)->d[1])->n||f->depth>6||f->nid>100||l->left<z||cstack-(char*)__builtin_frame_address(0)>LN_DEEP/3)return false; /* the body is analysed as deep as the call is: only with stack to spare */l->left-=z;l->uses++;return true;}
 // (k args), k a fn that let binds: its body in place of the call, or a call of the closure.
 /* A call of a built-in (or, with -O, of a function given fn literals) that inlinecall can copy. The globals the copy took are
    noted on the way (copied), and with any the copy goes behind a guard on them (gwrap), whose other branch is this
    call, analysed again as a plain call: so its macros are expanded once (copying, cx_find). */
-NI static Node*copycall(Fc*f,V x,int g,bool tail){int c0,nd=ndont;Node*r;bool cf=conflict,need=!booting&&!inpre,bd0=gbad;int gb0=gbase,ga0=ngacc;Fc*o=outermost(f);o->copying+=need;gact++;
- do{c0=crossed;if(!f->depth)conflict=false;gbase=ngacc=ga0;gbad=false;r=inlinecall(f,x,g);}while(!f->depth&&crossed!=c0);if(!f->depth){ndont=nd;if(conflict)r=0;conflict=cf;}o->copying-=need;gact--;r=gwrap(f,r,x,tail);gbase=gb0;ngacc=ga0;gbad=bd0;return r;}
+NI static Node*copycall(Fc*f,V x,int g,bool tail){Node*r;bool need=!booting&&!inpre,bd0=gbad;int gb0=gbase,ga0=ngacc;Fc*o=outermost(f);o->copying+=need;gact++;
+ gbase=ngacc=ga0;gbad=false;r=inlinecall(f,x,g);o->copying-=need;gact--;r=gwrap(f,r,x,tail);gbase=gb0;ngacc=ga0;gbad=bd0;return r;}
 NI static Node*anupdate(Fc*f,V x,bool tail){Vec*v=VEC(x);int n=(int)OBJ(x)->n;Node*r=node(N_UPDATE,n-1);int gb0=gbase,ga0=ngacc;bool bd0=gbad;gbase=ngacc;gbad=false;gact++;bool by=n==4&&!cold&&(r->op=(u8)updby(f,v->d[3]));gact--;Fc*o=outermost(f);bool need=by&&ngacc>gbase;if(by)r->n=2; /* (update m k inc): the item is taken out, added to, and put back, with no call */
  o->copying+=need;for(int i=0;i<r->n;i++)r->a[i]=an(f,v->d[i+1],false);o->copying-=need;if(by){r=gwrap(f,r,x,tail);if(!r){cold++;r=an(f,x,tail);cold--;}}gbase=gb0;ngacc=ga0;gbad=bd0;return r;}
-NI static Node*lfapply(Fc*f,Sc*c,V x){V h=c->form;Lf*l=c->lf;if(isfn(h)&&lfcall(f,l,h,x)){bool cf=conflict;conflict=false;Node*r=beta_(f,h,c->at,x,l,c->own|c->pre<<24,false,false);if(conflict)l->bad=true;conflict=cf;return r;}
+NI static Node*lfapply(Fc*f,Sc*c,V x){V h=c->form;Lf*l=c->lf;if(isfn(h)&&lfcall(f,l,h,x))return beta_(f,h,c->at,x,l,c->own|c->pre<<24,false,false);
  Node*r=node(N_CALL,OBJ(x)->n);r->argc=r->n;r->a[0]=lfval(c);for(u32 i=1;i<OBJ(x)->n;i++)r->a[i]=an(f,VEC(x)->d[i],false);return r;}
 /* let. A fn literal it binds is bound as a form: a call of the name gets the body (lfapply), any other use gets a local
    (lfval), and the closure is made only if something used that local, or nothing used the name at all. So the let body
-   is analysed once. Only the prelude can spoil a copy, by assigning across it (bad): then the let is done again without. */
-NI static Node*anlet(Fc*f,V x,bool tail){Vec*b=VEC(VEC(x)->d[1]);u32 m=b->o.n/2;Sc*save=f->sc,*ls[8];Node**ns=anew((m+1)*sizeof*ns),*bd;int li[8],nl=0,nid0=f->nid;Fc*o=outermost(f);
- for(int plainly=f->nid>100;;plainly=1){nl=0;f->sc=save;f->nid=nid0;
+   is analysed once. */
+NI static Node*anlet(Fc*f,V x,bool tail){Vec*b=VEC(VEC(x)->d[1]);u32 m=b->o.n/2;Sc*save=f->sc,*ls[8];Node**ns=anew((m+1)*sizeof*ns),*bd;int li[8],nl=0;bool plainly=f->nid>100;Fc*o=outermost(f);
   for(u32 i=0;i<m;i++){V q=b->d[2*i],e=b->d[2*i+1];if(!ISSYM(q))err("let binds symbols");ns[i]=0;
-   if(!plainly&&nl<8&&!isear(q)&&isfn(e)&&fsize(e)<=80){if(f->nid>=255)err("function has too many locals");Lf*l=anew(sizeof*l);*l=(Lf){.left=240,.id=f->nid++,.cell=anew(sizeof(Cell))};l->cell->home=f;Sc*c=bindform(f->sc,q,e,f->sc);c->lf=l;f->sc=c;li[nl]=i;ls[nl++]=c;continue;}
-   Node*l=ns[i]=node(N_LET,2);l->a[0]=an(f,e,false);l->id=newid(f,q);l->cell=f->sc->cell;}
-  bd=body(f,x,2,tail);bool bad=false;
-  for(int i=nl;i--;){Sc*c=ls[i];Lf*l=c->lf;if(l->bad){bad=true;break;}if(!l->val&&l->uses)continue;Node*n=ns[li[i]]=node(N_LET,2);n->id=l->id;n->cell=l->cell;f->sc=c->up;o->copying++;n->a[0]=an(f,c->form,false);o->copying--;} /* last first: a closure may use the ones before it */
-  if(!bad)break;}
+   if(!plainly&&nl<8&&!isear(q)&&isfn(e)&&fsize(e)<=80){if(f->nid>=255)err("function has too many locals");Lf*l=anew(sizeof*l);*l=(Lf){.left=240,.id=f->nid++};Sc*c=bindform(f->sc,q,e,f->sc);c->lf=l;f->sc=c;li[nl]=i;ls[nl++]=c;continue;}
+   Node*l=ns[i]=node(N_LET,2);l->a[0]=an(f,e,false);l->id=newid(f,q);}
+  bd=body(f,x,2,tail);
+  for(int i=nl;i--;){Sc*c=ls[i];Lf*l=c->lf;if(!l->val&&l->uses)continue;Node*n=ns[li[i]]=node(N_LET,2);n->id=l->id;f->sc=c->up;o->copying++;n->a[0]=an(f,c->form,false);o->copying--;} /* last first: a closure may use the ones before it */
  f->sc=save;for(u32 i=m;i--;)if(ns[i]){ns[i]->a[1]=bd;bd=ns[i];}return bd;}
 static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
  if(ISSYM(x)){Sc*c=formof(f->sc,x);if(c){if(c->lf&&!cold)return lfval(c);Sc*s=f->sc;int ol=an_line,op=inpre;OWN(c->own);inpre=c->pre;f->sc=c->at;Node*r=an(f,c->form,false);f->sc=s;an_line=ol;inpre=op;return r;}}
@@ -981,11 +940,10 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
    Node*l=node(N_LOOP,m+1);l->id=f->nid;Node**in=l->a;
    // loop inits see only earlier loop names; ids are consecutive, so reserve them after analysing inits
    V*tmpn=anew((m+1)*8);for(u32 i=0;i<m;i++){if(!ISSYM(b->d[2*i]))err("loop binds symbols");tmpn[i]=b->d[2*i];in[i]=an(f,b->d[2*i+1],false);}
-   l->id=f->nid;l->ids=anew((m+1)*sizeof(Cell*));for(u32 i=0;i<m;i++){newid(f,tmpn[i]);((Cell**)l->ids)[i]=f->sc->cell;}if(f->wantself){f->wantself=false;f->selfloop=l;}if(f->inlpend&&f->inlform==x){f->inln[f->ninl]=f->inlpend;f->inlat[f->ninl]=f->sc;f->inll[f->ninl]=l;f->inlb[f->ninl++]=false;f->inlpend=0;f->inlform=0;}Node*ol=f->loop;f->loop=l;l->a[m]=body(f,x,2,true);l->op=tail;f->loop=ol;f->sc=save;return l;}
+   l->id=f->nid;for(u32 i=0;i<m;i++)newid(f,tmpn[i]);if(f->wantself){f->wantself=false;f->selfloop=l;}if(f->inlpend&&f->inlform==x){f->inln[f->ninl]=f->inlpend;f->inlat[f->ninl]=f->sc;f->inll[f->ninl]=l;f->inlb[f->ninl++]=false;f->inlpend=0;f->inlform=0;}Node*ol=f->loop;f->loop=l;l->a[m]=body(f,x,2,true);l->op=tail;f->loop=ol;f->sc=save;return l;}
   if(h==s_recur||h==SYM("recur")){if(!f->loop)err("recur: not inside a loop, or a fn with fixed parameters");if(!tail)err("recur: not in tail position; it must be the last thing its loop or fn does");if((int)n-1!=f->loop->n-1){V y=recurimp(f,v,n);if(y)return an(f,y,tail);err("recur: expected %d args, got %d",f->loop->n-1,n-1);}Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
-  if(h==s_set){if(!booting)err("%%set! is the prelude's own");if(n!=3)err("set! takes a place and a value");return anset(f,v->d[1],v->d[2]);}
   if(h==SYM("loop"))return an(f,loopform(v,n),tail);
-  if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, rebind loop names with recur, or keep state with (hold v (fn [*n*] body)) and swap!");
+  if(h==s_set||h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, rebind loop names with recur, or keep state with (hold v (fn [*n*] body)) and swap!");
   if(h==s_handle){V y=hraise(x);if(y){Node*r=an(f,y,tail);dec(y);return r;}return lift(f,x,false);}
   if(h==s_try)return lift(f,x,false);
   if(h==s_defop){if(n!=3||!ISSYM(v->d[1])||!IS(v->d[2],T_VEC)||OBJ(v->d[2])->flag)err("%defop takes a name and a parameter vector");int g=gslot(v->d[1]);if(gl[g].closed)err("%s cannot be redefined",nm(v->d[1]));Ques*o=(Ques*)mk(sizeof(Ques),T_OP,g,0);o->sym=v->d[1];o->np=OBJ(v->d[2])->n;o->host=0;o->uhost=0;Node*r=node(N_DEF,1);r->id=g;r->a[0]=konst(immortal(PTR(o)));return r;}
@@ -1016,16 +974,7 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
 static void refs(Node*n,Set*s,int below){if(!n)return;if(n->k==N_LOCAL&&n->id<below)add(s,n->id);for(int i=0;i<n->n;i++)refs(n->a[i],s,below);}
 static void live(Node*n,Set*s);
 static Fc*curf;
-static bool boxed(Node*n){return n->cell&&n->cell->cap&&n->op!=2;}
-static bool plain(Node*n){return n->k==N_LOCAL&&!boxed(n);}
-// Which variables a subtree assigns or mentions: siblings that conflict are evaluated strictly left to right.
-static int vkey(Node*n){return n->k==N_LOCAL?n->id:128+(n->id&127);}
-static void asg(Node*n,Set*s){if(!n)return;if(n->as){for(int i=0;i<4;i++)s->w[i]|=n->as->w[i];return;}Set t={{0}};
- if(n->k==N_SET)add(&t,vkey(n->a[1]));if(n->k==N_CALL)for(int i=n->argc;i<n->n;i++)if(n->a[i]->k!=N_CONST)add(&t,vkey(n->a[i]));if((n->k==N_LOCAL||(n->k==N_CAP&&n->id>=0))&&n->op==2&&n->cell&&n->cell->cap)add(&t,vkey(n));
- for(int i=0;i<n->n;i++)asg(n->a[i],&t);if(curf){n->as=anew(sizeof(Set));*n->as=t;}for(int i=0;i<4;i++)s->w[i]|=t.w[i];}
-static void rds(Node*n,Set*s){if(!n)return;if(n->rs){for(int i=0;i<4;i++)s->w[i]|=n->rs->w[i];return;}Set t={{0}};if(n->k==N_LOCAL||(n->k==N_CAP&&n->id>=0))add(&t,vkey(n));for(int i=0;i<n->n;i++)rds(n->a[i],&t);if(curf){n->rs=anew(sizeof(Set));*n->rs=t;}for(int i=0;i<4;i++)s->w[i]|=t.w[i];}
-static bool clash(Node*a,Node*b){Set x={{0}},y={{0}};asg(a,&x);if(!(x.w[0]|x.w[1]|x.w[2]|x.w[3]))return false;rds(b,&y);return (x.w[0]&y.w[0])|(x.w[1]&y.w[1])|(x.w[2]&y.w[2])|(x.w[3]&y.w[3]);}
-static bool strict(Node**a,int n){if(n<2)return false;for(int i=0;i<n;i++){Set x={{0}};asg(a[i],&x);if(!(x.w[0]|x.w[1]|x.w[2]|x.w[3]))continue;for(int j=0;j<n;j++)if(j!=i){Set y={{0}};rds(a[j],&y);if((x.w[0]&y.w[0])|(x.w[1]&y.w[1])|(x.w[2]&y.w[2])|(x.w[3]&y.w[3]))return true;}}return false;}
+static bool plain(Node*n){return n->k==N_LOCAL;}
 /* prt: a local a writer among the siblings updates; (v k) of it reads (v is a collection, or the writer raises) */
 static int prt=-1;static bool wrnat(Node*n){if(n->k!=N_NAT)return false;int f=((Native*)OBJ(n->v))->fl;return !(f&4)&&!(f&2);}
 static int wroot(Node*n){if(n->k==N_LOCAL)return n->id;if(wrnat(n)&&n->n)return wroot(n->a[0]);return -1;}
@@ -1035,21 +984,17 @@ static bool pure(Node*n,bool*w){switch(n->k){case N_LOCAL:case N_CONST:case N_CA
   case N_PRIM:case N_VEC:case N_IF:break;default:return false;}
  for(int i=0;i<n->n;i++)if(!pure(n->a[i],w))return false;return true;}
 static int ordr(Node*n);static int ordrs(Node**a,int n,int i){int o=prt;prt=sroot(a,n);int r=ordr(a[i]);prt=o;return r;}
-static int ordr(Node*n){bool w=false;return n->k==N_LOCAL||(n->k==N_CAP&&n->op==4)?2:pure(n,&w)&&w?1:0;}   // 0 first, 1 pure writers, 2 plain locals
-static void livea(Node**a,int n,Set*s){if(strict(a,n)){for(int i=n-1;i>=0;i--)live(a[i],s);return;}for(int p=2;p>=0;p--)for(int i=n-1;i>=0;i--)if(ordrs(a,n,i)==p)live(a[i],s);}
+static int ordr(Node*n){bool w=false;return n->k==N_LOCAL?2:pure(n,&w)&&w?1:0;}   // 0 first, 1 pure writers, 2 plain locals
+static void livea(Node**a,int n,Set*s){for(int p=2;p>=0;p--)for(int i=n-1;i>=0;i--)if(ordrs(a,n,i)==p)live(a[i],s);}
 static void live(Node*n,Set*s){switch(n->k){
- case N_LOCAL:if(boxed(n)&&n->cell->home==curf){n->last=false;break;}n->last=!has(s,n->id);add(s,n->id);break;
+ case N_LOCAL:n->last=!has(s,n->id);add(s,n->id);break;
  case N_IF:{Set t=*s,e=*s;live(n->a[1],&t);live(n->a[2],&e);for(int i=0;i<4;i++){u64 u=t.w[i]|e.w[i];n->d0.w[i]=u&~t.w[i];n->d1.w[i]=u&~e.w[i];s->w[i]=u;}live(n->a[0],s);break;}
  case N_LET:live(n->a[1],s);n->dropv=!has(s,n->id);del(s,n->id);live(n->a[0],s);break;
- case N_LOOP:{int m=n->n-1;Set out=*s,bxs={{0}};for(int i=0;i<m;i++)if(n->ids&&((Cell**)n->ids)[i]->cap)add(&bxs,n->id+i);
-  n->d1=*s;refs(n->a[m],&n->d1,n->id);for(;;){for(int w=0;w<4;w++)n->d1.w[w]|=bxs.w[w];*s=out;live(n->a[m],s);Set h=*s;for(int i=0;i<m;i++)del(&h,n->id+i);for(int w=0;w<4;w++)h.w[w]|=bxs.w[w];if(!memcmp(&h,&n->d1,sizeof h))break;n->d1=h;} // assignments kill, so look for a fixed point
+ case N_LOOP:{int m=n->n-1;Set out=*s;
+  n->d1=*s;refs(n->a[m],&n->d1,n->id);for(;;){*s=out;live(n->a[m],s);Set h=*s;for(int i=0;i<m;i++)del(&h,n->id+i);if(!memcmp(&h,&n->d1,sizeof h))break;n->d1=h;} // to a fixed point
   n->d0=(Set){{0}};for(int i=0;i<m;i++){if(!has(s,n->id+i))add(&n->d0,n->id+i);del(s,n->id+i);}
   for(int i=m-1;i>=0;i--)live(n->a[i],s);break;}
  case N_RECUR:*s=n->loop->d1;livea(n->a,n->n,s);break;
- case N_SET:{Node*t=n->a[1];if(t->cell->cap){if(t->cell->home!=curf)live(t,s);Node*q=n->a[0];
-   if(q->k==N_NAT&&q->n&&(q->a[0]->k==N_LOCAL||q->a[0]->k==N_CAP)&&q->a[0]->cell==t->cell&&!strict(q->a,q->n)){const char*z=((Native*)OBJ(q->v))->name;if((q->n==2&&(!strcmp(z,"conj")||!strcmp(z,"dissoc")))||(q->n==3&&!strcmp(z,"assoc"))||(q->n==1&&!strcmp(z,"pop"))){bool m=false;Set x={{0}};for(int i=1;i<q->n;i++)rds(q->a[i],&x);m=has(&x,vkey(q->a[0]));if(!m)q->a[0]->op=4;}}
-   live(q,s);break;}
-  n->dropv=!has(s,t->id);del(s,t->id);live(n->a[0],s);break;}
  case N_CALL:{int m=n->argc;
   livea(n->a,m,s);break;}
  case N_HANDLE:for(int i=n->n-1;i>=0;i--)live(n->a[i],s);break;
@@ -1066,15 +1011,9 @@ static void patch(Fc*f,int at){f->code[at].k=f->n-at;}
 static void drops(Fc*f,Set*s){for(int i=0;i<256;i++)if(has(s,i))emit(f,OP_DROP,f->reg[i],0,0,0);}
 typedef struct{int r;bool own;}Opd;
 static Opd operand1(Fc*f,Node*n){if(plain(n))return (Opd){f->reg[n->id],n->last};int r=push(f);gen(f,n,r,false);return (Opd){r,true};}
-static void operands(Fc*f,Node**a,int n,Opd*o){if(strict(a,n)){for(int i=0;i<n;i++){int r=push(f);gen(f,a[i],r,false);o[i]=(Opd){r,true};}return;}for(int p=0;p<3;p++)for(int i=0;i<n;i++)if(ordrs(a,n,i)==p)o[i]=operand1(f,a[i]);}
+static void operands(Fc*f,Node**a,int n,Opd*o){for(int p=0;p<3;p++)for(int i=0;i<n;i++)if(ordrs(a,n,i)==p)o[i]=operand1(f,a[i]);}
 static int gs0; /* where the last gargs began the moves of plain locals: no jump lands past it */
-static void gargs(Fc*f,Node**a,int n){int b=f->top;for(int i=0;i<n;i++)push(f);bool st=strict(a,n);int s0=0;for(int p=0;p<3;p++){if(p==2)s0=f->n;for(int i=0;i<n;i++)if(st?p==0:ordrs(a,n,i)==p)gen(f,a[i],b+i,false);}gs0=st?f->n:s0;}
-static int box(Fc*f,Cell*c,int from){int cr=push(f),l=push(f);if(from>=0)emit(f,OP_MOV,cr,from,0,0);c->reg=cr;emit(f,OP_WITH,l,cr,0,0);if(f->nbx==64)err("function has too many variables assigned inside try or handle");f->bx[f->nbx++]=cr;return l;}
-static void unbox(Fc*f){emit(f,OP_POPH,0,0,0,0);f->nbx--;}
-// Store register q (consumed) into the variable t names.
-static void put(Fc*f,Node*t,int q,bool dead,V name){if(t->k!=N_LOCAL&&t->k!=N_CAP){emit(f,OP_DROP,q,0,0,0);return;}if(!t->cell->cap){if(dead)emit(f,OP_DROP,q,0,0,0);else emit(f,OP_MOV,f->reg[t->id],q,0,0);return;}
- if(t->cell->home==f){emit(f,OP_CPUT,q,t->cell->reg,0,0);emit(f,OP_DROP,q,0,0,0);return;}
- int l=push(f);gen(f,t,l,false);emit(f,OP_RPUT,q,l,0,kadd(f,name));emit(f,OP_DROP,q,0,0,0);f->top--;}
+static void gargs(Fc*f,Node**a,int n){int b=f->top;for(int i=0;i<n;i++)push(f);int s0=0;for(int p=0;p<3;p++){if(p==2)s0=f->n;for(int i=0;i<n;i++)if(ordrs(a,n,i)==p)gen(f,a[i],b+i,false);}gs0=s0;}
 static bool imm32(Node*n){return n->k==N_CONST&&ISINT(n->v)&&IVAL(n->v)>=INT32_MIN&&IVAL(n->v)<=INT32_MAX;}
 static bool imm(Node*n){return n->k==N_CONST&&ISINT(n->v)&&IVAL(n->v)>=-(1<<24)&&IVAL(n->v)<(1<<24);}
 static bool subset(const Set*a,const Set*b){for(int w=0;w<4;w++)if(a->w[w]&~b->w[w])return false;return true;}
@@ -1095,16 +1034,15 @@ static int cjump(Fc*f,Node*t){ // emit a jump taken when t is false; returns its
  if(plain(t)&&t->last)return emit(f,OP_JF,f->reg[t->id],0,0,0); /* a name's last use: test it where it is */
  int sv=f->top,r=push(f);gen(f,t,r,false);f->top=sv;return emit(f,OP_JF,r,0,0,0);}
 static void ret(Fc*f,int r,bool tail){if(tail)emit(f,OP_RET,r,0,0,0);}
-static bool noval(Node*n){return n->k==N_SET?n->op==1:n->k==N_LET?noval(n->a[1]):n->k==N_DO&&n->n?noval(n->a[n->n-1]):false;}
-typedef struct{int head;int top;bool tail;int nb;Node*test,*ifn;int bstart;}Lp;
+typedef struct{int head;int top;bool tail;Node*test,*ifn;int bstart;}Lp;
 static Lp*lp_pending; // a loop whose body is (if test ...): recur can test at the bottom and jump straight into the body
 static bool testok(Node*t){if(t->k!=N_PRIM||t->op<P_LT||t->op>P_EQ)return false;for(int i=0;i<2;i++){Node*x=t->a[i];if(!(x->k==N_CONST||(plain(x)&&!x->last)))return false;}return true;}
 static void gen_(Fc*f,Node*n,int dst,bool tail);
 static void gen(Fc*f,Node*n,int dst,bool tail){int ol=f->line;if(n->line)f->line=n->line;gen_(f,n,dst,tail);f->line=ol;}
 static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_CONST:if(!ISPTR(n->v)&&n->v<(1ull<<31))emit(f,OP_LOADV,dst,0,0,(i64)n->v);else emit(f,OP_LOADK,dst,0,0,kadd(f,n->v));break;
- case N_LOCAL:{int r=f->reg[n->id];if(boxed(n)){if(n->cell->home==f)emit(f,OP_CELL,dst,n->cell->reg,n->op==4,kadd(f,n->v));else{int q=push(f);emit(f,n->last?OP_MOV:OP_COPY,q,r,0,0);emit(f,OP_RCELL,dst,q,n->op==4,kadd(f,n->v));}break;}if(tail&&n->last){ret(f,r,true);return;}if(r!=dst||!n->last)emit(f,n->last?OP_MOV:OP_COPY,dst,r,0,0);break;}
- case N_CAP:if(boxed(n)&&n->id>=0){int q=push(f);emit(f,OP_CAP,q,0,0,n->id);emit(f,OP_RCELL,dst,q,n->op==4,kadd(f,n->v));break;}emit(f,OP_CAP,dst,0,0,n->id);break;
+ case N_LOCAL:{int r=f->reg[n->id];if(tail&&n->last){ret(f,r,true);return;}if(r!=dst||!n->last)emit(f,n->last?OP_MOV:OP_COPY,dst,r,0,0);break;}
+ case N_CAP:emit(f,OP_CAP,dst,0,0,n->id);break;
  case N_GLOBAL:emit(f,OP_GET_G,dst,0,0,n->id);break;
  case N_IF:{Node*t=n->a[0];int js[16],nj=0;Set*ds[16];
   if(t->k==N_GUARD){struct Gn*G=(struct Gn*)t->ids;int gi=f->ngs++;f->gs=realloc(f->gs,sizeof(Gsite)*(size_t)f->ngs);Gsite gs={0};gs.n=G->n;for(int i=0;i<G->n;i++){gs.g[i]=G->g[i];gs.k[i]=G->v[i]?kadd(f,G->v[i]):-1;}gs.pc=f->n;
@@ -1113,28 +1051,26 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
    /* The call goes after the function's last instruction (compile_fn), so the copy costs no jump: unless the copy leaves by itself,
       or ends in a plain move, which the code that comes next may look back at and take away (N_NAT, N_CALL: QGET, QSET). */
    bool out=tail||n->a[1]->k==N_RECUR;int lo=f->code[f->n-1].op;
-   if(!out&&lo!=OP_MOV&&lo!=OP_COPY&&lo!=OP_LOADV&&lo!=OP_LOADK&&lo!=OP_JMP){f->gs[gi]=gs;f->pend=realloc(f->pend,sizeof*f->pend*(size_t)(f->npend+1));f->pend[f->npend++]=(struct Pend){n,gi,dst,f->top,f->line,f->nbx,f->n};return;}
+   if(!out&&lo!=OP_MOV&&lo!=OP_COPY&&lo!=OP_LOADV&&lo!=OP_LOADK&&lo!=OP_JMP){f->gs[gi]=gs;f->pend=realloc(f->pend,sizeof*f->pend*(size_t)(f->npend+1));f->pend[f->npend++]=(struct Pend){n,gi,dst,f->top,f->line,f->n};return;}
    int e=out?-1:emit(f,OP_JMP,0,0,0,0);gs.fb=gs.fe=f->n;f->gs[gi]=gs;drops(f,&n->d1);gen(f,n->a[2],dst,tail);if(e>=0)patch(f,e);return;} /* (if (if a b false) x y), as (and a b) is: a false jumps straight to y, by way of the drops its own else would make */
   while(nj<16&&t->k==N_IF&&t->a[2]->k==N_CONST&&(t->a[2]->v==FALSE||t->a[2]->v==NIL)&&(!nj||subset(&t->d1,ds[nj-1]))){js[nj]=cjump(f,t->a[0]);ds[nj++]=&t->d1;drops(f,&t->d0);t=t->a[1];}
   int j=cjump(f,t);if(lp_pending&&lp_pending->ifn==n){lp_pending->bstart=f->n;lp_pending=0;}drops(f,&n->d0);gen(f,n->a[1],dst,tail);int e=tail||n->a[1]->k==N_RECUR?-1:emit(f,OP_JMP,0,0,0,0);
   for(int i=0;i<nj;i++){patch(f,js[i]);Set d=*ds[i];if(i+1<nj)for(int w=0;w<4;w++)d.w[w]&=~ds[i+1]->w[w];drops(f,&d);}
   patch(f,j);drops(f,&n->d1);gen(f,n->a[2],dst,tail);if(e>=0)patch(f,e);return;}
- case N_LET:{if(n->cell&&n->cell->cap){int c=push(f);gen(f,n->a[0],c,false);f->top=c;push(f);int cc=c;n->cell->reg=cc;int l=push(f);f->reg[n->id]=l;emit(f,OP_WITH,l,cc,0,0);if(f->nbx==64)err("too many nested variables");f->bx[f->nbx++]=cc;if(n->dropv)emit(f,OP_DROP,l,0,0,0);gen(f,n->a[1],dst,false);unbox(f);emit(f,OP_DROP,cc,0,0,0);break;}if(plain(n->a[0])&&n->a[0]->last){int r=f->reg[n->a[0]->id];f->reg[n->id]=r;if(n->dropv)emit(f,OP_DROP,r,0,0,0);gen(f,n->a[1],dst,tail);f->top=sv;return;} /* bound to a name's last use: the same register */
+ case N_LET:{if(plain(n->a[0])&&n->a[0]->last){int r=f->reg[n->a[0]->id];f->reg[n->id]=r;if(n->dropv)emit(f,OP_DROP,r,0,0,0);gen(f,n->a[1],dst,tail);f->top=sv;return;} /* bound to a name's last use: the same register */
   int r=push(f);f->reg[n->id]=r;gen(f,n->a[0],r,false);if(n->dropv)emit(f,OP_DROP,r,0,0,0);gen(f,n->a[1],dst,tail);f->top=sv;return;}
- case N_DO:for(int i=0;i<n->n;i++){bool l=i+1==n->n;if(l)gen(f,n->a[i],dst,tail);else{int r=push(f);gen(f,n->a[i],r,false);if(!noval(n->a[i]))emit(f,OP_DROP,r,0,0,0);f->top=sv;}}return;
+ case N_DO:for(int i=0;i<n->n;i++){bool l=i+1==n->n;if(l)gen(f,n->a[i],dst,tail);else{int r=push(f);gen(f,n->a[i],r,false);emit(f,OP_DROP,r,0,0,0);f->top=sv;}}return;
  case N_LOOP:{int m=n->n-1;int b=f->top;for(int i=0;i<m;i++)push(f);for(int i=0;i<m;i++){f->reg[n->id+i]=b+i;gen(f,n->a[i],b+i,false);}
-  int nb0=f->nbx;bool anyb=false;for(int i=0;i<m;i++){Cell*c=((Cell**)n->ids)[i];if(c->cap){anyb=true;c->reg=b+i;int l=push(f);f->reg[n->id+i]=l;emit(f,OP_WITH,l,b+i,0,0);if(f->nbx==64)err("too many nested variables");f->bx[f->nbx++]=b+i;}}bool t0=tail;if(anyb)tail=false;
-  int hd=f->n;if(natmode&&(!booting||natboot))emit(f,OP_ENTER,0,0,0,hd);Lp*l=anew(sizeof*l);*l=(Lp){hd,f->top,tail,f->nbx,0,0,-1};n->p=(Proto*)l;drops(f,&n->d0);
-  {Node*bd=n->a[m];if(f->n==hd&&!anyb&&bd->k==N_IF&&testok(bd->a[0])){l->test=bd->a[0];l->ifn=bd;lp_pending=l;}}gen(f,n->a[m],dst,tail);if(anyb){while(f->nbx>nb0){int c=f->bx[f->nbx-1];unbox(f);emit(f,OP_DROP,c,0,0,0);}f->top=sv;ret(f,dst,t0);return;}f->top=sv;return;}
+  int hd=f->n;if(natmode&&(!booting||natboot))emit(f,OP_ENTER,0,0,0,hd);Lp*l=anew(sizeof*l);*l=(Lp){hd,f->top,tail,0,0,-1};n->p=(Proto*)l;drops(f,&n->d0);
+  {Node*bd=n->a[m];if(f->n==hd&&bd->k==N_IF&&testok(bd->a[0])){l->test=bd->a[0];l->ifn=bd;lp_pending=l;}}gen(f,n->a[m],dst,tail);f->top=sv;return;}
  case N_RECUR:{Lp*l=(Lp*)n->loop->p;int lid=n->loop->id,b=f->top;int tmp[256],st0[256],en[256],pe[256];
-  bool st=strict(n->a,n->n);for(int p=0;p<3;p++)for(int i=0;i<n->n;i++){Node*a=n->a[i];if(st?p!=0:ordrs(n->a,n->n,i)!=p)continue;if(!st&&p==2&&plain(a)&&a->id==lid+i&&a->last){tmp[i]=-1;continue;}tmp[i]=push(f);st0[i]=f->n;gen(f,a,tmp[i],false);en[i]=f->n;pe[i]=f->npend;}
-  if(f->nbx==l->nb)for(int i=0;i<n->n;i++)if(tmp[i]>=0&&!((Cell**)n->loop->ids)[i]->cap){ // write the loop variable directly when nothing after reads it: no move
+  for(int p=0;p<3;p++)for(int i=0;i<n->n;i++){Node*a=n->a[i];if(ordrs(n->a,n->n,i)!=p)continue;if(p==2&&plain(a)&&a->id==lid+i&&a->last){tmp[i]=-1;continue;}tmp[i]=push(f);st0[i]=f->n;gen(f,a,tmp[i],false);en[i]=f->n;pe[i]=f->npend;}
+  for(int i=0;i<n->n;i++)if(tmp[i]>=0){ // write the loop variable directly when nothing after reads it: no move
    int T=f->reg[lid+i],e=en[i];if(e<=st0[i]||f->code[e-1].a!=tmp[i]||!retarget(f->code[e-1].op))continue;bool ok=true;
    for(int k=st0[i];k<e-1&&ok;k++)if(touches(f->code[k],tmp[i]))ok=false;for(int k=e;k<f->n&&ok;k++)if(touches(f->code[k],T))ok=false;
    if(pe[i]!=f->npend)ok=false; /* a call behind a copy made after this one is not laid out yet, and may read the variable */
    if(ok){f->code[e-1].a=(u8)T;for(int k=0;k<f->npend;k++)if(f->pend[k].join==e&&f->pend[k].dst==tmp[i])f->pend[k].dst=T;tmp[i]=-1;}}
-  for(int j=f->nbx-1;j>=l->nb;j--){emit(f,OP_POPH,0,0,0,0);emit(f,OP_DROP,f->bx[j],0,0,0);}
-  for(int i=0;i<n->n;i++)if(tmp[i]>=0){Cell*c=((Cell**)n->loop->ids)[i];if(c->cap)emit(f,OP_DROP,c->reg,0,0,0);emit(f,OP_MOV,c->cap?c->reg:f->reg[lid+i],tmp[i],0,0);}
+  for(int i=0;i<n->n;i++)if(tmp[i]>=0)emit(f,OP_MOV,f->reg[lid+i],tmp[i],0,0);
   if(l->test&&l->bstart>=0){int t=cjump(f,l->test);Ins*q=&f->code[t];if(q->op>=OP_JNLT&&q->op<=OP_JNEQ)q->c|=4;else q->b|=4;q->k=l->bstart-t;} // test here: true goes straight back into the body
   int j=emit(f,OP_JMP,0,0,0,0);f->code[j].k=l->head-j;f->top=b;return;}
  case N_PRIM:{Opd o[2]={{0,0},{0,0}};int op=n->op;
@@ -1150,7 +1086,7 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
    case P_EQ:emit(f,OP_EQ,dst,o[0].r,o[1].r,fl);break;case P_NTH:emit(f,OP_NTH,dst,o[0].r,o[1].r,fl);break;case P_GET:emit(f,OP_GET,dst,o[0].r,o[1].r,fl);break;
    case P_COUNT:emit(f,OP_COUNT,dst,o[0].r,0,o[0].own);break;case P_ECOUNT:emit(f,OP_COUNT,dst,o[0].r,1,o[0].own);break;}break;}
  case N_VEC:{int b=f->top;if(n->n>200)err("vector literal too long");gargs(f,n->a,n->n);emit(f,OP_MKVEC,dst,b,n->n,0);break;}
- case N_NAT:{int b=f->top;if(n->n>200)err("too many arguments");int s0,lv0=-1,lv1=-1;{for(int i=0;i<n->n;i++)push(f);bool st=strict(n->a,n->n);for(int p=0;p<3;p++){if(p==2)s0=f->n;for(int i=0;i<n->n;i++)if(st?p==0:ordrs(n->a,n->n,i)==p){if(i==n->n-1)lv0=f->n;gen(f,n->a[i],b+i,false);if(i==n->n-1)lv1=f->n;}}if(st)s0=f->n;} /* gargs; from s0 on, only the moves of plain locals; the last argument's code is lv0..lv1 */
+ case N_NAT:{int b=f->top;if(n->n>200)err("too many arguments");int s0,lv0=-1,lv1=-1;{for(int i=0;i<n->n;i++)push(f);for(int p=0;p<3;p++){if(p==2)s0=f->n;for(int i=0;i<n->n;i++)if(ordrs(n->a,n->n,i)==p){if(i==n->n-1)lv0=f->n;gen(f,n->a[i],b+i,false);if(i==n->n-1)lv1=f->n;}}} /* gargs; from s0 on, only the moves of plain locals; the last argument's code is lv0..lv1 */
   int id=((Native*)OBJ(n->v))->fl>>8;
   if((id==1&&n->n==3)||(id==2&&n->n==2)||(id==6&&(n->n==2||n->n==3))||(id==7&&n->n==2)){int j=f->n;while(j>s0&&(f->code[j-1].op==OP_MOV||f->code[j-1].op==OP_COPY)&&f->code[j-1].a>=b&&f->code[j-1].a<b+n->n)j--;
    if((id!=6||n->n==3)&&j==s0&&lv0==j-1&&lv1==j&&f->code[j-1].op==OP_LOADV&&f->code[j-1].a==b+n->n-1&&(u32)f->code[j-1].k<65536&&!ISPTR((V)(u32)f->code[j-1].k))j--; /* a constant x: QSET holds it */
@@ -1167,9 +1103,6 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
   if(f->max<b+m+1)f->max=b+m+1;f->top=sv;if(tail)return;if(b!=dst)emit(f,OP_MOV,dst,b,0,0);return;}
  case N_FN:{code(n);if(!n->p->ncap){emit(f,OP_LOADK,dst,0,0,kadd(f,n->p->self));break;}int b=f->top;gargs(f,n->a,n->n);emit(f,OP_CLOS,dst,b,n->n,kadd(f,(V)n->p));break;}
  case N_DEF:{int r=push(f);gen(f,n->a[0],r,false);if(n->a[0]->k==N_FN&&n->a[0]->p&&!n->a[0]->p->ncap){Glob*G=&gl[n->id];G->srcp=n->a[0]->p;if(n->v){G->gsrc=n->v;G->seq=(u32)n->argc;}} /* calls compiled from here on may copy it, while the name holds this function */emit(f,OP_DEF_G,r,n->op,0,n->id);emit(f,OP_LOADV,dst,0,0,NIL);break;}
- case N_SET:{Node*t=n->a[1];bool own=t->k==N_LOCAL&&!t->cell->cap,want=n->op!=1;int k=n->a[0]->k;
-  if(own&&!n->dropv&&!want&&(k==N_PRIM||k==N_NAT||k==N_CONST)){gen(f,n->a[0],f->reg[t->id],false);f->top=sv;return;}
-  int q=push(f);gen(f,n->a[0],q,false);if(want)emit(f,OP_COPY,dst,q,0,0);put(f,t,q,n->dropv,n->v);if(!want){f->top=sv;return;}break;}
  case N_HANDLE:{int nc=n->n-1,b=f->top;for(int i=0;i<nc;i++)push(f);for(int i=0;i<nc;i++)gen(f,n->a[i],b+i,false);int q=push(f);emit(f,OP_PUSHH,b,0,nc,kadd(f,(V)(uintptr_t)n->p));gen(f,n->a[nc],q,false);emit(f,OP_POPH,0,0,0,0);for(int i=0;i<nc;i++)emit(f,OP_DROP,b+i,0,0,0);emit(f,OP_MOV,dst,q,0,0);break;}
  case N_TRY:{int e=push(f);push(f);int q=push(f);f->reg[n->id]=e;Set*H=calloc(1,sizeof(Set));for(int i=0;i<256;i++)if(has(&n->d1,i))add(H,f->reg[i]);
   int at=emit(f,OP_PUSHT,e,0,0,0);emit(f,OP_HALT,0,0,0,kadd(f,(V)(uintptr_t)H));gen(f,n->a[0],q,false);emit(f,OP_POPH,0,0,0,0);drops(f,&n->d0);
@@ -1179,10 +1112,10 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_APPLY:{int b=f->top;gargs(f,n->a,n->n);emit(f,OP_APPLY,b,tail,n->n-1,0);if(tail){f->top=sv;return;}emit(f,OP_MOV,dst,b,0,0);break;} /* b=1: a tail call */
  case N_UPDATE:{ // m k f args... : m and k sit below the call; the child is moved out, f runs, result is put back
   int b=f->top;int m=push(f),k=push(f);int cb=push(f);int nc=push(f);
-   if(n->op){bool st=strict(n->a,2);for(int p=0;p<3;p++)for(int i=0;i<2;i++)if(st?p==0:ordrs(n->a,2,i)==p)gen(f,n->a[i],i?k:m,false);emit(f,OP_TAKE,nc,m,k,0);emit(f,OP_ADDI,cb,nc,1,n->op==1?1:-1);emit(f,OP_NATIVE,dst,m,3,({int g_=gslot(SYM("assoc"));kadd(f,gl[g_].v);}));break;}
+   if(n->op){for(int p=0;p<3;p++)for(int i=0;i<2;i++)if(ordrs(n->a,2,i)==p)gen(f,n->a[i],i?k:m,false);emit(f,OP_TAKE,nc,m,k,0);emit(f,OP_ADDI,cb,nc,1,n->op==1?1:-1);emit(f,OP_NATIVE,dst,m,3,({int g_=gslot(SYM("assoc"));kadd(f,gl[g_].v);}));break;}
    int x=n->n-3;for(int i=0;i<x;i++)push(f);
   int at[256];at[0]=m;at[1]=k;at[2]=cb;for(int i=0;i<x;i++)at[3+i]=nc+1+i;
-  bool st=strict(n->a,n->n);for(int p=0;p<3;p++)for(int i=0;i<n->n;i++)if(st?p==0:ordrs(n->a,n->n,i)==p)gen(f,n->a[i],at[i],false);
+  for(int p=0;p<3;p++)for(int i=0;i<n->n;i++)if(ordrs(n->a,n->n,i)==p)gen(f,n->a[i],at[i],false);
   emit(f,OP_TAKE,nc,m,k,0);emit(f,OP_CALL,cb,0,1+x,0);if(f->max<cb+x+4)f->max=cb+x+4;(void)b;
   emit(f,OP_NATIVE,dst,m,3,({int g_=gslot(SYM("assoc"));kadd(f,gl[g_].v);}));break;}
  }
@@ -1263,7 +1196,6 @@ static Set*owned_(Proto*p){Set*S=calloc(p->ncode,sizeof(Set));bool*seen=calloc(p
   for(int j=0;j<2;j++)if(nx[j]>=0){Set*t=q->op==OP_PUSHT&&j?&h:&s;if(!seen[nx[j]]){seen[nx[j]]=true;S[nx[j]]=*t;wk[nw++]=nx[j];}else if(memcmp(&S[nx[j]],t,sizeof(Set)))badown(p,nx[j],"paths disagree");}
   for(int gi=-1;(gi=gsfb(p,i,gi+1))>=0;){int t=p->gs[gi].fb;if(!seen[t]){seen[t]=true;S[t]=h;wk[nw++]=t;}else if(memcmp(&S[t],&h,sizeof(Set)))badown(p,t,"paths disagree");}} /* a copy's first instruction may be a jump to the call: what it finds is what the call finds */
  free(seen);free(wk);return p->own=S;}
-static void conv(Fc*f,Node*n){if(!n)return;if(n->k==N_CAP&&n->id>=0&&n->cell&&n->cell->set&&n->cell->home==f){n->k=N_LOCAL;n->id=n->cell->vid;}for(int i=0;i<n->n;i++)conv(f,n->a[i]);}
 static struct Nl{Proto**a;int n,c;}nl0,*nl=&nl0; // protos made in this compilation, waiting for code
 #define nps (nl->a)
 #define nnp (nl->n)
@@ -1271,19 +1203,12 @@ static struct Nl{Proto**a;int n,c;}nl0,*nl=&nl0; // protos made in this compilat
 static u32 proto_id;static void natadd(Proto*p);static Proto**allp;static u32 nallp,callp;
 
 static Proto*compile_fn(Fc*f,Node*b,int npar,int rest,V name,int*ids){
- Fc*sf=curf;curf=f;bool hold=false;Cell*uc[64];int nu=0;
- for(int i=0;i<f->ncap;i++)if(!f->thru&&f->capcell[i]->set){if(nu==64||f->nid>=255)err("function has too many locals");if(f->capcell[i]->cap)hold=true;f->capcell[i]->vid=f->nid++;uc[nu++]=f->capcell[i];}
- if(nu)conv(f,b);
- for(int i=0;i<npar;i++)if(f->par[i]&&f->par[i]->cap)hold=true;
+ Fc*sf=curf;curf=f;
  Set s={{0}};
  live(b,&s);f->top=1;if(natmode&&(!booting||natboot))emit(f,OP_ENTER,0,0,0,0);for(int i=0;i<npar;i++)f->reg[ids[i]]=push(f);
- for(int i=0;i<npar;i++){Cell*c=f->par[i];if(c&&c->cap){f->reg[ids[i]]=box(f,c,f->reg[ids[i]]);if(!has(&s,ids[i]))emit(f,OP_DROP,f->reg[ids[i]],0,0,0);}else if(!has(&s,ids[i]))emit(f,OP_DROP,f->reg[ids[i]],0,0,0);}
- for(int i=0;i<nu;i++){int r=push(f);emit(f,OP_CAP,r,0,0,uc[i]->cap_);if(uc[i]->cap){f->reg[uc[i]->vid]=box(f,uc[i],r);if(!has(&s,uc[i]->vid))emit(f,OP_DROP,f->reg[uc[i]->vid],0,0,0);}else{f->reg[uc[i]->vid]=r;if(!has(&s,uc[i]->vid))emit(f,OP_DROP,r,0,0,0);}}
- int d=push(f);gen(f,b,d,!hold);
- if(hold){for(int i=nu-1;i>=0;i--)if(uc[i]->cap){unbox(f);emit(f,OP_DROP,uc[i]->reg,0,0,0);}
-  for(int i=npar-1;i>=0;i--){Cell*c=f->par[i];if(c&&c->cap){unbox(f);emit(f,OP_DROP,c->reg,0,0,0);}}
-  emit(f,OP_RET,d,0,0,0);}
- for(int i=0;i<f->npend;i++){struct Pend r=f->pend[i];int ot=f->top,ol=f->line,ob=f->nbx;f->top=r.top;f->line=r.line;f->nbx=r.nbx;f->gs[r.gi].fb=f->n;drops(f,&r.n->d1);gen(f,r.n->a[2],r.dst,false);int j=emit(f,OP_JMP,0,0,0,0);f->code[j].k=r.join-j;f->gs[r.gi].fe=f->n;f->top=ot;f->line=ol;f->nbx=ob;} /* the calls behind the copies (gen, N_GUARD) */
+ for(int i=0;i<npar;i++)if(!has(&s,ids[i]))emit(f,OP_DROP,f->reg[ids[i]],0,0,0);
+ int d=push(f);gen(f,b,d,true);
+ for(int i=0;i<f->npend;i++){struct Pend r=f->pend[i];int ot=f->top,ol=f->line;f->top=r.top;f->line=r.line;f->gs[r.gi].fb=f->n;drops(f,&r.n->d1);gen(f,r.n->a[2],r.dst,false);int j=emit(f,OP_JMP,0,0,0,0);f->code[j].k=r.join-j;f->gs[r.gi].fe=f->n;f->top=ot;f->line=ol;} /* the calls behind the copies (gen, N_GUARD) */
  free(f->pend);f->pend=0;emit(f,OP_HALT,0,0,0,0);curf=sf;
  Proto*p=calloc(1,sizeof*p);*p=(Proto){f->code,f->k,f->max+2,npar-rest,rest,f->ncap,f->n,f->nk,NIL,name,0,f->multi?-2:rest?-1:npar,++proto_id,0,0,0,f->lines,f->src0?f->src0:esrc,f->src0?f->src0e:esrc_e,f->oinl,f->noinl};if(nallp==callp){callp=callp?callp*2:256;allp=realloc(allp,sizeof*allp*callp);}allp[nallp++]=p; /* sig -2: arities picked by count, see enter_slow */
  if(!p->ncap){Fn*fn=(Fn*)mk(sizeof(Fn),T_FN,0,0);fn->p=p;p->self=immortal(PTR(fn));
@@ -1690,13 +1615,13 @@ static void exec(const Ins*ip,V*r,Frame*fs,V*K){optab[ip->op](ip,r,fs,K);}
 #endif
 static Ins halt_code[2]={{OP_CALL,0,0,0,0},{OP_HALT,0,0,0,0}};
 static V call(V f,V*a,int n){ // consumes args, borrows f; reentrant: runs above whatever is running
- int sxn=xn,im=in_macro,sd=ndont;bool nm_=natmode;Fc*sf=curf;Arena*sa=arena;struct Nl*nl_=nl;xn=0; struct Cur saved=cur;Frame*obase=run_base;u32 omt=mtop;V*r=cur.fs?cur.r+520:stk;Frame*fs=cur.fs?cur.fs:frs;if(r+n+1200>stk_end||fs+8>fr_end)err("stack overflow");
+ int sxn=xn,im=in_macro;bool nm_=natmode;Fc*sf=curf;Arena*sa=arena;struct Nl*nl_=nl;xn=0; struct Cur saved=cur;Frame*obase=run_base;u32 omt=mtop;V*r=cur.fs?cur.r+520:stk;Frame*fs=cur.fs?cur.fs:frs;if(r+n+1200>stk_end||fs+8>fr_end)err("stack overflow");
  inc(f);r[0]=f;for(int i=0;i<n;i++)r[i+1]=a[i];
  bool ok=IS(f,T_FN)&&FN(f)->p->sig==n;Proto*p=ok?FN(f)->p:enter_slow(r,n,f);if(!p){xn=sxn;return r[0];}
  *fs=(Frame){halt_code+1,r,(Proto*)(unm_k+1),0,0};{i64 fi=fs-frs;fr_ip[fi]=saved.fs?saved.ip:0;fr_K[fi]=saved.fs?saved.K:0;}run_base=fs;jmp_buf jb,*old=err_jb;
  if(p==SPECIAL){cur=(struct Cur){unm_code,r,fs,unm_k+1};perform(r,n,false);fs[0].ip=halt_code+1;}
  else{if(!p->ncap){dec(f);r[0]=0;}cur=(struct Cur){p->code,r,fs+1,p->k};}
- int onq=nqst;if(setjmp(jb)&&(in_macro=im,ndont=sd,natmode=nm_,curf=sf,arena=afree(sa),nl=nl_,!unwind())){err_jb=old;cur=saved;run_base=obase;mtop=omt;xn=sxn;qdrop(onq);longjmp(*err_jb,1);}
+ int onq=nqst;if(setjmp(jb)&&(in_macro=im,natmode=nm_,curf=sf,arena=afree(sa),nl=nl_,!unwind())){err_jb=old;cur=saved;run_base=obase;mtop=omt;xn=sxn;qdrop(onq);longjmp(*err_jb,1);}
  err_jb=&jb;exec(cur.ip,cur.r,cur.fs,cur.K);err_jb=old;cur=saved;run_base=obase;mtop=omt;xn=sxn;return g_result;}
 
 // ───── Natives: own their arguments, return an owned value
@@ -3085,7 +3010,7 @@ NAT(f_cload){ND;free(cpend);cpend=0;impure("defc");if(!IS(a[0],T_STR)||!IS(a[1],
  const struct LnFn*e;Rt**r;if(e0){free(b.s);e=e0->fns;r=e0->rt;}else{cpend=b.s;void*l=cload(b.s,b.n,STR(a[1])->s);cpend=0;free(b.s);e=dlsym(l,"ln_fns");r=dlsym(l,"ln_rt");}if(!e||!r)err("defc: bad object");**r=rt;V o=PTR(mkvec(0));for(;e->s;e++){Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=(Nat)e->f;t->name=e->s;t->lo=t->hi=e->n;t->fl=0;o=vpush(o,immortal(PTR(t)));}dec(a[0]);dec(a[1]);return o;}
 static V native_global(V x);
 NAT(f_native){ND;impure("native");V x=a[0];a[0]=NIL;if(IS(x,T_FN)){V y=native_global(x);if(y){dec(x);return y;}}immortal(x);return eval_native(x);}
-static V eval_native(V form){bool on=natmode;struct Nl mine={0},*up=nl;nl=&mine;natmode=true;Arena*sa=arena;Fc*sf=curf;int sd=ndont;arena=0;curf=0;Fc f={0};Node*b=an(&f,form,true);Proto*p=compile_fn(&f,b,0,0,NIL,0);curf=sf;ndont=sd;while(arena){Arena*a=arena;arena=a->next;free(a);}arena=sa;natmode=on;
+static V eval_native(V form){bool on=natmode;struct Nl mine={0},*up=nl;nl=&mine;natmode=true;Arena*sa=arena;Fc*sf=curf;arena=0;curf=0;Fc f={0};Node*b=an(&f,form,true);Proto*p=compile_fn(&f,b,0,0,NIL,0);curf=sf;while(arena){Arena*a=arena;arena=a->next;free(a);}arena=sa;natmode=on;
  free(cpend);Buf c=emitc(0,0);cpend=c.s;const struct LnAot*m=dlsym(cload(c.s,c.n,""),"ln_aot");cpend=0;free(c.s);if(!m)err("compile: no code in the object");bool have=false;for(int i=0;i<naots;i++)have|=aots[i]==m;if(!have)natload(m);for(int i=0;i<nnp;i++)natattach(nps[i]);free(nps);nl=up;return call(p->self,0,0);}
 
 // (native f) for a function defined with def or defn: its definition, and those of the functions it names, are
@@ -3099,11 +3024,11 @@ static V native_global(V x){int g=-1;for(u32 i=0;i<ngl;i++)if(gl[i].v==x&&gl[i].
  err_jb=old;free(nps);nl=up;free(todo);free(seen);V y=gl[g].v;inc(y);return y;}
 static bool simpledef(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||!OBJ(x)->n)return false;V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_defmacro||h==s_defop||h==SYM("import"))return true; /* import: a compiled program compiles what it imports too */if(h!=s_def||OBJ(x)->n!=3)return false;V y=VEC(x)->d[2];if(!IS(y,T_VEC))return !ISSYM(y);return isfn(y)||(OBJ(y)->n&&VEC(y)->d[0]==s_quote);}
 static void imp_cascade(void);
-static V eval(V form){Arena*sa=arena;Fc*sc=curf;int sd=ndont;arena=0;curf=0;Fc f={0};
+static V eval(V form){Arena*sa=arena;Fc*sc=curf;arena=0;curf=0;Fc f={0};
  int gst[5]={cold,inpre,gact,gbase,ngacc};bool gbd=gbad;cold=inpre=gact=0;gbase=ngacc;gbad=false; /* a form of its own, though it may be met in the middle of another's analysis (a macro's code, a built-in loaded at its first use) */
 #define GREST cold=gst[0];inpre=gst[1];gact=gst[2];gbase=gst[3];ngacc=gst[4];gbad=gbd;
  ImpSt isv=imp;bool onm=no_imp;imp=(ImpSt){0};no_imp=false;jmp_buf jb,*oj=err_jb;if(setjmp(jb)){err_jb=oj;imp=isv;no_imp=onm;GREST;longjmp(*err_jb,1);}err_jb=&jb;
- Node*b=an(&f,form,true);Proto*p=compile_fn(&f,b,0,0,NIL,0);err_jb=oj;imp=isv;no_imp=onm;curf=sc;ndont=sd;GREST;
+ Node*b=an(&f,form,true);Proto*p=compile_fn(&f,b,0,0,NIL,0);err_jb=oj;imp=isv;no_imp=onm;curf=sc;GREST;
 #undef GREST
  while(arena){Arena*a=arena;arena=a->next;free(a);}arena=sa;if(defsonly&&!simpledef(form))return NIL;V r=call(p->self,0,0);if(nimp_changed&&!imp_busy)imp_cascade();return r;}
 /* a function whose callee now takes other *names* than when it was compiled is compiled again, from its def */
@@ -3139,7 +3064,6 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
   {"not a number: nil","a nil reached arithmetic: a missing map key, (first []) or an if without an else?"},
   {"stack overflow","the recursion is too deep: a call in tail position uses no stack, so carry the result in a loop and recur"},
   {"too deeply","the data or recursion is too deep: a call in tail position runs in constant space"},
-  {"cannot assign","names never change: return the new value and bind it with let, or keep state: (hold v (fn [*st*] body))"},
   {"names this function","a function never changes; give the new value a new name"},
   {"is shared","the place is used elsewhere at the same time; take a copy, or finish one use first"},
   {"unexpected )","there is a ) with no ( to close: count the parens on this line"},
@@ -3162,7 +3086,7 @@ static const char*errshow(void){Buf b={0};bs(&b,"error: ");bs(&b,err_msg);bs(&b,
 static int eval_src(const char*src0,size_t n,V*out){char*src=malloc(n+1);memcpy(src,src0,n);src[n]=0; /* kept: the functions compiled from it point into it for their errors */
  if(jsrc==src0)jsrc=src;
  jmp_buf jb,*old=err_jb;V last=NIL;Rd r={src,src+n,1};rd_nolines=0;an_line=0;const char*osrc=esrc,*osrc_e=esrc_e;int oline=eline;edepth++;esrc=src;esrc_e=src+n;eline=0;int*volatile lines=0;volatile u32 nlines=0;V volatile fsv=NIL,lastv=NIL;Arena*sa=arena;
- if(setjmp(jb)){err_jb=old;draining=false;in_macro=0;nqst=0;rd_pct=0;arena=afree(sa);curf=0;dec(fsv);dec(lastv);ndont=0;nlbl=lbl_moved=0;errtext();free(lines);if(--edepth>0){esrc=osrc;esrc_e=osrc_e;eline=oline;}return 1;}err_jb=&jb;
+ if(setjmp(jb)){err_jb=old;draining=false;in_macro=0;nqst=0;rd_pct=0;arena=afree(sa);curf=0;dec(fsv);dec(lastv);nlbl=lbl_moved=0;errtext();free(lines);if(--edepth>0){esrc=osrc;esrc_e=osrc_e;eline=oline;}return 1;}err_jb=&jb;
  V fs=PTR(mkvec(0));fsv=fs;for(;;){ws(&r);if(r.p>=r.e)break;eline=r.line;{int*l2=realloc(lines,sizeof(int)*(nlines+1));l2[nlines]=r.line;lines=l2;nlines=nlines+1;}fs=vpush(fs,rd(&r));fsv=fs;}
  V sd=SYM("defn");for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->n>2){V h=VEC(x)->d[0],m=VEC(x)->d[1];if(ISSYM(m)&&(h==sd||h==s_def||h==s_defop)){int g=gslot(m);gl[g].declared=true;}}}  // later definitions in this source can be named early
  for(u32 i=0;i<OBJ(fs)->n;i++){eline=lines[i];an_line=0;if(booting&&!bootv)pumark(VEC(fs)->d[i]);if(lazydef(VEC(fs)->d[i]))continue;V y=eval(VEC(fs)->d[i]);dec(last);last=y;lastv=y;}
@@ -3192,7 +3116,7 @@ static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;ipu_k[0]=(V)(uintptr_t)
  for(u32 i=0;ln_names[i];i++)if(intern(ln_names[i],strlen(ln_names[i]))!=i){fprintf(stderr,"error: the names of this compiled program do not match this runtime (%s): compile it again\n",ln_names[i]);exit(1);}
  for(u32 i=0;i<ln_nglobs;i++){V s=(V)((u64)ln_globs[i]<<3|7);if(gslot(s)!=(int)i){fprintf(stderr,"error: the names of this compiled program do not match this runtime (%s): compile it again\n",nm(s));exit(1);}}
 #endif
- gen_m=gen_par=gen_pro=NIL;gsy[0]=SYM("+");gsy[1]=SYM("-");gsy[2]=SYM("*");gsy[3]=SYM("<");s_question=SYM("%question");s_inplace=SYM("%in place");s_ipdone=SYM("%in place done");s_fn=SYM("fn");s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("%loop");s_recur=SYM("%recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");s_mark=SYM("%mark");s_handle=SYM("%handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("%defop");s_apply=SYM("apply");
+ gen_m=gen_par=gen_pro=NIL;gsy[0]=SYM("+");gsy[1]=SYM("-");gsy[2]=SYM("*");gsy[3]=SYM("<");s_question=SYM("%question");s_inplace=SYM("%in place");s_ipdone=SYM("%in place done");s_fn=SYM("fn");s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("%loop");s_recur=SYM("%recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");SYM("%mark"); /* unused, but a QGET holds its keyword by number and digest hashes that: the names after this one keep theirs */s_handle=SYM("%handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("%defop");s_apply=SYM("apply");
  for(int i=0;nats[i].s;i++){Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=nats[i].f;t->name=nats[i].s;t->lo=nats[i].lo;t->hi=nats[i].hi;t->fl=natflags(nats[i].s);int g=gslot(SYM(nats[i].s));gl[g].v=immortal(PTR(t));gl[g].closed=true;}
  {static const char*an[]={"mod","quot","rem","bit-and","bit-or","bit-xor","bit-shift-left","bit-shift-right"};for(int i=0;i<8;i++){int g=gslot(SYM(an[i]));arinat[i]=(Native*)OBJ(gl[g].v);}}
  for(u32 i=0;i<sizeof pegname/sizeof*pegname;i++)pegop[SYM(pegname[i].s)>>3]=pegname[i].op;
@@ -3330,7 +3254,7 @@ NAT(f_http){ND;serving=true;if(!ISINT(a[0]))err("io :http-serve: takes a port, a
  int s=socket(AF_INET,SOCK_STREAM,0);int one=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&one,sizeof one);struct sockaddr_in ad={0};ad.sin_family=AF_INET;ad.sin_addr.s_addr=htonl(INADDR_LOOPBACK);ad.sin_port=htons((uint16_t)port);
  if(bind(s,(struct sockaddr*)&ad,sizeof ad)||listen(s,16)){close(s);err("%%http-serve: cannot listen on port %d",port);}signal(SIGPIPE,SIG_IGN);
  for(;;){int c=accept(s,0,0);if(c<0)continue;V req=http_read(c);if(req==NIL){close(c);continue;}jmp_buf jb,*old=err_jb;
-  if(setjmp(jb)){err_jb=old;draining=false;in_macro=0;nqst=0;rd_pct=0;arena=0;curf=0;ndont=0;nlbl=lbl_moved=0;errtext();const char*e=errshow();http_reply(c,500,NIL,0,e,strlen(e));close(c);continue;}
+  if(setjmp(jb)){err_jb=old;draining=false;in_macro=0;nqst=0;rd_pct=0;arena=0;curf=0;nlbl=lbl_moved=0;errtext();const char*e=errshow();http_reply(c,500,NIL,0,e,strlen(e));close(c);continue;}
   bool ishead=mget(req,vhash(kw("method")),kw("method"))==kw("head");err_jb=&jb;inc(st);V ca[2]={st,req};V r2=call(h,ca,2);err_jb=old;V r=NIL;
   if(IS(r2,T_VEC)&&OBJ(r2)->n==2){r2=flat(r2);r=VEC(r2)->d[0];inc(r);V s2=VEC(r2)->d[1];inc(s2);dec(st);st=s2;}dec(r2);
   if(IS(r,T_VEC)&&OBJ(r)->n==3&&ISINT(VEC(r)->d[0])&&IS(VEC(r)->d[2],T_STR)&&(IS(VEC(r)->d[1],T_STR)||ISM(VEC(r)->d[1])||VEC(r)->d[1]==NIL)){V hd=VEC(r)->d[1];http_head=ishead;http_reply(c,(int)IVAL(VEC(r)->d[0]),IS(hd,T_STR)?NIL:hd,IS(hd,T_STR)?STR(hd)->s:0,STR(VEC(r)->d[2])->s,OBJ(VEC(r)->d[2])->n);}

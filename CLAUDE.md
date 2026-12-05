@@ -68,8 +68,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - `let` binding a fn literal copies it into its calls (`anlet`, `lfapply`, `lfval`, `Sc.lf`; PLAN Revision 25): the
   name is bound to the form, a call gets the body, any other use gets a local that the `let` fills with the closure
   afterwards. The `let` body is analysed once; keep it so (a second pass doubles at every level of nesting and expands
-  macros again). Only the prelude's assignments force a redo, so analysis must mark nothing for good that a redo
-  would have to take back. While a copied body is analysed the outermost `Fc` has `copying` set: `top()` is false
+  macros again). While a copied body is analysed the outermost `Fc` has `copying` set: `top()` is false
   and macro expansions are kept by form (`cx_find`). The local's id is taken when the `let` binds: trial analyses wind `nid` back. `an_`'s frame is paid at every level of nesting and the WebAssembly engine
   has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
 - `mod`, `quot`, `rem` and the bit operations are instructions (`MOD`..`SHR`, with an immediate `MODI`..`SHRI`,
@@ -142,8 +141,8 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   when unshared). State kept while code runs is `(hold v (fn [*st*] body))`, with `swap!`/`reset!`/`@` on `*st*`;
   there are no refs, no world and no `alone`. `memoize` keeps a value only when computing it asked nothing
   of the code around (`%quiet-begin`/`%quiet-end`: no host op and no handler below the call); a delayed value is
-  `(memoize (fn [] e))`. The prelude alone may
-  use `%set!`.
+  `(memoize (fn [] e))`. Nothing assigns, the prelude included: `%set!` is the same error, and the compiler has no
+  variables that change (the VM keeps `WITH CELL CPUT RCELL RPUT`, which no compiler emits, so opcode numbers and digests stay).
 - Asking: over `run`, the pieces are pairs of an earmuffed name and its answerer, given `(fn [*name*] ...)`: `*return*`/`escape`,
   `*yield*`/`yields`, `*choose*`/`all-results`/`first-result`. `(run f)` calls `(f q)`; `(r done ask failed)` gives the caller `k` when f asks. `answer`, `yields`,
   `all-results` and `hold` (state: `(hold v (fn [*n*] ...))`) are runs (answered in place where they can). `%defop`/`%handle` are the
