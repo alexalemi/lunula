@@ -1,5 +1,6 @@
 #!/bin/sh
-# Check the code in the guides for programmers coming from other languages (docs/from-*.md).
+# Check the code in the guides for programmers coming from other languages (docs/from-*.md) and the cheat sheet
+# (docs/cheatsheet.typ, whose ```lunula blocks are Typst raw blocks).
 #
 # Every fenced ```lunula block runs as its own program (on stdin, as at the REPL: io is in scope), in a fresh process and a fresh
 # temporary directory. So does every hidden block written as an HTML comment that starts
@@ -20,7 +21,7 @@ set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 LUNULA=${LUNULA:-$root/lunula}
 case "$LUNULA" in /*) ;; *) LUNULA=$(pwd)/$LUNULA ;; esac
-[ $# -gt 0 ] || set -- "$root"/docs/from-*.md
+[ $# -gt 0 ] || set -- "$root"/docs/from-*.md "$root"/docs/cheatsheet.typ
 export LUNULA
 exec python3 - "$@" <<'PY'
 import os, re, subprocess, sys, tempfile

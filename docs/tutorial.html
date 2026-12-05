@@ -612,7 +612,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="note">Each result is [winner, positions solved]. A winner of 1 means the first player wins.</p>
 <h3 class="try">Try it</h3>
 <p>Remove the table from <code>count-paths</code> (always compute the sum) and time <code>(paths 10)</code> against the version above. Do not try 16!</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 81" id="cell-81">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 0.417 ms</span>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 81" id="cell-81">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 0.592 ms</span>
 <span class="v">184756</span></output></div>
 </section>
 
@@ -850,7 +850,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>lunula hash file.lun</code></td><td>Print the hash to pin an import with</td></tr>
 <tr><td><code>lunula notebook notes.lun -o notes.html</code></td><td>Make a notebook page; <code>--serve</code> keeps it live</td></tr>
 <tr><td><code>make install</code></td><td>Install the binary, its C sources and the Neovim syntax files under <code>~/.local</code> (or <code>PREFIX</code>)</td></tr>
-<tr><td><code>LN_CC</code>, <code>LN_CFLAGS</code></td><td>Compiler and flags for <code>native</code>, <code>defc</code> and <code>-c</code></td></tr>
+<tr><td><code>LN_CC</code>, <code>LN_CFLAGS</code></td><td>Compiler and flags for <code>native</code>, <code>defc</code> and <code>lunula build</code></td></tr>
 <tr><td><code>LN_CACHE</code></td><td>Where built libraries are kept, keyed by the SHA-256 of their source (default <code>~/.cache/lunula</code>)</td></tr>
 </tbody></table></div>
 <p>The interpreter is one C file of about 2,400 lines plus a small header for embedding.</p>
