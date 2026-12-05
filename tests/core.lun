@@ -96,4 +96,8 @@
 (is (reduce (fn [a x] (if (< x 3) (recur a (+ x 1)) (+ a x))) 0 [0 5]) 8)
 (defn rap [f x] (f x))
 (is (rap (fn [x] (if (< x 3) (recur (+ x 1)) x)) 0) 3)
+(is (loop [i 0] (match i 3 :three _ (recur (inc i)))) :three)
+(is (loop [i 0] (cond (> i 4) i (odd? i) (recur (+ i 3)) :else (recur (inc i)))) 5)
+(is (loop [xs [1 2 3] s 0] (when-let [[x & more] (not-empty xs)] (if (empty? more) (+ s x) (recur more (+ s x))))) 6)
+(is (loop [[a b] [0 1] n 0] (let [[c d] [b (+ a b)]] (if (< n 5) (do 1 (recur [c d] (inc n))) a))) 5)
 (defn main [] (*println* "core: ok"))

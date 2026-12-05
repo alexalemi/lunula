@@ -144,8 +144,10 @@ paired as typed, whole forms in one buffer).
    (Revision 2's phase 2).
 6. **Calling a collection costs no call.** `(v i)`, `(m k)` and `(:k m)` (a vector, map or set, or a keyword on a
    map) are answered inside the VM's `CALL` and `TCALL` (`COLLCALL`), not through `enter_slow`. A loop that searches
-   a vector by `(v i)` went 527 -> 347 ms; on the AoC programs (interpreter, same output by md5): 2022d20 4.17 ->
-   3.52 s, 2019d16 1.34 -> 1.13, 2020d15 1.37 -> 1.24, the rest within noise. This is the first step of the speed
+   a vector by `(v i)` went 527 -> 347 ms; on the AoC programs (interpreter, same output by md5, best of 3,
+   alternating with the build before): 2022d20 3.77 -> 3.26 s, 2019d16 1.07 -> 0.89, 2020d15 1.31 -> 1.21, 2016d12
+   unchanged (3.2 s: its time is closures and `match`); fib, loop, map, trees and startup unchanged. That loop now runs
+   faster in the interpreter than as native code (642 ms), which still goes through `R.call`. This is the first step of the speed
    work asked for on 2026-12-04, chosen because the idiom is in every hot loop read and helps the default way of
    running, not only `lunula build`. Compiled code still calls through `R.call` for it. Not done yet, and where the
    remaining gap to OCaml (7-40x on these programs) lies: per-call-site kinds in the C emitter (a register known to

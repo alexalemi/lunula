@@ -1388,7 +1388,7 @@ O(COUNT){SV;V v=B;i64 c=LIKELY(ISV(v)||ISM(v)||(IS(v,T_STR)&&OBJ(v)->flag==1))?(
 /* (v i), (m k) and (:k m) with no call: the value goes to q[0], then DONE */
 #define COLLCALL(DONE) if(UN(!IS(f,T_FN))&&n==1){V i_=q[1],x_;\
   if(IS(f,T_VEC)&&ISINT(i_)&&(u64)IVAL(i_)<OBJ(f)->n){x_=VEC(f)->d[IVAL(i_)];inc(x_);dec(f);q[0]=x_;DONE;}\
-  if(IS(f,T_MAP)){Ent*e_=mfind(MAP(f),vhash(i_),i_);x_=e_?e_->v:NIL;inc(x_);dec(f);dec(i_);q[0]=x_;DONE;}\
+  if(IS(f,T_MAP)){if(ISPTR(i_)){SV;}Ent*e_=mfind(MAP(f),vhash(i_),i_);x_=e_?e_->v:NIL;inc(x_);dec(f);dec(i_);q[0]=x_;DONE;}\
   if(ISKW(f)&&IS(i_,T_MAP)){Ent*e_=mfind(MAP(i_),vhash(f),f);x_=e_?e_->v:NIL;inc(x_);dec(i_);q[0]=x_;DONE;}}
 O(CALL){V*q=r+ip->a;V f=q[0];int n=ip->c;Proto*p;
  COLLCALL(ip++;NEXT);
