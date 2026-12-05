@@ -15,14 +15,14 @@ Five small programs written once per language, with the same algorithm and size.
 
 Wall time in ms for the whole process, best of 5 (best of 3 for runs over 3 s), with the multiple of C in brackets. Every number includes startup, which is the `empty` column, except `clojure-warm`. That row times `(run)` inside one JVM after 3 warmup calls, best of 10.
 
-Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lunula was a snapshot of the build current that day. The three Lunula rows were measured again on 2026-12-03, after the lazy prelude and the first round of interpreter work (native fast paths, direct `recur` writes, `NTHI`, tests at the bottom of loops). They were measured once more on 2026-12-03 after the fast tier of compiled code (below), which took `lunula -c` fib from 152 to 40 ms, and last after the map fast paths, in-place vectors in compiled code and the interpreter's `QSET` (PLAN Revision 15); C, timed alongside, gave 15, 87, 72, 22 and 17 ms, and the multiples use the C row of the table. The other rows are from 2026-12-02; Chez, re-run the same day, was within 15% of them.
+Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lunula was a snapshot of the build current that day. The three Lunula rows were measured again on 2026-12-03, after the lazy prelude and the first round of interpreter work (native fast paths, direct `recur` writes, `NTHI`, tests at the bottom of loops). They were measured once more on 2026-12-03 after the fast tier of compiled code (below), which took `lunula build` fib from 152 to 40 ms, and last after the map fast paths, in-place vectors in compiled code and the interpreter's `QSET` (PLAN Revision 15); C, timed alongside, gave 15, 87, 72, 22 and 17 ms, and the multiples use the C row of the table. The other rows are from 2026-12-02; Chez, re-run the same day, was within 15% of them.
 
 | ms (x C) | empty | fib | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | C (gcc -O2) | 0.5 | 16 | 89 | 91 | 24 | 21 |
 | lunula | 1.4 | 225 (14x) | 266 (3.0x) | 176 (1.9x) | 169 (7.0x) | 362 (17x) |
 | lunula -O | 1.4 | 220 (14x) | 259 (2.9x) | 178 (2.0x) | 168 (7.0x) | 353 (17x) |
-| lunula -c | 1.7 | 41 (2.6x) | 109 (1.2x) | 119 (1.3x) | 133 (5.5x) | 172 (8.2x) |
+| lunula build | 1.7 | 41 (2.6x) | 109 (1.2x) | 119 (1.3x) | 133 (5.5x) | 172 (8.2x) |
 | OCaml 4.14 (ocamlopt -O3) | 0.9 | 34 (2.1x) | 116 (1.3x) | 44 (0.5x) | 303 (13x) | 162 (7.7x) |
 | Chez Scheme | 58 | 130 (8.0x) | 218 (2.5x) | 94 (1.0x) | 120 (5.0x) | 249 (12x) |
 | Racket CS | 94 | 154 (9.4x) | 253 (2.8x) | 141 (1.5x) | 466 (19x) | 336 (16x) |
@@ -44,7 +44,7 @@ Persistent variants (`*-persistent.clj`, the same shape as the Lunula programs):
 | Clojure, warm | 1534 | 3705 |
 
 Versions:
-- gcc 13.3.0. `lunula -c` compiles with clang 18.1.3, its default (`LN_CC`).
+- gcc 13.3.0. `lunula build` compiles with clang 18.1.3, its default (`LN_CC`).
 - Chez Scheme 9.5.8 (`scheme --script`), Racket 8.10 CS (`raco make` first), Guile 3.0.9 (compile cache warm).
 - Janet 1.41.3-dev, CPython 3.12.3, PyPy 7.3.15 (Python 3.9).
 - babashka 1.13.230, Clojure 1.12.3 on OpenJDK 21.
@@ -58,7 +58,7 @@ Versions:
   `map`, a mutable `bool array` for `sieve`. OCaml 4.14.1 without flambda (so `-O3` does nothing), measured on
   2026-12-03 alternating with the Lunula rows. Its minor heap makes `trees` cheap (allocation is a pointer bump, and
   the dead trees are never traced); `map` pays for the generic hash and boxing in `Hashtbl`.
-- **Lunula's fast tier:** `lunula -c` and `native` also write a function as plain C on integers, with no frames, when
+- **Lunula's fast tier:** `lunula build` and `native` also write a function as plain C on integers, with no frames, when
   every value in it is an int and it calls only such functions. That covers `fib` and `loop` here. It asks nothing and
   allocates nothing, so on an overflow, a division by zero or a deep stack it gives up and the function runs again the
   usual way. `trees`, `map` and `sieve` use vectors and maps, which it does not handle; the usual compiled code updates a vector

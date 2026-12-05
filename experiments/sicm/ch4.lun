@@ -1,5 +1,5 @@
 ;; SICM chapter 4: phase space structure.
-;; Run: lunula ch4.lun, or lunula --test ch4.lun. Plots (SVG) go to $SICM_OUT when it is set.
+;; Run: lunula ch4.lun, or lunula test ch4.lun. Plots (SVG) go to $SICM_OUT when it is set.
 (import "mech.lun" :as m)
 (import "num.lun" :as n)
 (import "plot.lun" :as plot)

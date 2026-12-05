@@ -1,4 +1,4 @@
--- lunulafmt.lua: lay out a Lunula buffer with `lunula --fmt` (indentation and spacing only; see tools/fmt.lun).
+-- lunulafmt.lua: lay out a Lunula buffer with `lunula fmt` (indentation and spacing only; see tools/fmt.lun).
 --
 --   :LunulaFmt            format the buffer (the cursor stays where it was); also <localleader>tf in Lunula buffers
 --   vim.g.lunula_fmt_on_save = true    format before each write
@@ -11,10 +11,10 @@ function M.format(buf)
   buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
   local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   local src = table.concat(lines, "\n") .. "\n"
-  local ok, r = pcall(function() return vim.system({ "lunula", "--fmt" }, { stdin = src, text = true, timeout = 20000 }):wait() end)
-  if not ok then vim.notify("lunula --fmt: could not run lunula", vim.log.levels.ERROR) return end
+  local ok, r = pcall(function() return vim.system({ "lunula", "fmt" }, { stdin = src, text = true, timeout = 20000 }):wait() end)
+  if not ok then vim.notify("lunula fmt: could not run lunula", vim.log.levels.ERROR) return end
   if r.code ~= 0 then
-    vim.notify(vim.trim(r.stderr or "lunula --fmt failed"), vim.log.levels.ERROR)
+    vim.notify(vim.trim(r.stderr or "lunula fmt failed"), vim.log.levels.ERROR)
     return
   end
   local out = r.stdout or ""

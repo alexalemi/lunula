@@ -396,7 +396,7 @@ For parsing, use PEGs instead of regular expressions (tour §8).
 
 There is no `define-library` or R6RS `library`. `(import "file.lun" :as m)` runs a file
 once and gives its top-level names the prefix `m/`. Paths are relative to the importing
-file. `:sha256` pins the exact content (`lunula --sha256 file.lun` prints the hash),
+file. `:sha256` pins the exact content (`lunula hash file.lun` prints the hash),
 and there is no registry or version solving (tour §17). The standard library ships
 inside the binary and imports the same way: `(import "std/json" :as json)`.
 
@@ -414,7 +414,7 @@ inside the binary and imports the same way: `(import "std/json" :as json)`.
 - **PEGs**: `peg-match` with Janet's grammar vocabulary, for parsing (tour §8).
 - **`freeze`/`thaw`**: any value to bytes and back, including closures and paused
   continuations (tour §15).
-- **Native code**: `lunula -c prog.lun out` compiles a program to an executable through
+- **Native code**: `lunula build prog.lun out` compiles a program to an executable through
   C; `native` compiles one function in process; `defc` binds C functions (tour §18).
 
 ```lunula
@@ -431,9 +431,9 @@ inside the binary and imports the same way: `(import "std/json" :as json)`.
 |---|---|
 | `lunula` / `lunula file.lun` / `lunula -e '(+ 1 2)'` | REPL, run a file, run a string |
 | `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up |
-| `(test expr expected)` and `lunula --test file.lun [--accept]` | Snapshot tests whose expected values the tool fills in |
-| `lunula --test [dir]` | Run `*_test.lun`, `*-test.lun` and `test_*.lun` files |
-| `lunula --nrepl` | An nREPL server for Conjure, CIDER or Calva |
+| `(test expr expected)` and `lunula test file.lun [--accept]` | Snapshot tests whose expected values the tool fills in |
+| `lunula test [dir]` | Run `*_test.lun`, `*-test.lun` and `test_*.lun` files |
+| `lunula nrepl` | An nREPL server for Conjure, CIDER or Calva |
 
 Error messages name the error kind in brackets and give a hint for names from other
 Lisps: `lambda`, `begin`, `progn`, `setq` and `defun` all point at the Lunula name.
@@ -446,7 +446,7 @@ startup included, best of several runs):
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | lunula | 1.4 | 225 | 266 | 176 | 169 | 362 |
-| lunula -c | 1.7 | 41 | 109 | 119 | 133 | 172 |
+| lunula build | 1.7 | 41 | 109 | 119 | 133 | 172 |
 | Chez Scheme | 58 | 130 | 218 | 94 | 120 | 249 |
 | Racket CS | 94 | 154 | 253 | 141 | 466 | 336 |
 | Guile | 8.8 | 269 | 404 | 191 | 336 | 274 |

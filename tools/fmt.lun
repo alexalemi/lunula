@@ -1,4 +1,4 @@
-;; lunula --fmt [--check] [FILE ...]: lays out Lunula source. It changes only whitespace, never what the code reads as
+;; lunula fmt [--check] [FILE ...]: lays out Lunula source. It changes only whitespace, never what the code reads as
 ;; (it checks that by reading both), and it never breaks or joins lines except to put closing brackets on the line
 ;; before them. With no FILE (or -) it reads stdin and writes stdout. --check changes nothing: it names the files that
 ;; would change and exits 1 if there are any.
@@ -151,11 +151,11 @@
 
 (defn %fmt-main [args]
   (let [check (some (fn [a] (= a "--check")) args)
-        files (vec (remove (fn [a] (contains? #{"--fmt" "--check"} a)) args))]
+        files (vec (remove (fn [a] (= a "--check")) (rest args)))]
     (if (or (empty? files) (= files ["-"]))
       ;; from stdin (an editor's filter): on an error, the text comes back as it was, and the error goes to stderr
       (let [src (*read-stdin*)
-            out (try (format-source src) (catch e (do (*eprintln* (str "lunula --fmt: " (or (e :message) (pr-str e)))) nil)))]
+            out (try (format-source src) (catch e (do (*eprintln* (str "lunula fmt: " (or (e :message) (pr-str e)))) nil)))]
         (*print* (or out src))
         (if out nil (*exit* 1)))
       (let [changed

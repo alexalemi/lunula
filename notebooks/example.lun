@@ -2,7 +2,7 @@
 ;;
 ;; A notebook is an ordinary `.lun` file. Lines that start with `;;` are **prose**, written in markdown;
 ;; every top-level form is a *cell*. Cells run in order in one session, so later cells see earlier names.
-;; Build it with `lunula --notebook notebooks/example.lun -o example.html`, or watch it with `--serve`.
+;; Build it with `lunula notebook notebooks/example.lun -o example.html`, or watch it with `--serve`.
 
 (def moons [{:name "Moon" :planet "Earth" :radius-km 1737.4}
             {:name "Io" :planet "Jupiter" :radius-km 1821.6}

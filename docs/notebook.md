@@ -1,12 +1,12 @@
 # Lunula notebooks
 
-A notebook is an ordinary `.lun` file. `lunula --notebook` shows it as a page of prose and cells, in the same look as the tour. The notebook is itself written in Lunula: the program is `tools/notebook.lun` and the page template is `tools/notebook-page.html`.
+A notebook is an ordinary `.lun` file. `lunula notebook` shows it as a page of prose and cells, in the same look as the tour. The notebook is itself written in Lunula: the program is `tools/notebook.lun` and the page template is `tools/notebook-page.html`.
 
 ```
-lunula --notebook notes.lun                  # writes notes.html
-lunula --notebook notes.lun -o out.html      # one self-contained page
-lunula --notebook notes.lun --serve 7878     # live at http://127.0.0.1:7878/, rebuilt when the file is saved
-lunula --notebook notes/ --serve             # watch every .lun under notes/ and show the one saved last (port 7878)
+lunula notebook notes.lun                  # writes notes.html
+lunula notebook notes.lun -o out.html      # one self-contained page
+lunula notebook notes.lun --serve 7878     # live at http://127.0.0.1:7878/, rebuilt when the file is saved
+lunula notebook notes/ --serve             # watch every .lun under notes/ and show the one saved last (port 7878)
 ```
 
 ## Writing one
@@ -14,7 +14,7 @@ lunula --notebook notes/ --serve             # watch every .lun under notes/ and
 - **Prose:** a top-level line starting with `;;` is markdown prose. The supported markdown is headings, paragraphs, `-`/`1.` lists, `*emphasis*`, `**strong**`, `` `code` ``, fenced code blocks, and `[links](https://…)`. Links with `javascript:` URLs are not made into links, and other HTML in prose is escaped. The first `# Heading` becomes the page title.
 - **Hidden comments:** a single-`;` comment between forms is not shown. A comment at the end of a form's last line stays with its code.
 - **Cells:** every top-level form is a cell. Cells run in order inside the `lunula` process with `eval`, in its single global environment, so a name a cell defines is visible to every cell after it. A cell that raises shows the error's message and kind; later cells still run.
-- **Files:** cells run in the notebook's directory, so `(*slurp* "data.csv")` and `(import "lib.lun" :as m)` mean the files next to the notebook, wherever `lunula --notebook` is run from.
+- **Files:** cells run in the notebook's directory, so `(*slurp* "data.csv")` and `(import "lib.lun" :as m)` mean the files next to the notebook, wherever `lunula notebook` is run from.
 - **Directives:** put one of these on the line above a form.
   - `;; @hide-code` folds the code away under a "Code" toggle.
   - `;; @hide-result` hides the output.

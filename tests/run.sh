@@ -8,7 +8,7 @@ for b in ./lunula ./lunula-asan; do $b tests/core.lun; $b tests/notes.lun; $b te
 LN_NOINPLACE=1 ./lunula tests/kernel.lun; LN_NOINPLACE=1 ./lunula tests/state.lun; LN_EAGER=1 ./lunula -e 1 >/dev/null
 ./embed-test
 ./tests/nrepl.sh; ./tests/test.sh; ./tests/host.sh; ./tests/notebook.sh; ./tests/std.sh; ./tests/guides.sh; ./tests/fmt.sh
-./lunula --help | grep -q -- '--notebook' && ./lunula -h | grep -q 'environment:' && echo 'help: ok' || { echo 'help: FAIL'; exit 1; }
+./lunula --help | grep -q 'lunula notebook' && ./lunula -h | grep -q 'environment:' && echo 'help: ok' || { echo 'help: FAIL'; exit 1; }
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/thaw.py $s 300 & pids="$pids $!"; done; waitall
 for s in ${SEEDS:-1 2 3 4 5 6}; do python3 tests/fuzz.py $s 400; done
 for s in 1 2 3; do python3 tests/maps.py $s; done
@@ -20,8 +20,8 @@ for s in ${SEEDS:-1 2 3 4}; do python3 tests/table.py $s 300; done
 export LN_CACHE=${LN_CACHE:-$(mktemp -d)}
 for b in ./lunula ./lunula-asan; do $b tests/c.lun; done
 for t in effects ideas native state freeze fast; do tests/native tests/$t.lun & pids="$pids $!"; done; LN_NOFAST=1 tests/native tests/fast.lun & pids="$pids $!"; waitall
-./lunula -c tests/c.lun "$LN_CACHE/c" && LN_CACHE=$LN_CACHE/none "$LN_CACHE/c"
-./lunula -c tests/cimport/main.lun "$LN_CACHE/ci" && (cd / && "$LN_CACHE/ci") | tr '\n' ' ' | grep -q "c-import top c-import: 2 {:status 3} {:dir 1} 4" && ./lunula tests/cimport/err.lun 2>&1 | grep -q "line 4 of lib.lun" && echo "c-import: ok" || { echo "c-import FAILED"; exit 1; }
+./lunula build tests/c.lun "$LN_CACHE/c" && LN_CACHE=$LN_CACHE/none "$LN_CACHE/c"
+./lunula build tests/cimport/main.lun "$LN_CACHE/ci" && (cd / && "$LN_CACHE/ci") | tr '\n' ' ' | grep -q "c-import top c-import: 2 {:status 3} {:dir 1} 4" && ./lunula tests/cimport/err.lun 2>&1 | grep -q "line 4 of lib.lun" && echo "c-import: ok" || { echo "c-import FAILED"; exit 1; }
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/native.py $s 25 & pids="$pids $!"; done; waitall
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/fast.py $s 40 & pids="$pids $!"; done; waitall
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/bigint.py $s 300 & pids="$pids $!"; done; waitall

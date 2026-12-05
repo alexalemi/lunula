@@ -1,5 +1,5 @@
 ;; SICM chapter 1: Lagrangian mechanics.
-;; Run: lunula ch1.lun (prints; stops at the first failing test), or lunula --test ch1.lun.
+;; Run: lunula ch1.lun (prints; stops at the first failing test), or lunula test ch1.lun.
 ;; Plots (SVG) go to $SICM_OUT when it is set.
 (import "mech.lun" :as m)
 (import "num.lun" :as n)

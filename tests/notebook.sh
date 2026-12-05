@@ -1,9 +1,9 @@
 #!/bin/sh
-# lunula --notebook: build notebooks/example.lun and look for its outputs; then serve a directory briefly.
+# lunula notebook: build notebooks/example.lun and look for its outputs; then serve a directory briefly.
 set -e
 cd "$(dirname "$0")/.."
 d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
-./lunula --notebook notebooks/example.lun -o "$d/ex.html" >/dev/null
+./lunula notebook notebooks/example.lun -o "$d/ex.html" >/dev/null
 f="$d/ex.html"; bad=0
 want() { grep -qF -- "$1" "$f" || { echo "notebook: missing $1"; bad=1; }; }
 want '<title>Moons, a Lunula notebook</title>'
@@ -23,19 +23,19 @@ if grep -qF 'a single-; comment' "$f"; then echo "notebook: a single-; comment w
 if [ -f web/lunula.js ]; then want 'id="engine"'; fi
 # percent cells
 printf ';; # P\n;; %%%%\n(def a 1)\n; kept\n(+ a 1)\n;; %%%% two\n(*println* "hi")\n[a]\n' > "$d/p.lun"
-./lunula --notebook "$d/p.lun" -o "$d/p.html" >/dev/null; f="$d/p.html"
+./lunula notebook "$d/p.lun" -o "$d/p.html" >/dev/null; f="$d/p.html"
 want '; kept'
 want '<span class="v">2</span>'
 want '<span class="p">hi</span>'
 want '<span class="v">[1]</span>'
 # a def shows its value; nil shows nothing
 printf ';; # D\n(def x (+ 1 2))\n(defn f [] 1)\n' > "$d/d.lun"
-./lunula --notebook "$d/d.lun" -o "$d/d.html" >/dev/null; f="$d/d.html"
+./lunula notebook "$d/d.lun" -o "$d/d.html" >/dev/null; f="$d/d.html"
 want '<output aria-live="polite"><span class="v">3</span></output>'
 want '<output aria-live="polite"></output>'
 # snapshot tests show verdicts; code is highlighted
 printf ';; # T\n(defn sq [x] (* x x)) ; c\n(test (sq 3) 9)\n(test (sq 3) 10)\n(test (sq -2))\n' > "$d/t.lun"
-./lunula --notebook "$d/t.lun" -o "$d/t.html" >/dev/null; f="$d/t.html"
+./lunula notebook "$d/t.lun" -o "$d/t.html" >/dev/null; f="$d/t.html"
 want '<pre class="judge pass"><span class="mark">✓</span> (sq 3)</pre>'
 want 'got      9'
 want 'not recorded yet: 4'
@@ -45,19 +45,19 @@ want '<span class="hc">; c</span>'
 if grep -qF 'FAIL (sq 3)' "$f"; then echo "notebook: a test printed FAIL into the page"; bad=1; fi
 # a lone ; at the end hides the value, not what was printed
 printf ';; # Q\n(do (*println* "hi") 5) ;\n(+ 3 4) ; note;\n' > "$d/q.lun"
-./lunula --notebook "$d/q.lun" -o "$d/q.html" >/dev/null; f="$d/q.html"
+./lunula notebook "$d/q.lun" -o "$d/q.html" >/dev/null; f="$d/q.html"
 want '<output aria-live="polite"><span class="p">hi</span>
 </output>'
 want '<span class="v">7</span>'
 # relative paths are next to the notebook, built from anywhere; the files read go into the page for re-runs
 mkdir -p "$d/rel/sub"; printf 'hello' > "$d/rel/sub/data.txt"; printf ';; # R\n(*slurp* "sub/data.txt")\n' > "$d/rel/r.lun"
-(cd / && "$OLDPWD/lunula" --notebook "$d/rel/r.lun" -o "$d/r.html" >/dev/null); f="$d/r.html"
+(cd / && "$OLDPWD/lunula" notebook "$d/rel/r.lun" -o "$d/r.html" >/dev/null); f="$d/r.html"
 want '<span class="v">&quot;hello&quot;</span>'
 if [ -f web/lunula.js ]; then want '(*spit* &quot;sub/data.txt&quot; &quot;hello&quot;)'; want '(*mkdir* &quot;sub&quot;)'; fi
 # live: a directory, switching to the file saved last
 mkdir "$d/nb"; cp "$d/p.lun" "$d/nb/"
 port=$((20000 + $$ % 20000))
-./lunula --notebook "$d/nb" --serve $port >/dev/null 2>&1 & pid=$!
+./lunula notebook "$d/nb" --serve $port >/dev/null 2>&1 & pid=$!
 ok=0; for i in $(seq 1 80); do if curl -sf "http://127.0.0.1:$port/version" >/dev/null 2>&1; then ok=1; break; fi; sleep 0.1; done
 [ $ok = 1 ] || { echo "notebook: --serve did not start"; kill $pid; exit 1; }
 v1=$(curl -sf "http://127.0.0.1:$port/version")

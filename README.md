@@ -9,7 +9,7 @@ A small, embeddable, fast Lisp where every value is immutable. It is one C file.
 - **Native code and C:**
   - `native` compiles a function, and those it calls, in process.
   - Compiled functions of ints also become plain C with no frames (the fast tier): `fib` runs 2.5× C.
-  - `lunula -c` builds a program.
+  - `lunula build` builds a program.
   - `defc` calls C from a prototype.
 - **Six special forms:** `quote if let fn def defmacro`. Everything else is a macro or a function.
 
@@ -18,25 +18,39 @@ A small, embeddable, fast Lisp where every value is immutable. It is one C file.
 ```sh
 make                 # ./lunula (needs a C compiler; clang or gcc)
 make test            # the full suite (ASan, fuzzers, native code)
-make install         # ~/.local/bin/lunula, the runtime for -c, and the Neovim files (PREFIX=... to change)
+make install         # ~/.local/bin/lunula, the runtime for lunula build, and the Neovim files (PREFIX=... to change)
 
-lunula               # a REPL
+lunula               # the REPL
 lunula file.lun      # run a file
-lunula -e '(+ 1 2)'  # run a string
-lunula -c file.lun out   # compile to a native program
-lunula --help        # every command and environment variable
+lunula eval '(+ 1 2)'   # run a string (also -e)
+lunula build file.lun out   # compile to a native program
+lunula help          # every subcommand and environment variable
 ```
+
+**The REPL** numbers its prompts (`3>`). `*1 *2 *3` are the last three results and `*e` the last error, as in
+Clojure; `(In 3)` is what you typed at `3>` and `(Out 3)` its value, as in IPython. Nothing changes: each prompt is a
+new top-level form, and the REPL gives it these names as they are then. Up and down go through earlier inputs (kept
+between sessions in `~/.local/state/lunula/history`), tab completes a name, and a form can run over several lines.
+Commands start with a comma, as in Racket and Guile:
+
+| | |
+|---|---|
+| `,edit [N\|NAME]` | Edit input N, the definition of NAME, or the last input in `$VISUAL`/`$EDITOR`; it runs when the editor quits. |
+| `,time CODE` | Run CODE and say how long it took. |
+| `,hist [N]`, `,rerun N ...` | The last inputs, numbered; run some again. |
+| `,load FILE`, `,save FILE` | Run a file's definitions here; write the session's inputs to a file. |
+| `,who`, `,help`, `,quit` | The names defined here; the commands; leave. |
 
 ## Tools
 
 | | |
 |---|---|
-| `lunula --nrepl [port]` | An nREPL server for Conjure, CIDER or Calva. It writes `.nrepl-port`. |
-| `lunula --test [--accept\|--accept-all] [PATH ...]` | The tests: every `*_test.lun` under `tests/` (or the files and folders given), each in its own process, with `file:line`, expected and got for every failure. `--accept` fills in tests that have no expected value; `--accept-all` also replaces wrong ones. |
-| `(test expr expected)` | A test (the only kind): checks a value against its printed form; `(test expr)` has its answer filled in by `lunula --test --accept`; an expected error is `(raises :kind)`. |
-| `lunula --notebook file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page with a REPL in the notebook's environment. `lunula --notebook file.lun --serve [port]` serves it live and rebuilds it on save (see [docs/notebook.md](docs/notebook.md)). |
-| `lunula --fmt [--check] [FILE ...]` | Lays out source: indentation by the Clojure style guide's rules, spacing inside brackets, closing brackets on the line before, blank lines. It never changes what the code reads as (it checks), never moves strings or comments, and never breaks long lines. With no file it filters stdin to stdout; `--check` only names the files it would change. |
-| `(import "lib.lun" :as m :sha256 "...")` | A library under the prefix `m/`, pinned to its content. `lunula --sha256 lib.lun` prints the hash. |
+| `lunula nrepl [port]` | An nREPL server for Conjure, CIDER or Calva. It writes `.nrepl-port`. |
+| `lunula test [--accept\|--accept-all] [PATH ...]` | The tests: every `*_test.lun` under `tests/` (or the files and folders given), each in its own process, with `file:line`, expected and got for every failure. `--accept` fills in tests that have no expected value; `--accept-all` also replaces wrong ones. |
+| `(test expr expected)` | A test (the only kind): checks a value against its printed form; `(test expr)` has its answer filled in by `lunula test --accept`; an expected error is `(raises :kind)`. |
+| `lunula notebook file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page with a REPL in the notebook's environment. `lunula notebook file.lun --serve [port]` serves it live and rebuilds it on save (see [docs/notebook.md](docs/notebook.md)). |
+| `lunula fmt [--check] [FILE ...]` | Lays out source: indentation by the Clojure style guide's rules, spacing inside brackets, closing brackets on the line before, blank lines. It never changes what the code reads as (it checks), never moves strings or comments, and never breaks long lines. With no file it filters stdin to stdout; `--check` only names the files it would change. |
+| `(import "lib.lun" :as m :sha256 "...")` | A library under the prefix `m/`, pinned to its content. `lunula hash lib.lun` prints the hash. |
 | `(freeze v)` / `(thaw b)` | Any value as bytes, including functions and paused programs. |
 | `(*slurp* path)`, `(*spit* path x)`, `(*spit* path x :append true)` | Read and write a whole file. They ask the host, so an embedding app decides what a program may touch. |
 | `comp`, `partial`, `juxt`, `complement`, `constantly`, `fnil`; `(sort-by keyfn comparator coll)` | Clojure's function builders, and sorts that take a comparator (a number like `compare`, or a boolean like `>`). Maps sort as their `[k v]` entries. `(*exit* code)` ends a script. |
@@ -45,8 +59,8 @@ lunula --help        # every command and environment variable
 
 **Neovim:**
 - `make install` puts syntax highlighting, filetype settings and the Conjure hookup in `~/.local/share/nvim/site`.
-- With [Conjure](https://github.com/Olical/conjure) installed, `.lun` buffers evaluate through `lunula --nrepl`. Conjure starts the server when there is no `.nrepl-port`.
-- Layout: `:LunulaFmt` (`<localleader>tf` in a Lunula buffer) formats the buffer with `lunula --fmt`; `vim.g.lunula_fmt_on_save = true` does it on each write.
+- With [Conjure](https://github.com/Olical/conjure) installed, `.lun` buffers evaluate through `lunula nrepl`. Conjure starts the server when there is no `.nrepl-port`.
+- Layout: `:LunulaFmt` (`<localleader>tf` in a Lunula buffer) formats the buffer with `lunula fmt`; `vim.g.lunula_fmt_on_save = true` does it on each write.
 - With [nvim-parinfer](https://github.com/gpanders/nvim-parinfer) installed, parinfer is on in `.lun` buffers (`vim.g.lunula_parinfer = false` turns that off; `:ParinferToggle` per buffer).
 - Tests, in a Lunula buffer: `<localleader>tj` (`:LunulaTest`) marks each `(test ...)` ✓, ✗ or ○ and shows what a failing one got; `ta` fills in missing expected values, `tA` also replaces wrong ones, `tr` goes through them one by one (y/n/q), `tc` clears the marks. `require("lunulatest").setup({ map = {...}, on_save = true })` changes them.
 

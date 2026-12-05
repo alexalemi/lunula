@@ -1,8 +1,8 @@
 ;; Lunula notebooks, in Lunula: an ordinary .lun file shown as a page of prose and live cells.
 ;;
-;;   lunula --notebook notes.lun [-o notes.html]   one self-contained page
-;;   lunula --notebook notes.lun --serve [port]    live at http://127.0.0.1:PORT/ (default 7878): rebuilt when saved
-;;   lunula --notebook notes/ --serve [port]       watch every .lun under notes/, show the one saved last
+;;   lunula notebook notes.lun [-o notes.html]   one self-contained page
+;;   lunula notebook notes.lun --serve [port]    live at http://127.0.0.1:PORT/ (default 7878): rebuilt when saved
+;;   lunula notebook notes/ --serve [port]       watch every .lun under notes/, show the one saved last
 ;;
 ;; Top-level `;;` lines are markdown prose; every top-level form is a cell, run in order in this one program, so
 ;; cells share defs. `;; @hide-code` / `;; @hide-result` above a form hide part of its cell; single-`;` comments are
@@ -296,7 +296,7 @@
                                                         (%nb-fill "STATUS" (str (if eng "The outputs shown were made when the page was built. Open the REPL to try code in this notebook's environment." "The outputs shown were made when the page was built.")
                                                                                 (let [[p f u] (@*nb* :verdicts)] (if (= 0 (+ p f u)) "" (str " Tests: " p " passed, " f " failed" (if (> u 0) (str ", " u " not recorded yet") "") ".")))))
                                                         (%nb-fill "BODY" (%nb-join body "\n"))
-                                                        (%nb-fill "FOOTER" (str "Made with lunula --notebook from " (%nb-esc (%nb-base path)) "."
+                                                        (%nb-fill "FOOTER" (str "Made with lunula notebook from " (%nb-esc (%nb-base path)) "."
                                                                                 (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so it has no REPL.</span>")))
                                                         (%nb-fill "FILES" (if eng (%nb-esc (%nb-files-src)) ""))
                                                         (%nb-fill "RELOAD" reload))))))
@@ -338,14 +338,14 @@
                        st]))
                   st)))
 
-;; ───── Command line: lunula --notebook FILE [-o OUT] | --serve [PORT]
+;; ───── Command line: lunula notebook FILE [-o OUT] | --serve [PORT]
 
 (defn %nb-arg [args flag] (let [i (some (fn [i] (and (= (args i) flag) i)) (range (count args)))] (if (and i (< (+ i 1) (count args))) (args (+ i 1)) (if i true nil))))
 (defn %nb-main [args]
   (let [target (if (> (count args) 1) (args 1) nil)]
     (cond
       (or (nil? target) (= target "-h") (= target "--help"))
-      (do (*println* "usage: lunula --notebook FILE.lun [-o OUT.html]\n       lunula --notebook FILE.lun|DIR --serve [PORT]")
+      (do (*println* "usage: lunula notebook FILE.lun [-o OUT.html]\n       lunula notebook FILE.lun|DIR --serve [PORT]")
           (if (nil? target) (*exit* 2) nil))
       (%nb-arg args "--serve")
       (let [p (%nb-arg args "--serve")] (%nb-serve target (if (= p true) 7878 (parse-int p))))

@@ -18,7 +18,7 @@ make lunula              # the interpreter (zig cc, clang 22; -falign-functions=
 make test                # everything: ASan build, embed test, fuzzers, native code, guides, notebook, AoC (~10 min)
 ./lunula tests/core.lun  # one suite; also data, batteries, effects, ideas, peg, state, freeze, import, implicit
 ./lunula -O FILE         # the same with the optimizer on; tests/run.sh runs most suites both ways
-./lunula --test tests/std    # std library tests: files of (test expr expected); --accept fills them in
+./lunula test tests/std    # std library tests: files of (test expr expected); --accept fills them in
 ./tests/guides.sh        # checks every example in docs/from-*.md against the real output
 ./tests/notebook.sh      # the notebook tool
 LN_EAGER=1 ./lunula -e 1 # load the whole prelude now: shows prelude errors the lazy loader hides
@@ -29,7 +29,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   `./lunula` passes.
 - When behaviour changes, the guides (`docs/from-*.md`) often state the old behaviour, and `tests/guides.sh` fails:
   update the guide's prose and its `;; =>` / `;; raises` lines.
-- `make install` copies to `~/.local` (the binary, the `-c` runtime, the notebook tool and page, `lunula.js`, the
+- `make install` copies to `~/.local` (the binary, the `lunula build` runtime, the notebook tool and page, `lunula.js`, the
   Neovim files). The user said (2026-12-03) to install whenever Lunula is updated: run it after a commit that
   changes what is installed, once `make test` is green.
 - `make web/lunula.js` (emscripten) is the browser engine for notebooks and `docs/tutorial.html`
@@ -41,11 +41,12 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 
 - `lunula.c`: everything. Sections are marked `// ───── Name`: values (tagging), memory, collections, overlays,
   printer, reader, compiler (analysis, liveness, code), VM, natives, OS host ops, strings, freeze/thaw, **prelude**,
-  compiled code (`-c`, `native`, `defc`), error messages, embedding, nREPL, `main`/`--help`.
+  compiled code (`lunula build`, `native`, `defc`), error messages, embedding, nREPL, the REPL (`repl`, `rl_read`: a
+  line editor in C, `,commands` in `rcmd`), `main` and its subcommands, `--help`.
 - `lunula.h` (embedding API), `lunula_rt.h` (runtime for compiled C), `std.h` (generated from `lib/std/*.lun`; never
   edit it).
 - `lib/std/`: the standard library in Lunula (`(import "std/json" :as json)`), documented in `docs/std.md`.
-- `tools/notebook.lun` + `tools/notebook-page.html`: `lunula --notebook`, written in Lunula. `tools/fmt.lun`: `lunula --fmt`
+- `tools/notebook.lun` + `tools/notebook-page.html`: `lunula notebook`, written in Lunula. `tools/fmt.lun`: `lunula fmt`
   (whitespace only; it checks that the result reads the same). Both are found next to the binary or in `share/lunula`.
 - `editors/nvim/`: syntax, filetype plugin, Conjure and parinfer hookup.
 - `tests/`: `.lun` suites use `(is actual expected)`; `*.py` are random-program fuzzers; `tests/std/*_test.lun`.

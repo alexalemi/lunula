@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A tiny nREPL client: send messages to a Lunula --nrepl server and print every reply. For tests and scripting.
+"""A tiny nREPL client: send messages to a Lunula nrepl server and print every reply. For tests and scripting.
 usage: nrepl_client.py PORT 'json message' ...   (each message a JSON object; replies printed as JSON lines)"""
 import json, socket, sys
 

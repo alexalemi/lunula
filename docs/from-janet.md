@@ -339,7 +339,7 @@ body another one, so a test can answer it.
 `(import "lib.lun" :as m)` runs a file once and gives its top-level names the prefix
 `m/`, as Janet's `(import ./lib :as m)` does. The path is a string relative to the
 importing file. There is no jpm, bundle or registry: a library is a file you get by any
-means, and `:sha256 "..."` pins its content (`lunula --sha256 lib.lun` prints the
+means, and `:sha256 "..."` pins its content (`lunula hash lib.lun` prints the
 hash). Two versions of a library live side by side under two prefixes (tour §17). The
 standard library is built into the binary, with spork-like modules imported as
 `(import "std/json" :as json)`.
@@ -370,7 +370,7 @@ standard library is built into the binary, with spork-like modules imported as
 
 | Janet | Lunula |
 |---|---|
-| `jpm quickbin main.janet out` | `lunula -c main.lun out`: compiles each function to C, links a standalone executable |
+| `jpm quickbin main.janet out` | `lunula build main.lun out`: compiles each function to C, links a standalone executable |
 | `ffi/defbind`, C modules | `(defc "int f(int x);" ...)`: declare C functions from prototypes |
 | `marshal` / `unmarshal` | `freeze` / `thaw` |
 | `janet.h` + `janet.c` | `lunula.h` + `lunula.c` |
@@ -392,12 +392,12 @@ startup included; Janet 1.41.3 using mutable tables and arrays):
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | lunula | 1.4 | 225 | 266 | 176 | 169 | 362 |
-| lunula -c | 1.7 | 41 | 109 | 119 | 133 | 172 |
+| lunula build | 1.7 | 41 | 109 | 119 | 133 | 172 |
 | Janet | 3.3 | 1022 | 518 | 787 | 334 | 916 |
 
 Lunula starts faster. The interpreter is about 4.5× faster than Janet on function calls
 (fib) and allocation (trees), and about 2× on a tight integer loop, hash-map updates and
-the sieve. Compiled with `-c`, the loop is about 5× faster than Janet's.
+the sieve. Compiled with `lunula build`, the loop is about 5× faster than Janet's.
 
 ## Where to go next
 

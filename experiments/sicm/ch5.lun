@@ -1,5 +1,5 @@
 ;; SICM chapter 5: canonical transformations.
-;; Run: lunula ch5.lun, or lunula --test ch5.lun.
+;; Run: lunula ch5.lun, or lunula test ch5.lun.
 (import "mech.lun" :as m)
 (import "num.lun" :as n)
 

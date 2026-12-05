@@ -487,7 +487,7 @@ When an object's state really must change as code runs, keep it in a `hold`.
 `(import "file.lun" :as m)` runs a file once and gives its top-level names the prefix
 `m/`, like `import file as m`. Paths are relative to the importing file. There is no
 pip: a library is a file you get by any means, and `:sha256 "..."` pins its exact
-content (`lunula --sha256 file.lun` prints the hash; tour §17). The standard library is
+content (`lunula hash file.lun` prints the hash; tour §17). The standard library is
 built into the binary and imports the same way, for example
 `(import "std/json" :as json)`.
 
@@ -557,14 +557,14 @@ startup included):
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | lunula | 1.4 | 225 | 266 | 176 | 169 | 362 |
-| lunula -c | 1.7 | 41 | 109 | 119 | 133 | 172 |
+| lunula build | 1.7 | 41 | 109 | 119 | 133 | 172 |
 | CPython 3.12 | 17 | 1150 | 2052 | 652 | 527 | 527 |
 | PyPy | 46 | 130 | 131 | 170 | 220 | 275 |
 
 In `bench/compare`, the interpreter is 2.8–8× faster than CPython on function calls,
 integer loops, allocation and hash-map updates, and 1.5× faster on the sieve, a tight loop
 over one big vector (362 against 527 ms). PyPy's JIT is faster than the interpreter except
-on `map` (220 against 169 ms). `lunula -c`, which compiles a program to a native
+on `map` (220 against 169 ms). `lunula build`, which compiles a program to a native
 executable through C, is faster than PyPy on all five: 41 ms against 130 on `fib`, since a
 function of ints becomes plain C, and 172 against 275 on the sieve. Startup is 1.4 ms
 against CPython's 17.
@@ -584,11 +584,11 @@ What makes Lunula code fast or slow:
 |---|---|
 | `lunula`, `lunula file.lun`, `lunula -e '(+ 1 2)'` | REPL, script, one-liner (prints the last value) |
 | `(doc name)` | What a name is, and how many arguments it takes |
-| `(test expr expected)`, `lunula --test --accept` | pytest-style files of tests, whose expected values the tool fills in for you |
-| `lunula --test [dir]` | Run `test_*.lun`, `*_test.lun` and `*-test.lun` files, like pytest |
-| `lunula --notebook file.lun --serve` | A notebook from a plain file: `;;` comments are markdown cells |
-| `lunula --nrepl` | An editor connection (Neovim with Conjure, Emacs with CIDER, VS Code with Calva) |
-| `lunula -c prog.lun out` | A standalone native executable |
+| `(test expr expected)`, `lunula test --accept` | pytest-style files of tests, whose expected values the tool fills in for you |
+| `lunula test [dir]` | Run `test_*.lun`, `*_test.lun` and `*-test.lun` files, like pytest |
+| `lunula notebook file.lun --serve` | A notebook from a plain file: `;;` comments are markdown cells |
+| `lunula nrepl` | An editor connection (Neovim with Conjure, Emacs with CIDER, VS Code with Calva) |
+| `lunula build prog.lun out` | A standalone native executable |
 
 ## Where to go next
 

@@ -1,5 +1,5 @@
 ;; SICM chapter 6: canonical evolution (Hamilton-Jacobi, time evolution is canonical, Lie transforms and series).
-;; Run: lunula ch6.lun, or lunula --test ch6.lun.
+;; Run: lunula ch6.lun, or lunula test ch6.lun.
 (import "mech.lun" :as m)
 (import "num.lun" :as n)
 

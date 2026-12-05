@@ -1,6 +1,6 @@
 ;; The library's foundations, tested on their own: exact rationals, the canonical form, structures, differentials
 ;; (nested D, perturbation confusion), operators, literal functions and the book-notation macros.
-;; Run: lunula --test basics.lun
+;; Run: lunula test basics.lun
 (import "mech.lun" :as m)
 
 ;; ───── rationals ─────

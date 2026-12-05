@@ -18,7 +18,7 @@ web/lunula.js: web/repl.c lunula.c lunula.h lunula_rt.h std.h
 	emcc -O2 -std=gnu11 -w -D_GNU_SOURCE -sMODULARIZE -sEXPORT_NAME=Lunula -sSINGLE_FILE -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=67108864 -sTOTAL_STACK=4194304 -sEXPORTED_RUNTIME_METHODS=cwrap -sENVIRONMENT=web,worker,node -o $@ web/repl.c
 docs/tutorial.html: docs/tutorial.src.html docs/build.py web/lunula.js lunula
 	python3 docs/build.py
-# make install [PREFIX=~/.local]: the binary in bin/, the sources `lunula -c` builds against in share/lunula/,
+# make install [PREFIX=~/.local]: the binary in bin/, the sources `lunula build` builds against in share/lunula/,
 # and the Neovim files in share/nvim/site/ (on Neovim's runtime path by default when PREFIX is ~/.local)
 PREFIX ?= $(HOME)/.local
 install: lunula

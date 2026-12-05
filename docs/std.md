@@ -9,7 +9,7 @@ The standard library is a set of Lunula files compiled into the binary. Import o
 
 Every top-level name of the library gets your prefix, so `json/parse` cannot clash with your own `parse`. The
 sources are in `lib/std/`; each starts with a summary, and each function has a comment above it. The tests in
-`tests/std/` show every function at work. Run them with `lunula --test tests/std`.
+`tests/std/` show every function at work. Run them with `lunula test tests/std`.
 
 For I/O the libraries use the names the host gives: `(*stat* p)`, `(*sh* argv opts)`, `(*slurp* p)`. They are
 implicit arguments, so no call writes them. A test can answer them itself, with

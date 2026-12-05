@@ -1,4 +1,4 @@
--- lunulatest.lua: run `lunula --test` on the buffer's (test expr expected) forms, from Neovim.
+-- lunulatest.lua: run `lunula test` on the buffer's (test expr expected) forms, from Neovim.
 --
 --   <localleader>tj  :LunulaTest           check this file: ✓ / ✗ / ○ beside each test, what it got below a failure
 --   <localleader>ta  :LunulaTestAccept     fill in the tests with no expected value, reload, check again
@@ -21,7 +21,7 @@ local cfg = {
 local ns = vim.api.nvim_create_namespace("lunulatest")
 local dns = vim.api.nvim_create_namespace("lunulatest-errors")
 
-local function notify(msg, level) vim.notify("lunula --test: " .. msg, level) end
+local function notify(msg, level) vim.notify("lunula test: " .. msg, level) end
 
 local function current_file()
   local file = vim.api.nvim_buf_get_name(0)
@@ -31,7 +31,7 @@ end
 
 -- In the file's folder, so a relative (*slurp* "input.txt") finds its file.
 local function run(file, extra)
-  local argv = { cfg.cmd, "--test" }
+  local argv = { cfg.cmd, "test" }
   if extra then argv[#argv + 1] = extra end
   argv[#argv + 1] = file
   local ok, r = pcall(function()
@@ -102,7 +102,7 @@ local function mark(buf, res)
   if res.stopped then
     local ln = res.stopped.line == true and 1 or res.stopped.line
     ds[1] = { lnum = ln - 1, col = 0, message = res.stopped.msg ~= "" and res.stopped.msg or "an error stopped the file",
-              source = "lunula --test", severity = vim.diagnostic.severity.ERROR }
+              source = "lunula test", severity = vim.diagnostic.severity.ERROR }
   end
   vim.diagnostic.set(dns, buf, ds, { virtual_text = true, signs = true })
 end

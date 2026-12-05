@@ -388,7 +388,7 @@ typedef struct{const char*p,*e;int line;}Rd;
 static void ws(Rd*r){while(r->p<r->e){char c=*r->p;if(c=='\n')r->line++;if(c==' '||c=='\t'||c=='\n'||c=='\r'||c==',')r->p++;else if(c==';'){while(r->p<r->e&&*r->p!='\n')r->p++;}else break;}}
 static V rd(Rd*r);static int rd_pct;static bool rd_rest; // inside #(): highest % argument seen, plus 1
 static V list(int n,...){Vec*v=mkvec(n);v->o.flag=1;va_list a;va_start(a,n);for(int i=0;i<n;i++)v->d[i]=va_arg(a,V);va_end(a);return PTR(v);}
-// lunula --test: where each (test ...) is in the source, so its expected value can be written back
+// lunula test: where each (test ...) is in the source, so its expected value can be written back
 typedef struct{const char*src;size_t a,z,ea,ez;int has,line;char*got;bool ok,ran;}Jt;static Jt*jt;static int njt,cjt;static const char*jsrc;static bool judging;
 static bool booting;static int rd_nolines; /* read-string, read-forms: data, whose lines are not the program's */
 static V rdseq(Rd*r,char close){V v=PTR(mkvec(0));const char*st=r->p-1;int line=r->line;OBJ(v)->pad=(uint16_t)(!booting&&!rd_nolines&&line<65535?line:0); /* the prelude's code has no lines: inlined into yours, it would show its own */const char*es[3]={0},*ee[3]={0};
@@ -1807,7 +1807,7 @@ NAT(f_docof){ND;Buf b={0};bput(&b,"",0);describe(&b,a[0]);V r=mkstr(b.s,b.n);fre
 NAT(f_judged){ND;i64 i=ISINT(a[0])?IVAL(a[0]):-1;if(i<0||i>=njt||!IS(a[1],T_STR))err("%%judged: bad test");Jt*t=&jt[i];if(t->ran&&!t->ok){dec(a[1]);return NIL;} /* run again (in a function called twice): the first failure stays */free(t->got);t->got=strdup(STR(a[1])->s);t->ok=a[2]==TRUE;t->ran=true;dec(a[1]);return NIL;}
 // (import "lib.lun" :as m): run a library once, its top-level names given the prefix m/. A path is relative to the file
 // doing the importing. :sha256 pins its content: the import fails if the file is not exactly what was pinned.
-static char ldir[1024]=".";static V imported=0;static struct{char*p,*s;size_t n;}recimp[64];static int nrecimp; /* lunula -c: the files imported, put in the program */
+static char ldir[1024]=".";static V imported=0;static struct{char*p,*s;size_t n;}recimp[64];static int nrecimp; /* lunula build: the files imported, put in the program */
 #ifdef LN_AOT
 extern const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[];extern const char*const ln_names[];
 #endif
@@ -2195,7 +2195,7 @@ static const char prelude[]=
 "(defn macroexpand-1 [form] (let [m (%macro-of form)] (if m (apply m (rest form)) form)))\n"
 "(defn macroexpand [form] (let [y (macroexpand-1 form)] (if (= y form) form (macroexpand y))))\n"
 "(defmacro doc [name] (list (quote *println*) (list (quote %doc-of) (list (quote quote) name))))\n"
-";; test: (test expr expected) checks, and raises when they differ; (test expr) gives the value as printed, for lunula --test --accept to write in\n"
+";; test: (test expr expected) checks, and raises when they differ; (test expr) gives the value as printed, for lunula test --accept to write in\n"
 "(defn %test-got [thunk] (try (pr-str (thunk)) (catch {:error k} (pr-str (list (quote raises) k))) (catch e (pr-str (list (quote raises) e)))))\n"
 "(defn %test-run [form thunk has want id] (let [g (%test-got thunk) w (pr-str want) ok (and has (= g w))]\n"
 "  (if id (%judged id g ok) nil)\n"
@@ -2752,7 +2752,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
  if(u){const char*w=u+11;char best[3][64];int nb=0,bd=3;size_t wl=strcspn(w," \n");char word[64];snprintf(word,sizeof word,"%.*s",(int)(wl<63?wl:63),w);
   static const char*alias[][2]={{"defmulti","defmethod: methods are chosen by the kinds of all the arguments, with no dispatch function"},{"defprotocol","defmethod on each function: generic functions dispatch on all their arguments' kinds"},{"rationalize","(import \"std/ratio\" :as q) (q/rationalize x)"},{"numerator","std/ratio: q/numerator"},{"cons","(into [x] xs), or conj to add at the end"},{"seq","the collection itself: map, filter and reduce take any collection"},{"atom","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"with-state","(hold v (fn [*st*] body))"},{"with","let: (let [*x* v] body) binds a name in earmuffs for the functions body calls"},{"cell","(hold v (fn [*st*] body)): state, a piece like escape and yields"},{"ref","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"volatile!","(hold v (fn [*st*] body)): in body, @*st*, reset! and swap! read and replace the state; values never change"},{"alone","a plain call (f): memoize and lazy keep only values that asked nothing of the code around them"},{"world","(hold v (fn [*st*] body)), state kept for the code inside it; there is no global state"},{"defun","defn"},{"lambda","fn"},{"setq","let, or state: (hold v (fn [*st*] body))"},{"progn","do"},{"begin","do"},{"println!","println"},
  {"throw","raise"},{"error","(raise {:error :kind :message \"...\"})"},{"car","first"},{"cdr","rest"},{"cadr","second"},{"call/cc","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks; for an escape, (escape (fn [*return*] ...))"},{"call/ec","(escape (fn [*return*] ... (*return* v)))"},{"let/ec","(escape (fn [*return*] ... (*return* v)))"},{"return","(escape (fn [*return*] ... (*return* v))): *return* is a name in earmuffs, passed for you"},{"break","(escape (fn [*return*] ... (*return* v)))"},{"amb","(all-results (fn [*choose*] ... (*choose* xs))), or first-result"},{"generator","(yields (fn [*yield*] ...)), or (coroutine (fn [*yield*] ...)) with resume"},{"fiber","(coroutine (fn [*yield*] ...)) and resume"},{"handle","escape, attempt, yields, coroutine, all-results, hold, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"defop","escape, attempt, yields, coroutine, all-results, hold, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"perform","escape, attempt, yields, coroutine, all-results, hold, or run and answer, which answer the questions of the function they call (it is given what it may ask)"},{"resume","a run: ((run f) done ask) gives ask the rest k, and (k answer) carries on"},{"coroutine","(run f): f is called with a question q; ((run f) done ask) runs it until it asks, and ask gets (k x) to carry on"},{"attempt","(escape (fn [*return*] ...)) to stop early with a value, or raise and try for errors"},{"lazy","(memoize (fn [] e)): call it to get the value, computed once"},{"delay","(memoize (fn [] e)): call it to get the value, computed once"},{"force","a call: (d), where d is (memoize (fn [] e))"},{"lmap","map: it takes a sequence that never ends, as from iterate, and gives one"},{"lfilter","filter: it takes a sequence that never ends, as from iterate, and gives one"},{"ltake","take: (take 3 (iterate inc 0))"},{"lrest","rest: (rest (iterate inc 0))"},{"lazy-seq","(lazy-cons x more) makes one, more worked out when read; map, filter, iterate, (range), cycle, repeat and generate give them too"},{"cons-stream","(lazy-cons x more)"},{"stream-cons","(lazy-cons x more)"},{"lazy?","there are no lazy values: (memoize (fn [] e)) is a function"},{"while","a function that calls itself, or doseq and dotimes"},{"condp","match, or cond: (cond (= x 1) :a (= x 2) :b :else :c)"},{"cond->","(let [x v x (if t (f x) x)] x), or ->"},{"cond->>","(let [x v x (if t (f x) x)] x), or ->>"},{"some->>","some->, or when-let"},{"pr","(*print* (pr-str x))"},{"printf","(*print* (format fmt args...))"},{"binding","let: (let [*x* v] body) gives *x* to the functions body calls"},{"call-with-current-continuation","(run f): f is given q, and (r done ask) gives the rest of f as k when f asks"},
- {"define","def, or defn for a function"},{"display","*print*"},{"newline","(*println*)"},{"let*","let: its bindings are already made in order"},{"letrec","defn at top level, or (fn name [args] ...) for a local function that calls itself"},{"quotient","quot"},{"remainder","rem"},{"modulo","mod"},{"expt","pow (integers give an integer)"},{"pair?","vector? (lists are vectors)"},{"list?","vector? (lists are vectors)"},{"caddr","(nth v 2)"},{"cddr","(drop 2 v)"},{"exact->inexact","double"},{"inexact->exact","int"},{"float","double"},{"runtime","(*clock*), in milliseconds"},{"else","in cond, :else"},{"split","str/split (a string or a PEG)"},{"lines","str/split-lines"},{"deftest","(test expr expected) forms in a *_test.lun file, run by lunula --test"},{"insert-at","(into (conj (take i v) x) (drop i v))"},{"remove-at","(into (take i v) (drop (+ i 1) v))"},{"md5","str/md5"},{"sha256","str/sha256 (digest is of a value)"},{"check","ensure: (ensure shape v) gives v or raises :contract"},{"string-split","str/split"},{"null?","empty? or nil?"},{"eq?","="},{"equal?","="},{"eqv?","="},{"length","count"},{"len","count"},
+ {"define","def, or defn for a function"},{"display","*print*"},{"newline","(*println*)"},{"let*","let: its bindings are already made in order"},{"letrec","defn at top level, or (fn name [args] ...) for a local function that calls itself"},{"quotient","quot"},{"remainder","rem"},{"modulo","mod"},{"expt","pow (integers give an integer)"},{"pair?","vector? (lists are vectors)"},{"list?","vector? (lists are vectors)"},{"caddr","(nth v 2)"},{"cddr","(drop 2 v)"},{"exact->inexact","double"},{"inexact->exact","int"},{"float","double"},{"runtime","(*clock*), in milliseconds"},{"else","in cond, :else"},{"split","str/split (a string or a PEG)"},{"lines","str/split-lines"},{"deftest","(test expr expected) forms in a *_test.lun file, run by lunula test"},{"insert-at","(into (conj (take i v) x) (drop i v))"},{"remove-at","(into (take i v) (drop (+ i 1) v))"},{"md5","str/md5"},{"sha256","str/sha256 (digest is of a value)"},{"check","ensure: (ensure shape v) gives v or raises :contract"},{"string-split","str/split"},{"null?","empty? or nil?"},{"eq?","="},{"equal?","="},{"eqv?","="},{"length","count"},{"len","count"},
  {"string-append","str"},{"append","concat, or into"},{"list-ref","nth"},{"vector-ref","nth"},{"hash-table","a map: {}"},{"dict","a map: {}"},{"require","(import \"lib.lun\" :as m), or (import \"std/NAME\" :as m)"},{"ns","import: there are no namespaces"},{"assert","(when-not ok (raise {:error :assert :message \"...\"}))"},
  {"slurp-lines","(str/split-lines (*slurp* path))"},{"re-find","peg-find: there are PEGs instead of regular expressions"},{"re-seq","peg-find-all: there are PEGs instead of regular expressions"},{"re-matches","peg-match: there are PEGs instead of regular expressions"},{"atom?","not a collection: (not (or (vector? x) (map? x) (set? x)))"},
  {"var","def"},{"set","the set function takes a collection: (set coll)"},{"string/join","str/join"},{"string/split","str/split"},{"string/format","format"},{"os/shell","(*sh* [\"prog\" \"arg\"] nil)"},{"os/getenv","*getenv*"},{"file/read","*slurp*"},{"-main","(defn main [] ...): the host calls it, giving it the names in earmuffs it uses"},{"read-file","*slurp*, which the host gives"},{"write-file","(*spit* path s), which the host gives"},{"append-file","(*spit* path s :append true)"},{"write","*print*, which the host gives"},{"write-err","*eprintln*, which the host gives"},{"command-line-args","*args*, a vector the host gives"},{"random","(*rand*)"},{"output-of","with-out-str"},{"io","the names the host gives: *println*, *slurp*, *spit*, *getenv*..."},{"array","a vector: []"},{"table","a map: {}"},{"yield","*yield*, a name in earmuffs: (yields (fn [*yield*] ... (*yield* x))), or coroutine and resume"}};
@@ -2773,7 +2773,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
   {"unexpected )","there is a ) with no ( to close: count the parens on this line"},
   {"unexpected end","a ( or [ or { or \" is never closed: the form starts on this line"},
   {"def belongs at top level","inside a function, (let [x ...]) binds a local name; a value that changes over a loop is an argument of a function that calls itself"},
-  {"there is no std/test","tests are (test expr expected) forms in a *_test.lun file, no library needed: lunula --test runs them, and --accept fills in what they got"},{"reduce: expected 3 arguments","reduce always takes an initial value: (reduce f init coll), as (reduce + 0 xs)"},{"min: wrong number of arguments (0)","min and max take at least one value; over a collection that may be empty, (reduce min init xs)"},{"max: wrong number of arguments (0)","min and max take at least one value; over a collection that may be empty, (reduce max init xs)"},};
+  {"there is no std/test","tests are (test expr expected) forms in a *_test.lun file, no library needed: lunula test runs them, and --accept fills in what they got"},{"reduce: expected 3 arguments","reduce always takes an initial value: (reduce f init coll), as (reduce + 0 xs)"},{"min: wrong number of arguments (0)","min and max take at least one value; over a collection that may be empty, (reduce min init xs)"},{"max: wrong number of arguments (0)","min and max take at least one value; over a collection that may be empty, (reduce max init xs)"},};
  for(u32 i=0;i<sizeof h/sizeof*h;i++)if(strstr(m,h[i][0])){bs(b,"\n  hint: ");bs(b,h[i][1]);return;}}
 static void srcline(Buf*b,const char*src,const char*e,int line,int off){const char*p=src;for(int l=1;l<line&&p<e;p++)if(*p=='\n')l++;const char*q=p;while(q<e&&*q!='\n')q++;
  char t[32];snprintf(t,32,"\n %4d | ",line+off);bs(b,t);bput(b,p,(size_t)(q-p)>160?160:(size_t)(q-p));}
@@ -2880,7 +2880,7 @@ static int compile_file(const char*in,const char*out){FILE*f=fopen(in,"rb");if(!
  for(int i=0;i<ncmods;i++)bfmt(&x," %s",STR(cpart(i,1))->s);
  snprintf(cmd,sizeof cmd,"%s -std=gnu11 -O2 -fomit-frame-pointer -falign-functions=64 -w -DLN_AOT -I'%s' -o '%s' '%s' '%s/lunula.c' %s %s -lm",ccmd(),d,q,p,d,x.s,getenv("LN_CFLAGS")?getenv("LN_CFLAGS"):"");need_ok(system(cmd),0);return 0;}
 
-// ───── lunula --nrepl [port]: an nREPL server (bencode over TCP, one client at a time) for Conjure, CIDER and friends.
+// ───── lunula nrepl [port]: an nREPL server (bencode over TCP, one client at a time) for Conjure, CIDER and friends.
 // Writes .nrepl-port. Code arrives as Lunula; the few Clojure forms editors send on their own are answered or skipped.
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -2966,10 +2966,10 @@ static int nrepl(int port){serving=true;io_vis=true;int s=socket(AF_INET,SOCK_ST
  for(;;){int c=accept(s,0,0);if(c<0)continue;FILE*in=fdopen(c,"rb"),*o=fdopen(dup(c),"wb");
   for(;;){V m=bdec(in,bgetc(in));if(m==HOLE)break;if(ISM(m))nrepl_msg(o,m);dec(m);}fclose(in);fclose(o);}}
 
-// lunula --test [--accept|--accept-all] [PATH ...]: the tests are (test expr expected) forms. Each file runs in its own process,
+// lunula test [--accept|--accept-all] [PATH ...]: the tests are (test expr expected) forms. Each file runs in its own process,
 // past a failing test (a plain run stops at the first); each failure is shown at its file:line with what it got.
 // --accept writes what a test got where it has no expected value, (test expr); --accept-all also replaces a wrong one.
-static FILE*jout; /* where lunula --test reports: stderr, kept apart from what the tests print */
+static FILE*jout; /* where lunula test reports: stderr, kept apart from what the tests print */
 static int jcmp(const void*x,const void*y){const Jt*a=x,*b=y;return a->a<b->a?-1:a->a>b->a;}
 static void jshow(const char*src,size_t a,size_t z){int k=(int)(z-a);const char*nl=memchr(src+a,'\n',(size_t)k);if(nl)k=(int)(nl-(src+a));if(k>90)k=90;fprintf(jout,"%.*s%s",k,src+a,src+a+k<src+z?" ...":"");}
 /* one file: counts[0..3] = passed, failed, to fill in, did not run; gives 2 when an error stopped it */
@@ -2989,15 +2989,15 @@ static int judge(const char*path,int accept,int*counts){FILE*f=fopen(path,"rb");
  free(w.s);free(b.s);return bad?2:0;}
 static bool testname(const char*f){size_t n=strlen(f);if(n<5||strcmp(f+n-4,".lun"))return false;return (n>9&&!strcmp(f+n-9,"_test.lun"))||(n>9&&!strcmp(f+n-9,"-test.lun"))||!strncmp(f,"test_",5);}
 static int scmp(const void*x,const void*y){return strcmp(*(char*const*)x,*(char*const*)y);}
-static void testfiles(const char*p,bool top,char***out,int*no){struct stat st;if(stat(p,&st)){if(top)fprintf(stderr,"lunula --test: no such file or directory: %s\n",p);return;}
+static void testfiles(const char*p,bool top,char***out,int*no){struct stat st;if(stat(p,&st)){if(top)fprintf(stderr,"lunula test: no such file or directory: %s\n",p);return;}
  if(!S_ISDIR(st.st_mode)){*out=realloc(*out,sizeof(char*)*(*no+1));(*out)[(*no)++]=strdup(p);return;}
  DIR*d=opendir(p);if(!d)return;struct dirent*e;char**sub=0;int ns=0;while((e=readdir(d))){if(e->d_name[0]=='.')continue;char q[2048];snprintf(q,sizeof q,"%s/%s",p,e->d_name);struct stat s2;if(stat(q,&s2))continue;
   if(S_ISDIR(s2.st_mode)||testname(e->d_name)){sub=realloc(sub,sizeof(char*)*(ns+1));sub[ns++]=strdup(q);}}closedir(d);
  qsort(sub,(size_t)ns,sizeof(char*),scmp);for(int i=0;i<ns;i++){testfiles(sub[i],false,out,no);free(sub[i]);}free(sub);}
 static int test_main(int c,char**v){int accept=0;jout=stderr;char**fs=0;int nf=0;
- for(int i=2;i<c;i++){if(!strcmp(v[i],"--accept"))accept=1;else if(!strcmp(v[i],"--accept-all"))accept=2;else if(v[i][0]=='-'){fprintf(stderr,"lunula --test: unknown option %s (--accept fills in missing expected values; --accept-all also replaces wrong ones)\n",v[i]);return 2;}else testfiles(v[i],true,&fs,&nf);}
+ for(int i=2;i<c;i++){if(!strcmp(v[i],"--accept"))accept=1;else if(!strcmp(v[i],"--accept-all"))accept=2;else if(v[i][0]=='-'){fprintf(stderr,"lunula test: unknown option %s (--accept fills in missing expected values; --accept-all also replaces wrong ones)\n",v[i]);return 2;}else testfiles(v[i],true,&fs,&nf);}
  if(c<=2||(c==3&&accept)){struct stat st;testfiles(!stat("tests",&st)&&S_ISDIR(st.st_mode)?"tests":".",true,&fs,&nf);}
- if(!nf){fprintf(stderr,"lunula --test: no test files (*_test.lun, *-test.lun or test_*.lun)\n");return 2;}
+ if(!nf){fprintf(stderr,"lunula test: no test files (*_test.lun, *-test.lun or test_*.lun)\n");return 2;}
  int tot[4]={0},stopped=0;
  for(int i=0;i<nf;i++){int pp[2];if(pipe(pp))return 2;fflush(stdout);fflush(stderr);pid_t pid=fork();
   if(pid==0){close(pp[0]);FILE*cap=tmpfile();if(cap){int k2=dup(2);dup2(fileno(cap),1);dup2(fileno(cap),2);FILE*rep=fdopen(k2,"w");if(rep){setvbuf(rep,0,_IONBF,0);jout=rep;}} /* what the tests print (both streams), shown only when the file fails; the report goes to the real stderr */
@@ -3016,26 +3016,29 @@ static int test_main(int c,char**v){int accept=0;jout=stderr;char**fs=0;int nf=0
 static const char usage[]=
 "lunula: a small, fast Lisp where every value is immutable\n\n"
 "usage:\n"
-"  lunula                       a REPL\n"
+"  lunula                       the REPL (,help there lists its commands)\n"
 "  lunula FILE.lun [ARGS]       run a file: its definitions, then (main) when it defines main\n"
-"  lunula -e 'CODE'             run code and print the last value, inside the host, as in the REPL\n"
+"  lunula run [-O] FILE [ARGS]  the same (for a file named like a subcommand)\n"
+"  lunula -O FILE.lun [ARGS]    run with user functions copied per argument kind (faster, slower start)\n"
+"  lunula eval 'CODE'           run code and print the last value, inside the host, as in the REPL (also -e)\n"
 "  lunula -                     run the code on stdin, inside the host, as in the REPL\n"
-"  lunula -O FILE.lun           run with user functions copied per argument kind (faster, slower start)\n"
-"  lunula -c FILE.lun [OUT]     compile to a native program (C on stdout without OUT)\n"
-"  lunula --fmt [--check] [FILE...] lay out source: indentation and spacing only (stdin to stdout with no FILE)\n"
-"  lunula --nrepl [PORT]        an nREPL server on 127.0.0.1 (Conjure, CIDER, Calva); writes .nrepl-port\n"
-"  lunula --notebook FILE.lun [-o OUT.html | --serve [PORT]]\n"
-"                               a notebook: ;; prose and code cells as a page, or served live\n"
-"  lunula --test [--accept|--accept-all] [PATH ...]\n"
+"  lunula repl [-O]             the REPL\n"
+"  lunula test [--accept|--accept-all] [PATH ...]\n"
 "                               run the (test expr expected) forms of test files (*_test.lun) or of the\n"
 "                               files named (default: tests/), each failure shown with what it got;\n"
 "                               --accept fills in missing expected values, --accept-all also replaces wrong ones\n"
-"  lunula --sha256 FILE         the hash to pin a library with (import \"FILE\" :sha256 \"...\")\n"
-"  lunula --help                this\n\n"
+"  lunula fmt [--check] [FILE ...]\n"
+"                               lay out source: indentation and spacing only (stdin to stdout with no FILE)\n"
+"  lunula notebook FILE.lun [-o OUT.html | --serve [PORT]]\n"
+"                               a notebook: ;; prose and code cells as a page, or served live\n"
+"  lunula nrepl [PORT]          an nREPL server on 127.0.0.1 (Conjure, CIDER, Calva); writes .nrepl-port\n"
+"  lunula build FILE.lun [OUT]  compile to a native program (C on stdout without OUT)\n"
+"  lunula hash FILE             the hash to pin a library with (import \"FILE\" :sha256 \"...\")\n"
+"  lunula help                  this\n\n"
 "environment:\n"
-"  LN_CACHE    where native code built by native, defc and -c is kept (default ~/.cache/lunula)\n"
+"  LN_CACHE    where native code built by native, defc and build is kept (default ~/.cache/lunula)\n"
 "  LN_CC       the C compiler for native code (default clang, else cc)\n"
-"  LN_HOME     where lunula.c lives, for -c (default: next to the binary, or ../share/lunula)\n"
+"  LN_HOME     where lunula.c lives, for build (default: next to the binary, or ../share/lunula)\n"
 "  LN_DIS=1    list the bytecode of each function as it is compiled, on stderr\n"
 "  LN_NOFAST=1 compiled code without its fast tier (plain C for functions of ints), to compare\n\n"
 "In code: (doc name) says what a global is; the tour is docs/tutorial.html.\n";
@@ -3045,6 +3048,136 @@ static int call_host(const char*name,V*args,int n){int g=gfind(SYM(name));if(g<0
  V b[64];int m=0;for(u32 i=0;i<impn(g);i++){V k=VEC(gl[g].imp)->d[i];V hv=hostget(k);if(hv==NIL){const char*h=earhint(k);if(h)fprintf(stderr,"error: %s needs %s, which Lunula does not have: %s\n",name,nm(k),h);else fprintf(stderr,"error: %s needs %s, which the host does not give: bind it inside %s, with (let [%s ...] ...), or check its spelling; (doc f) shows what a function f needs\n",name,nm(k),name,nm(k));for(int j=0;j<m;j++)dec(b[j]);return 1;}b[m++]=hv;}
  for(int i=0;i<n&&m<64;i++)b[m++]=args[i];int e=ln_call(gl[g].v,b,m,&o);if(e==1){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}if(!e)dec(o);return e?1:0;}
 static int run_main(void){return call_host("main",0,0);}
+#if !defined(LN_LIB)&&!defined(LN_AOT)
+// ───── The REPL: a line editor (history kept between sessions, completion of names), forms over several lines,
+// numbered inputs whose results are In, Out, *1 *2 *3 and *e, and ,commands (,help lists them)
+#include <termios.h>
+#include <sys/ioctl.h>
+static struct termios rl_orig;static bool rl_raw;static char**rh;static int nrh,crh;static char rh_path[600];
+static void rl_off(void){if(rl_raw){tcsetattr(0,TCSANOW,&rl_orig);rl_raw=false;}}
+static bool rl_on(void){if(rl_raw)return true;if(tcgetattr(0,&rl_orig)<0)return false;struct termios t=rl_orig;t.c_iflag&=~(tcflag_t)(BRKINT|ICRNL|INPCK|ISTRIP|IXON);t.c_cflag|=CS8;t.c_lflag&=~(tcflag_t)(ECHO|ICANON|IEXTEN|ISIG);t.c_cc[VMIN]=1;t.c_cc[VTIME]=0;
+ if(tcsetattr(0,TCSANOW,&t)<0)return false;rl_raw=true;return true;}
+static void rh_add(const char*s){char*t=strdup(s);for(char*p=t;*p;p++)if(*p=='\n'||*p=='\t')*p=' ';size_t n=strlen(t);while(n&&t[n-1]==' ')t[--n]=0;
+ if(!n||(nrh&&!strcmp(rh[nrh-1],t))){free(t);return;}if(nrh==crh){crh=crh?crh*2:256;rh=realloc(rh,sizeof*rh*(size_t)crh);}rh[nrh++]=t;
+ if(*rh_path){FILE*f=fopen(rh_path,"a");if(f){fprintf(f,"%s\n",t);fclose(f);}}}
+static void rh_load(void){const char*x=getenv("XDG_STATE_HOME"),*h=getenv("HOME");char d[520];if(x&&*x)snprintf(d,sizeof d,"%s/lunula",x);else if(h)snprintf(d,sizeof d,"%s/.local/state/lunula",h);else return;
+ char p[520];snprintf(p,sizeof p,"%s",d);for(char*q=p+1;*q;q++)if(*q=='/'){*q=0;mkdir(p,0755);*q='/';}mkdir(p,0755);
+ snprintf(rh_path,sizeof rh_path,"%s/history",d);FILE*f=fopen(rh_path,"r");if(!f)return;char l[8192];char*sv=rh_path[0]?strdup(rh_path):0;rh_path[0]=0;
+ while(fgets(l,sizeof l,f)){l[strcspn(l,"\n")]=0;rh_add(l);}fclose(f);
+ if(nrh>2000){FILE*w=fopen(sv,"w");if(w){for(int i=nrh-1000;i<nrh;i++)fprintf(w,"%s\n",rh[i]);fclose(w);}}snprintf(rh_path,sizeof rh_path,"%s",sv);free(sv);}
+static int rl_cols(void){struct winsize w;return ioctl(1,TIOCGWINSZ,&w)==0&&w.ws_col?w.ws_col:80;}
+static size_t rl_width(const char*s,size_t n){size_t w=0;for(size_t i=0;i<n;i++)if(((u8)s[i]&0xC0)!=0x80)w++;return w;}
+static const char*rl_cmds[]={",help",",edit",",time",",hist",",rerun",",load",",save",",who",",quit",0};
+static bool rl_delim(char c){return strchr(" \t()[]{}'\"`,@~#;^",c)!=0;}
+/* the names that start with what is before the cursor: the one there is, or what they share, or a list of them */
+static void rl_complete(char**bp,size_t*len,size_t*cap,size_t*pos,const char*prompt){char*b=*bp;size_t ws=*pos;while(ws&&!rl_delim(b[ws-1]))ws--;
+ bool cmd=ws==1&&b[0]==',';if(cmd)ws=0;size_t pl=*pos-ws;char pre[256];if(pl>=sizeof pre)return;memcpy(pre,b+ws,pl);pre[pl]=0;
+ const char**m=0;int nm_=0,cm=0;
+ if(cmd){for(int i=0;rl_cmds[i];i++)if(!strncmp(rl_cmds[i],pre,pl)){if(nm_==cm){cm=cm?cm*2:64;m=realloc(m,sizeof*m*(size_t)cm);}m[nm_++]=rl_cmds[i];}}
+ else{if(!pl)return;for(u32 i=0;i<ngl;i++){if(gl[i].v==HOLE&&gl[i].lazy==NIL)continue;const char*s=nm(gl[i].sym);if(strncmp(s,pre,pl)||(*s=='%'&&*pre!='%'))continue;
+  if(nm_==cm){cm=cm?cm*2:64;m=realloc(m,sizeof*m*(size_t)cm);}m[nm_++]=s;}}
+ if(!nm_){free(m);return;}size_t k=strlen(m[0]);for(int i=1;i<nm_;i++){size_t j=0;while(j<k&&m[i][j]==m[0][j])j++;k=j;}
+ const char*add=m[0]+pl;size_t an=k>pl?k-pl:0;if(nm_==1){an=strlen(add);}
+ if(an||nm_==1){size_t ex=an+(nm_==1&&!cmd?0:0);if(*len+ex+2>*cap){*cap=(*len+ex)*2+16;*bp=b=realloc(b,*cap);}memmove(b+*pos+ex,b+*pos,*len-*pos+1);memcpy(b+*pos,add,an);*len+=ex;*pos+=ex;}
+ else{for(int i=0;i<nm_;i++)for(int j=i+1;j<nm_;j++)if(strcmp(m[j],m[i])<0){const char*t=m[i];m[i]=m[j];m[j]=t;}
+  int cols=rl_cols(),x=0;fputs("\r\n",stdout);for(int i=0;i<nm_&&i<200;i++){int w=(int)strlen(m[i])+2;if(x&&x+w>cols){fputs("\r\n",stdout);x=0;}printf("%s  ",m[i]);x+=w;}
+  if(nm_>200)printf("\r\n(%d more)",nm_-200);fputs("\r\n",stdout);(void)prompt;}
+ free(m);}
+/* one line from the terminal, or 0 at the end of input; "\x03" when ctrl-c cancels it */
+static char*rl_read(const char*prompt){if(!rl_on()){fputs(prompt,stdout);fflush(stdout);char l[8192];if(!fgets(l,sizeof l,stdin))return 0;l[strcspn(l,"\n")]=0;return strdup(l);}
+ size_t cap=256,len=0,pos=0;char*b=malloc(cap);b[0]=0;int hi=nrh;char*saved=0;Buf o={0};
+ for(;;){o.n=0;bs(&o,"\r");bs(&o,prompt);bput(&o,b,len);bs(&o,"\x1b[0K\r");size_t col=rl_width(prompt,strlen(prompt))+rl_width(b,pos);if(col){char t[24];snprintf(t,sizeof t,"\x1b[%zuC",col);bs(&o,t);}
+  if(write(1,o.s,o.n)<0){}
+  u8 c;if(read(0,&c,1)<=0){free(b);b=0;break;}
+  if(c==13||c==10){fputs("\r\n",stdout);break;}
+  if(c==3){fputs("^C\r\n",stdout);free(b);b=strdup("\x03");break;}
+  if(c==4){if(!len){fputs("\r\n",stdout);free(b);b=0;break;}if(pos<len){size_t k=1;while(pos+k<len&&((u8)b[pos+k]&0xC0)==0x80)k++;memmove(b+pos,b+pos+k,len-pos-k+1);len-=k;}continue;}
+  if(c==127||c==8){if(pos){size_t k=1;while(pos-k>0&&((u8)b[pos-k]&0xC0)==0x80)k++;memmove(b+pos-k,b+pos,len-pos+1);pos-=k;len-=k;}continue;}
+  if(c==1){pos=0;continue;}if(c==5){pos=len;continue;}if(c==11){len=pos;b[len]=0;continue;}if(c==21){memmove(b,b+pos,len-pos+1);len-=pos;pos=0;continue;}
+  if(c==23){size_t p=pos;while(p&&b[p-1]==' ')p--;while(p&&!rl_delim(b[p-1]))p--;if(p==pos&&p)p--;memmove(b+p,b+pos,len-pos+1);len-=pos-p;pos=p;continue;}
+  if(c==12){fputs("\x1b[H\x1b[2J",stdout);fflush(stdout);continue;}
+  if(c==2){while(pos&&((u8)b[--pos]&0xC0)==0x80){}continue;}if(c==6){if(pos<len){pos++;while(pos<len&&((u8)b[pos]&0xC0)==0x80)pos++;}continue;}
+  if(c==9){fflush(stdout);rl_complete(&b,&len,&cap,&pos,prompt);fflush(stdout);continue;}
+  int hmove=0;if(c==16)hmove=-1;if(c==14)hmove=1;
+  if(c==27){u8 s[3];if(read(0,s,1)<=0)continue;if(s[0]=='['||s[0]=='O'){if(read(0,s+1,1)<=0)continue;
+    if(s[1]>='0'&&s[1]<='9'){if(read(0,s+2,1)<=0)continue;if(s[2]=='~'){if(s[1]=='1'||s[1]=='7')pos=0;else if(s[1]=='4'||s[1]=='8')pos=len;else if(s[1]=='3'&&pos<len){size_t k=1;while(pos+k<len&&((u8)b[pos+k]&0xC0)==0x80)k++;memmove(b+pos,b+pos+k,len-pos-k+1);len-=k;}}continue;}
+    switch(s[1]){case 'A':hmove=-1;break;case 'B':hmove=1;break;case 'C':if(pos<len){pos++;while(pos<len&&((u8)b[pos]&0xC0)==0x80)pos++;}continue;case 'D':while(pos&&((u8)b[--pos]&0xC0)==0x80){}continue;case 'H':pos=0;continue;case 'F':pos=len;continue;default:continue;}}
+   else if(s[0]=='b'){while(pos&&rl_delim(b[pos-1]))pos--;while(pos&&!rl_delim(b[pos-1]))pos--;continue;}else if(s[0]=='f'){while(pos<len&&rl_delim(b[pos]))pos++;while(pos<len&&!rl_delim(b[pos]))pos++;continue;}else continue;}
+  if(hmove){int nh=hi+hmove;if(nh<0||nh>nrh)continue;if(hi==nrh){free(saved);saved=strdup(b);}hi=nh;const char*t=hi==nrh?(saved?saved:""):rh[hi];len=strlen(t);if(len+1>cap){cap=len*2+16;b=realloc(b,cap);}memcpy(b,t,len+1);pos=len;continue;}
+  if(c<32)continue;
+  if(len+2>cap){cap*=2;b=realloc(b,cap);}memmove(b+pos+1,b+pos,len-pos+1);b[pos++]=(char)c;len++;}
+ free(saved);free(o.s);rl_off();fflush(stdout);return b;}
+/* whether s needs more lines: a bracket or a string still open */
+static bool rl_open(const char*s){int d=0;for(const char*p=s;*p;p++){char c=*p;
+  if(c==';'){while(p[1]&&p[1]!='\n')p++;}
+  else if(c=='"'||(c=='#'&&p[1]=='"')){bool raw=c=='#';p+=raw?2:1;while(*p&&*p!='"'){if(!raw&&*p=='\\'&&p[1])p++;p++;}if(!*p)return true;}
+  else if(c=='('||c=='['||c=='{')d++;else if(c==')'||c==']'||c=='}')d--;}
+ return d>0;}
+static void rset(const char*name,V v){int g=gslot(SYM(name));V old=gl[g].v;gl[g].v=v;gl[g].declared=true;if(old!=HOLE)dec(old);}
+static V rget(const char*name){int g=gfind(SYM(name));return g<0?HOLE:gl[g].v;}
+static void rpush(const char*name,V x){int g=gslot(SYM(name));V w=gl[g].v;gl[g].v=NIL;w=vpush(w,x);gl[g].v=w;}
+static int rnum;static bool rtty;
+static double rnow(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1e3+t.tv_nsec/1e6;}
+/* evaluate one input: it becomes (In n), its value (Out n) and *1 */
+static void reval(const char*src,bool timed){size_t n=strlen(src);while(n&&(src[n-1]=='\n'||src[n-1]==' '))n--;if(rtty&&!timed)rh_add(src);
+ const char*q=src;while(*q==' '||*q=='\n')q++;bool isdef=!strncmp(q,"(def",4); /* a definition prints nothing */
+ rpush("In",mkstr(src,n));io_vis=true;V o=NIL;double t0=rnow();int e=eval_src(src,n,&o);double t1=rnow();fflush(stdout);
+ if(e){printf("%s\n",errshow());inc(err_last);rset("*e",err_last);rpush("Out",NIL);}
+ else{if(!(isdef&&o==NIL)){Buf b={0};pr(&b,o,true);puts(b.s);free(b.s);}V s2=rget("*2");inc(s2);rset("*3",s2);V s1=rget("*1");inc(s1);rset("*2",s1);inc(o);rset("*1",o);rpush("Out",o);}
+ if(timed){double ms=t1-t0;if(ms<1000)printf("time: %.3g ms\n",ms);else printf("time: %.3g s\n",ms/1e3);}
+ rnum++;fflush(stdout);}
+static const char*rhelp=
+",help            this\n"
+",edit [N|NAME]   edit input N, the definition of NAME, or the last input, in $VISUAL or $EDITOR; it runs when you quit\n"
+",time CODE       run CODE and say how long it took\n"
+",hist [N]        the last N inputs (default 20), numbered as the prompts were\n"
+",rerun N ...     run inputs N ... again, as new inputs\n"
+",load FILE       run FILE's definitions here (its main is not called)\n"
+",save FILE       write this session's inputs to FILE\n"
+",who             the names this session defined\n"
+",quit            leave (also ctrl-d)\n"
+"*1 *2 *3 are the last three results and *e the last error; (In 3) is what you typed at 3> and (Out 3) its value.\n"
+"Keys: arrows, ctrl-a/e/k/u/w/l, alt-b/f; up and down go through earlier inputs (kept between sessions); tab completes a name.\n";
+static const char*rin(int i){V w=rget("In");if(w==HOLE||i<1||(u32)i>=OBJ(w)->n||!IS(VEC(w)->d[i],T_STR))return 0;return STR(VEC(w)->d[i])->s;}
+static void rcmd(char*line){char*p=line+1;while(*p==' ')p++;char*cmd=p;while(*p&&*p!=' '&&*p!='\n')p++;size_t cl=(size_t)(p-cmd);while(*p==' ')p++;char*arg=p;size_t al=strlen(arg);while(al&&(arg[al-1]=='\n'||arg[al-1]==' '))arg[--al]=0;
+#define IS_(w) (cl&&!strncmp(cmd,w,cl)&&cl<=strlen(w))
+ if(!cl||IS_("help")){fputs(rhelp,stdout);return;}
+ if(IS_("quit")||IS_("exit")){rl_off();exit(0);}
+ if(IS_("time")){if(!al){puts("usage: ,time CODE");return;}reval(arg,true);return;}
+ if(IS_("hist")){int k=al?atoi(arg):20;for(int i=rnum-k<1?1:rnum-k;i<rnum;i++){const char*s=rin(i);if(!s)continue;printf("%3d> ",i);for(const char*q=s;*q;q++){putchar(*q);if(*q=='\n')fputs("     ",stdout);}putchar('\n');}return;}
+ if(IS_("rerun")){char*q=arg;while(*q){long i=strtol(q,&q,10);if(i<=0)break;const char*s=rin((int)i);if(!s){printf("there is no input %ld\n",i);return;}char*t=strdup(s);printf("%d> %s\n",rnum,t);reval(t,false);free(t);while(*q==' '||*q==',')q++;}return;}
+ if(IS_("load")){if(!al){puts("usage: ,load FILE");return;}FILE*f=fopen(arg,"rb");if(!f){printf("%s: %s\n",arg,strerror(errno));return;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);
+  char od[sizeof ldir];memcpy(od,ldir,sizeof ldir);const char*sl=strrchr(arg,'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-arg),arg);io_vis=true;V o=NIL;int e=eval_src(b.s,b.n,&o);memcpy(ldir,od,sizeof ldir);free(b.s);fflush(stdout);
+  if(e)printf("%s\n",errshow());else{dec(o);printf("loaded %s\n",arg);}return;}
+ if(IS_("save")){if(!al){puts("usage: ,save FILE");return;}FILE*f=fopen(arg,"w");if(!f){printf("%s: %s\n",arg,strerror(errno));return;}int k=0;for(int i=1;i<rnum;i++){const char*s=rin(i);if(s){fprintf(f,"%s%s\n",k?"\n":"",s);k++;}}fclose(f);printf("wrote %d inputs to %s\n",k,arg);return;}
+ if(IS_("who")){int k=0;for(u32 i=nboot;i<ngl;i++){const char*s=nm(gl[i].sym);if(gl[i].v==HOLE||*s=='%'||!strcmp(s,"In")||!strcmp(s,"Out")||(s[0]=='*'&&strlen(s)==2))continue;printf("%s%s",k?"  ":"",s);k++;}puts(k?"":"(nothing yet)");return;}
+ if(IS_("edit")){const char*init=0;char*own=0;
+  if(!al)init=rin(rnum-1);else if(arg[0]>='0'&&arg[0]<='9'){init=rin(atoi(arg));if(!init){printf("there is no input %s\n",arg);return;}}
+  else{for(int i=rnum-1;i>=1&&!init;i--){const char*s=rin(i);if(!s)continue;const char*q=s;while(*q==' '||*q=='\n')q++;if(*q!='(')continue;q++;if(strncmp(q,"def",3))continue;while(*q&&*q!=' ')q++;while(*q==' ')q++;if(!strncmp(q,arg,al)&&(q[al]==' '||q[al]=='\n'||q[al]==0))init=s;}
+   if(!init){int g=gfind(SYM(arg));if(g>=0&&gl[g].form){Buf b={0};pr(&b,gl[g].form,true);own=b.s;init=own;}else{Buf b={0};bs(&b,"(defn ");bs(&b,arg);bs(&b," []\n  )");own=b.s;init=own;}}}
+  char path[]="/tmp/lunula-edit-XXXXXX.lun";int fd=mkstemps(path,4);if(fd<0){perror("edit");free(own);return;}FILE*f=fdopen(fd,"w");if(init)fprintf(f,"%s\n",init);fclose(f);free(own);
+  const char*ed=getenv("VISUAL");if(!ed||!*ed)ed=getenv("EDITOR");if(!ed||!*ed)ed="vi";char cmdl[1400];snprintf(cmdl,sizeof cmdl,"%s '%s'",ed,path);int rc=system(cmdl);
+  f=fopen(path,"rb");Buf b={0};char t[4096];size_t n;bput(&b,"",0);if(f){while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);}unlink(path);
+  bool blank=true;for(size_t i=0;i<b.n;i++)if(!strchr(" \t\n",b.s[i]))blank=false;
+  if(rc!=0)printf("the editor exited with %d: nothing was run\n",rc);else if(blank)puts("(empty: nothing was run)");else{fputs(b.s,stdout);if(b.n&&b.s[b.n-1]!='\n')putchar('\n');reval(b.s,false);}
+  free(b.s);return;}
+#undef IS_
+ printf("there is no ,%.*s (,help lists the commands)\n",(int)cl,cmd);}
+static int repl(void){rtty=isatty(0)&&isatty(1);if(rtty)rh_load();rnum=1;
+ rset("In",PTR(mkvec(0)));rpush("In",NIL);rset("Out",PTR(mkvec(0)));rpush("Out",NIL);rset("*1",NIL);rset("*2",NIL);rset("*3",NIL);rset("*e",NIL);
+ if(rtty)puts("Lunula. ,help lists the REPL's commands; *1 is the last value, (Out n) the value at n>.");
+ Buf src={0};
+ for(;;){char pr_[32],co[32];snprintf(pr_,sizeof pr_,"%d> ",rnum);size_t pw=strlen(pr_);memset(co,' ',pw);memcpy(co+pw-3,".. ",3);co[pw]=0;
+  src.n=0;bput(&src,"",0);bool first=true;char*l;bool cancel=false,eof=false;
+  for(;;){l=rtty?rl_read(first?pr_:co):0;if(!rtty){char t[8192];if(!fgets(t,sizeof t,stdin))l=0;else{t[strcspn(t,"\n")]=0;l=strdup(t);}}
+   if(!l){eof=true;break;}if(!strcmp(l,"\x03")){free(l);cancel=true;break;}
+   bs(&src,l);bs(&src,"\n");free(l);first=false;if(!rl_open(src.s))break;}
+  if(cancel)continue;
+  const char*q=src.s;while(*q==' '||*q=='\t'||*q=='\n')q++;
+  if(*q){if(*q==','){if(rtty)rh_add(q);rcmd((char*)q);}else reval(src.s,false);}
+  if(eof)break;}
+ free(src.s);return 0;}
+#endif
 int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT
  {V ca=PTR(mkvec(0));for(int i=1;i<c;i++)ca=vpush(ca,mkstr(v[i],strlen(v[i])));cmd_args=immortal(ca);} /* a native program's arguments are all its own */
@@ -3052,26 +3185,32 @@ int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
  natmode=true;optimise=ln_aot.optimised;natload(&ln_aot);io_vis=true;if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fprintf(stderr,"error: %s\n",err_msg);return 1;}return run_main();
 #else
  {V av=PTR(mkvec(0));for(int i=1;i<c;i++)av=vpush(av,mkstr(v[i],strlen(v[i])));int g=gslot(SYM("%argv"));gl[g].v=immortal(av);}
- {int from=c; /* (command-line-args): what follows the script (lunula FILE ..., -O FILE ..., -e CODE ...) */
-  if(c>1&&(!strcmp(v[1],"-e")||!strcmp(v[1],"-O")))from=3;else if(c>1&&v[1][0]!='-')from=2;
-  V ca=PTR(mkvec(0));for(int i=from;i<c;i++)ca=vpush(ca,mkstr(v[i],strlen(v[i])));cmd_args=immortal(ca);}
- if(c>1&&!strcmp(v[1],"--test"))return test_main(c,v);
- if(c>1&&(!strcmp(v[1],"--notebook")||!strcmp(v[1],"--fmt"))){ // tools/X.lun next to the binary (a checkout) or in ../share/lunula (installed)
-  const char*tool=!strcmp(v[1],"--fmt")?"fmt":"notebook";
+ /* lunula [-O] [FILE|SUBCOMMAND] ...: a file runs; a subcommand names a tool (a file of that name runs as ./NAME or with run) */
+ int i=1;if(i<c&&!strcmp(v[i],"-O")){optimise=true;i++;}
+ const char*cmd=i<c?v[i]:"repl";
+#define SETARGS(from) do{V ca_=PTR(mkvec(0));for(int k_=(from);k_<c;k_++)ca_=vpush(ca_,mkstr(v[k_],strlen(v[k_])));cmd_args=immortal(ca_);}while(0)
+ static const char*oldf[][2]={{"--test","test"},{"--fmt","fmt"},{"--notebook","notebook"},{"--nrepl","nrepl"},{"--sha256","hash"},{"-c","build"},{"--judge","test"},{"judge","test"},{"--repl","repl"}};
+ for(u32 k=0;k<sizeof oldf/sizeof*oldf;k++)if(!strcmp(cmd,oldf[k][0])){fprintf(stderr,"lunula: %s is now a subcommand: lunula %s ... (lunula help lists them)\n",cmd,oldf[k][1]);return 2;}
+ SETARGS(c);
+ if(!strcmp(cmd,"help")||!strcmp(cmd,"-h")||!strcmp(cmd,"--help")){fputs(usage,stdout);return 0;}
+ if(!strcmp(cmd,"repl")){if(i+1<c&&!strcmp(v[i+1],"-O"))optimise=true;io_vis=true;return repl();}
+ if(i==1&&!strcmp(cmd,"test"))return test_main(c,v);
+ if(i==1&&(!strcmp(cmd,"notebook")||!strcmp(cmd,"fmt"))){ // tools/X.lun next to the binary (a checkout) or in ../share/lunula (installed)
   char d[700];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)k=0;d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[800];
-  snprintf(t,sizeof t,"%s/tools/%s.lun",d,tool);if(access(t,R_OK))snprintf(t,sizeof t,"%s/../share/lunula/%s.lun",d,tool);
-  FILE*f=fopen(t,"rb");if(!f){fprintf(stderr,"lunula: %s.lun is not installed next to this binary\n",tool);return 1;}
+  snprintf(t,sizeof t,"%s/tools/%s.lun",d,cmd);if(access(t,R_OK))snprintf(t,sizeof t,"%s/../share/lunula/%s.lun",d,cmd);
+  FILE*f=fopen(t,"rb");if(!f){fprintf(stderr,"lunula: %s.lun is not installed next to this binary\n",cmd);return 1;}
   Buf b={0};char x[4096];size_t n;bput(&b,"",0);while((n=fread(x,1,4096,f)))bput(&b,x,n);fclose(f);{char*sl=strrchr(t,'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-t),t);}
   io_vis=true;if(eval_src(b.s,b.n,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main();}
- if(c>1&&(!strcmp(v[1],"--help")||!strcmp(v[1],"-h"))){fputs(usage,stdout);return 0;}
- if(c>1&&!strcmp(v[1],"-O")){optimise=true;c--;v++;}
- if(c>2&&!strcmp(v[1],"-c"))return compile_file(v[2],c>3?v[3]:0);
- if(c>1&&!strcmp(v[1],"--nrepl"))return nrepl(c>2?atoi(v[2]):0);
- if(c>2&&!strcmp(v[1],"--sha256")){FILE*f=fopen(v[2],"rb");if(!f){perror(v[2]);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);u8 d[32];sha256((const u8*)b.s,b.n,d);for(int i=0;i<32;i++)printf("%02x",d[i]);printf("  %s\n",v[2]);return 0;}
- if(c>2&&!strcmp(v[1],"-e")){io_vis=true;if(eval_src(v[2],strlen(v[2]),&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}if(o!=NIL){Buf b={0};pr(&b,o,true);fwrite(b.s,1,b.n,stdout);fputc('\n',stdout);}return 0;} /* a nil result is not printed: (*println* x) prints x alone */
- if(c>1&&!strcmp(v[1],"-")){Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,stdin)))bput(&b,t,n);io_vis=true;int e=eval_src(b.s,b.n,&o);free(b.s);if(e){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return 0;} /* - : the program on stdin, as if typed at the REPL: io is in scope */
- if(c>1){{const char*sl=strrchr(v[1],'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-v[1]),v[1]);}FILE*f=fopen(v[1],"rb");if(!f){const char*w=v[1]+(v[1][0]=='-')+(v[1][0]=='-'&&v[1][1]=='-');if(!strcmp(w,"judge")||!strcmp(w,"test")){fprintf(stderr,"lunula: there is no %s: the tests are run by lunula --test [--accept|--accept-all] [PATH ...]\n  --accept fills in tests with no expected value; --accept-all also replaces wrong ones (what --judge --accept did)\n",v[1]);return 2;}if(v[1][0]=='-'){fprintf(stderr,"lunula: unknown option %s (lunula --help lists them)\n",v[1]);return 2;}perror(v[1]);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);io_vis=true;if(eval_src(b.s,b.n,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main();}
- io_vis=true;char t[8192];while(fputs("> ",stdout),fflush(stdout),fgets(t,sizeof t,stdin)){if(eval_src(t,strlen(t),&o))printf("%s\n",errshow());else{Buf b={0};pr(&b,o,true);puts(b.s);free(b.s);dec(o);}}return 0;
+ if(!strcmp(cmd,"build")){if(i+1>=c){fprintf(stderr,"usage: lunula build FILE.lun [OUT]\n");return 2;}return compile_file(v[i+1],i+2<c?v[i+2]:0);}
+ if(!strcmp(cmd,"nrepl"))return nrepl(i+1<c?atoi(v[i+1]):0);
+ if(!strcmp(cmd,"hash")){if(i+1>=c){fprintf(stderr,"usage: lunula hash FILE\n");return 2;}FILE*f=fopen(v[i+1],"rb");if(!f){perror(v[i+1]);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);u8 d[32];sha256((const u8*)b.s,b.n,d);for(int k=0;k<32;k++)printf("%02x",d[k]);printf("  %s\n",v[i+1]);return 0;}
+ if(!strcmp(cmd,"eval")||!strcmp(cmd,"-e")){if(i+1>=c){fprintf(stderr,"usage: lunula eval CODE\n");return 2;}SETARGS(i+2);io_vis=true;if(eval_src(v[i+1],strlen(v[i+1]),&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}if(o!=NIL){Buf b={0};pr(&b,o,true);fwrite(b.s,1,b.n,stdout);fputc('\n',stdout);}return 0;} /* a nil result is not printed: (*println* x) prints x alone */
+ if(!strcmp(cmd,"-")){SETARGS(i+1);Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,stdin)))bput(&b,t,n);io_vis=true;int e=eval_src(b.s,b.n,&o);free(b.s);if(e){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return 0;} /* - : the program on stdin, as if typed at the REPL: io is in scope */
+ if(!strcmp(cmd,"run")){i++;if(i<c&&!strcmp(v[i],"-O")){optimise=true;i++;}if(i>=c){fprintf(stderr,"usage: lunula run [-O] FILE.lun [ARGS]\n");return 2;}}
+ else if(cmd[0]=='-'){fprintf(stderr,"lunula: unknown option %s (lunula help lists them)\n",cmd);return 2;}
+ {const char*file=v[i];SETARGS(i+1);{const char*sl=strrchr(file,'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-file),file);}FILE*f=fopen(file,"rb");if(!f){perror(file);return 1;}
+  Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);io_vis=true;if(eval_src(b.s,b.n,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main();}
+#undef SETARGS
 #endif
 }
 #endif

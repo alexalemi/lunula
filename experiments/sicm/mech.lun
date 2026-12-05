@@ -975,7 +975,7 @@
 ;; ───── the book's notation: macros that give the library's names without the prefix ─────
 
 (defn %probe [] nil)
-;; (functions, not defs: under lunula -c a macro's helpers can call the library's functions but not read its defs)
+;; (functions, not defs: under lunula build a macro's helpers can call the library's functions but not read its defs)
 (defn %prefix [] (let [n (name `%probe)] (subs n 0 (- (count n) (count "%probe")))))
 (defn %q [s] (symbol (str (%prefix) (name s))))
 

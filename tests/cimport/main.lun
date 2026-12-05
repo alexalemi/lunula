@@ -1,4 +1,4 @@
-;; lunula -c carries the files a program imports, compiles their functions, and keeps the names apart
+;; lunula build carries the files a program imports, compiles their functions, and keeps the names apart
 (import "lib.lun" :as l)
 (import "std/comb" :as comb)
 (*println* "c-import top")

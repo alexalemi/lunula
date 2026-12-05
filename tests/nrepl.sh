@@ -1,9 +1,9 @@
 #!/bin/sh
-# lunula --nrepl answers nREPL messages the way editors expect.
+# lunula nrepl answers nREPL messages the way editors expect.
 set -e
 cd "$(dirname "$0")/.."
 root=$(pwd); d=$(mktemp -d); cd "$d"
-"$root/lunula" --nrepl 0 > log.txt 2>&1 & pid=$!
+"$root/lunula" nrepl 0 > log.txt 2>&1 & pid=$!
 trap 'kill $pid 2>/dev/null; rm -rf "$d"' EXIT
 i=0; while [ ! -s .nrepl-port ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 got=$(python3 "$root/tools/nrepl_client.py" "$(cat .nrepl-port)" '{"op":"clone","id":"1"}' '{"op":"describe","id":"2"}' \

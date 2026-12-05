@@ -115,6 +115,27 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 23 (2026-12-05, branch kernel): subcommands; a REPL like IPython's
+
+1. **Subcommands instead of flags** (the user: "rather than flags, having subcommands for lunula is more
+   ergonomic"). `lunula` is the REPL and `lunula FILE` runs a file, as before; the tools are `lunula test`, `fmt`,
+   `notebook`, `nrepl`, `build` (was `-c`), `hash` (was `--sha256`), `eval` (also `-e`), `repl`, `run` (for a file named
+   like a subcommand), `help` (also `-h`, `--help`). `-O` and `-e` stay as the short forms people expect from other
+   interpreters. An old flag says what replaced it, and does nothing else (no backwards compatibility). The tools
+   written in Lunula still read `%argv`, whose first item is now the subcommand.
+2. **The REPL keeps history, and nothing changes.** Each prompt is a new top-level form, so the REPL can give it names
+   for what came before without any value changing: `*1 *2 *3` and `*e` (Clojure's), and `In`/`Out` (IPython's),
+   vectors indexed by the prompt's number. They are globals the REPL sets between prompts (`rset`, `rpush`), the
+   way the host sets `%argv`; a function that names them reads them when it runs.
+3. **A line editor in C** (`rl_read`): raw mode only while a line is read (TCSANOW, so pasted lines are kept), arrows,
+   ctrl keys, alt-b/f, history between sessions in `$XDG_STATE_HOME/lunula/history`, tab completion of global names
+   (and of the commands). A form continues over lines while a bracket or a string is open (`rl_open`). Without a
+   terminal (stdin piped) there are no prompts and no editing.
+4. **,commands** as in Racket, Guile and Chez (`,` is whitespace in Lunula, so a line starting with it meant nothing):
+   `,edit [N|NAME]` (the input, the def of NAME as typed, else its form, else a new defn, in `$VISUAL`/`$EDITOR`; it
+   runs when the editor exits 0), `,time`, `,hist`, `,rerun`, `,load`, `,save`, `,who`, `,help`, `,quit`. A
+   definition prints nothing. Not done: ctrl-c stopping running code (it needs a check in the VM's loops).
+
 ## Revision 22 (2026-12-04, branch kernel): strings by character; `for` over sequences
 
 The user (2026-12-04), after a list of distinctions Lunula still made them keep track of: "Do these improvements."

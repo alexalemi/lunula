@@ -30,7 +30,7 @@ for p in $PROGS; do
   d=$HERE/$p
   gcc -O2 -o "$OUT/$p.c.bin" "$d/$p.c"
   "$OUT/$p.c.bin" | tr -s ' \n' ' ' | sed 's/ $//' > "$OUT/$p.expected"
-  "$LUNULA" -c "$d/$p.lun" "$OUT/$p.lun.bin"
+  "$LUNULA" build "$d/$p.lun" "$OUT/$p.lun.bin"
   raco make -v "$d/$p.rkt" >/dev/null
   GUILE_AUTO_COMPILE=1 guile "$d/$p.guile.scm" >/dev/null 2>&1 || true   # fill guile's compile cache
 

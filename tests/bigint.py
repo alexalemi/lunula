@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as d:
     f = d + '/b.lun'; open(f, 'w').write(body + "\n")
     for b in sys.argv[3:] or ['lunula', 'lunula -O', 'lunula-asan', 'LN_NOFAST=1 lunula -O', '-c']:
         if b == '-c':
-            x = d + '/bx'; c = subprocess.run([root + '/lunula', '-c', f, x], capture_output=True, text=True)
+            x = d + '/bx'; c = subprocess.run([root + '/lunula', 'build', f, x], capture_output=True, text=True)
             if c.returncode: print('-c failed', c.stderr[:400]); sys.exit(1)
             g = subprocess.run([x], capture_output=True, text=True, env=env)
         else:

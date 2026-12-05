@@ -1,5 +1,5 @@
 -- Lunula in Neovim: if Conjure is installed, evaluate .lun buffers through Conjure's nREPL client, talking to
--- `lunula --nrepl`. Conjure finds the server through .nrepl-port, or starts one itself (see ftplugin/lunula.vim).
+-- `lunula nrepl`. Conjure finds the server through .nrepl-port, or starts one itself (see ftplugin/lunula.vim).
 local function register()
   local ok, cfg = pcall(require, "conjure.config")
   if not ok then return end
@@ -24,5 +24,5 @@ vim.api.nvim_create_user_command("LunulaTestAcceptAll", t("accept_all"), { desc 
 vim.api.nvim_create_user_command("LunulaTestReview", t("review"), { desc = "Go through the changed tests one by one" })
 vim.api.nvim_create_user_command("LunulaTestClear", t("clear"), { desc = "Remove the test marks" })
 
--- Layout (lua/lunulafmt.lua): :LunulaFmt formats the buffer with `lunula --fmt`; <localleader>tf in Lunula buffers.
+-- Layout (lua/lunulafmt.lua): :LunulaFmt formats the buffer with `lunula fmt`; <localleader>tf in Lunula buffers.
 vim.api.nvim_create_user_command("LunulaFmt", function() require("lunulafmt").format(0) end, { desc = "Format this Lunula buffer" })

@@ -645,17 +645,17 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(defn twice [x] (* 2 x))
 [(test (twice 21)) (test (map twice [1 2]) [2 4])]</lun>
 <lun error>(test (twice 2) 5)</lun>
-<p>Filling in answers by hand is tedious, so <code>lunula --test file.lun</code> runs a file's tests without stopping at a failure and shows each one that failed, or has no answer yet, at its file and line with what it got. <code>--accept</code> writes what they got into tests with no answer; <code>--accept-all</code> also replaces wrong answers. If a file starts like this:</p>
+<p>Filling in answers by hand is tedious, so <code>lunula test file.lun</code> runs a file's tests without stopping at a failure and shows each one that failed, or has no answer yet, at its file and line with what it got. <code>--accept</code> writes what they got into tests with no answer; <code>--accept-all</code> also replaces wrong answers. If a file starts like this:</p>
 <pre class="code">(defn twice [x] (* 2 x))
 (test (twice 21))
 (test (twice 2) 5)</pre>
-<p>then after <code>lunula --test file.lun --accept-all</code> it reads (<code>--accept</code> alone would fill in the first and leave the wrong one failing):</p>
+<p>then after <code>lunula test file.lun --accept-all</code> it reads (<code>--accept</code> alone would fill in the first and leave the wrong one failing):</p>
 <pre class="code">(defn twice [x] (* 2 x))
 (test (twice 21) 42)
 (test (twice 2) 4)</pre>
 <p>Read the diff before accepting: a changed value is either a fix you meant or a bug you did not.</p>
 <h3>Test suites</h3>
-<p>There is one kind of test. A test file is a file of <code>(test …)</code> forms, named <code>*_test.lun</code>: set things up with ordinary code at the top, and use <code>let</code> to share values between tests. <code>lunula --test</code> runs every test file under <code>tests/</code> (or the files and folders named), each in its own process, and keeps what the tests print, showing it only for a file that failed. A test can be in a function, too, and checks each time the function is called. An expected error is written <code>(raises :kind)</code>:</p>
+<p>There is one kind of test. A test file is a file of <code>(test …)</code> forms, named <code>*_test.lun</code>: set things up with ordinary code at the top, and use <code>let</code> to share values between tests. <code>lunula test</code> runs every test file under <code>tests/</code> (or the files and folders named), each in its own process, and keeps what the tests print, showing it only for a file that failed. A test can be in a function, too, and checks each time the function is called. An expected error is written <code>(raises :kind)</code>:</p>
 <pre class="code">(test (+ 2 2) 4)
 (test (/ 1 0) (raises :divide))
 (let [xs (range 10)]
@@ -663,9 +663,9 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
   (test (reduce + 0 xs) 45))</pre>
 <p>The exit status says whether everything passed, for use in CI.</p>
 <h3>Editors: Neovim and Conjure</h3>
-<p><code>make install</code> installs <code>lunula</code> under <code>~/.local</code> (or <code>PREFIX</code>), along with Neovim support: syntax highlighting, Lisp-style indentation and a filetype for <code>.lun</code> files. <code>lunula --nrepl</code> runs an nREPL server, the protocol Clojure editors speak. If you use <a href="https://github.com/Olical/conjure">Conjure</a>, the Neovim files register Lunula with Conjure's Clojure nREPL client and start the server for you: evaluate a form, a selection or the whole buffer from the editor and see the results inline. <code>&lt;localleader&gt;tj</code> (<code>:LunulaTest</code>) runs the buffer's tests and marks each one passed, failed (with what it got) or not yet filled in; <code>ta</code> fills in the missing answers, <code>tA</code> also replaces wrong ones, and <code>tr</code> goes through them one by one.</p>
+<p><code>make install</code> installs <code>lunula</code> under <code>~/.local</code> (or <code>PREFIX</code>), along with Neovim support: syntax highlighting, Lisp-style indentation and a filetype for <code>.lun</code> files. <code>lunula nrepl</code> runs an nREPL server, the protocol Clojure editors speak. If you use <a href="https://github.com/Olical/conjure">Conjure</a>, the Neovim files register Lunula with Conjure's Clojure nREPL client and start the server for you: evaluate a form, a selection or the whole buffer from the editor and see the results inline. <code>&lt;localleader&gt;tj</code> (<code>:LunulaTest</code>) runs the buffer's tests and marks each one passed, failed (with what it got) or not yet filled in; <code>ta</code> fills in the missing answers, <code>tA</code> also replaces wrong ones, and <code>tr</code> goes through them one by one.</p>
 <h3>Notebooks</h3>
-<p>A notebook is an ordinary <code>.lun</code> file where <code>;;</code> comments are prose in markdown. <code>lunula --notebook notes.lun -o notes.html</code> turns it into a page like this one, with live cells. The notebook is itself a Lunula program (<code>tools/notebook.lun</code>): it reads the forms with <code>read-forms</code>, runs each one while collecting what it prints, and serves the page with a small built-in HTTP server; <code>--serve</code> rebuilds the page each time you save. A vector of maps is shown as a table. See <code>docs/notebook.md</code>.</p>
+<p>A notebook is an ordinary <code>.lun</code> file where <code>;;</code> comments are prose in markdown. <code>lunula notebook notes.lun -o notes.html</code> turns it into a page like this one, with live cells. The notebook is itself a Lunula program (<code>tools/notebook.lun</code>): it reads the forms with <code>read-forms</code>, runs each one while collecting what it prints, and serves the page with a small built-in HTTP server; <code>--serve</code> rebuilds the page each time you save. A vector of maps is shown as a table. See <code>docs/notebook.md</code>.</p>
 </section>
 
 <section id="libraries" tabindex="-1">
@@ -687,7 +687,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(import "stack.lun" :as st)
 (import "stack.lun" :as other)
 [(other/push [] 1) (= st/push other/push)]</lun>
-<p>Paths are relative to the file that does the importing. To pin a library, run <code>lunula --sha256 lib.lun</code>, which prints its hash, and put that hash in the import. If the file changes, the import fails and tells you the new hash, so you can review the change before you accept it:</p>
+<p>Paths are relative to the file that does the importing. To pin a library, run <code>lunula hash lib.lun</code>, which prints its hash, and put that hash in the import. If the file changes, the import fails and tells you the new hash, so you can review the change before you accept it:</p>
 <pre class="code">(import "lib/stack.lun" :as st
         :sha256 "dd2241fabec98f0cc05e9effa52e9cb435ec4132e1567e0123a5835f2657ec21")</pre>
 <lun error>(import "stack.lun" :as pinned :sha256 "00")</lun>
@@ -718,7 +718,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun native>(defn huber [x] (if (&lt; (abs x) 1) (* 0.5 x x) (- (abs x) 0.5)))
 (def fast (native huber))
 (defn main [] (*println* (map fast [-3 -0.5 0 0.5 3]) (= fast huber)))</lun>
-<p><code>lunula -c program.lun out</code> builds a standalone executable. Each function becomes a C function with integers and doubles in unboxed locals. Anything the compiled code does not handle hands over to the interpreter at that exact instruction, so a program behaves the same either way. A function whose every value is an int, and which calls only such functions, is also written as plain C with no frames at all. It cannot ask anything or allocate, so when it meets something it does not handle (an overflow, a division by zero, a stack too deep) it gives up, and the function runs again the usual way: running it twice cannot be seen. That is the fib row. Whole-process times on one machine:</p>
+<p><code>lunula build program.lun out</code> builds a standalone executable. Each function becomes a C function with integers and doubles in unboxed locals. Anything the compiled code does not handle hands over to the interpreter at that exact instruction, so a program behaves the same either way. A function whose every value is an int, and which calls only such functions, is also written as plain C with no frames at all. It cannot ask anything or allocate, so when it meets something it does not handle (an overflow, a division by zero, a stack too deep) it gives up, and the function runs again the usual way: running it twice cannot be seen. That is the fib row. Whole-process times on one machine:</p>
 <div class="tbl"><table>
 <thead><tr><th>Benchmark</th><th class="n">Interpreter</th><th class="n">Compiled</th></tr></thead>
 <tbody>
@@ -804,13 +804,13 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tbody>
 <tr><td><code>lunula</code></td><td>Interactive prompt</td></tr>
 <tr><td><code>lunula file.lun</code></td><td>Run a program</td></tr>
-<tr><td><code>lunula -c file.lun</code></td><td>Print the C for a program's functions</td></tr>
-<tr><td><code>lunula -c file.lun out</code></td><td>Build a standalone executable</td></tr>
-<tr><td><code>lunula --test [--accept] [path …]</code></td><td>Run the <code>(test …)</code> forms of test files; <code>--accept</code> fills in missing expected values, <code>--accept-all</code> also replaces wrong ones</td></tr>
-<tr><td><code>lunula --nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
-<tr><td><code>lunula --test [path …]</code></td><td>Run the <code>*_test.lun</code> files under <code>tests/</code> (or the paths given)</td></tr>
-<tr><td><code>lunula --sha256 file.lun</code></td><td>Print the hash to pin an import with</td></tr>
-<tr><td><code>lunula --notebook notes.lun -o notes.html</code></td><td>Make a notebook page; <code>--serve</code> keeps it live</td></tr>
+<tr><td><code>lunula build file.lun</code></td><td>Print the C for a program's functions</td></tr>
+<tr><td><code>lunula build file.lun out</code></td><td>Build a standalone executable</td></tr>
+<tr><td><code>lunula test [--accept] [path …]</code></td><td>Run the <code>(test …)</code> forms of test files; <code>--accept</code> fills in missing expected values, <code>--accept-all</code> also replaces wrong ones</td></tr>
+<tr><td><code>lunula nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
+<tr><td><code>lunula test [path …]</code></td><td>Run the <code>*_test.lun</code> files under <code>tests/</code> (or the paths given)</td></tr>
+<tr><td><code>lunula hash file.lun</code></td><td>Print the hash to pin an import with</td></tr>
+<tr><td><code>lunula notebook notes.lun -o notes.html</code></td><td>Make a notebook page; <code>--serve</code> keeps it live</td></tr>
 <tr><td><code>make install</code></td><td>Install the binary, its C sources and the Neovim syntax files under <code>~/.local</code> (or <code>PREFIX</code>)</td></tr>
 <tr><td><code>LN_CC</code>, <code>LN_CFLAGS</code></td><td>Compiler and flags for <code>native</code>, <code>defc</code> and <code>-c</code></td></tr>
 <tr><td><code>LN_CACHE</code></td><td>Where built libraries are kept, keyed by the SHA-256 of their source (default <code>~/.cache/lunula</code>)</td></tr>

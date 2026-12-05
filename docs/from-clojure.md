@@ -290,7 +290,7 @@ is `"a/b"`. The standard library, built into the binary, imports the same way:
 (name :a/b)                                  ;; => "a/b"
 ```
 
-`:sha256 "..."` pins a library's exact content; `lunula --sha256 file.lun`
+`:sha256 "..."` pins a library's exact content; `lunula hash file.lun`
 prints the hash. There is no registry, no version solving and no private names
 (tour §17).
 
@@ -499,7 +499,7 @@ one again, so `=` and hashing never see the difference). Bit operations take int
 
 - `(freeze v)` turns any value into bytes, closures and paused continuations included;
   `(thaw b)` brings it back (tour §15).
-- `lunula -c prog.lun out` compiles a program to a native executable through C, with no
+- `lunula build prog.lun out` compiles a program to a native executable through C, with no
   JVM and a 3 ms start. `(native f)` compiles one function in process; `defc` declares C
   functions from their prototypes (tour §18).
 
@@ -511,10 +511,10 @@ one again, so `=` and hashing never see the difference). Bit operations take int
 
 | Tool | Clojure counterpart |
 |---|---|
-| `lunula --nrepl [port]` | nREPL for Conjure, CIDER or Calva; writes `.nrepl-port` |
-| `deftest`, `is`, `are`, `testing` | `(test expr expected)` at the top level of a `*_test.lun` file (or in a `let` or function); `lunula --test --accept` fills in expected values (`--accept-all` also corrects them), like a REPL-driven test |
-| `lunula --test [dir]` | `clojure -X:test`; runs `*_test.lun`, `*-test.lun`, `test_*.lun`, each in its own process |
-| `lunula --notebook file.lun --serve` | Clerk: `;;` comments as prose, live page |
+| `lunula nrepl [port]` | nREPL for Conjure, CIDER or Calva; writes `.nrepl-port` |
+| `deftest`, `is`, `are`, `testing` | `(test expr expected)` at the top level of a `*_test.lun` file (or in a `let` or function); `lunula test --accept` fills in expected values (`--accept-all` also corrects them), like a REPL-driven test |
+| `lunula test [dir]` | `clojure -X:test`; runs `*_test.lun`, `*-test.lun`, `test_*.lun`, each in its own process |
+| `lunula notebook file.lun --serve` | Clerk: `;;` comments as prose, live page |
 | `(doc name)`, `macroexpand-1`, `macroexpand` | the same; `doc` shows a `defn` docstring, or the arity |
 
 ## Clojure functions that are missing or differ
@@ -672,7 +672,7 @@ startup included; "warm" times `(run)` inside one JVM after warmup):
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | lunula | 1.4 | 225 | 266 | 176 | 169 | 362 |
-| lunula -c | 1.7 | 41 | 109 | 119 | 133 | 172 |
+| lunula build | 1.7 | 41 | 109 | 119 | 133 | 172 |
 | babashka | 8.7 | 1968 | 3517 | 916 | 1428 | 2843 |
 | Clojure JVM, whole process | 636 | 648 | 722 | 722 | 1164 | 2421 |
 | Clojure JVM, warm | 0 | 40 | 109 | 60 | 543 | 1380 |
