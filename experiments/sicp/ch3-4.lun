@@ -62,22 +62,22 @@
         #{65 90 75})
 (expect "serialized withdraw"
         (set (map (fn [[_ m]] (m :a)) (parallel-execute {:a 100}
-                                        (fn [*mem*] (serialized :a-lock (fn [] (withdraw :a 10))))
-                                        (fn [*mem*] (serialized :a-lock (fn [] (withdraw :a 25)))))))
+                                                        (fn [*mem*] (serialized :a-lock (fn [] (withdraw :a 10))))
+                                                        (fn [*mem*] (serialized :a-lock (fn [] (withdraw :a 25)))))))
         #{65})
 
 ;; ── exchange, deadlock (3.4.2 "Deadlock", ex 3.48) ──
 ;; exchange a1 a2 holds a1's lock then a2's. Peter exchanges a1,a2 while Paul exchanges a2,a1.
 (defn exchange [a1 a2]
   (serialized a1 (fn [] (serialized a2 (fn []
-    (let [d (- (rd a1) (rd a2))] (wr a1 (- (rd a1) d)) (wr a2 (+ (rd a2) d))))))))
+                                         (let [d (- (rd a1) (rd a2))] (wr a1 (- (rd a1) d)) (wr a2 (+ (rd a2) d))))))))
 (def ex-results (parallel-execute {:a 10 :b 20} (fn [*mem*] (exchange :a :b)) (fn [*mem*] (exchange :b :a))))
 (expect "naive exchange can deadlock" (contains? (set (map first ex-results)) :deadlock) true)
 ;; ex 3.48: acquire in a fixed order (by name) and no interleaving deadlocks; balances stay a permutation
 (defn ordered-exchange [a1 a2]
   (let [[lo hi] (sort [a1 a2])]
     (serialized lo (fn [] (serialized hi (fn []
-      (let [d (- (rd a1) (rd a2))] (wr a1 (- (rd a1) d)) (wr a2 (+ (rd a2) d)))))))))
+                                           (let [d (- (rd a1) (rd a2))] (wr a1 (- (rd a1) d)) (wr a2 (+ (rd a2) d)))))))))
 (def ord-results (parallel-execute {:a 10 :b 20 :c 30}
                                    (fn [*mem*] (ordered-exchange :a :b))
                                    (fn [*mem*] (ordered-exchange :b :a))

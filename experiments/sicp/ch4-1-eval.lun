@@ -125,8 +125,8 @@
   "Evaluate the forms in order in a fresh global environment; give the last value and the final store."
   [forms]
   (hold empty-store
-        (fn [*store*]
-          [(reduce (fn [_ form] (m-eval form 0)) nil forms) @*store*])))
+    (fn [*store*]
+      [(reduce (fn [_ form] (m-eval form 0)) nil forms) @*store*])))
 
 (defn interp [forms] (first (run-program forms)))
 
@@ -164,9 +164,9 @@
   ;; SICP 3.1.1 make-withdraw, run by the 4.1 evaluator
   '((define (make-withdraw balance)
       (lambda (amount)
-        (if (>= balance amount)
-          (begin (set! balance (- balance amount)) balance)
-          "Insufficient funds")))
+              (if (>= balance amount)
+                (begin (set! balance (- balance amount)) balance)
+                "Insufficient funds")))
     (define w1 (make-withdraw 100))
     (define w2 (make-withdraw 100))
     (list (w1 50) (w2 70) (w2 40) (w1 40))))
@@ -225,8 +225,8 @@
 
 (defn run-analyzed [forms]
   (hold empty-store
-        (fn [*store*]
-          [(reduce (fn [_ form] ((analyze form) 0)) nil forms) @*store*])))
+    (fn [*store*]
+      [(reduce (fn [_ form] ((analyze form) 0)) nil forms) @*store*])))
 
 (defn native-fib [n] (if (< n 2) n (+ (native-fib (- n 1)) (native-fib (- n 2)))))
 
@@ -319,9 +319,9 @@
 
 (defn p-run [forms]
   (hold (first empty-store) ; the primitives frame's :vars as the globals
-        (fn [*globals*]
-          (swap! *globals* :vars)
-          (reduce (fn [_ form] (p-eval form nil)) nil forms))))
+    (fn [*globals*]
+      (swap! *globals* :vars)
+      (reduce (fn [_ form] (p-eval form nil)) nil forms))))
 
 (defn best-of-3 [thunk]
   (reduce (fn [best _] (let [[v ms] (timed thunk)] [v (min ms (best 1))])) [nil ##Inf] (range 3)))

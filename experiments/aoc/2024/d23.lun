@@ -13,10 +13,10 @@
   ((fn bk [r p x]
      (if (and (empty? p) (empty? x)) r
        (last
-         (reduce (fn [[p x best] v]
-                   (let [c (bk (conj r v) (intersection p (g v)) (intersection x (g v)))]
-                     [(disj p v) (conj x v) (if (> (count c) (count best)) c best)]))
-                 [p x #{}] p))))
+        (reduce (fn [[p x best] v]
+                  (let [c (bk (conj r v) (intersection p (g v)) (intersection x (g v)))]
+                    [(disj p v) (conj x v) (if (> (count c) (count best)) c best)]))
+                [p x #{}] p))))
    #{} (set (keys g)) #{}))
 
 (defn main []

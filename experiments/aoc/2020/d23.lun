@@ -7,12 +7,12 @@
         succ (reduce (fn [s i] (assoc s (all i) (all (mod (inc i) total)))) (repeat (inc total) 0) (range total))]
     ((fn move [succ cur k]
        (if (= k 0) succ
-           (let [a (succ cur) b (succ a) c (succ b)
-                 dest ((fn pick [d] (let [d (if (= d 0) total d)] (if (or (= d a) (= d b) (= d c)) (pick (dec d)) d)))
-                       (dec cur))
-                 after-c (succ c) after-dest (succ dest)
-                 succ (-> succ (assoc cur after-c) (assoc c after-dest) (assoc dest a))]
-             (move succ after-c (dec k)))))
+         (let [a (succ cur) b (succ a) c (succ b)
+               dest ((fn pick [d] (let [d (if (= d 0) total d)] (if (or (= d a) (= d b) (= d c)) (pick (dec d)) d)))
+                     (dec cur))
+               after-c (succ c) after-dest (succ dest)
+               succ (-> succ (assoc cur after-c) (assoc c after-dest) (assoc dest a))]
+           (move succ after-c (dec k)))))
      succ (first cups) moves)))
 
 (defn main []

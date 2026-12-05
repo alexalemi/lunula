@@ -86,11 +86,11 @@
                          advance))))
     restore (let [r (nth inst 1)]
               (fn [m] (if (empty? (m :stack)) (raise {:error :machine :message "Empty stack -- POP"}))
-                      (let [top (peek (m :stack))]
-                        (-> m
-                            (assoc-in [:regs r] top)
-                            (update :stack pop)
-                            advance))))
+                (let [top (peek (m :stack))]
+                  (-> m
+                      (assoc-in [:regs r] top)
+                      (update :stack pop)
+                      advance))))
     perform (let [action (make-operation-exp (rest inst) labels ops)]
               (fn [m] (action m) (advance m)))
     (raise {:error :assemble :message (str "Unknown instruction type -- ASSEMBLE " (pr-str inst))})))
@@ -200,20 +200,20 @@
 
 (def results
   (concat
-    [(expect "gcd 206 40" (get-register-contents (run-machine gcd-machine {'a 206 'b 40}) 'a) 2)
-     (expect "gcd 1071 462" (get-register-contents (run-machine gcd-machine {'a 1071 'b 462}) 'a) 21)
-     (expect "the machine value is unchanged by running it" (gcd-machine :pc) 6)]
-    ;; exercise 5.14: pushes and max depth of recursive factorial are both 2(n-1)
-    (for [n [1 2 3 5 10 19]]
-      (let [m (run-machine fact-machine {'n n})]
-        (expect (str "fact " n " value and stack") [(get-register-contents m 'val) (m :stats)]
-                [(fact n) {:pushes (* 2 (- n 1)) :max-depth (* 2 (- n 1)) :executed ((m :stats) :executed)}])))
-    ;; fib: pushes S(n) = S(n-1) + S(n-2) + 4 for n >= 2, S(0)=S(1)=0, i.e. 4 fib(n+1) - 4;
-    ;; max depth 2(n-1)
-    (for [n [2 3 5 10 15]]
-      (let [m (run-machine fib-machine {'n n})]
-        (expect (str "fib " n " value and stack") [(get-register-contents m 'val) (dissoc (m :stats) :executed)]
-                [(fib n) {:pushes (- (* 4 (fib (+ n 1))) 4) :max-depth (* 2 (- n 1))}])))))
+   [(expect "gcd 206 40" (get-register-contents (run-machine gcd-machine {'a 206 'b 40}) 'a) 2)
+    (expect "gcd 1071 462" (get-register-contents (run-machine gcd-machine {'a 1071 'b 462}) 'a) 21)
+    (expect "the machine value is unchanged by running it" (gcd-machine :pc) 6)]
+   ;; exercise 5.14: pushes and max depth of recursive factorial are both 2(n-1)
+   (for [n [1 2 3 5 10 19]]
+     (let [m (run-machine fact-machine {'n n})]
+       (expect (str "fact " n " value and stack") [(get-register-contents m 'val) (m :stats)]
+               [(fact n) {:pushes (* 2 (- n 1)) :max-depth (* 2 (- n 1)) :executed ((m :stats) :executed)}])))
+   ;; fib: pushes S(n) = S(n-1) + S(n-2) + 4 for n >= 2, S(0)=S(1)=0, i.e. 4 fib(n+1) - 4;
+   ;; max depth 2(n-1)
+   (for [n [2 3 5 10 15]]
+     (let [m (run-machine fib-machine {'n n})]
+       (expect (str "fib " n " value and stack") [(get-register-contents m 'val) (dissoc (m :stats) :executed)]
+               [(fib n) {:pushes (- (* 4 (fib (+ n 1))) 4) :max-depth (* 2 (- n 1))}])))))
 
 ;; Printing is in main, so another file can import this one (a library's top level has
 ;; no *println*); `lunula ch5-regsim.lun` runs main.

@@ -51,17 +51,17 @@
 (defn accum [x] (swap! *sum* + x))
 (def ex352
   (hold 0 (fn [*sum*]
-    (let [sq (stream-map accum (stream-enumerate-interval 1 20))
-          s1 @*sum*
-          y (stream-filter even? sq)
-          s2 @*sum*
-          z (stream-filter (fn [x] (= 0 (rem x 5))) sq)
-          s3 @*sum*
-          r (stream-ref y 7)
-          s4 @*sum*
-          zs (take 100 z)
-          s5 @*sum*]
-      [s1 s2 s3 r s4 s5]))))
+            (let [sq (stream-map accum (stream-enumerate-interval 1 20))
+                  s1 @*sum*
+                  y (stream-filter even? sq)
+                  s2 @*sum*
+                  z (stream-filter (fn [x] (= 0 (rem x 5))) sq)
+                  s3 @*sum*
+                  r (stream-ref y 7)
+                  s4 @*sum*
+                  zs (take 100 z)
+                  s5 @*sum*]
+              [s1 s2 s3 r s4 s5]))))
 (*println* "ex 3.52 sums (SICP: 1 6 10 136 136 210):" ex352)
 (expect "ex 3.52 (unmemoized: accum re-runs)" ex352 [1 6 15 162 162 362])
 
@@ -190,8 +190,8 @@
 ;;     and the stream is recomputed exponentially (n=16 takes ~0.3 s, n=30 would take hours).
 (defn solve-hold [f y0 dt n]
   (hold nil (fn [*y*]
-    (reset! *y* (cons-stream y0 (add-streams (scale-stream (stream-map f @*y*) dt) @*y*)))
-    (stream-ref @*y* n))))
+              (reset! *y* (cons-stream y0 (add-streams (scale-stream (stream-map f @*y*) dt) @*y*)))
+              (stream-ref @*y* n))))
 (def t-hold (let [t0 (*clock*)] (expect-near "solve via hold, n=12" (solve-hold (fn [v] v) 1 0.001 12) 1.0120662204957929 1e-12) (- (*clock*) t0)))
 ;; (4) The Lunula-native solve has no knot: the next y is the previous y plus dt * f(y).
 (defn solve-native [f y0 dt] (iterate (fn [v] (+ v (* dt (f v)))) y0))

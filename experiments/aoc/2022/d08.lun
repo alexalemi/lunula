@@ -14,8 +14,8 @@
         cells (for [r (range n) c (range m)] [r c])
         visible? (fn [[r c]] (some (fn [[dr dc]] (every? #(< % (at r c)) (ray r c dr dc))) dirs))
         view (fn [h trees] ((fn again [i] (cond (= i (count trees)) i
-                                                 (>= (trees i) h) (inc i)
-                                                 :else (again (inc i)))) 0))
+                                                (>= (trees i) h) (inc i)
+                                                :else (again (inc i)))) 0))
         score (fn [[r c]] (apply * (map (fn [[dr dc]] (view (at r c) (ray r c dr dc))) dirs)))]
     (*println* "part1" (count (filter visible? cells)))
     (*println* "part2" (apply max (map score cells)))))

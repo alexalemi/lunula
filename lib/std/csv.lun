@@ -25,7 +25,7 @@
 ;; the rows of a CSV text, each a vector of strings
 (defn read [s & [opts]]
   (try (or (peg-match (%peg opts) s) [])
-    (catch [what l c] (raise {:error :csv :line l :column c :message (str "csv: expected " what " at line " l ", column " c)}))))
+       (catch [what l c] (raise {:error :csv :line l :column c :message (str "csv: expected " what " at line " l ", column " c)}))))
 
 ;; the rows after the first as maps keyed by the first row; {:keywordize true} makes the keys keywords
 (defn read-maps [s & [opts]]

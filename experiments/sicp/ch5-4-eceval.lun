@@ -275,12 +275,12 @@
    Gives [value stats] for each."
   [exps]
   (hold [{:vars (into {} (map (fn [[k f]] [k #primitive f]) primitives)) :up nil}]
-        (fn [*store*]
-          (let [machine (rs/make-machine '[exp env val proc argl continue unev] (eceval-ops) controller)]
-            (map (fn [exp]
-                   (let [m (rs/run-machine machine {'exp exp 'env 0})]
-                     [(rs/get-register-contents m 'val) (m :stats)]))
-                 exps)))))
+    (fn [*store*]
+      (let [machine (rs/make-machine '[exp env val proc argl continue unev] (eceval-ops) controller)]
+        (map (fn [exp]
+               (let [m (rs/run-machine machine {'exp exp 'env 0})]
+                 [(rs/get-register-contents m 'val) (m :stats)]))
+             exps)))))
 
 (def recursive-factorial '(define (factorial n) (if (= n 1) 1 (* (factorial (- n 1)) n))))
 (def iterative-factorial
@@ -293,26 +293,26 @@
 
 (def results
   (concat
-    [(expect "eceval basics"
-             (map first (eceval-session
-                          '[(define x 10)
-                            (set! x (+ x 1))
-                            x
-                            ((lambda (a b) (if (< a b) 'less 'more)) 1 2)
-                            (begin (define (sq y) (* y y)) (sq x))
-                            (define (map f xs) (if (null? xs) '() (cons (f (car xs)) (map f (cdr xs)))))
-                            (map (lambda (v) (* v x)) '(1 2 3))]))
-             '[ok ok 11 less 121 ok (11 22 33)])]
-    ;; exercise 5.27: recursive factorial, max depth 5n+3, pushes 32n-16
-    (for [n [1 2 5 10]]
-      (let [[[_ _] [v stats]] (eceval-session [recursive-factorial (list 'factorial n)])]
-        (expect (str "recursive factorial " n) [v (stats :max-depth) (stats :pushes)]
-                [(fact n) (+ (* 5 n) 3) (- (* 32 n) 16)])))
-    ;; exercise 5.26: iterative factorial, max depth 10, pushes 35n+29
-    (for [n [1 2 5 10]]
-      (let [[[_ _] [v stats]] (eceval-session [iterative-factorial (list 'factorial n)])]
-        (expect (str "iterative factorial " n) [v (stats :max-depth) (stats :pushes)]
-                [(fact n) 10 (+ (* 35 n) 29)])))))
+   [(expect "eceval basics"
+            (map first (eceval-session
+                        '[(define x 10)
+                          (set! x (+ x 1))
+                          x
+                          ((lambda (a b) (if (< a b) 'less 'more)) 1 2)
+                          (begin (define (sq y) (* y y)) (sq x))
+                          (define (map f xs) (if (null? xs) '() (cons (f (car xs)) (map f (cdr xs)))))
+                          (map (lambda (v) (* v x)) '(1 2 3))]))
+            '[ok ok 11 less 121 ok (11 22 33)])]
+   ;; exercise 5.27: recursive factorial, max depth 5n+3, pushes 32n-16
+   (for [n [1 2 5 10]]
+     (let [[[_ _] [v stats]] (eceval-session [recursive-factorial (list 'factorial n)])]
+       (expect (str "recursive factorial " n) [v (stats :max-depth) (stats :pushes)]
+               [(fact n) (+ (* 5 n) 3) (- (* 32 n) 16)])))
+   ;; exercise 5.26: iterative factorial, max depth 10, pushes 35n+29
+   (for [n [1 2 5 10]]
+     (let [[[_ _] [v stats]] (eceval-session [iterative-factorial (list 'factorial n)])]
+       (expect (str "iterative factorial " n) [v (stats :max-depth) (stats :pushes)]
+               [(fact n) 10 (+ (* 35 n) 29)])))))
 
 (defn main []
   (let [t0 (*clock*)

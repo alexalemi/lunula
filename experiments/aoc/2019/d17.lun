@@ -23,18 +23,18 @@
 ; [main fns]: main a vector of indexes into fns, each fn a vector of path segments
 (defn split-path [segs]
   (first-result (fn [*choose*]
-    ((fn again [i fns main]
-       (cond (= i (count segs)) (if (<= (count (text (map #(["A" "B" "C"] %) main))) 20) [main fns] (*choose* []))
-             :else
-             (let [j (*choose* (range (inc (count fns))))]
-               (if (< j (count fns))
-                 (let [f (fns j)]
-                   (if (= f (slice segs i (min (count segs) (+ i (count f))))) (again (+ i (count f)) fns (conj main j)) (*choose* [])))
-                 (if (= 3 (count fns)) (*choose* [])
-                   (let [len (*choose* (range 1 (inc (- (count segs) i))))
-                         f (vec (slice segs i (+ i len)))]
-                     (if (> (count (text f)) 20) (*choose* []) (again (+ i len) (conj fns f) (conj main j)))))))))
-     0 [] []))))
+                  ((fn again [i fns main]
+                     (cond (= i (count segs)) (if (<= (count (text (map #(["A" "B" "C"] %) main))) 20) [main fns] (*choose* []))
+                           :else
+                           (let [j (*choose* (range (inc (count fns))))]
+                             (if (< j (count fns))
+                               (let [f (fns j)]
+                                 (if (= f (slice segs i (min (count segs) (+ i (count f))))) (again (+ i (count f)) fns (conj main j)) (*choose* [])))
+                               (if (= 3 (count fns)) (*choose* [])
+                                 (let [len (*choose* (range 1 (inc (- (count segs) i))))
+                                       f (vec (slice segs i (+ i len)))]
+                                   (if (> (count (text f)) 20) (*choose* []) (again (+ i len) (conj fns f) (conj main j)))))))))
+                   0 [] []))))
 
 (defn main []
   (let [path-arg (or (first *args*) "/home/alemi/projects/advent/2019/input/17.txt")

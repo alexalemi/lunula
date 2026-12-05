@@ -84,28 +84,28 @@
 (defn format [ms pattern]
   (let [t (date ms)]
     (peg-replace-all '(* "%" (<- 1))
-      (fn [whole c]
-        (cond
-          (= c "Y") (str (t :year))
-          (= c "y") (%fmt "%02d" (mod (t :year) 100))
-          (= c "m") (%fmt "%02d" (t :month))
-          (= c "d") (%fmt "%02d" (t :day))
-          (= c "e") (%fmt "%2d" (t :day))
-          (= c "H") (%fmt "%02d" (t :hour))
-          (= c "M") (%fmt "%02d" (t :minute))
-          (= c "S") (%fmt "%02d" (t :second))
-          (= c "L") (%fmt "%03d" (t :millis))
-          (= c "j") (%fmt "%03d" (t :yday))
-          (= c "a") (subs (%day-names (- (t :weekday) 1)) 0 3)
-          (= c "A") (%day-names (- (t :weekday) 1))
-          (= c "b") (subs (%month-names (- (t :month) 1)) 0 3)
-          (= c "B") (%month-names (- (t :month) 1))
-          (= c "s") (str (%fdiv (int ms) 1000))
-          (= c "F") (%fmt "%04d-%02d-%02d" (t :year) (t :month) (t :day))
-          (= c "T") (%fmt "%02d:%02d:%02d" (t :hour) (t :minute) (t :second))
-          (= c "%") "%"
-          :else whole))
-      pattern)))
+                     (fn [whole c]
+                       (cond
+                         (= c "Y") (str (t :year))
+                         (= c "y") (%fmt "%02d" (mod (t :year) 100))
+                         (= c "m") (%fmt "%02d" (t :month))
+                         (= c "d") (%fmt "%02d" (t :day))
+                         (= c "e") (%fmt "%2d" (t :day))
+                         (= c "H") (%fmt "%02d" (t :hour))
+                         (= c "M") (%fmt "%02d" (t :minute))
+                         (= c "S") (%fmt "%02d" (t :second))
+                         (= c "L") (%fmt "%03d" (t :millis))
+                         (= c "j") (%fmt "%03d" (t :yday))
+                         (= c "a") (subs (%day-names (- (t :weekday) 1)) 0 3)
+                         (= c "A") (%day-names (- (t :weekday) 1))
+                         (= c "b") (subs (%month-names (- (t :month) 1)) 0 3)
+                         (= c "B") (%month-names (- (t :month) 1))
+                         (= c "s") (str (%fdiv (int ms) 1000))
+                         (= c "F") (%fmt "%04d-%02d-%02d" (t :year) (t :month) (t :day))
+                         (= c "T") (%fmt "%02d:%02d:%02d" (t :hour) (t :minute) (t :second))
+                         (= c "%") "%"
+                         :else whole))
+                     pattern)))
 
 (def %unit-ms {:ms 1 :millis 1 :seconds 1000 :minutes 60000 :hours 3600000 :days 86400000 :weeks 604800000})
 ;; (plus t 3 :days); :months and :years keep the day where they can (Jan 31 + 1 month is Feb 28 or 29)

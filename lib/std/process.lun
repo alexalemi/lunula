@@ -52,8 +52,8 @@
 (defn check [r]
   (if (= (r :exit) 0) r
     (raise (assoc r :error :process
-                    :message (str "process: " (str/join " " (or (r :cmd) ["command"])) " exited with " (r :exit)
-                                  (let [e (str/trim (or (r :err) ""))] (if (= e "") "" (str ": " (if (> (count e) 300) (str (subs e 0 300) "…") e)))))))))
+                  :message (str "process: " (str/join " " (or (r :cmd) ["command"])) " exited with " (r :exit)
+                                (let [e (str/trim (or (r :err) ""))] (if (= e "") "" (str ": " (if (> (count e) 300) (str (subs e 0 300) "…") e)))))))))
 
 ;; runs a program, prints what it printed (stdout, then stderr), and raises if it fails. With {:out :string} the
 ;; output is kept in the result instead.

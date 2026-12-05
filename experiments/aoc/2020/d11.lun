@@ -6,16 +6,16 @@
   (map-indexed
    (fn [i c]
      (if (= c ".") []
-         (let [x (mod i w) y (quot i w)]
-           (keep (fn [[dx dy]]
-                   ((fn look [x y]
-                      (let [x (+ x dx) y (+ y dy)]
-                        (cond (or (< x 0) (< y 0) (>= x w) (>= y h)) nil
-                              (not= "." (g (+ x (* y w)))) (+ x (* y w))
-                              far? (look x y)
-                              :else nil)))
-                    x y))
-                 dirs))))
+       (let [x (mod i w) y (quot i w)]
+         (keep (fn [[dx dy]]
+                 ((fn look [x y]
+                    (let [x (+ x dx) y (+ y dy)]
+                      (cond (or (< x 0) (< y 0) (>= x w) (>= y h)) nil
+                            (not= "." (g (+ x (* y w)))) (+ x (* y w))
+                            far? (look x y)
+                            :else nil)))
+                  x y))
+               dirs))))
    g))
 
 (defn settle [g nb crowd]

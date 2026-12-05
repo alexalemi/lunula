@@ -8,5 +8,5 @@
         best (apply min-key wait (map second buses))]
     (*println* "part1" (* best (wait best)))
     (*println* "part2" (first (reduce (fn [[t step] [i b]]
-                                         ((fn find [t] (if (= 0 (mod (+ t i) b)) [t (lcm step b)] (find (+ t step)))) t))
-                                       [0 1] buses)))))
+                                        ((fn find [t] (if (= 0 (mod (+ t i) b)) [t (lcm step b)] (find (+ t step)))) t))
+                                      [0 1] buses)))))

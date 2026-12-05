@@ -7,12 +7,12 @@
 
 (defn simulate [moves n]
   (second
-    (reduce (fn [[rope seen] [dx dy]]
-              (let [[hx hy] (rope 0)
-                    rope (reduce (fn [r i] (assoc r i (follow (r (dec i)) (r i))))
-                                 (assoc rope 0 [(+ hx dx) (+ hy dy)]) (range 1 n))]
-                [rope (conj seen (peek rope))]))
-            [(vec (repeat n [0 0])) #{[0 0]}] moves)))
+   (reduce (fn [[rope seen] [dx dy]]
+             (let [[hx hy] (rope 0)
+                   rope (reduce (fn [r i] (assoc r i (follow (r (dec i)) (r i))))
+                                (assoc rope 0 [(+ hx dx) (+ hy dy)]) (range 1 n))]
+               [rope (conj seen (peek rope))]))
+           [(vec (repeat n [0 0])) #{[0 0]}] moves)))
 
 (defn main []
   (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/09.txt")

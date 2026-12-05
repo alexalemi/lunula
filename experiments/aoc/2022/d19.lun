@@ -7,8 +7,7 @@
 
 (defn search [bp t ore clay obs geo rore rclay robs]
   (let [[_ co cc cbo cbc cgo cgb] bp
-        max-ore (max co cc cbo cgo)
-]
+        max-ore (max co cc cbo cgo)]
     (when (> geo @*best*) (reset! *best* geo))
     (when (> (+ geo (quot (* t (dec t)) 2)) @*best*)
       ; geode robot: its geodes are counted at once (t - wait - 1 minutes of output)

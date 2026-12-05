@@ -98,7 +98,7 @@
         (variable? exp) (if (= exp var) 1 0)
         :else (let [proc (get *ops* ['deriv (first exp)])]
                 (if proc (proc *ops* (rest exp) var)
-                    (raise {:error :no-method :message (str "deriv: unknown operator " (first exp))})))))
+                  (raise {:error :no-method :message (str "deriv: unknown operator " (first exp))})))))
 (defn deriv-package []
   {['deriv '+] (fn [*ops* [a b] var] (make-sum (deriv a var) (deriv b var)))
    ['deriv '*] (fn [*ops* [a b] var] (make-sum (make-product a (deriv b var)) (make-product (deriv a var) b)))
@@ -121,8 +121,8 @@
   ;; this entry calls apply-generic-h, so it captures *table*: fine, the hold is still running
   (put! 'add '(complex complex)
         (fn [z1 z2] (attach-tag 'complex (attach-tag 'rectangular
-                      [(+ (apply-generic-h 'real-part z1) (apply-generic-h 'real-part z2))
-                       (+ (apply-generic-h 'imag-part z1) (apply-generic-h 'imag-part z2))]))))
+                                                     [(+ (apply-generic-h 'real-part z1) (apply-generic-h 'real-part z2))
+                                                      (+ (apply-generic-h 'imag-part z1) (apply-generic-h 'imag-part z2))]))))
   :done)
 
 ;; (3) The closest thing to SICP's global: rebind a top-level name step by step. Globals are
@@ -159,59 +159,59 @@
 (def pi (* 4 (atan 1)))   ; no built-in pi
 
 (t/with-checks "ch2-4"
-  (let [z (make-from-real-imag-rectangular 3 4) w (make-from-mag-ang-polar 2 (/ pi 2))]
-    (t/expect "tags" [(type-tag z) (type-tag w) (contents z)] ['rectangular 'polar [3 4]])
-    (t/expect "type-tag of untagged" (try (type-tag 5) (catch e (e :error))) :type)
-    (t/expect "cond dispatch" (real-part-cond z) 3)
-    (t/expect "match dispatch" [(real-part-m z) (imag-part-m z) (magnitude-m z)] [3 4 5.0])
-    (t/expect-near "match polar" (imag-part-m w) 2.0)
-    (t/expect-near "match polar angle" (angle-m (make-from-real-imag-polar 0 1)) (/ pi 2))
-    (t/expect "match no case" (try (real-part-m #cartesian [1 2]) (catch e (e :error))) :no-match))
+               (let [z (make-from-real-imag-rectangular 3 4) w (make-from-mag-ang-polar 2 (/ pi 2))]
+                 (t/expect "tags" [(type-tag z) (type-tag w) (contents z)] ['rectangular 'polar [3 4]])
+                 (t/expect "type-tag of untagged" (try (type-tag 5) (catch e (e :error))) :type)
+                 (t/expect "cond dispatch" (real-part-cond z) 3)
+                 (t/expect "match dispatch" [(real-part-m z) (imag-part-m z) (magnitude-m z)] [3 4 5.0])
+                 (t/expect-near "match polar" (imag-part-m w) 2.0)
+                 (t/expect-near "match polar angle" (angle-m (make-from-real-imag-polar 0 1)) (/ pi 2))
+                 (t/expect "match no case" (try (real-part-m #cartesian [1 2]) (catch e (e :error))) :no-match))
 
-  ;; (1) the table as an implicit argument
-  (let [*ops* (merge (rectangular-package) (polar-package))
-        z (make-from-real-imag 3 4)
-        w (make-from-mag-ang 2 (/ pi 2))]
-    (t/expect "generic selectors" [(real-part z) (imag-part z) (magnitude z)] [3 4 5.0])
-    (t/expect-near "polar real-part" (real-part w) 0.0)
-    (let [s (add-complex z w)]
-      (t/expect "add-complex tag" (type-tag s) 'rectangular)
-      (t/expect-near "add-complex" (imag-part s) 6.0))
-    (let [p (mul-complex z z)]
-      (t/expect "mul-complex tag" (type-tag p) 'polar)
-      (t/expect-near "mul-complex mag" (magnitude p) 25.0))
-    (t/expect "missing op" (try (apply-generic 'conjugate z) (catch {:error :no-method :op o} o)) 'conjugate)
-    ;; generic code works on a mix of representations
-    (t/expect-near "mixed" (real-part (add-complex (make-from-mag-ang 1 0) z)) 4.0))
-  ;; Because the table is an argument, another table is just another let: e.g. a "debug" table
-  ;; that wraps every entry. Impossible to do locally with SICP's single global table.
-  (let [base (merge (rectangular-package) (polar-package))
-        *ops* (into {} (map (fn [[k f]] [k (fn [*ops* & args] [:called (first k) (apply f *ops* args)])]) base))]
-    (t/expect "wrapped table" (real-part (attach-tag 'rectangular [7 8])) [:called 'real-part 7]))
-  ;; Without a table in scope, generic code is refused before it runs (see warts for the message)
-  (t/expect "ex2.73 deriv" (let [*ops* (deriv-package)] (deriv '(* (* x y) (+ x 3)) 'x)) '(+ (* x y) (* y (+ x 3))))
-  (t/expect "ex2.73c **" (let [*ops* (deriv-package)] (deriv '(** x 3) 'x)) '(* 3 (** x 2)))
-  (t/expect "ex2.73 unknown" (let [*ops* (deriv-package)] (try (deriv '(sin x) 'x) (catch e (e :error)))) :no-method)
+               ;; (1) the table as an implicit argument
+               (let [*ops* (merge (rectangular-package) (polar-package))
+                     z (make-from-real-imag 3 4)
+                     w (make-from-mag-ang 2 (/ pi 2))]
+                 (t/expect "generic selectors" [(real-part z) (imag-part z) (magnitude z)] [3 4 5.0])
+                 (t/expect-near "polar real-part" (real-part w) 0.0)
+                 (let [s (add-complex z w)]
+                   (t/expect "add-complex tag" (type-tag s) 'rectangular)
+                   (t/expect-near "add-complex" (imag-part s) 6.0))
+                 (let [p (mul-complex z z)]
+                   (t/expect "mul-complex tag" (type-tag p) 'polar)
+                   (t/expect-near "mul-complex mag" (magnitude p) 25.0))
+                 (t/expect "missing op" (try (apply-generic 'conjugate z) (catch {:error :no-method :op o} o)) 'conjugate)
+                 ;; generic code works on a mix of representations
+                 (t/expect-near "mixed" (real-part (add-complex (make-from-mag-ang 1 0) z)) 4.0))
+               ;; Because the table is an argument, another table is just another let: e.g. a "debug" table
+               ;; that wraps every entry. Impossible to do locally with SICP's single global table.
+               (let [base (merge (rectangular-package) (polar-package))
+                     *ops* (into {} (map (fn [[k f]] [k (fn [*ops* & args] [:called (first k) (apply f *ops* args)])]) base))]
+                 (t/expect "wrapped table" (real-part (attach-tag 'rectangular [7 8])) [:called 'real-part 7]))
+               ;; Without a table in scope, generic code is refused before it runs (see warts for the message)
+               (t/expect "ex2.73 deriv" (let [*ops* (deriv-package)] (deriv '(* (* x y) (+ x 3)) 'x)) '(+ (* x y) (* y (+ x 3))))
+               (t/expect "ex2.73c **" (let [*ops* (deriv-package)] (deriv '(** x 3) 'x)) '(* 3 (** x 2)))
+               (t/expect "ex2.73 unknown" (let [*ops* (deriv-package)] (try (deriv '(sin x) 'x) (catch e (e :error)))) :no-method)
 
-  ;; (2) the hold-based literal port
-  (t/expect "hold put!/get"
-            (hold {} (fn [*table*]
-              (install-rectangular-package!)
-              (install-complex-package!)
-              (contents (contents (apply-generic-h 'add (attach-tag 'complex (attach-tag 'rectangular [1 2]))
-                                                        (attach-tag 'complex (attach-tag 'rectangular [3 4])))))))
-            [4 6])
-  ;; an entry taken out of the hold and called afterwards has nobody to answer *table*:
-  (let [escaped (hold {} (fn [*table*] (install-rectangular-package!) (install-complex-package!) (get-op 'add '(complex complex))))]
-    (t/expect "entry outlives its hold"
-              (try (escaped (attach-tag 'rectangular [1 2]) (attach-tag 'rectangular [3 4])) (catch e (e :error)))
-              :unhandled))
+               ;; (2) the hold-based literal port
+               (t/expect "hold put!/get"
+                         (hold {} (fn [*table*]
+                                    (install-rectangular-package!)
+                                    (install-complex-package!)
+                                    (contents (contents (apply-generic-h 'add (attach-tag 'complex (attach-tag 'rectangular [1 2]))
+                                                                         (attach-tag 'complex (attach-tag 'rectangular [3 4])))))))
+                         [4 6])
+               ;; an entry taken out of the hold and called afterwards has nobody to answer *table*:
+               (let [escaped (hold {} (fn [*table*] (install-rectangular-package!) (install-complex-package!) (get-op 'add '(complex complex))))]
+                 (t/expect "entry outlives its hold"
+                           (try (escaped (attach-tag 'rectangular [1 2]) (attach-tag 'rectangular [3 4])) (catch e (e :error)))
+                           :unhandled))
 
-  ;; (3) the rebound global
-  (t/expect "global table" (apply-generic-g 'double-real (attach-tag 'complex (attach-tag 'rectangular [5 0]))) 10)
+               ;; (3) the rebound global
+               (t/expect "global table" (apply-generic-g 'double-real (attach-tag 'complex (attach-tag 'rectangular [5 0]))) 10)
 
-  ;; message passing
-  (let [z (make-from-real-imag-mp 3 4) w (make-from-mag-ang-mp 2 0)]
-    (t/expect "message passing" [(apply-generic-mp 'real-part z) (apply-generic-mp 'magnitude z)] [3 5.0])
-    (t/expect "ex2.75" [(apply-generic-mp 'real-part w) (apply-generic-mp 'magnitude w)] [2.0 2])
-    (t/expect "unknown message" (try (z 'conjugate) (catch e (e :error))) :op)))
+               ;; message passing
+               (let [z (make-from-real-imag-mp 3 4) w (make-from-mag-ang-mp 2 0)]
+                 (t/expect "message passing" [(apply-generic-mp 'real-part z) (apply-generic-mp 'magnitude z)] [3 5.0])
+                 (t/expect "ex2.75" [(apply-generic-mp 'real-part w) (apply-generic-mp 'magnitude w)] [2.0 2])
+                 (t/expect "unknown message" (try (z 'conjugate) (catch e (e :error))) :op)))

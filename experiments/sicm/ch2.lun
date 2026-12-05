@@ -15,9 +15,9 @@
 ;; The inertia tensor of point masses, and its principal moments (Jacobi eigenvalues of a symmetric 3x3).
 (defn inertia-tensor [masses]
   (let [I (fn [i j] (reduce + 0.0 (map (fn [[mass [x y z]]]
-                                          (let [r [x y z] r2 (+ (* x x) (* y y) (* z z))]
-                                            (* mass (- (if (= i j) r2 0.0) (* (r i) (r j))))))
-                                        masses)))]
+                                         (let [r [x y z] r2 (+ (* x x) (* y y) (* z z))]
+                                           (* mass (- (if (= i j) r2 0.0) (* (r i) (r j))))))
+                                       masses)))]
     (mapv (fn [i] (mapv (fn [j] (I i j)) (range 3))) (range 3))))
 
 ;; cyclic Jacobi rotations; gives the eigenvalues, sorted
@@ -50,12 +50,12 @@
 (def euler-path (m/up (m/literal-function 'theta) (m/literal-function 'phi) (m/literal-function 'psi)))
 
 (m/define (Euler-state->omega-body local)
-  (let [q (coordinate local) qdot (velocity local)
-        theta (ref q 0) psi (ref q 2)
-        thetadot (ref qdot 0) phidot (ref qdot 1) psidot (ref qdot 2)]
-    (up (+ (* thetadot (cos psi)) (* phidot (sin theta) (sin psi)))
-        (+ (* -1 thetadot (sin psi)) (* phidot (sin theta) (cos psi)))
-        (+ (* phidot (cos theta)) psidot))))
+          (let [q (coordinate local) qdot (velocity local)
+                theta (ref q 0) psi (ref q 2)
+                thetadot (ref qdot 0) phidot (ref qdot 1) psidot (ref qdot 2)]
+            (up (+ (* thetadot (cos psi)) (* phidot (sin theta) (sin psi)))
+                (+ (* -1 thetadot (sin psi)) (* phidot (sin theta) (cos psi)))
+                (+ (* phidot (cos theta)) psidot))))
 
 ;; the body components of omega, derived from Euler->M by differentiating the rotation matrix
 (def omega-body-path (((m/M-of-q->omega-body-of-t m/Euler->M) euler-path) 't))
@@ -68,13 +68,13 @@
 (test (m/show (m/g- ((m/M->omega-body m/Euler->M) Euler-local) (Euler-state->omega-body Euler-local))) (up 0 0 0))
 
 (m/define ((T-rigid-body A B C) local)
-  (let [omega-body (Euler-state->omega-body local)]
-    (* (/ 1 2) (+ (* A (square (ref omega-body 0))) (* B (square (ref omega-body 1))) (* C (square (ref omega-body 2)))))))
+          (let [omega-body (Euler-state->omega-body local)]
+            (* (/ 1 2) (+ (* A (square (ref omega-body 0))) (* B (square (ref omega-body 1))) (* C (square (ref omega-body 2)))))))
 (m/define ((Euler-state->L-body A B C) local)
-  (let [omega-body (Euler-state->omega-body local)]
-    (up (* A (ref omega-body 0)) (* B (ref omega-body 1)) (* C (ref omega-body 2)))))
+          (let [omega-body (Euler-state->omega-body local)]
+            (up (* A (ref omega-body 0)) (* B (ref omega-body 1)) (* C (ref omega-body 2)))))
 (m/define ((Euler-state->L-space A B C) local)
-  (* (Euler->M (coordinate local)) ((Euler-state->L-body A B C) local)))
+          (* (Euler->M (coordinate local)) ((Euler-state->L-body A B C) local)))
 
 ;; ───── 2.8 vector angular momentum ─────
 (test (sym "2.8 T rigid body" ((T-rigid-body 'A 'B 'C) Euler-local)) (+ (* (/ 1 2) A (expt phidot 2) (expt (sin psi) 2) (expt (sin theta) 2)) (* (/ 1 2) B (expt phidot 2) (expt (cos psi) 2) (expt (sin theta) 2)) (* A phidot thetadot (cos psi) (sin psi) (sin theta)) (* -1 B phidot thetadot (cos psi) (sin psi) (sin theta)) (* (/ 1 2) A (expt thetadot 2) (expt (cos psi) 2)) (* (/ 1 2) B (expt thetadot 2) (expt (sin psi) 2)) (* (/ 1 2) C (expt phidot 2) (expt (cos theta) 2)) (* C phidot psidot (cos theta)) (* (/ 1 2) C (expt psidot 2))))
@@ -127,11 +127,11 @@
 
 ;; ───── 2.11 the axisymmetric top ─────
 (m/define ((L-axisymmetric-top A C gMR) local)
-  (let [q (coordinate local) qdot (velocity local)
-        theta (ref q 0) thetadot (ref qdot 0) phidot (ref qdot 1) psidot (ref qdot 2)]
-    (+ (* (/ 1 2) A (+ (square thetadot) (square (* phidot (sin theta)))))
-       (* (/ 1 2) C (square (+ psidot (* phidot (cos theta)))))
-       (* -1 gMR (cos theta)))))
+          (let [q (coordinate local) qdot (velocity local)
+                theta (ref q 0) thetadot (ref qdot 0) phidot (ref qdot 1) psidot (ref qdot 2)]
+            (+ (* (/ 1 2) A (+ (square thetadot) (square (* phidot (sin theta)))))
+               (* (/ 1 2) C (square (+ psidot (* phidot (cos theta)))))
+               (* -1 gMR (cos theta)))))
 (test (sym "2.11 top equations" (((m/Lagrange-equations (L-axisymmetric-top 'A 'C 'gMR)) euler-path) 't)) (down (+ (* -1 A (expt ((D phi) t) 2) (cos (theta t)) (sin (theta t))) (* C (expt ((D phi) t) 2) (cos (theta t)) (sin (theta t))) (* C ((D phi) t) ((D psi) t) (sin (theta t))) (* A (((expt D 2) theta) t)) (* -1 gMR (sin (theta t)))) (+ (* 2 A ((D phi) t) ((D theta) t) (cos (theta t)) (sin (theta t))) (* -2 C ((D phi) t) ((D theta) t) (cos (theta t)) (sin (theta t))) (* A (((expt D 2) phi) t) (expt (sin (theta t)) 2)) (* C (((expt D 2) phi) t) (expt (cos (theta t)) 2)) (* -1 C ((D psi) t) ((D theta) t) (sin (theta t))) (* C (((expt D 2) psi) t) (cos (theta t)))) (+ (* -1 C ((D phi) t) ((D theta) t) (sin (theta t))) (* C (((expt D 2) phi) t) (cos (theta t))) (* C (((expt D 2) psi) t)))))
 ;; with A = B the rigid body's kinetic energy is the top's (without gravity)
 (test (m/show (m/g- ((T-rigid-body 'A 'A 'C) Euler-local) ((L-axisymmetric-top 'A 'C 0) Euler-local))) 0)

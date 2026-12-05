@@ -117,27 +117,27 @@
 (*println* "-- half-adder (hold port) --")
 (def half-log
   (hold the-empty-sim (fn [*sim*]
-    (let [input-1 (make-wire) input-2 (make-wire) sum (make-wire) carry (make-wire)]
-      (probe "sum" sum)
-      (probe "carry" carry)
-      (expect "half-adder ok" (half-adder input-1 input-2 sum carry) :ok)
-      (expect "set" (set-signal! input-1 1) :done)
-      (expect "propagate" (propagate) :done)
-      (set-signal! input-2 1)
-      (propagate)
-      (@*sim* :log)))))
+                        (let [input-1 (make-wire) input-2 (make-wire) sum (make-wire) carry (make-wire)]
+                          (probe "sum" sum)
+                          (probe "carry" carry)
+                          (expect "half-adder ok" (half-adder input-1 input-2 sum carry) :ok)
+                          (expect "set" (set-signal! input-1 1) :done)
+                          (expect "propagate" (propagate) :done)
+                          (set-signal! input-2 1)
+                          (propagate)
+                          (@*sim* :log)))))
 (expect "SICP half-adder transcript" half-log
         ["sum 0  New-value = 0" "carry 0  New-value = 0" "sum 8  New-value = 1" "carry 11  New-value = 1" "sum 16  New-value = 0"])
 
 ;; full adder: all 8 input combinations, settled outputs
 (defn full-adder-truth []
   (vec (for [a [0 1] b [0 1] cin [0 1]]
-    (hold the-empty-sim (fn [*sim*]
-      (let [wa (make-wire) wb (make-wire) wc (make-wire) s (make-wire) co (make-wire)]
-        (full-adder wa wb wc s co)
-        (set-signal! wa a) (set-signal! wb b) (set-signal! wc cin)
-        (propagate)
-        [a b cin (get-signal s) (get-signal co)]))))))
+         (hold the-empty-sim (fn [*sim*]
+                               (let [wa (make-wire) wb (make-wire) wc (make-wire) s (make-wire) co (make-wire)]
+                                 (full-adder wa wb wc s co)
+                                 (set-signal! wa a) (set-signal! wb b) (set-signal! wc cin)
+                                 (propagate)
+                                 [a b cin (get-signal s) (get-signal co)]))))))
 (expect "full-adder truth table" (full-adder-truth)
         [[0 0 0 0 0] [0 0 1 1 0] [0 1 0 1 0] [0 1 1 0 1] [1 0 0 1 0] [1 0 1 0 1] [1 1 0 0 1] [1 1 1 1 1]])
 
@@ -145,13 +145,13 @@
 (*println* "-- full-adder (hold port) --")
 (def full-log
   (hold the-empty-sim (fn [*sim*]
-    (let [a (make-wire) b (make-wire) cin (make-wire) s (make-wire) co (make-wire)]
-      (probe "sum" s) (probe "c-out" co)
-      (full-adder a b cin s co)
-      (set-signal! a 1) (propagate)
-      (set-signal! b 1) (propagate)
-      (set-signal! cin 1) (propagate)
-      [(@*sim* :log) (@*sim* :time)]))))
+                        (let [a (make-wire) b (make-wire) cin (make-wire) s (make-wire) co (make-wire)]
+                          (probe "sum" s) (probe "c-out" co)
+                          (full-adder a b cin s co)
+                          (set-signal! a 1) (propagate)
+                          (set-signal! b 1) (propagate)
+                          (set-signal! cin 1) (propagate)
+                          [(@*sim* :log) (@*sim* :time)]))))
 
 ;; snapshot (SICP gives no transcript for the full adder; this is what the hold port prints, and the
 ;; settled values agree with the truth table above)
@@ -162,11 +162,11 @@
 ;; ex 3.29 or-gate-2 timing and value
 (expect "or-gate from and+inverters"
         (hold the-empty-sim (fn [*sim*]
-          (let [a (make-wire) b (make-wire) o (make-wire)]
-            (or-gate-2 a b o) (propagate)
-            (let [v0 (get-signal o) t0 (current-time)]
-              (set-signal! a 1) (propagate)
-              [v0 (get-signal o) (- (current-time) t0)]))))
+                              (let [a (make-wire) b (make-wire) o (make-wire)]
+                                (or-gate-2 a b o) (propagate)
+                                (let [v0 (get-signal o) t0 (current-time)]
+                                  (set-signal! a 1) (propagate)
+                                  [v0 (get-signal o) (- (current-time) t0)]))))
         [0 1 7])
 
 ;; ex 3.30: an 8-bit ripple-carry adder, 173 + 99 = 272 = carry 1, sum 16
@@ -175,15 +175,15 @@
 (def t-rca (*clock*))
 (def rca-result
   (hold the-empty-sim (fn [*sim*]
-    (let [as (vec (map (fn [_] (make-wire)) (range 8)))
-          bs (vec (map (fn [_] (make-wire)) (range 8)))
-          ss (vec (map (fn [_] (make-wire)) (range 8)))
-          c (make-wire)]
-      (ripple-carry-adder as bs ss c)
-      (doseq [[w v] (map vector as (bits 173 8))] (set-signal! w v))
-      (doseq [[w v] (map vector bs (bits 99 8))] (set-signal! w v))
-      (propagate)
-      [(get-signal c) (unbits (map get-signal ss)) (current-time) (count (@*sim* :wires))]))))
+                        (let [as (vec (map (fn [_] (make-wire)) (range 8)))
+                              bs (vec (map (fn [_] (make-wire)) (range 8)))
+                              ss (vec (map (fn [_] (make-wire)) (range 8)))
+                              c (make-wire)]
+                          (ripple-carry-adder as bs ss c)
+                          (doseq [[w v] (map vector as (bits 173 8))] (set-signal! w v))
+                          (doseq [[w v] (map vector bs (bits 99 8))] (set-signal! w v))
+                          (propagate)
+                          [(get-signal c) (unbits (map get-signal ss)) (current-time) (count (@*sim* :wires))]))))
 (def t-rca (- (*clock*) t-rca))
 (expect "ripple-carry 173+99" (slice rca-result 0 2) [1 16])
 
@@ -199,10 +199,10 @@
 (defn p-after-delay [w delay action]
   (let [t (+ delay (w :time))]
     (update w :agenda (fn [segs]
-      (let [i ((fn again [i] (if (and (< i (count segs)) (< ((segs i) 0) t)) (again (inc i)) i)) 0)]
-        (if (and (< i (count segs)) (= ((segs i) 0) t))
-          (update-in segs [i 1] conj action)
-          (vec (concat (slice segs 0 i) [[t [action]]] (slice segs i)))))))))
+                        (let [i ((fn again [i] (if (and (< i (count segs)) (< ((segs i) 0) t)) (again (inc i)) i)) 0)]
+                          (if (and (< i (count segs)) (= ((segs i) 0) t))
+                            (update-in segs [i 1] conj action)
+                            (vec (concat (slice segs 0 i) [[t [action]]] (slice segs i)))))))))
 (defn p-propagate [w]
   (if (empty? (w :agenda)) w
     (let [[t q] ((w :agenda) 0)
@@ -217,9 +217,9 @@
 (defn p-half-adder [w a b s c]
   (let [[w d] (p-make-wire w) [w e] (p-make-wire w)]
     (-> w (p-gate [a b] d or-gate-delay logical-or)
-          (p-gate [a b] c and-gate-delay logical-and)
-          (p-gate [c] e inverter-delay logical-not)
-          (p-gate [d e] s and-gate-delay logical-and))))
+        (p-gate [a b] c and-gate-delay logical-and)
+        (p-gate [c] e inverter-delay logical-not)
+        (p-gate [d e] s and-gate-delay logical-and))))
 (defn p-probe [w name wire]
   (p-add-action w wire (fn [w] (update w :log conj (str name " " (w :time) "  New-value = " (p-get w wire))))))
 (def pure-log

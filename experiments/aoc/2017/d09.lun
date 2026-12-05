@@ -4,8 +4,8 @@
      (if (>= i (count s)) [score garb]
        (let [c (get s i)]
          (cond garbage? (case c "!" (go (+ i 2) depth score true garb)
-                                ">" (go (inc i) depth score false garb)
-                                (go (inc i) depth score true (inc garb)))
+                              ">" (go (inc i) depth score false garb)
+                              (go (inc i) depth score true (inc garb)))
                (= c "{") (go (inc i) (inc depth) (+ score (inc depth)) false garb)
                (= c "}") (go (inc i) (dec depth) score false garb)
                (= c "<") (go (inc i) depth score true garb)

@@ -119,7 +119,7 @@
         exact (every? exact? cs)
         g (if exact (make-q (reduce (fn [g c] (%gcd g (qn c))) 0 cs)
                             (reduce (fn [l c] (let [d (qd c)] (quot (* l d) (%gcd l d)))) 1 cs))
-              1)
+            1)
         lead (second (%lead P))
         g (if (and sign? (n< lead 0)) (n-neg g) g)
         ks (distinct (mapcat keys (keys P)))

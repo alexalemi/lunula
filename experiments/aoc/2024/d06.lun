@@ -13,8 +13,8 @@
          (cond
            (= ch "\n") [:out visited]
            (or (= ch "#") (= nxt extra))
-             (let [key (+ (* p 4) d)]
-               (if (contains? turns key) [:loop] (again p (mod (inc d) 4) (conj turns key) visited)))
+           (let [key (+ (* p 4) d)]
+             (if (contains? turns key) [:loop] (again p (mod (inc d) 4) (conj turns key) visited)))
            :else (again nxt d turns (if visited (conj visited nxt) visited)))))
      start 0 #{} (when (nil? extra) #{start}))))
 

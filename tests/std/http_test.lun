@@ -37,13 +37,13 @@
 
 ;; static-files
 (fs/with-temp-dir [d]
-  (*spit* (fs/join d "index.html") "<p>home</p>")
-  (*spit* (fs/join d "a.css") "p{}")
-  (let [h (http/files d)]
-    (test (h (http/request "/a.css")) {:status 200 :headers {"Content-Type" "text/css"} :body "p{}"})
-    (test ((h (http/request "/")) :body) "<p>home</p>")
-    (test ((h (http/request "/nope")) :status) 404)
-    (test ((h (http/request "/../etc/passwd")) :status) 403)))
+                  (*spit* (fs/join d "index.html") "<p>home</p>")
+                  (*spit* (fs/join d "a.css") "p{}")
+                  (let [h (http/files d)]
+                    (test (h (http/request "/a.css")) {:status 200 :headers {"Content-Type" "text/css"} :body "p{}"})
+                    (test ((h (http/request "/")) :body) "<p>home</p>")
+                    (test ((h (http/request "/nope")) :status) 404)
+                    (test ((h (http/request "/../etc/passwd")) :status) 403)))
 
 ;; ───── A server in its own process, and the client
 
@@ -54,39 +54,39 @@
           dir (fs/create-temp-dir)
           file (fs/join dir "server.lun")]
       (*spit* file (str "(import \"std/http\" :as http)\n"
-                         "(defn main [] (http/serve (http/router [[:get \"/\" (fn [req] \"<h1>hi</h1>\")]\n"
-                         "  [:get \"/users/:id\" (fn [req] (http/json {:id ((req :params) :id) :q (req :query)}))]\n"
-                         "  [:post \"/echo\" (fn [req] (str (req :body) \"|\" ((req :headers) \"content-type\")))]\n"
-                         "  [:get \"/go\" (fn [req] (http/redirect \"/\"))]\n"
-                         "  [:get \"/cookie\" (fn [req] {:status 200 :headers {\"Set-Cookie\" \"a=1\" \"content-type\" \"text/x\"} :body \"c\"})]\n"
-                         "  [:get \"/boom\" (fn [req] (raise {:error :x :message \"boom\"}))]]) {:port " port "}))\n"))
+                        "(defn main [] (http/serve (http/router [[:get \"/\" (fn [req] \"<h1>hi</h1>\")]\n"
+                        "  [:get \"/users/:id\" (fn [req] (http/json {:id ((req :params) :id) :q (req :query)}))]\n"
+                        "  [:post \"/echo\" (fn [req] (str (req :body) \"|\" ((req :headers) \"content-type\")))]\n"
+                        "  [:get \"/go\" (fn [req] (http/redirect \"/\"))]\n"
+                        "  [:get \"/cookie\" (fn [req] {:status 200 :headers {\"Set-Cookie\" \"a=1\" \"content-type\" \"text/x\"} :body \"c\"})]\n"
+                        "  [:get \"/boom\" (fn [req] (raise {:error :x :message \"boom\"}))]]) {:port " port "}))\n"))
       (let [pid (str/trim ((*sh* ["sh" "-c" (str (*self-exe*) " " file " >/dev/null 2>&1 & echo $!")] nil) :out))]
         ((fn again [i]
-          (if (and (< i 100) (not= 0 ((*sh* ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
-            (do (*sleep* 30) (again (+ i 1)))
-            nil)) 0)
+           (if (and (< i 100) (not= 0 ((*sh* ["curl" "-s" "-o" "/dev/null" (str "http://127.0.0.1:" port "/")] nil) :exit)))
+             (do (*sleep* 30) (again (+ i 1)))
+             nil)) 0)
         (let [r (try [true (f {:port port :base (str "http://127.0.0.1:" port)})] (catch e [false e]))]
           (*sh* ["kill" pid] nil) (fs/delete-tree dir)
           (if (r 0) (r 1) (raise (r 1))))))))
 
 ;; client
 (with-server (fn [server] (if (nil? server) (*println* "no curl: skipped")
-  (let [base (server :base)]
-    (let [r (http/get (str base "/"))]
-      (test (r :status) 200)
-      (test (r :body) "<h1>hi</h1>")
-      (test ((r :headers) "content-type") "text/html; charset=utf-8"))
-    (test (%json-parse ((http/get (str base "/users/42") {:query {:a "b c"}}) :body)) {:q {:a "b c"} :id "42"})
-    (let [e (try (http/get (str base "/boom")) (catch e e))]
-      (test (e :error) :http)
-      (test [(e :status) (e :body)] [500 "boom"]))
-    (test ((http/get (str base "/nope") {:throw false}) :status) 404)
-    (test ((http/post (str base "/echo") {:body "x=1" :headers {"Content-Type" "application/x-www-form-urlencoded"}}) :body) "x=1|application/x-www-form-urlencoded")
-    (test ((http/post (str base "/") {:body "x" :throw false}) :status) 405)
-    (let [r (http/get (str base "/go") {:throw false :follow false})]
-      (test [(r :status) ((r :headers) "location")] [302 "/"]))
-    (let [r (http/get (str base "/cookie"))]
-      (test [((r :headers) "set-cookie") ((r :headers) "content-type")] ["a=1" "text/x"]))
-    (let [r (http/head (str base "/"))]
-      (test [(r :status) (r :body) ((r :headers) "content-length")] [200 "" "11"]))
-    (test (http/get "http://127.0.0.1:1/" {:timeout 2}) (raises :http))))))
+                            (let [base (server :base)]
+                              (let [r (http/get (str base "/"))]
+                                (test (r :status) 200)
+                                (test (r :body) "<h1>hi</h1>")
+                                (test ((r :headers) "content-type") "text/html; charset=utf-8"))
+                              (test (%json-parse ((http/get (str base "/users/42") {:query {:a "b c"}}) :body)) {:q {:a "b c"} :id "42"})
+                              (let [e (try (http/get (str base "/boom")) (catch e e))]
+                                (test (e :error) :http)
+                                (test [(e :status) (e :body)] [500 "boom"]))
+                              (test ((http/get (str base "/nope") {:throw false}) :status) 404)
+                              (test ((http/post (str base "/echo") {:body "x=1" :headers {"Content-Type" "application/x-www-form-urlencoded"}}) :body) "x=1|application/x-www-form-urlencoded")
+                              (test ((http/post (str base "/") {:body "x" :throw false}) :status) 405)
+                              (let [r (http/get (str base "/go") {:throw false :follow false})]
+                                (test [(r :status) ((r :headers) "location")] [302 "/"]))
+                              (let [r (http/get (str base "/cookie"))]
+                                (test [((r :headers) "set-cookie") ((r :headers) "content-type")] ["a=1" "text/x"]))
+                              (let [r (http/head (str base "/"))]
+                                (test [(r :status) (r :body) ((r :headers) "content-length")] [200 "" "11"]))
+                              (test (http/get "http://127.0.0.1:1/" {:timeout 2}) (raises :http))))))

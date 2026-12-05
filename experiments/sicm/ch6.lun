@@ -10,14 +10,14 @@
 (defn near? [a b tol] (< (abs (- a b)) tol))
 
 (m/define ((H-harmonic m k) s)
-  (let [x (coordinate s) p (momentum s)]
-    (+ (/ (square p) (* 2 m)) (* (/ 1 2) k (square x)))))
+          (let [x (coordinate s) p (momentum s)]
+            (+ (/ (square p) (* 2 m)) (* (/ 1 2) k (square x)))))
 
 ;; ───── 6.1 the Hamilton-Jacobi equation ─────
 ;; The oscillator's action from (x0, time 0) to (x, time t), S = m w ((x^2 + x0^2) cos wt - 2 x x0) / (2 sin wt), w^2 = k/m,
 ;; solves dS/dt + H(x, dS/dx) = 0. Here w is a symbol and k = m w^2.
 (m/define ((S-harmonic m w x0) t x)
-  (/ (* m w (- (* (+ (square x) (square x0)) (cos (* w t))) (* 2 x x0))) (* 2 (sin (* w t)))))
+          (/ (* m w (- (* (+ (square x) (square x0)) (cos (* w t))) (* 2 x x0))) (* 2 (sin (* w t)))))
 (def S (S-harmonic 'm 'omega 'x_0))
 (test (m/show (m/g+ (((m/partial 0) S) 't 'x)
                     ((H-harmonic 'm (m/g* 'm (m/square 'omega))) (m/up 't 'x (((m/partial 1) S) 't 'x)))))
@@ -30,26 +30,26 @@
 ;; the Kepler problem in polar coordinates separates: W = p_phi phi + W_r(r) with
 ;; (dW_r/dr)^2 / 2m + p_phi^2 / (2 m r^2) - mu/r = E. Check the separated equation is H = E:
 (m/define ((H-kepler-polar m mu) s)
-  (let [[r phi] (comps (coordinate s)) [pr pphi] (comps (momentum s))]
-    (+ (/ (+ (square pr) (/ (square pphi) (square r))) (* 2 m)) (* -1 (/ mu r)))))
+          (let [[r phi] (comps (coordinate s)) [pr pphi] (comps (momentum s))]
+            (+ (/ (+ (square pr) (/ (square pphi) (square r))) (* 2 m)) (* -1 (/ mu r)))))
 (def dWr (m/g-sqrt (m/g* 2 'm (m/g+ 'E (m/g/ 'mu 'r) (m/g/ (m/square 'p_phi) (m/g* -2 'm (m/square 'r)))))))
 (test (m/show (m/g- ((H-kepler-polar 'm 'mu) (m/up 't (m/up 'r 'phi) (m/down dWr 'p_phi))) 'E)) 0)
 
 ;; ───── 6.2 time evolution is canonical ─────
 ;; the exact flow of the oscillator over a time dt is symplectic, as an expression in dt
 (m/define ((harmonic-flow m w dt) s)
-  (let [x (coordinate s) p (momentum s)]
-    (up (+ (time-of s) dt)
-        (+ (* x (cos (* w dt))) (* (/ p (* m w)) (sin (* w dt))))
-        (- (* p (cos (* w dt))) (* m w x (sin (* w dt)))))))
+          (let [x (coordinate s) p (momentum s)]
+            (up (+ (time-of s) dt)
+                (+ (* x (cos (* w dt))) (* (/ p (* m w)) (sin (* w dt))))
+                (- (* p (cos (* w dt))) (* m w x (sin (* w dt)))))))
 (test (m/symplectic-residual (harmonic-flow 'm 'omega 'dt) (m/up 't 'x 'p)) [[0 0] [0 0]])
 (test (m/show ((m/canonical? (harmonic-flow 'm 'omega 'dt) (H-harmonic 'm (m/g* 'm (m/square 'omega))) (H-harmonic 'm (m/g* 'm (m/square 'omega))))
                (m/up 't 'x 'p)))
       (up 0 0 0))
 ;; numerically: the Henon-Heiles flow over t = 3, from the integrator; its 4x4 Jacobian M satisfies M^T J M = J
 (m/define ((H-henon-heiles) s)
-  (let [[x y] (comps (coordinate s)) [px py] (comps (momentum s))]
-    (+ (* (/ 1 2) (+ (square px) (square py))) (* (/ 1 2) (+ (square x) (square y))) (* (square x) y) (* (/ -1 3) (cube y)))))
+          (let [[x y] (comps (coordinate s)) [px py] (comps (momentum s))]
+            (+ (* (/ 1 2) (+ (square px) (square py))) (* (/ 1 2) (+ (square x) (square y))) (* (square x) y) (* (/ -1 3) (cube y)))))
 (def hh-f (m/compile-state-derivative (m/Hamiltonian->state-derivative (H-henon-heiles)) (m/up 0.0 (m/up 0.0 0.0) (m/down 0.0 0.0))))
 (defn hh-flow [y] (vec (rest (second (first (n/ode-solve hh-f 0.0 (into [0.0] y) [3.0] {:rtol 1e-13 :atol 1e-13}))))))
 (def y* [0.1 -0.2 0.3 0.25])
@@ -76,8 +76,8 @@
 
 ;; the pendulum: the Lie series of the angle to order 4
 (m/define ((H-pendulum alpha beta) s)
-  (let [th (coordinate s) p (momentum s)]
-    (- (/ (square p) (* 2 alpha)) (* beta (cos th)))))
+          (let [th (coordinate s) p (momentum s)]
+            (- (/ (square p) (* 2 alpha)) (* beta (cos th)))))
 (def pend-series ((m/Lie-transform (H-pendulum 'alpha 'beta) 'dt 4) m/coordinate))
 (test (sym "6.4 pendulum Lie series" (pend-series (m/up 't 'theta 'p))) (+ (/ (* (/ 1 24) (expt beta 2) (expt dt 4) (cos theta) (sin theta)) (expt alpha 2)) (/ (* (/ 1 24) beta (expt dt 4) (expt p 2) (sin theta)) (expt alpha 3)) (/ (* (/ -1 6) beta (expt dt 3) p (cos theta)) (expt alpha 2)) (/ (* (/ -1 2) beta (expt dt 2) (sin theta)) alpha) (/ (* dt p) alpha) theta))
 ;; and numerically, at dt = 0.05 from (theta, p) = (1, 0.3) with alpha = beta = 1, against the integrator

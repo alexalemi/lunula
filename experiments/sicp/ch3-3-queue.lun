@@ -110,13 +110,13 @@
     (fn [m] (cond (= m :lookup-proc) (fn [k1 k2] (get-in @*tables* [id k1 k2]))
                   (= m :insert-proc!) (fn [k1 k2 v] (swap! *tables* assoc-in [id k1 k2] v) :ok)))))
 (hold {} (fn [*tables*]
-  (let [operation-table (make-table)
-        get2 (operation-table :lookup-proc)
-        put2 (operation-table :insert-proc!)
-        other (make-table)]
-    (put2 :add :complex "add-complex")
-    ((other :insert-proc!) :add :complex "other")
-    (expect "local tables" [(get2 :add :complex) ((other :lookup-proc) :add :complex)] ["add-complex" "other"]))))
+           (let [operation-table (make-table)
+                 get2 (operation-table :lookup-proc)
+                 put2 (operation-table :insert-proc!)
+                 other (make-table)]
+             (put2 :add :complex "add-complex")
+             ((other :insert-proc!) :add :complex "other")
+             (expect "local tables" [(get2 :add :complex) ((other :lookup-proc) :add :complex)] ["add-complex" "other"]))))
 
 ;; ───── Ex 3.27 memoization with a table ─────
 ;; SICP's memoize keeps a local table by assignment. Two Lunula answers:

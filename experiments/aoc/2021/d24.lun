@@ -8,7 +8,7 @@
                            (if (= op "inp") [(assoc regs a (first ds)) (rest ds)]
                              (let [x (regs a) y (val regs b)]
                                [(assoc regs a (case op "add" (+ x y) "mul" (* x y) "div" (quot x y)
-                                                 "mod" (mod x y) "eql" (if (= x y) 1 0)))
+                                                    "mod" (mod x y) "eql" (if (= x y) 1 0)))
                                 ds])))
                          [{"w" 0 "x" 0 "y" 0 "z" 0} digits] prog)]
     (regs "z")))

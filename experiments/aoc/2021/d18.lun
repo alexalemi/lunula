@@ -2,7 +2,7 @@
 (defn parse [s]
   (first (reduce (fn [[out d] ch]
                    (case ch "[" [out (inc d)] "]" [out (dec d)] "," [out d]
-                     [(conj out [(parse-int ch) d]) d]))
+                         [(conj out [(parse-int ch) d]) d]))
                  [[] 0] (vec s))))
 
 (defn explode [xs]     ; nil when nothing explodes

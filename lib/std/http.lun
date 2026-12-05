@@ -88,13 +88,13 @@
     (fn [path]
       (let [segs (vec (filter (fn [p] (not= p "")) (str/split path "/")))]
         ((fn again [ps i params]
-          (cond
-            (empty? ps) (if (= i (count segs)) params nil)
-            (str/starts-with? (first ps) "*") (assoc params (keyword (subs (first ps) 1)) (str/join "/" (slice segs i)))
-            (>= i (count segs)) nil
-            (str/starts-with? (first ps) ":") (again (rest ps) (+ i 1) (assoc params (keyword (subs (first ps) 1)) (segs i)))
-            (= (first ps) (segs i)) (again (rest ps) (+ i 1) params)
-            :else nil)) parts 0 {})))))
+           (cond
+             (empty? ps) (if (= i (count segs)) params nil)
+             (str/starts-with? (first ps) "*") (assoc params (keyword (subs (first ps) 1)) (str/join "/" (slice segs i)))
+             (>= i (count segs)) nil
+             (str/starts-with? (first ps) ":") (again (rest ps) (+ i 1) (assoc params (keyword (subs (first ps) 1)) (segs i)))
+             (= (first ps) (segs i)) (again (rest ps) (+ i 1) params)
+             :else nil)) parts 0 {})))))
 
 ;; (router [[method pattern handler] ...]): a handler that sends each request to the first route whose method
 ;; (:get, :post, ... or :any) and pattern fit, with :params in the request; 404 when none does, 405 when only the
@@ -104,13 +104,13 @@
         missing (or (when opts (opts :not-found)) (fn [req] (not-found)))]
     (fn [req]
       ((fn again [rs wrong-method]
-        (if (empty? rs)
-          (if wrong-method (response 405 "method not allowed") (missing req))
-          (let [[m match h] (first rs) params (match (req :path))]
-            (cond
-              (nil? params) (again (rest rs) wrong-method)
-              (or (= m :any) (= m (req :method)) (and (= m :get) (= (req :method) :head))) (h (assoc req :params params))
-              :else (again (rest rs) true))))) compiled false))))
+         (if (empty? rs)
+           (if wrong-method (response 405 "method not allowed") (missing req))
+           (let [[m match h] (first rs) params (match (req :path))]
+             (cond
+               (nil? params) (again (rest rs) wrong-method)
+               (or (= m :any) (= m (req :method)) (and (= m :get) (= (req :method) :head))) (h (assoc req :params params))
+               :else (again (rest rs) true))))) compiled false))))
 
 ;; (files root): a handler that serves the files under root: the route's *path parameter, or else the request
 ;; path. Directories serve their index.html. Paths with .. are refused.
@@ -143,17 +143,17 @@
         log (when opts (opts :log))]
     (*println* (str "serving http://127.0.0.1:" port "/"))
     (*http-serve* port
-      (fn [state incoming]
-        (let [req (if (string? incoming) (request incoming) (merge (request (incoming :target) (incoming :method)) {:headers (incoming :headers) :body (incoming :body)}))
-              r (try (%normalize (handler req))
-                     (catch e (response 500 (if (and (map? e) (string? (e :message))) (e :message) (pr-str e)))))
-              body (let [b (r :body)] (if (string? b) b (if (nil? b) "" (str b))))]
-          (if log (*println* (r :status) (name (req :method)) (req :uri)) nil)
-          [[(r :status) (assoc (into {} (filter (fn [[k v]] (and (string? k) (string? v) (not= (str/lower-case k) "content-type"))) (vec (or (r :headers) {}))))
-                               "Content-Type" (%content-type (r :headers)))
-            body]
-           state]))
-      nil)))
+                  (fn [state incoming]
+                    (let [req (if (string? incoming) (request incoming) (merge (request (incoming :target) (incoming :method)) {:headers (incoming :headers) :body (incoming :body)}))
+                          r (try (%normalize (handler req))
+                                 (catch e (response 500 (if (and (map? e) (string? (e :message))) (e :message) (pr-str e)))))
+                          body (let [b (r :body)] (if (string? b) b (if (nil? b) "" (str b))))]
+                      (if log (*println* (r :status) (name (req :method)) (req :uri)) nil)
+                      [[(r :status) (assoc (into {} (filter (fn [[k v]] (and (string? k) (string? v) (not= (str/lower-case k) "content-type"))) (vec (or (r :headers) {}))))
+                                           "Content-Type" (%content-type (r :headers)))
+                        body]
+                       state]))
+                  nil)))
 
 ;; ───── The client, through curl
 

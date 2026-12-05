@@ -117,10 +117,10 @@
   (all-results
     (fn [*choose*]
       (hold words
-            (fn [*unparsed*]
-              (let [sent (parse-sentence)]
-                (require (empty? @*unparsed*))
-                sent))))))
+        (fn [*unparsed*]
+          (let [sent (parse-sentence)]
+            (require (empty? @*unparsed*))
+            sent))))))
 
 (def part1
   (let [dwell (timed "multiple-dwelling, all-results (5^5 branches)" (fn [] (all-results (fn [*choose*] (multiple-dwelling)))))
@@ -240,12 +240,12 @@
   "Every value of the last form, over every way the ambs can go."
   [forms]
   (hold {}
-        (fn [*permanent*]
-          (all-results
-            (fn [*choose*]
-              (hold [global-frame]
-                    (fn [*store*]
-                      (reduce (fn [_ form] (m-eval form 0)) nil (concat prelude forms)))))))))
+    (fn [*permanent*]
+      (all-results
+        (fn [*choose*]
+          (hold [global-frame]
+            (fn [*store*]
+              (reduce (fn [_ form] (m-eval form 0)) nil (concat prelude forms)))))))))
 
 (def dwelling-program
   '((define (multiple-dwelling)

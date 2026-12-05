@@ -51,11 +51,11 @@
        (let [order (sort-by #((units %) :pos) (keys units))
              ; the round ends early (and does not count) when a unit finds no enemies left
              [units occ full?] (escape (fn [*return*]
-                                 (reduce (fn [[units occ] id]
-                                           (cond (not (contains? units id)) [units occ true]
-                                                 (every? #(= (% :t) ((units id) :t)) (vals units)) (*return* [units occ false])
-                                                 :else (conj (turn walls w ap [units occ] id) true)))
-                                         [units occ true] order)))
+                                         (reduce (fn [[units occ] id]
+                                                   (cond (not (contains? units id)) [units occ true]
+                                                         (every? #(= (% :t) ((units id) :t)) (vals units)) (*return* [units occ false])
+                                                         :else (conj (turn walls w ap [units occ] id) true)))
+                                                 [units occ true] order)))
              r (if full? (inc r) r)
              score (fn [] {:outcome (* r (sum (map :hp (vals units)))) :elf-died (< (elves units) n-elves)})]
          (cond (and stop-on-elf-death? (< (elves units) n-elves)) (score)

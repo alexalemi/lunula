@@ -8,13 +8,13 @@
   (let [[p0 & others] (vec people)
         gain (fn [a b] (+ (get happy [a b] 0) (get happy [b a] 0)))]
     (apply max
-      (all-results
-        (fn [*choose*]
-          ((fn seat [here left total]
-             (if (empty? left) (+ total (gain here p0))
-               (let [nxt (*choose* (vec left))]
-                 (seat nxt (disj left nxt) (+ total (gain here nxt))))))
-           p0 (set others) 0))))))
+           (all-results
+             (fn [*choose*]
+               ((fn seat [here left total]
+                  (if (empty? left) (+ total (gain here p0))
+                    (let [nxt (*choose* (vec left))]
+                      (seat nxt (disj left nxt) (+ total (gain here nxt))))))
+                p0 (set others) 0))))))
 
 (defn main []
   (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/13.txt")

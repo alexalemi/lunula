@@ -10,8 +10,8 @@
                       [0 0] cmds)
         [x2 d2 _] (reduce (fn [[x d aim] [c n]]
                             (case c :forward [(+ x n) (+ d (* aim n)) aim]
-                                    :down [x d (+ aim n)]
-                                    :up [x d (- aim n)]))
+                                  :down [x d (+ aim n)]
+                                  :up [x d (- aim n)]))
                           [0 0 0] cmds)]
     (*println* "part1" (* x d))
     (*println* "part2" (* x2 d2))))

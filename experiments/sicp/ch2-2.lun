@@ -64,7 +64,7 @@
 ;; Exercise 2.29: binary mobiles (maps instead of two-element lists)
 (defn make-mobile [left right] {:left left :right right})
 (defn make-branch [len structure] {:length len :structure structure})
-(defn mobile? [s] (map? s) )
+(defn mobile? [s] (map? s))
 (defn total-weight [m]
   (let [w (fn [b] (let [s (b :structure)] (if (mobile? s) (total-weight s) s)))]
     (+ (w (m :left)) (w (m :right)))))
@@ -79,8 +79,8 @@
 ;; Exercise 2.32: subsets
 (defn subsets [s]
   (if (empty? s) [[]]
-      (let [more (subsets (rest s))]
-        (concat more (map (fn [sub] (into [(first s)] sub)) more)))))
+    (let [more (subsets (rest s))]
+      (concat more (map (fn [sub] (into [(first s)] sub)) more)))))
 
 ;; ── 2.2.3 sequences as conventional interfaces ──
 ;; SICP's accumulate is fold-right. reduce is fold-left, so fold-right reduces the reversed seq.
@@ -108,7 +108,7 @@
 ;; Exercise 2.36: accumulate-n; Lunula's map takes several sequences, so (apply map vector seqs)
 (defn accumulate-n [op init seqs]
   (if (empty? (first seqs)) []
-      (into [(accumulate op init (map first seqs))] (accumulate-n op init (map rest seqs)))))
+    (into [(accumulate op init (map first seqs))] (accumulate-n op init (map rest seqs)))))
 ;; Exercise 2.37: matrices
 (defn dot-product [v w] (accumulate + 0 (map * v w)))
 (defn matrix-*-vector [m v] (map (fn [row] (dot-product row v)) m))
@@ -131,7 +131,7 @@
                                    (enumerate-interval 1 n)))))
 (defn permutations [s]
   (if (empty? s) [[]]
-      (flatmap (fn [x] (map (fn [p] (into [x] p)) (permutations (remove #{x} s)))) s)))
+    (flatmap (fn [x] (map (fn [p] (into [x] p)) (permutations (remove #{x} s)))) s)))
 ;; Exercise 2.40, and the same with `for`
 (defn unique-pairs [n] (flatmap (fn [i] (map (fn [j] [i j]) (range 1 i))) (enumerate-interval 1 n)))
 (defn prime-sum-pairs2 [n] (map make-pair-sum (filter prime-sum? (unique-pairs n))))
@@ -151,19 +151,19 @@
 (defn queens [board-size]
   ((fn queen-cols [k]
      (if (= k 0) [empty-board]
-         (filter (fn [positions] (safe? k positions))
-                 (flatmap (fn [rest-of-queens]
-                            (map (fn [new-row] (adjoin-position new-row k rest-of-queens))
-                                 (enumerate-interval 1 board-size)))
-                          (queen-cols (dec k))))))
+       (filter (fn [positions] (safe? k positions))
+               (flatmap (fn [rest-of-queens]
+                          (map (fn [new-row] (adjoin-position new-row k rest-of-queens))
+                               (enumerate-interval 1 board-size)))
+                        (queen-cols (dec k))))))
    board-size))
 ;; ...and Lunula's way: backtracking with *choose* (amb), no intermediate lists of boards.
 (defn place-queens [n]
   ((fn again [positions]
      (if (= (count positions) n) positions
-         (let [row (*choose* (range 1 (inc n)))
-               ps (conj positions row)]
-           (if (safe? (count ps) ps) (again ps) (*choose* [])))))
+       (let [row (*choose* (range 1 (inc n)))
+             ps (conj positions row)]
+         (if (safe? (count ps) ps) (again ps) (*choose* [])))))
    []))
 (defn queens-amb [n] (all-results (fn [*choose*] (place-queens n))))
 
@@ -206,9 +206,9 @@
   (if (= n 0) painter (let [smaller (up-split painter (dec n))] (below painter (beside smaller smaller)))))
 (defn corner-split [painter n]
   (if (= n 0) painter
-      (let [up (up-split painter (dec n)) right (right-split painter (dec n))]
-        (beside (below painter (beside up up))
-                (below (beside right right) (corner-split painter (dec n)))))))
+    (let [up (up-split painter (dec n)) right (right-split painter (dec n))]
+      (beside (below painter (beside up up))
+              (below (beside right right) (corner-split painter (dec n)))))))
 (defn square-of-four [tl tr bl br]
   (fn [painter] (below (beside (bl painter) (br painter)) (beside (tl painter) (tr painter)))))
 (defn square-limit [painter n]
@@ -230,80 +230,80 @@
        "</svg>"))
 
 (t/with-checks "ch2-2"
-  (let [squares [1 4 9 16 25] odds [1 3 5 7]]
-    (t/expect "list-ref" (list-ref squares 3) 16)
-    (t/expect "length" [(length odds) (length-iter odds)] [4 4])
-    (t/expect "append" (append squares odds) [1 4 9 16 25 1 3 5 7])
-    (t/expect "ex2.17" (last-pair [23 72 149 34]) [34])
-    (t/expect "ex2.18" [(reverse-sicp [1 4 9 16 25]) (reverse-idiomatic [1 4 9 16 25]) (reverse-fast [1 4 9 16 25]) (reverse [1 4 9 16 25])]
-              [[25 16 9 4 1] [25 16 9 4 1] [25 16 9 4 1] [25 16 9 4 1]]))
-  (t/expect "ex2.19 us" (cc 100 us-coins) 292)
-  (t/expect "ex2.19 uk with = 0: silently wrong" (cc 100 uk-coins) (cc 100 (pop uk-coins)))
-  (t/expect "ex2.19 uk, numeric zero test" (cc-num 100 uk-coins) 104561)
-  (t/expect "ex2.19 order doesn't matter" (cc 100 (reverse us-coins)) 292)
-  (t/expect "ex2.20" [(same-parity 1 2 3 4 5 6 7) (same-parity 2 3 4 5 6 7)] [[1 3 5 7] [2 4 6]])
-  (t/expect "scale-list / my-map" [(scale-list [1 2 3 4 5] 10) (my-map abs [-10 2.5 -11.6 17])]
-            [[10 20 30 40 50] [10 2.5 11.6 17]])
-  (t/expect "ex2.21" (square-list [1 2 3 4]) [1 4 9 16])
-  (t/expect "ex2.23" (with-out-str (for-each (fn [x] (*println* x)) [57 321 88])) "57\n321\n88\n")
-  (let [x [[1 2] [3 4]]]
-    (t/expect "count-leaves" [(count-leaves x) (count-leaves [x x])] [4 8])
-    (t/expect "ex2.27 reverse" (reverse x) [[3 4] [1 2]])
-    (t/expect "ex2.27 deep-reverse" (deep-reverse x) [[4 3] [2 1]])
-    (t/expect "ex2.28 fringe" [(fringe x) (fringe [x x])] [[1 2 3 4] [1 2 3 4 1 2 3 4]]))
-  ;; quoted lists are vectors, so the same code works on SICP's list literals
-  (t/expect "quoted list tree" (count-leaves '((1 2) (3 (4 5)))) 5)
-  (t/expect "ex2.26" [(concat [1 2 3] [4 5 6]) (into [[1 2 3]] [4 5 6]) [[1 2 3] [4 5 6]]]
-            [[1 2 3 4 5 6] [[1 2 3] 4 5 6] [[1 2 3] [4 5 6]]])
-  (let [m (make-mobile (make-branch 2 3) (make-branch 1 (make-mobile (make-branch 1 3) (make-branch 1 3))))]
-    (t/expect "ex2.29 weight" (total-weight m) 9)
-    (t/expect "ex2.29 balanced" (balanced? m) true)
-    (t/expect "ex2.29 unbalanced" (balanced? (make-mobile (make-branch 1 3) (make-branch 1 4))) false))
-  (t/expect "scale-tree" (scale-tree [1 [2 [3 4] 5] [6 7]] 10) [10 [20 [30 40] 50] [60 70]])
-  (t/expect "ex2.30" (square-tree [1 [2 [3 4] 5] [6 7]]) [1 [4 [9 16] 25] [36 49]])
-  (t/expect "ex2.32 subsets" (subsets [1 2 3]) [[] [3] [2] [2 3] [1] [1 3] [1 2] [1 2 3]])
-  (t/expect "accumulate" [(accumulate + 0 [1 2 3 4 5]) (accumulate * 1 [1 2 3 4 5])
-                          (accumulate (fn [x acc] (into [x] acc)) [] [1 2 3 4 5])]
-            [15 120 [1 2 3 4 5]])
-  (t/expect "accumulate-sicp" (accumulate-sicp + 0 [1 2 3 4 5]) 15)
-  (t/expect "sum-odd-squares" [(sum-odd-squares [1 [2 3] [4 [5]]]) (sum-odd-squares2 [1 [2 3] [4 [5]]])] [35 35])
-  (t/expect "even-fibs" [(even-fibs 10) (even-fibs2 10)] [[0 2 8 34] [0 2 8 34]])
-  (t/expect "ex2.33" [(map-acc square [1 2 3]) (append-acc [1 2] [3 4]) (length-acc [1 2 3])] [[1 4 9] [1 2 3 4] 3])
-  (t/expect "ex2.34 horner" (horner-eval 2 [1 3 0 5 0 1]) 79)
-  (t/expect "ex2.35" (count-leaves-acc [[1 2] [3 [4 5]]]) 5)
-  (t/expect "ex2.36" (accumulate-n + 0 [[1 2 3] [4 5 6] [7 8 9] [10 11 12]]) [22 26 30])
-  (t/expect "ex2.36 via map" (apply map + [[1 2 3] [4 5 6] [7 8 9] [10 11 12]]) [22 26 30])
-  (let [m [[1 2 3 4] [4 5 6 6] [6 7 8 9]]]
-    (t/expect "ex2.37 dot" (dot-product [1 2 3] [4 5 6]) 32)
-    (t/expect "ex2.37 m*v" (matrix-*-vector m [1 1 1 1]) [10 21 30])
-    (t/expect "ex2.37 transpose" (transpose m) [[1 4 6] [2 5 7] [3 6 8] [4 6 9]])
-    (t/expect "ex2.37 m*m" (matrix-*-matrix [[1 2] [3 4]] [[5 6] [7 8]]) [[19 22] [43 50]]))
-  (t/expect "ex2.38" [(fold-right / 1 [1 2 3]) (fold-left / 1 [1 2 3])] [1.5 (/ 1.0 6)])
-  (t/expect "ex2.38 lists" [(fold-right (fn [x acc] [x acc]) [] [1 2 3]) (fold-left (fn [acc x] [acc x]) [] [1 2 3])]
-            [[1 [2 [3 []]]] [[[[] 1] 2] 3]])
-  (t/expect "ex2.39" [(reverse-fr [1 2 3]) (reverse-fl [1 2 3])] [[3 2 1] [3 2 1]])
-  (t/expect "prime-sum-pairs" (prime-sum-pairs 4) [[2 1 3] [3 2 5] [4 1 5] [4 3 7]])
-  (t/expect "ex2.40" (prime-sum-pairs2 6) (prime-sum-pairs-for 6))
-  (t/expect "permutations" (permutations [1 2 3]) [[1 2 3] [1 3 2] [2 1 3] [2 3 1] [3 1 2] [3 2 1]])
-  (t/expect "ex2.41" (triples-summing-to 6 10) [[5 3 2] [5 4 1] [6 3 1]])
-  (t/expect "ex2.42 4 queens" (queens 4) [[2 4 1 3] [3 1 4 2]])
-  (t/expect "ex2.42 8 queens count" (count (queens 8)) 92)
-  (t/expect "ex2.42 first 8-queens" (first (queens 8)) [1 5 8 6 3 7 2 4])
-  (t/expect "queens with *choose*" (queens-amb 8) (queens 8))
-  (t/expect "first-result queens" (first-result (fn [*choose*] (place-queens 8))) [1 5 8 6 3 7 2 4])
-  ;; picture language
-  (t/expect "x-painter in unit frame" (x-painter unit-frame) [[[0 0] [1 1]] [[0 1] [1 0]]])
-  (t/expect "frame-coord-map" ((frame-coord-map (make-frame [1 1] [2 0] [0 3])) [0.5 0.5]) [2.0 2.5])
-  (t/expect "flip-vert" ((flip-vert x-painter) unit-frame) [[[0.0 1.0] [1.0 0.0]] [[0.0 0.0] [1.0 1.0]]])
-  (t/expect "beside" (count ((beside x-painter outline) unit-frame)) 6)
-  (t/expect "beside halves" (first ((beside x-painter x-painter) unit-frame)) [[0.0 0.0] [0.5 1.0]])
-  (t/expect "right-split 2 segs" (count ((right-split wave 2) unit-frame)) (* 7 9))     ; 1 + 2*(1 + 2*1) waves
-  (t/expect "square-limit wave 2 segs" (count ((square-limit wave 2) unit-frame)) (* 4 19 9))  ; corner-split 2 = 19 waves
-  (let [segs ((square-limit wave 3) unit-frame)
-        path "/home/alemi/projects/lunula/experiments/sicp/square-limit.svg"]
-    (*spit* path (->svg segs 512))
-    (*println* "  wrote" (count segs) "segments of (square-limit wave 3) to square-limit.svg"))
-  ;; how slow is cdr-down? (rest copies the tail)
-  (let [v (vec (range 20000)) t0 (*clock*) n (length-iter v) t1 (*clock*) n2 (count v) t2 (*clock*)]
-    (t/expect "length-iter 20000" n n2)
-    (*println* (format "  length-iter over 20000 items: %.1f ms (count: %.4f ms)" (- t1 t0) (- t2 t1)))))
+               (let [squares [1 4 9 16 25] odds [1 3 5 7]]
+                 (t/expect "list-ref" (list-ref squares 3) 16)
+                 (t/expect "length" [(length odds) (length-iter odds)] [4 4])
+                 (t/expect "append" (append squares odds) [1 4 9 16 25 1 3 5 7])
+                 (t/expect "ex2.17" (last-pair [23 72 149 34]) [34])
+                 (t/expect "ex2.18" [(reverse-sicp [1 4 9 16 25]) (reverse-idiomatic [1 4 9 16 25]) (reverse-fast [1 4 9 16 25]) (reverse [1 4 9 16 25])]
+                           [[25 16 9 4 1] [25 16 9 4 1] [25 16 9 4 1] [25 16 9 4 1]]))
+               (t/expect "ex2.19 us" (cc 100 us-coins) 292)
+               (t/expect "ex2.19 uk with = 0: silently wrong" (cc 100 uk-coins) (cc 100 (pop uk-coins)))
+               (t/expect "ex2.19 uk, numeric zero test" (cc-num 100 uk-coins) 104561)
+               (t/expect "ex2.19 order doesn't matter" (cc 100 (reverse us-coins)) 292)
+               (t/expect "ex2.20" [(same-parity 1 2 3 4 5 6 7) (same-parity 2 3 4 5 6 7)] [[1 3 5 7] [2 4 6]])
+               (t/expect "scale-list / my-map" [(scale-list [1 2 3 4 5] 10) (my-map abs [-10 2.5 -11.6 17])]
+                         [[10 20 30 40 50] [10 2.5 11.6 17]])
+               (t/expect "ex2.21" (square-list [1 2 3 4]) [1 4 9 16])
+               (t/expect "ex2.23" (with-out-str (for-each (fn [x] (*println* x)) [57 321 88])) "57\n321\n88\n")
+               (let [x [[1 2] [3 4]]]
+                 (t/expect "count-leaves" [(count-leaves x) (count-leaves [x x])] [4 8])
+                 (t/expect "ex2.27 reverse" (reverse x) [[3 4] [1 2]])
+                 (t/expect "ex2.27 deep-reverse" (deep-reverse x) [[4 3] [2 1]])
+                 (t/expect "ex2.28 fringe" [(fringe x) (fringe [x x])] [[1 2 3 4] [1 2 3 4 1 2 3 4]]))
+               ;; quoted lists are vectors, so the same code works on SICP's list literals
+               (t/expect "quoted list tree" (count-leaves '((1 2) (3 (4 5)))) 5)
+               (t/expect "ex2.26" [(concat [1 2 3] [4 5 6]) (into [[1 2 3]] [4 5 6]) [[1 2 3] [4 5 6]]]
+                         [[1 2 3 4 5 6] [[1 2 3] 4 5 6] [[1 2 3] [4 5 6]]])
+               (let [m (make-mobile (make-branch 2 3) (make-branch 1 (make-mobile (make-branch 1 3) (make-branch 1 3))))]
+                 (t/expect "ex2.29 weight" (total-weight m) 9)
+                 (t/expect "ex2.29 balanced" (balanced? m) true)
+                 (t/expect "ex2.29 unbalanced" (balanced? (make-mobile (make-branch 1 3) (make-branch 1 4))) false))
+               (t/expect "scale-tree" (scale-tree [1 [2 [3 4] 5] [6 7]] 10) [10 [20 [30 40] 50] [60 70]])
+               (t/expect "ex2.30" (square-tree [1 [2 [3 4] 5] [6 7]]) [1 [4 [9 16] 25] [36 49]])
+               (t/expect "ex2.32 subsets" (subsets [1 2 3]) [[] [3] [2] [2 3] [1] [1 3] [1 2] [1 2 3]])
+               (t/expect "accumulate" [(accumulate + 0 [1 2 3 4 5]) (accumulate * 1 [1 2 3 4 5])
+                                       (accumulate (fn [x acc] (into [x] acc)) [] [1 2 3 4 5])]
+                         [15 120 [1 2 3 4 5]])
+               (t/expect "accumulate-sicp" (accumulate-sicp + 0 [1 2 3 4 5]) 15)
+               (t/expect "sum-odd-squares" [(sum-odd-squares [1 [2 3] [4 [5]]]) (sum-odd-squares2 [1 [2 3] [4 [5]]])] [35 35])
+               (t/expect "even-fibs" [(even-fibs 10) (even-fibs2 10)] [[0 2 8 34] [0 2 8 34]])
+               (t/expect "ex2.33" [(map-acc square [1 2 3]) (append-acc [1 2] [3 4]) (length-acc [1 2 3])] [[1 4 9] [1 2 3 4] 3])
+               (t/expect "ex2.34 horner" (horner-eval 2 [1 3 0 5 0 1]) 79)
+               (t/expect "ex2.35" (count-leaves-acc [[1 2] [3 [4 5]]]) 5)
+               (t/expect "ex2.36" (accumulate-n + 0 [[1 2 3] [4 5 6] [7 8 9] [10 11 12]]) [22 26 30])
+               (t/expect "ex2.36 via map" (apply map + [[1 2 3] [4 5 6] [7 8 9] [10 11 12]]) [22 26 30])
+               (let [m [[1 2 3 4] [4 5 6 6] [6 7 8 9]]]
+                 (t/expect "ex2.37 dot" (dot-product [1 2 3] [4 5 6]) 32)
+                 (t/expect "ex2.37 m*v" (matrix-*-vector m [1 1 1 1]) [10 21 30])
+                 (t/expect "ex2.37 transpose" (transpose m) [[1 4 6] [2 5 7] [3 6 8] [4 6 9]])
+                 (t/expect "ex2.37 m*m" (matrix-*-matrix [[1 2] [3 4]] [[5 6] [7 8]]) [[19 22] [43 50]]))
+               (t/expect "ex2.38" [(fold-right / 1 [1 2 3]) (fold-left / 1 [1 2 3])] [1.5 (/ 1.0 6)])
+               (t/expect "ex2.38 lists" [(fold-right (fn [x acc] [x acc]) [] [1 2 3]) (fold-left (fn [acc x] [acc x]) [] [1 2 3])]
+                         [[1 [2 [3 []]]] [[[[] 1] 2] 3]])
+               (t/expect "ex2.39" [(reverse-fr [1 2 3]) (reverse-fl [1 2 3])] [[3 2 1] [3 2 1]])
+               (t/expect "prime-sum-pairs" (prime-sum-pairs 4) [[2 1 3] [3 2 5] [4 1 5] [4 3 7]])
+               (t/expect "ex2.40" (prime-sum-pairs2 6) (prime-sum-pairs-for 6))
+               (t/expect "permutations" (permutations [1 2 3]) [[1 2 3] [1 3 2] [2 1 3] [2 3 1] [3 1 2] [3 2 1]])
+               (t/expect "ex2.41" (triples-summing-to 6 10) [[5 3 2] [5 4 1] [6 3 1]])
+               (t/expect "ex2.42 4 queens" (queens 4) [[2 4 1 3] [3 1 4 2]])
+               (t/expect "ex2.42 8 queens count" (count (queens 8)) 92)
+               (t/expect "ex2.42 first 8-queens" (first (queens 8)) [1 5 8 6 3 7 2 4])
+               (t/expect "queens with *choose*" (queens-amb 8) (queens 8))
+               (t/expect "first-result queens" (first-result (fn [*choose*] (place-queens 8))) [1 5 8 6 3 7 2 4])
+               ;; picture language
+               (t/expect "x-painter in unit frame" (x-painter unit-frame) [[[0 0] [1 1]] [[0 1] [1 0]]])
+               (t/expect "frame-coord-map" ((frame-coord-map (make-frame [1 1] [2 0] [0 3])) [0.5 0.5]) [2.0 2.5])
+               (t/expect "flip-vert" ((flip-vert x-painter) unit-frame) [[[0.0 1.0] [1.0 0.0]] [[0.0 0.0] [1.0 1.0]]])
+               (t/expect "beside" (count ((beside x-painter outline) unit-frame)) 6)
+               (t/expect "beside halves" (first ((beside x-painter x-painter) unit-frame)) [[0.0 0.0] [0.5 1.0]])
+               (t/expect "right-split 2 segs" (count ((right-split wave 2) unit-frame)) (* 7 9))     ; 1 + 2*(1 + 2*1) waves
+               (t/expect "square-limit wave 2 segs" (count ((square-limit wave 2) unit-frame)) (* 4 19 9))  ; corner-split 2 = 19 waves
+               (let [segs ((square-limit wave 3) unit-frame)
+                     path "/home/alemi/projects/lunula/experiments/sicp/square-limit.svg"]
+                 (*spit* path (->svg segs 512))
+                 (*println* "  wrote" (count segs) "segments of (square-limit wave 3) to square-limit.svg"))
+               ;; how slow is cdr-down? (rest copies the tail)
+               (let [v (vec (range 20000)) t0 (*clock*) n (length-iter v) t1 (*clock*) n2 (count v) t2 (*clock*)]
+                 (t/expect "length-iter 20000" n n2)
+                 (*println* (format "  length-iter over 20000 items: %.1f ms (count: %.4f ms)" (- t1 t0) (- t2 t1)))))

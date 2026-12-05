@@ -31,10 +31,10 @@
 (defn regions [g]
   ; the cells already in a region are held state; (first a-set) is nil, so walk the keys instead
   (hold #{} (fn [*seen*]
-    (vec (keep (fn [p]
-                 (when-not (contains? @*seen* p)
-                   (let [reg (region g p)] (swap! *seen* union reg) reg)))
-               (keys g))))))
+              (vec (keep (fn [p]
+                           (when-not (contains? @*seen* p)
+                             (let [reg (region g p)] (swap! *seen* union reg) reg)))
+                         (keys g))))))
 
 (defn main []
   (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/12.txt")

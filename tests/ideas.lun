@@ -12,16 +12,16 @@
 (defn best [turn n k] (* turn (reduce (fn [b i] (max b (* turn (k i)))) -1 (range n))))
 (defn brute [game]
   (hold 0 (fn [asked] (let [r
-    (%handle (game)
-      (choose [turn n] k
-        (do (swap! asked inc) (best turn n k))))] [r @asked]))))
+                            (%handle (game)
+                              (choose [turn n] k
+                                      (do (swap! asked inc) (best turn n k))))] [r @asked]))))
 (defn table [game]
   (hold {} (fn [seen] ; added
-  (hold 0 (fn [asked] (let [r
-    (%handle (game)
-      (choose [turn n] k
-        (or (@seen k)                        ; added
-        (let [v (do (swap! asked inc) (best turn n k))] (swap! seen assoc k v) v))))] [r @asked]))))))
+             (hold 0 (fn [asked] (let [r
+                                       (%handle (game)
+                                         (choose [turn n] k
+                                                 (or (@seen k)                        ; added
+                                                     (let [v (do (swap! asked inc) (best turn n k))] (swap! seen assoc k v) v))))] [r @asked]))))))
 (is (brute (fn [] (nim [1 2 2]))) [1 90]) (is (table (fn [] (nim [1 2 2]))) [1 22]) (is (first (table (fn [] (nim [1 2 3])))) -1) (is (map (fn [h] (first (table (fn [] (nim h))))) [[3 4 5] [1 4 5] [2 2] [5]]) [1 -1 -1 1])
 (is (second (table (fn [] (nim [3 4 5])))) 226)
 ; counting paths

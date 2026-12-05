@@ -39,16 +39,16 @@
           6 (exec mem (if (= 0 a) b (+ ip 3)) rb)
           (exec (wr mem (pa mem (+ ip 3) rb (quot ins 10000))
                     (case op 1 (+ a b) 2 (* a b) 7 (if (< a b) 1 0) 8 (if (= a b) 1 0)
-                      (raise {:error :intcode :message (str "bad opcode " ins " at " ip)})))
+                          (raise {:error :intcode :message (str "bad opcode " ins " at " ip)})))
                 (+ ip 4) rb))))))
 
 ; the outputs of a machine given the inputs ins, in order (*in* and *out* answered in place)
 (defn outputs [mem ins]
   (hold ins (fn [*ins*]
-    (yields (fn [*yield*]
-      (let [*in* (fn [] (let [x (first @*ins*)] (swap! *ins* rest) x))
-            *out* *yield*]
-        (exec mem 0 0)))))))
+              (yields (fn [*yield*]
+                        (let [*in* (fn [] (let [x (first @*ins*)] (swap! *ins* rest) x))
+                              *out* *yield*]
+                          (exec mem 0 0)))))))
 
 ; the machine as a run: (r done ask) is (done mem) when it halts, (ask k :in) when it wants input
 ; (go on with (k x)), (ask k :out x) when it gives x (go on with (k nil))
@@ -97,7 +97,7 @@
           6 (step mem (if (= 0 a) b (+ ip 3)) rb ins i outs)
           (step (wr mem (pa mem (+ ip 3) rb (quot ins' 10000))
                     (case op 1 (+ a b) 2 (* a b) 7 (if (< a b) 1 0) 8 (if (= a b) 1 0)
-                      (raise {:error :intcode :message (str "bad opcode " ins' " at " ip)})))
+                          (raise {:error :intcode :message (str "bad opcode " ins' " at " ip)})))
                 (+ ip 4) rb ins i outs))))))
 
 ; run st with the inputs ins until it wants more input or halts

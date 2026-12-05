@@ -10,11 +10,11 @@
       (let [*in* (fn [] (get-in @*robot* [:hull (@*robot* :pos)] 0))
             *out* (fn [x]
                     (swap! *robot*
-                      (fn [{:pos [px py] :dir dir :hull hull :painting painting :as r}]
-                        (if painting
-                          (assoc r :hull (assoc hull [px py] x) :painting false)
-                          (let [[dx dy] ((turns dir) x)]
-                            (assoc r :dir [dx dy] :pos [(+ px dx) (+ py dy)] :painting true))))))]
+                           (fn [{:pos [px py] :dir dir :hull hull :painting painting :as r}]
+                             (if painting
+                               (assoc r :hull (assoc hull [px py] x) :painting false)
+                               (let [[dx dy] ((turns dir) x)]
+                                 (assoc r :dir [dx dy] :pos [(+ px dx) (+ py dy)] :painting true))))))]
         (ic/exec prog 0 0)
         (@*robot* :hull)))))
 

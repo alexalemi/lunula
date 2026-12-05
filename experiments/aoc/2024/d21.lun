@@ -11,9 +11,9 @@
         v (apply str (repeat (abs (- r2 r1)) (if (> r2 r1) "v" "^")))
         h (apply str (repeat (abs (- c2 c1)) (if (> c2 c1) ">" "<")))]
     (distinct
-      (for [[first-leg corner order] [[:h [r1 c2] (str h v)] [:v [r2 c1] (str v h)]]
-            :when (not= corner (pad :gap))]
-        (str order "A")))))
+     (for [[first-leg corner order] [[:h [r1 c2] (str h v)] [:v [r2 c1] (str v h)]]
+           :when (not= corner (pad :gap))]
+       (str order "A")))))
 
 (defn press-cost [keys depth]
   (if (= depth 0) (count keys)

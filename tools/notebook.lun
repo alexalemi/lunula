@@ -37,14 +37,14 @@
        (or (peg-match '(+ "http:" "https:" "mailto:" "#" "/" "./") u) (peg-match '(* (some (+ :w (set ".-"))) (+ "/" -1)) u))))
 (defn %nb-inline [t]
   (peg-replace-all %nb-inline-peg
-    (fn [whole kind a & more]
-      (match kind
-        :code (str "<code>" (%nb-esc a) "</code>")
-        :link (if (%nb-safe-url? (first more)) (str "<a href=\"" (%nb-esc (first more)) "\">" (%nb-inline a) "</a>") (%nb-esc whole))
-        :strong (str "<strong>" (%nb-inline a) "</strong>")
-        :em (str "<em>" (%nb-inline a) "</em>")
-        _ (%nb-esc a)))
-    t))
+                   (fn [whole kind a & more]
+                     (match kind
+                       :code (str "<code>" (%nb-esc a) "</code>")
+                       :link (if (%nb-safe-url? (first more)) (str "<a href=\"" (%nb-esc (first more)) "\">" (%nb-inline a) "</a>") (%nb-esc whole))
+                       :strong (str "<strong>" (%nb-inline a) "</strong>")
+                       :em (str "<em>" (%nb-inline a) "</em>")
+                       _ (%nb-esc a)))
+                   t))
 
 (def %nb-lower "abcdefghijklmnopqrstuvwxyz")
 (defn %nb-slug [s]
@@ -154,7 +154,7 @@
 (defn %nb-files-src []
   (str/join "\n" (mapcat (fn [[p x]] (conj (mapv (fn [d] (str "(try (*mkdir* " (pr-str d) ") (catch e nil))")) (%nb-parents p))
                                            (str "(*spit* " (pr-str p) " " (pr-str x) ")")))
-                          (@*nb* :files))))
+                         (@*nb* :files))))
 ; a cell that ends in (def name ...) shows the value it gave name; a nil result shows nothing
 (defn %nb-def? [f] (and (= (type f) :list) (= (count f) 3) (= (first f) 'def) (= (type (f 1)) :symbol)))
 ;; A cell runs inside the host, as a program's top level does, except that the files it reads are kept: its *slurp*
@@ -208,24 +208,24 @@
 (defn %nb-hl [code]
   (let [n (count code)]
     ((fn again [i o after-def]
-      (if (>= i n) (str/join "" o)
-        (let [c (subs code i (+ i 1))]
-          (cond
-            (= c ";") (let [j (or (str/index-of code "\n" i) n)] (again j (conj o (%nb-span "hc" (subs code i j))) after-def))
-            (= c "\"") (let [j ((fn again [j] (cond (>= j n) n (= (subs code j (+ j 1)) "\\") (again (+ j 2)) (= (subs code j (+ j 1)) "\"") (+ j 1) :else (again (+ j 1)))) (+ i 1))
-                             j (min j n)]
-                         (again j (conj o (%nb-span "hs" (subs code i j))) false))
-            (contains? #{"(" ")" "[" "]" "{" "}"} c) (again (+ i 1) (conj o (%nb-span "hb" c)) after-def)
-            (contains? %nb-hl-stop c) (again (+ i 1) (conj o c) after-def)
-            (contains? #{"'" "`" "~" "@" "&"} c) (again (+ i 1) (conj o (%nb-span "hq" c)) after-def)
-            :else (let [j ((fn again [j] (if (and (< j n) (not (contains? %nb-hl-stop (subs code j (+ j 1))))) (again (+ j 1)) j)) i)
-                        t (subs code i j)
-                        d (subs t 0 1)
-                        num (or (contains? #{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} d)
-                                (and (> (count t) 1) (contains? #{"-" "+"} d) (contains? #{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} (subs t 1 2))))
-                        cls (cond (= d ":") "hk" num "hn" (contains? #{"true" "false" "nil"} t) "hn" (= d "#") "ht"
-                                  after-def "hd" (contains? %nb-hl-forms t) "hf" :else nil)]
-                    (again j (conj o (if cls (%nb-span cls t) (%nb-esc t))) (contains? %nb-hl-defs t))))))) 0 [] false)))
+       (if (>= i n) (str/join "" o)
+         (let [c (subs code i (+ i 1))]
+           (cond
+             (= c ";") (let [j (or (str/index-of code "\n" i) n)] (again j (conj o (%nb-span "hc" (subs code i j))) after-def))
+             (= c "\"") (let [j ((fn again [j] (cond (>= j n) n (= (subs code j (+ j 1)) "\\") (again (+ j 2)) (= (subs code j (+ j 1)) "\"") (+ j 1) :else (again (+ j 1)))) (+ i 1))
+                              j (min j n)]
+                          (again j (conj o (%nb-span "hs" (subs code i j))) false))
+             (contains? #{"(" ")" "[" "]" "{" "}"} c) (again (+ i 1) (conj o (%nb-span "hb" c)) after-def)
+             (contains? %nb-hl-stop c) (again (+ i 1) (conj o c) after-def)
+             (contains? #{"'" "`" "~" "@" "&"} c) (again (+ i 1) (conj o (%nb-span "hq" c)) after-def)
+             :else (let [j ((fn again [j] (if (and (< j n) (not (contains? %nb-hl-stop (subs code j (+ j 1))))) (again (+ j 1)) j)) i)
+                         t (subs code i j)
+                         d (subs t 0 1)
+                         num (or (contains? #{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} d)
+                                 (and (> (count t) 1) (contains? #{"-" "+"} d) (contains? #{"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} (subs t 1 2))))
+                         cls (cond (= d ":") "hk" num "hn" (contains? #{"true" "false" "nil"} t) "hn" (= d "#") "ht"
+                                   after-def "hd" (contains? %nb-hl-forms t) "hf" :else nil)]
+                     (again j (conj o (if cls (%nb-span cls t) (%nb-esc t))) (contains? %nb-hl-defs t))))))) 0 [] false)))
 
 ;; ───── Snapshot tests: (test expr expected) in a cell shows a verdict under it
 
@@ -260,46 +260,46 @@
 
 (defn %nb-page [path text version]
   (hold {:files [] :tests [] :verdicts [0 0 0]} (fn [*nb*]
-  (eval (list 'def '%test-run %nb-test-run))
-  (let [eng (%nb-engine)
-        blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
-        title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (str/split (b 1) "\n")))) blocks)
-                  (%nb-base path))
-        body ((fn again [bs out k titled]
-               (if (empty? bs) out
-                 (let [b (first bs)]
-                   (match (b 0)
-                     :error (again (rest bs) (conj out (str "<p class=\"e\">This file could not be read: " (%nb-esc (b 1)) "</p>")) k titled)
-                     :prose (let [md (b 1)
-                                  m (if titled nil (peg-match '(* (any :s) "#" (some (set " \t")) (any (if-not "\n" 1)) (? "\n") (<- (any 1))) md))
-                                  md (if m (m 0) md)]
-                              (again (rest bs) (if (= (%nb-trim md) "") out (conj out (%nb-markdown md))) k (or titled (not (nil? m)))))
-                     :code (let [[_ code forms flags] b
-                                 k (+ k 1)
-                                 ta (str "<pre class=\"src\" id=\"cell-" k "\" aria-label=\"Lunula code, cell " k "\"><code>" (%nb-hl code) "</code></pre>")
-                                 bar ""
-                                 cls (%nb-join (into ["cell"] (sort (map name flags))) " ")
-                                 cell (str "<div class=\"" cls "\">" (if (%nb-has? flags :hide-code) (str "<details><summary>Code</summary>" ta bar "</details>") (str ta bar))
-                                           "<output aria-live=\"polite\">" (%nb-show (let [_ (swap! *nb* assoc :tests []) [o [ok v]] (%nb-run forms)] [o [ok (if (and ok (%nb-has? flags :quiet)) nil v)]])) "</output>"
-                                           (let [ts (@*nb* :tests)] (swap! *nb* assoc :tests [])
-                                             (swap! *nb* update :verdicts (fn [[p f u]] [(+ p (count (filter (fn [t] (t :ok)) ts))) (+ f (count (filter (fn [t] (and (not (t :ok)) (t :want))) ts))) (+ u (count (filter (fn [t] (nil? (t :want))) ts)))]))
-                                             (str/join "" (map %nb-test-html ts)))
-                                           "</div>")]
-                             (again (rest bs) (conj out cell) k titled)))))) blocks [] 0 false)
-        tpl (%nb-template)
-        tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (str/split tpl "<!--LIVE-->") z (str/split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
-        reload (if version (str "<script>{const v=" (pr-str version) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>") "")]
-    (-> tpl
-        (%nb-fill "TITLE" (%nb-esc title))
-        (%nb-fill "HEADING" (%nb-inline title))
-        (%nb-fill "FILE" (%nb-esc (%nb-base path)))
-        (%nb-fill "STATUS" (str (if eng "The outputs shown were made when the page was built. Open the REPL to try code in this notebook's environment." "The outputs shown were made when the page was built.")
-                                (let [[p f u] (@*nb* :verdicts)] (if (= 0 (+ p f u)) "" (str " Tests: " p " passed, " f " failed" (if (> u 0) (str ", " u " not recorded yet") "") ".")))))
-        (%nb-fill "BODY" (%nb-join body "\n"))
-        (%nb-fill "FOOTER" (str "Made with lunula --notebook from " (%nb-esc (%nb-base path)) "."
-                                (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so it has no REPL.</span>")))
-        (%nb-fill "FILES" (if eng (%nb-esc (%nb-files-src)) ""))
-        (%nb-fill "RELOAD" reload))))))
+                                                  (eval (list 'def '%test-run %nb-test-run))
+                                                  (let [eng (%nb-engine)
+                                                        blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
+                                                        title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (str/split (b 1) "\n")))) blocks)
+                                                                  (%nb-base path))
+                                                        body ((fn again [bs out k titled]
+                                                                (if (empty? bs) out
+                                                                  (let [b (first bs)]
+                                                                    (match (b 0)
+                                                                      :error (again (rest bs) (conj out (str "<p class=\"e\">This file could not be read: " (%nb-esc (b 1)) "</p>")) k titled)
+                                                                      :prose (let [md (b 1)
+                                                                                   m (if titled nil (peg-match '(* (any :s) "#" (some (set " \t")) (any (if-not "\n" 1)) (? "\n") (<- (any 1))) md))
+                                                                                   md (if m (m 0) md)]
+                                                                               (again (rest bs) (if (= (%nb-trim md) "") out (conj out (%nb-markdown md))) k (or titled (not (nil? m)))))
+                                                                      :code (let [[_ code forms flags] b
+                                                                                  k (+ k 1)
+                                                                                  ta (str "<pre class=\"src\" id=\"cell-" k "\" aria-label=\"Lunula code, cell " k "\"><code>" (%nb-hl code) "</code></pre>")
+                                                                                  bar ""
+                                                                                  cls (%nb-join (into ["cell"] (sort (map name flags))) " ")
+                                                                                  cell (str "<div class=\"" cls "\">" (if (%nb-has? flags :hide-code) (str "<details><summary>Code</summary>" ta bar "</details>") (str ta bar))
+                                                                                            "<output aria-live=\"polite\">" (%nb-show (let [_ (swap! *nb* assoc :tests []) [o [ok v]] (%nb-run forms)] [o [ok (if (and ok (%nb-has? flags :quiet)) nil v)]])) "</output>"
+                                                                                            (let [ts (@*nb* :tests)] (swap! *nb* assoc :tests [])
+                                                                                                 (swap! *nb* update :verdicts (fn [[p f u]] [(+ p (count (filter (fn [t] (t :ok)) ts))) (+ f (count (filter (fn [t] (and (not (t :ok)) (t :want))) ts))) (+ u (count (filter (fn [t] (nil? (t :want))) ts)))]))
+                                                                                                 (str/join "" (map %nb-test-html ts)))
+                                                                                            "</div>")]
+                                                                              (again (rest bs) (conj out cell) k titled)))))) blocks [] 0 false)
+                                                        tpl (%nb-template)
+                                                        tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (str/split tpl "<!--LIVE-->") z (str/split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
+                                                        reload (if version (str "<script>{const v=" (pr-str version) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>") "")]
+                                                    (-> tpl
+                                                        (%nb-fill "TITLE" (%nb-esc title))
+                                                        (%nb-fill "HEADING" (%nb-inline title))
+                                                        (%nb-fill "FILE" (%nb-esc (%nb-base path)))
+                                                        (%nb-fill "STATUS" (str (if eng "The outputs shown were made when the page was built. Open the REPL to try code in this notebook's environment." "The outputs shown were made when the page was built.")
+                                                                                (let [[p f u] (@*nb* :verdicts)] (if (= 0 (+ p f u)) "" (str " Tests: " p " passed, " f " failed" (if (> u 0) (str ", " u " not recorded yet") "") ".")))))
+                                                        (%nb-fill "BODY" (%nb-join body "\n"))
+                                                        (%nb-fill "FOOTER" (str "Made with lunula --notebook from " (%nb-esc (%nb-base path)) "."
+                                                                                (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so it has no REPL.</span>")))
+                                                        (%nb-fill "FILES" (if eng (%nb-esc (%nb-files-src)) ""))
+                                                        (%nb-fill "RELOAD" reload))))))
 
 ;; ───── Live mode: rebuilt when the file (or the newest .lun under a directory) changes, checked on each request
 
@@ -328,15 +328,15 @@
   (let [st (%nb-refresh target %nb-empty)]
     (*println* (str "serving " target " at http://127.0.0.1:" port "/"))
     (*http-serve* port
-      (fn [st req]
-        (let [t (req :target) q (str/index-of t "?") path (if q (subs t 0 q) t)
-              st (%nb-refresh target st)]
-          [(cond
-             (= path "/version") [200 "text/plain" (st :version)]
-             (or (= path "/") (= path "/index.html")) [200 "text/html; charset=utf-8" (st :html)]
-             :else [404 "text/plain" "not found"])
-           st]))
-      st)))
+                  (fn [st req]
+                    (let [t (req :target) q (str/index-of t "?") path (if q (subs t 0 q) t)
+                          st (%nb-refresh target st)]
+                      [(cond
+                         (= path "/version") [200 "text/plain" (st :version)]
+                         (or (= path "/") (= path "/index.html")) [200 "text/html; charset=utf-8" (st :html)]
+                         :else [404 "text/plain" "not found"])
+                       st]))
+                  st)))
 
 ;; ───── Command line: lunula --notebook FILE [-o OUT] | --serve [PORT]
 

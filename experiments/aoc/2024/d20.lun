@@ -18,16 +18,16 @@
 (defn cheats [times w h max-d]
   (let [stride (inc w) offs (offsets max-d)]
     (reduce
-      (fn [n p]
-        (let [tp (times p) r (quot p stride) c (mod p stride)]
-          (if (< tp 0) n
-            (reduce (fn [n [dr dc d]]
-                      (let [r2 (+ r dr) c2 (+ c dc)]
-                        (if (and (< -1 r2 h) (< -1 c2 w)
-                                 (>= (- (times (+ (* r2 stride) c2)) tp d) 100))
-                          (inc n) n)))
-                    n offs))))
-      0 (range (count times)))))
+     (fn [n p]
+       (let [tp (times p) r (quot p stride) c (mod p stride)]
+         (if (< tp 0) n
+           (reduce (fn [n [dr dc d]]
+                     (let [r2 (+ r dr) c2 (+ c dc)]
+                       (if (and (< -1 r2 h) (< -1 c2 w)
+                                (>= (- (times (+ (* r2 stride) c2)) tp d) 100))
+                         (inc n) n)))
+                   n offs))))
+     0 (range (count times)))))
 
 (defn main []
   (let [path (or (first *args*) "/home/alemi/projects/advent/2024/input/20.txt")

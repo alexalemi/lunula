@@ -10,7 +10,7 @@
 (%defop yield [x]) (%defop flip [])
 ; data
 (is (map same [1 -7 0 2.5 -0.0 1e300 ##NaN ##Inf "" "héllo\n" :k :a/b 'sym nil true false [] [1 [2 [3]]] '(1 2) {} {:a 1 "b" [2]} #{1 2 3} #point [1 2] (into [] (range 300)) (into {} (map (fn [i] [i (* i i)]) (range 200)))])
-  (map (fn [x] true) (range 25)))
+    (map (fn [x] true) (range 25)))
 (is (= ##NaN (rt ##NaN)) true) (is (rt "a\u0000b") "a\u0000b")
 ; shared parts stay shared
 (is (let [v (into [] (range 500)) one (count (freeze [v])) three (count (freeze [v v v]))] (< (- three one) 10)) true)

@@ -7,9 +7,9 @@
 (defn assign [cands]
   ((fn again [cands done]
      (if (empty? cands) done
-         (let [[a s] (first (filter #(= 1 (count (second %))) cands))
-               i (first s)]
-           (again (into {} (map (fn [[b t]] [b (disj t i)]) (dissoc cands a))) (assoc done a i)))))
+       (let [[a s] (first (filter #(= 1 (count (second %))) cands))
+             i (first s)]
+         (again (into {} (map (fn [[b t]] [b (disj t i)]) (dissoc cands a))) (assoc done a i)))))
    cands {}))
 
 (defn main []

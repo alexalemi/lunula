@@ -12,10 +12,10 @@
 
 (defn shortest [dists points back?]     ; best route from point 0 through all
   (apply min (all-results (fn [*choose*]
-    ((fn walk [at left total]
-       (if (empty? left) (+ total (if back? ((dists at) 0) 0))
-         (let [nx (*choose* (vec left))] (walk nx (disj left nx) (+ total ((dists at) nx))))))
-     0 (disj (set points) 0) 0)))))
+                            ((fn walk [at left total]
+                               (if (empty? left) (+ total (if back? ((dists at) 0) 0))
+                                 (let [nx (*choose* (vec left))] (walk nx (disj left nx) (+ total ((dists at) nx))))))
+                             0 (disj (set points) 0) 0)))))
 
 (defn main []
   (let [path (or (first *args*) "/home/alemi/projects/advent/2016/input/24.txt")

@@ -2,17 +2,17 @@
 ; current path; each file adds its size to every ancestor directory.
 (defn sizes [lines]
   (second
-    (reduce (fn [[cwd acc] line]
-              (match (str/split line " ")
-                ["$" "cd" "/"]  [[] acc]
-                ["$" "cd" ".."] [(pop cwd) acc]
-                ["$" "cd" d]    [(conj cwd d) acc]
-                ["$" "ls"]      [cwd acc]
-                ["dir" _]       [cwd acc]
-                [n _]           (let [size (parse-int n)]
-                                  [cwd (reduce (fn [a k] (update a (slice cwd 0 k) (fnil + 0) size))
-                                               acc (range (inc (count cwd))))])))
-            [[] {}] lines)))
+   (reduce (fn [[cwd acc] line]
+             (match (str/split line " ")
+               ["$" "cd" "/"]  [[] acc]
+               ["$" "cd" ".."] [(pop cwd) acc]
+               ["$" "cd" d]    [(conj cwd d) acc]
+               ["$" "ls"]      [cwd acc]
+               ["dir" _]       [cwd acc]
+               [n _]           (let [size (parse-int n)]
+                                 [cwd (reduce (fn [a k] (update a (slice cwd 0 k) (fnil + 0) size))
+                                              acc (range (inc (count cwd))))])))
+           [[] {}] lines)))
 
 (defn main []
   (let [path (or (first *args*) "/home/alemi/projects/advent/2022/input/07.txt")

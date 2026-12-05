@@ -9,9 +9,9 @@
 (defn assign [cands]               ; cands: field -> set of columns; peel off the fields with one choice
   ((fn again [cands done]
      (if (empty? cands) done
-         (let [[f cs] (first (filter #(= 1 (count (second %))) cands))
-               c (first cs)]
-           (again (into {} (map (fn [[g s]] [g (disj s c)]) (dissoc cands f))) (assoc done f c)))))
+       (let [[f cs] (first (filter #(= 1 (count (second %))) cands))
+             c (first cs)]
+         (again (into {} (map (fn [[g s]] [g (disj s c)]) (dissoc cands f))) (assoc done f c)))))
    cands {}))
 
 (defn main []

@@ -32,9 +32,9 @@
 
 (defn least-mana [boss bdmg hard?]
   (hold 1000000000
-        (fn [*best*]
-          (search {:hp 50 :mana 500 :boss boss :spent 0 :shield 0 :poison 0 :recharge 0} bdmg hard?)
-          @*best*)))
+    (fn [*best*]
+      (search {:hp 50 :mana 500 :boss boss :spent 0 :shield 0 :poison 0 :recharge 0} bdmg hard?)
+      @*best*)))
 
 (defn main []
   (let [path (or (first *args*) "/home/alemi/projects/advent/2015/input/22.txt")

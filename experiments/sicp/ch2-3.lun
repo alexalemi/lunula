@@ -56,10 +56,10 @@
     (number? exp) 0
     (symbol? exp) (if (= exp var) 1 0)
     :else
-  (match exp
-    ['+ a b] (make-sum (deriv-m a var) (deriv-m b var))
-    ['* a b] (make-sum (make-product a (deriv-m b var)) (make-product (deriv-m a var) b))
-    ['** b n] (make-product (make-product n (make-exponentiation b (dec n))) (deriv-m b var)))))
+    (match exp
+      ['+ a b] (make-sum (deriv-m a var) (deriv-m b var))
+      ['* a b] (make-sum (make-product a (deriv-m b var)) (make-product (deriv-m a var) b))
+      ['** b n] (make-product (make-product n (make-exponentiation b (dec n))) (deriv-m b var)))))
 
 ;; Exercise 2.58a: fully parenthesized infix
 (defn deriv-infix [exp var]
@@ -86,10 +86,10 @@
 (defn intersection-ordered [s1 s2]
   ((fn again [i j acc]
      (if (or (= i (count s1)) (= j (count s2))) acc
-         (let [x1 (s1 i) x2 (s2 j)]
-           (cond (= x1 x2) (again (inc i) (inc j) (conj acc x1))
-                 (< x1 x2) (again (inc i) j acc)
-                 :else (again i (inc j) acc)))))
+       (let [x1 (s1 i) x2 (s2 j)]
+         (cond (= x1 x2) (again (inc i) (inc j) (conj acc x1))
+               (< x1 x2) (again (inc i) j acc)
+               :else (again i (inc j) acc)))))
    0 0 []))
 (defn union-ordered [s1 s2]   ; ex 2.62
   ((fn again [i j acc]
@@ -124,18 +124,18 @@
 (defn tree->list-2 [tree]
   ((fn copy-to-list [tree result]
      (if (nil? tree) result
-         (copy-to-list (left-branch tree) (into [(entry tree)] (copy-to-list (right-branch tree) result)))))
+       (copy-to-list (left-branch tree) (into [(entry tree)] (copy-to-list (right-branch tree) result)))))
    tree []))
 ;; Exercise 2.64: list->tree. SICP returns (cons tree remaining-elts); a vector pair here,
 ;; and the remaining elements are an index, so nothing is copied.
 (defn list->tree [elements]
   (first ((fn partial-tree [lo n]              ; builds a tree of elements[lo, lo+n), gives [tree next-index]
             (if (= n 0) [nil lo]
-                (let [left-size (quot (dec n) 2)
-                      [left-tree i] (partial-tree lo left-size)
-                      this-entry (elements i)
-                      [right-tree j] (partial-tree (inc i) (- n (inc left-size)))]
-                  [(make-tree this-entry left-tree right-tree) j])))
+              (let [left-size (quot (dec n) 2)
+                    [left-tree i] (partial-tree lo left-size)
+                    this-entry (elements i)
+                    [right-tree j] (partial-tree (inc i) (- n (inc left-size)))]
+                [(make-tree this-entry left-tree right-tree) j])))
           0 (count elements))))
 ;; Exercise 2.65: O(n) union/intersection on balanced trees
 (defn union-tree [a b] (list->tree (union-ordered (vec (tree->list-2 a)) (vec (tree->list-2 b)))))
@@ -159,10 +159,10 @@
 (defn decode [bits tree]
   ((fn decode-1 [i current acc]
      (if (= i (count bits)) acc
-         (let [next (if (= 0 (bits i)) (current :left) (current :right))]
-           (if (leaf? next)
-             (decode-1 (inc i) tree (conj acc (symbol-leaf next)))
-             (decode-1 (inc i) next acc)))))
+       (let [next (if (= 0 (bits i)) (current :left) (current :right))]
+         (if (leaf? next)
+           (decode-1 (inc i) tree (conj acc (symbol-leaf next)))
+           (decode-1 (inc i) next acc)))))
    0 tree []))
 (defn adjoin-weighted [x set]   ; ordered by weight
   (let [i (count (take-while (fn [y] (< (weight y) (weight x))) set))]
@@ -179,7 +179,7 @@
 ;; Exercise 2.69
 (defn successive-merge [set]
   (if (= 1 (count set)) (first set)
-      (successive-merge (adjoin-weighted (make-code-tree (set 0) (set 1)) (slice set 2)))))
+    (successive-merge (adjoin-weighted (make-code-tree (set 0) (set 1)) (slice set 2)))))
 (defn generate-huffman-tree [pairs] (successive-merge (make-leaf-set pairs)))
 
 (def sample-tree
@@ -189,53 +189,53 @@
 (def sample-message [0 1 1 0 0 1 0 1 0 1 1 1 0])
 
 (t/with-checks "ch2-3"
-  (let [a 1 b 2]
-    (t/expect "list a b" [(list a b) (list 'a 'b) (list 'a b)] ['(1 2) '(a b) '(a 2)]))
-  (t/expect "car quote" [(first '(a b c)) (rest '(a b c))] ['a '(b c)])
-  (t/expect "memq" [(memq 'apple '(pear banana prune)) (memq 'apple '(x (apple sauce) y apple pear))]
-            [false '(apple pear)])
-  (t/expect "ex2.53" [(list 'a 'b 'c) (list (list 'george)) (rest '((x1 x2) (y1 y2))) (second '((x1 x2) (y1 y2)))
-                      (vector? (first '(a short list))) (memq 'red '((red shoes) (blue socks))) (memq 'red '(red shoes blue socks))]
-            ['(a b c) '((george)) '((y1 y2)) '(y1 y2) false false '(red shoes blue socks)])
-  (t/expect "ex2.54" [(equal? '(this is a list) '(this is a list)) (equal? '(this is a list) '(this (is a) list))] [true false])
-  (t/expect "ex2.55 ''abracadabra" (first ''abracadabra) 'quote)
-  (t/expect "deriv x+3" (deriv '(+ x 3) 'x) 1)
-  (t/expect "deriv xy" (deriv '(* x y) 'x) 'y)
-  (t/expect "deriv (xy)(x+3)" (deriv '(* (* x y) (+ x 3)) 'x) '(+ (* x y) (* y (+ x 3))))
-  (t/expect "ex2.56" (deriv '(** x 3) 'x) '(* 3 (** x 2)))
-  (t/expect "ex2.57" (deriv '(* x y (+ x 3)) 'x) '(+ (* x y) (* y (+ x 3))))
-  (t/expect "deriv via match" (deriv-m '(* (* x y) (+ x 3)) 'x) '(+ (* x y) (* y (+ x 3))))
-  (t/expect "deriv unknown" (try (deriv '(sin x) 'x) (catch {:error :deriv :exp e} e)) '(sin x))
-  (t/expect "ex2.58a" (deriv-infix '(x + (3 * (x + (y + 2)))) 'x) 4)
-  (t/expect "ex2.58a product" (deriv-infix '(x * y) 'x) 'y)
-  ;; built expressions print as lists, compare = to vectors
-  (t/expect "printing" (pr-str (make-sum 'x 'y)) "(+ x y)")
-  (t/expect "unordered sets" [(adjoin-set 1 [2 3]) (intersection-set [1 2 3] [2 3 4]) (union-set [1 2] [2 3])]
-            [[1 2 3] [2 3] [2 3 1]])
-  (t/expect "ordered sets" [(element-of-ordered? 3 [1 3 5]) (intersection-ordered [1 3 5 7] [3 4 5]) (union-ordered [1 3 5] [2 3 6])]
-            [true [3 5] [1 2 3 5 6]])
-  (t/expect "ex2.61" (adjoin-ordered 4 [1 3 5]) [1 3 4 5])
-  (let [tr (reduce (fn [t x] (adjoin-tree x t)) nil [7 3 9 1 5 11])]
-    (t/expect "tree element" [(element-of-tree? 5 tr) (element-of-tree? 6 tr)] [true false])
-    (t/expect "ex2.63" [(tree->list-1 tr) (tree->list-2 tr)] [[1 3 5 7 9 11] [1 3 5 7 9 11]]))
-  (t/expect "ex2.64" (list->tree [1 3 5 7 9 11]) [5 [1 nil [3 nil nil]] [9 [7 nil nil] [11 nil nil]]])
-  (let [a (list->tree [1 3 5 7 9]) b (list->tree [2 3 4 5 6])]
-    (t/expect "ex2.65" [(tree->list-2 (union-tree a b)) (tree->list-2 (intersection-tree a b))]
-              [[1 2 3 4 5 6 7 9] [3 5]]))
-  (t/expect "ex2.66" (lookup 3 (list->tree [{:key 1 :v :a} {:key 3 :v :b} {:key 5 :v :c}])) {:key 3 :v :b})
-  (t/expect "real sets" [(union #{1 2} #{2 3}) (intersection #{1 2} #{2 3}) (contains? #{1 2} 2)] [#{1 2 3} #{2} true])
-  (t/expect "ex2.67 decode" (decode sample-message sample-tree) '[A D A B B C A])
-  (t/expect "ex2.68 encode" (encode '[A D A B B C A] sample-tree) sample-message)
-  (t/expect "ex2.68 unknown" (try (encode '[Z] sample-tree) (catch e (e :error))) :encode)
-  (let [tree (generate-huffman-tree '[[A 8] [B 3] [C 1] [D 1] [E 1] [F 1] [G 1] [H 1]])
-        msg '[A B C D E F G H A A A]]
-    (t/expect "ex2.69 roundtrip" (decode (vec (encode msg tree)) tree) msg)
-    (t/expect "ex2.69 A is 1 bit" (count (encode-symbol 'A tree)) 1))
-  ;; Exercise 2.70: the rock song
-  (let [tree (generate-huffman-tree '[[A 2] [GET 2] [SHA 3] [WAH 1] [BOOM 1] [JOB 2] [NA 16] [YIP 9]])
-        song '[GET A JOB SHA NA NA NA NA NA NA NA NA GET A JOB SHA NA NA NA NA NA NA NA NA
-               WAH YIP YIP YIP YIP YIP YIP YIP YIP YIP SHA BOOM]
-        bits (encode song tree)]
-    (t/expect "ex2.70 bits" (count bits) 84)
-    (t/expect "ex2.70 fixed-length would be" (* 3 (count song)) 108)
-    (t/expect "ex2.70 roundtrip" (decode (vec bits) tree) song)))
+               (let [a 1 b 2]
+                 (t/expect "list a b" [(list a b) (list 'a 'b) (list 'a b)] ['(1 2) '(a b) '(a 2)]))
+               (t/expect "car quote" [(first '(a b c)) (rest '(a b c))] ['a '(b c)])
+               (t/expect "memq" [(memq 'apple '(pear banana prune)) (memq 'apple '(x (apple sauce) y apple pear))]
+                         [false '(apple pear)])
+               (t/expect "ex2.53" [(list 'a 'b 'c) (list (list 'george)) (rest '((x1 x2) (y1 y2))) (second '((x1 x2) (y1 y2)))
+                                   (vector? (first '(a short list))) (memq 'red '((red shoes) (blue socks))) (memq 'red '(red shoes blue socks))]
+                         ['(a b c) '((george)) '((y1 y2)) '(y1 y2) false false '(red shoes blue socks)])
+               (t/expect "ex2.54" [(equal? '(this is a list) '(this is a list)) (equal? '(this is a list) '(this (is a) list))] [true false])
+               (t/expect "ex2.55 ''abracadabra" (first ''abracadabra) 'quote)
+               (t/expect "deriv x+3" (deriv '(+ x 3) 'x) 1)
+               (t/expect "deriv xy" (deriv '(* x y) 'x) 'y)
+               (t/expect "deriv (xy)(x+3)" (deriv '(* (* x y) (+ x 3)) 'x) '(+ (* x y) (* y (+ x 3))))
+               (t/expect "ex2.56" (deriv '(** x 3) 'x) '(* 3 (** x 2)))
+               (t/expect "ex2.57" (deriv '(* x y (+ x 3)) 'x) '(+ (* x y) (* y (+ x 3))))
+               (t/expect "deriv via match" (deriv-m '(* (* x y) (+ x 3)) 'x) '(+ (* x y) (* y (+ x 3))))
+               (t/expect "deriv unknown" (try (deriv '(sin x) 'x) (catch {:error :deriv :exp e} e)) '(sin x))
+               (t/expect "ex2.58a" (deriv-infix '(x + (3 * (x + (y + 2)))) 'x) 4)
+               (t/expect "ex2.58a product" (deriv-infix '(x * y) 'x) 'y)
+               ;; built expressions print as lists, compare = to vectors
+               (t/expect "printing" (pr-str (make-sum 'x 'y)) "(+ x y)")
+               (t/expect "unordered sets" [(adjoin-set 1 [2 3]) (intersection-set [1 2 3] [2 3 4]) (union-set [1 2] [2 3])]
+                         [[1 2 3] [2 3] [2 3 1]])
+               (t/expect "ordered sets" [(element-of-ordered? 3 [1 3 5]) (intersection-ordered [1 3 5 7] [3 4 5]) (union-ordered [1 3 5] [2 3 6])]
+                         [true [3 5] [1 2 3 5 6]])
+               (t/expect "ex2.61" (adjoin-ordered 4 [1 3 5]) [1 3 4 5])
+               (let [tr (reduce (fn [t x] (adjoin-tree x t)) nil [7 3 9 1 5 11])]
+                 (t/expect "tree element" [(element-of-tree? 5 tr) (element-of-tree? 6 tr)] [true false])
+                 (t/expect "ex2.63" [(tree->list-1 tr) (tree->list-2 tr)] [[1 3 5 7 9 11] [1 3 5 7 9 11]]))
+               (t/expect "ex2.64" (list->tree [1 3 5 7 9 11]) [5 [1 nil [3 nil nil]] [9 [7 nil nil] [11 nil nil]]])
+               (let [a (list->tree [1 3 5 7 9]) b (list->tree [2 3 4 5 6])]
+                 (t/expect "ex2.65" [(tree->list-2 (union-tree a b)) (tree->list-2 (intersection-tree a b))]
+                           [[1 2 3 4 5 6 7 9] [3 5]]))
+               (t/expect "ex2.66" (lookup 3 (list->tree [{:key 1 :v :a} {:key 3 :v :b} {:key 5 :v :c}])) {:key 3 :v :b})
+               (t/expect "real sets" [(union #{1 2} #{2 3}) (intersection #{1 2} #{2 3}) (contains? #{1 2} 2)] [#{1 2 3} #{2} true])
+               (t/expect "ex2.67 decode" (decode sample-message sample-tree) '[A D A B B C A])
+               (t/expect "ex2.68 encode" (encode '[A D A B B C A] sample-tree) sample-message)
+               (t/expect "ex2.68 unknown" (try (encode '[Z] sample-tree) (catch e (e :error))) :encode)
+               (let [tree (generate-huffman-tree '[[A 8] [B 3] [C 1] [D 1] [E 1] [F 1] [G 1] [H 1]])
+                     msg '[A B C D E F G H A A A]]
+                 (t/expect "ex2.69 roundtrip" (decode (vec (encode msg tree)) tree) msg)
+                 (t/expect "ex2.69 A is 1 bit" (count (encode-symbol 'A tree)) 1))
+               ;; Exercise 2.70: the rock song
+               (let [tree (generate-huffman-tree '[[A 2] [GET 2] [SHA 3] [WAH 1] [BOOM 1] [JOB 2] [NA 16] [YIP 9]])
+                     song '[GET A JOB SHA NA NA NA NA NA NA NA NA GET A JOB SHA NA NA NA NA NA NA NA NA
+                            WAH YIP YIP YIP YIP YIP YIP YIP YIP YIP SHA BOOM]
+                     bits (encode song tree)]
+                 (t/expect "ex2.70 bits" (count bits) 84)
+                 (t/expect "ex2.70 fixed-length would be" (* 3 (count song)) 108)
+                 (t/expect "ex2.70 roundtrip" (decode (vec bits) tree) song)))

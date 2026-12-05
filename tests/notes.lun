@@ -5,17 +5,17 @@
 (is (let [heaps [3 4 5]
           heaps (update heaps 1 - 2)
           heaps (update heaps 0 - 3)]
-  heaps) [0 2 5])
+      heaps) [0 2 5])
 (is (hold 0 (fn [n]
-     (let [next-id (fn [] (swap! n inc))]
-       [(next-id) (next-id) (next-id)]))) [1 2 3])
+              (let [next-id (fn [] (swap! n inc))]
+                [(next-id) (next-id) (next-id)]))) [1 2 3])
 (def n 0) (def n (inc n)) (is n 1)
 (%defop pick [player heaps])
 (defn turn [player heaps]
   (let [[i n] (pick player heaps)]
     (update heaps i - n)))
 (is (%handle (turn :ann [3 4 5])
-  (pick [player heaps] [1 2])) [3 2 5])
+      (pick [player heaps] [1 2])) [3 2 5])
 (defn greet [] (*println* "hello") :done)
 (is (with-out-str (greet)) "hello\n")
 (defn take-stones [heaps [i n]]
@@ -24,7 +24,7 @@
     (raise {:illegal n})))
 (is (take-stones [3 4 5] [0 2]) [1 4 5])
 (is (try (take-stones [3 4 5] [0 9])
-  (catch {:illegal n} (str "You cannot take " n))) "You cannot take 9")
+         (catch {:illegal n} (str "You cannot take " n))) "You cannot take 9")
 (%defop ask [])
 (def the-rest
   (%handle (+ 1 (* 2 (ask)))
@@ -32,7 +32,7 @@
 (is (the-rest 10) 21) (is (the-rest 20) 41) (is (the-rest 10) 21)
 (is (%handle (+ 1 (* 2 (ask))) (ask [] 10)) 21)
 (is (%handle [(* 10 (ask))]
-  (ask [] k (concat (k 1) (k 2)))) [10 20])
+      (ask [] k (concat (k 1) (k 2)))) [10 20])
 (defmacro unless [condition action]
   (list 'if condition nil action))
 (is (unless true (raise :boom)) nil)

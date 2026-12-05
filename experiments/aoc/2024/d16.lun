@@ -4,13 +4,13 @@
 ; interpreter (realloc(): invalid next size) once the heap passed 66 elements. See warts file.
 (defn heap-push [h x]
   (let [n (count h)]
-  ((fn up [h i]
-     (if (= i 0) h
-       (let [p (quot (dec i) 2)]
-         (if (< (compare (h i) (h p)) 0)
-           (up (assoc (assoc h i (h p)) p (h i)) p)
-           h))))
-   (conj h x) n)))
+    ((fn up [h i]
+       (if (= i 0) h
+         (let [p (quot (dec i) 2)]
+           (if (< (compare (h i) (h p)) 0)
+             (up (assoc (assoc h i (h p)) p (h i)) p)
+             h))))
+     (conj h x) n)))
 
 (defn heap-pop [h]   ; h without its least element
   (let [last-x (peek h) h (pop h) n (count h)]

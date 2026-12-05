@@ -49,4 +49,4 @@
         pairs (for [i (range n) j (range (+ i 1) n)] [i j])]
     (*println* "part1" (apply max (map (fn [[i j]] (area (reds i) (reds j))) pairs)))
     (*println* "part2" (apply max (map (fn [[i j]] (area (reds i) (reds j)))
-                                        (filter (fn [[i j]] (= 0 (outside (cells i) (cells j)))) pairs))))))
+                                       (filter (fn [[i j]] (= 0 (outside (cells i) (cells j)))) pairs))))))

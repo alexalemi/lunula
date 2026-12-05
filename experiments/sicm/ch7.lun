@@ -34,8 +34,8 @@
 ;; second order: add eps^2 W2 removing the oscillating part, W2 = -(alpha^2 beta^2 / (8 p^3)) sin 2 theta;
 ;; with W = eps W1 + eps^2 W2 the transformed Hamiltonian is p^2/(2 alpha) + eps^2 alpha beta^2/(4 p^2) + O(eps^3)
 (m/define ((W2 alpha beta) s)
-  (* -1 (/ (* (square alpha) (square beta)) (* 8 (cube (momentum s))))
-     (* 2 (sin (coordinate s)) (cos (coordinate s)))))
+          (* -1 (/ (* (square alpha) (square beta)) (* 8 (cube (momentum s))))
+             (* 2 (sin (coordinate s)) (cos (coordinate s)))))
 (m/define ((W12 alpha beta eps) s) (+ (* eps ((W1 alpha beta) s)) (* (square eps) ((W2 alpha beta) s))))
 (def Hp ((m/Lie-transform (W12 'alpha 'beta 'epsilon) 1 2) (H-pert 'alpha 'beta 'epsilon)))
 (def Hps (m/simplify (Hp state)))

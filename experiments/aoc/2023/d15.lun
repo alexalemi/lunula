@@ -28,6 +28,6 @@
     (*println* "part1" (sum (map hash-str steps)))
     ; the boxes kept in a hold, each step a swap!
     (*println* "part2" (hold (vec (repeat 256 []))
-                             (fn [*boxes*]
-                               (doseq [s steps] (swap! *boxes* apply-step s))
-                               (power @*boxes*))))))
+                         (fn [*boxes*]
+                           (doseq [s steps] (swap! *boxes* apply-step s))
+                           (power @*boxes*))))))

@@ -61,14 +61,14 @@
             :else (raise {:error :unknown-request :message (str "Unknown request -- MAKE-ACCOUNT " m)})))))
 
 (hold {} (fn [*world*]
-  (let [acc (make-account 100)
-        acc2 (make-account 100)]
-    (expect "B withdraw" ((acc :withdraw) 50) 50)
-    (expect "B overdraw" ((acc :withdraw) 60) "Insufficient funds")
-    (expect "B deposit" ((acc :deposit) 40) 90)
-    (expect "B withdraw again" ((acc :withdraw) 60) 30)
-    (expect "B independent" (acc2 :balance) 100)
-    (expect "B unknown" (try ((acc :frob) 1) (catch {:error :unknown-request} :caught)) :caught))))
+           (let [acc (make-account 100)
+                 acc2 (make-account 100)]
+             (expect "B withdraw" ((acc :withdraw) 50) 50)
+             (expect "B overdraw" ((acc :withdraw) 60) "Insufficient funds")
+             (expect "B deposit" ((acc :deposit) 40) 90)
+             (expect "B withdraw again" ((acc :withdraw) 60) 30)
+             (expect "B independent" (acc2 :balance) 100)
+             (expect "B unknown" (try ((acc :frob) 1) (catch {:error :unknown-request} :caught)) :caught))))
 
 ;; ───── Design C: an account is a paused run. Sending a message resumes it and gives [reply next-account] ─────
 ;; The state is the argument of a function calling itself; the object is the continuation k.
@@ -116,13 +116,13 @@
                   :else (do (swap! *world* update id inc) (f x))))))
 
 (hold {} (fn [*world*]
-  (let [a (make-accumulator 5)
-        s (make-monitored sqrt)]
-    (a 10)
-    (expect "accumulator" (a 10) 25)
-    (expect "monitored sqrt" (s 100) 10.0)
-    (s 4)
-    (expect "monitored count" (s :how-many-calls?) 2))))
+           (let [a (make-accumulator 5)
+                 s (make-monitored sqrt)]
+             (a 10)
+             (expect "accumulator" (a 10) 25)
+             (expect "monitored sqrt" (s 100) 10.0)
+             (s 4)
+             (expect "monitored count" (s :how-many-calls?) 2))))
 
 ;; ───── Ex 3.3/3.4/3.7: password protection, call-the-cops, joint accounts ─────
 ;; Joint accounts (3.7) need the two procedures to share one balance. In SICP that is shared
@@ -138,13 +138,13 @@
   (fn [given m] (if (= given new-pw) (acc pw m) (fn [_] "Incorrect password"))))
 
 (hold {} (fn [*world*]
-  (let [peter (make-pw-account 100 :open-sesame)
-        paul (make-joint peter :open-sesame :rosebud)]
-    (expect "pw ok" ((peter :open-sesame :withdraw) 40) 60)
-    (expect "pw bad" ((peter :wrong :withdraw) 40) "Incorrect password")
-    (expect "joint shares balance" ((paul :rosebud :withdraw) 10) 50)
-    (expect "peter sees paul" ((peter :open-sesame :deposit) 0) 50)
-    (expect "cops" (last (map (fn [_] ((peter :nope :withdraw) 1)) (range 7))) :call-the-cops))))
+           (let [peter (make-pw-account 100 :open-sesame)
+                 paul (make-joint peter :open-sesame :rosebud)]
+             (expect "pw ok" ((peter :open-sesame :withdraw) 40) 60)
+             (expect "pw bad" ((peter :wrong :withdraw) 40) "Incorrect password")
+             (expect "joint shares balance" ((paul :rosebud :withdraw) 10) 50)
+             (expect "peter sees paul" ((peter :open-sesame :deposit) 0) 50)
+             (expect "cops" (last (map (fn [_] ((peter :nope :withdraw) 1)) (range 7))) :call-the-cops))))
 
 ;; ───── 3.1.2 Monte Carlo with a random-number source ─────
 ;; With *rand* (the host's), the SICP code carries over almost word for word.
@@ -180,9 +180,9 @@
         (= m :reset) (fn [v] (reset! *seed* v))))
 (expect "rand reset reproduces"
         (hold random-init (fn [*seed*]
-          (let [a [(rand :generate) (rand :generate)]]
-            ((rand :reset) random-init)
-            [a [(rand :generate) (rand :generate)]])))
+                            (let [a [(rand :generate) (rand :generate)]]
+                              ((rand :reset) random-init)
+                              [a [(rand :generate) (rand :generate)]])))
         [[705894 1126542223] [705894 1126542223]])
 ;; Monte Carlo over the seed hold, using rand-update numbers
 (defn cesaro-lcg [] (= (gcd (rand :generate) (rand :generate)) 1))

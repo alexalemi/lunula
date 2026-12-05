@@ -26,9 +26,9 @@
 (defn count-change [amount] (cc amount 5))
 ;; The same, memoized: a global redefined as its memoized self caches the recursion.
 (def cc-memo (memoize (fn [amount kinds]
-  (cond (= amount 0) 1
-        (or (< amount 0) (= kinds 0)) 0
-        :else (+ (cc-memo amount (- kinds 1)) (cc-memo (- amount (first-denomination kinds)) kinds))))))
+                        (cond (= amount 0) 1
+                              (or (< amount 0) (= kinds 0)) 0
+                              :else (+ (cc-memo amount (- kinds 1)) (cc-memo (- amount (first-denomination kinds)) kinds))))))
 
 ;; Exercise 1.11: f(n) = n if n<3, else f(n-1) + 2f(n-2) + 3f(n-3)
 (defn f-rec [n] (if (< n 3) n (+ (f-rec (- n 1)) (* 2 (f-rec (- n 2))) (* 3 (f-rec (- n 3))))))
@@ -56,7 +56,7 @@
    1 b n))
 ;; Exercise 1.17/1.18: multiplication by doubling and halving
 (defn twice [x] (+ x x))       ; SICP calls it `double`, but built-ins are "closed": (defn double ...) raises
-                                ; "double is closed and cannot be redefined". (Prelude fns like reverse CAN be.)
+; "double is closed and cannot be redefined". (Prelude fns like reverse CAN be.)
 (defn halve [x] (quot x 2))
 (defn fast-mult [a b]
   ((fn again [acc a b]
@@ -119,36 +119,36 @@
 (defn search-for-primes [start n]
   ((fn again [k found]
      (if (= (count found) n) found
-         (again (+ k 2) (if (prime? k) (conj found k) found))))
+       (again (+ k 2) (if (prime? k) (conj found k) found))))
    (if (odd? start) start (+ start 1)) []))
 (defn timed [f] (let [t0 (*clock*) v (f)] [v (- (*clock*) t0)]))
 
 (t/with-checks "ch1-2"
-  (t/expect "factorial" [(factorial 6) (factorial2 6) (factorial 19)] [720 720 121645100408832000])
-  (t/expect "factorial 20 overflows" (try (factorial 20) (catch e (e :error))) :overflow)
-  (t/expect-near "factorial 25 float" (/ (factorial-float 25) 1.5511210043330986e25) 1.0)
-  (t/expect "fib" [(fib 20) (fib2 20) (fib2 80) (fib-log 80)] [6765 6765 23416728348467685 23416728348467685])
-  (t/expect "fib 90 overflows (fib 87 is the last that fits)" (try (fib2 90) (catch e (e :error))) :overflow)
-  (t/expect "count-change" (count-change 100) 292)
-  (t/expect "count-change memo" (cc-memo 500 5) 59576)
-  (t/expect "ex1.11" (map f-rec (range 10)) (map f-iter (range 10)))
-  (t/expect "ex1.11 value" (f-iter 30) 61354575194)
-  (t/expect "ex1.12" (map (fn [c] (pascal 4 c)) (range 5)) [1 4 6 4 1])
-  (t/expect "expt" [(expt-rec 2 10) (fast-expt 3 13) (fast-expt-iter 3 13) (fast-expt-iter 2 59)]
-            [1024 1594323 1594323 576460752303423488])
-  (t/expect "ex1.17/18" (fast-mult 123 4567) (* 123 4567))
-  (t/expect "gcd" [(gcd 206 40) (gcd 28 0)] [2 28])
-  (t/expect "smallest-divisor (ex1.21)" (map smallest-divisor [199 1999 19999]) [199 1999 7])
-  (t/expect "prime?" (filter prime? (range 2 30)) [2 3 5 7 11 13 17 19 23 29])
-  (t/expect "expmod" (expmod 7 560 561) 1)
-  ;; Probabilistic, so each run differs; primes always pass
-  (t/expect "fast-prime? on primes" (every? (fn [p] (fast-prime? p 10)) [1009 10007 1000003]) true)
-  ;; ...and *rand* is just an argument, so a test can pin it: with a = 1+floor(0.5*(n-1)) = 6
-  (t/expect "pinned *rand*" (let [*rand* (fn [] 0.5)] (fermat-test 12)) false)
-  (t/expect "ex1.27 Carmichael" (map fools-fermat? [561 1105 1729 2465 2821 6601]) [true true true true true true])
-  (t/expect "ex1.27 but composite" (map prime? [561 1105 1729]) [false false false])
-  (t/expect "ex1.28 MR catches 561" (miller-rabin? 561 20) false)
-  (t/expect "ex1.28 MR primes" (every? (fn [p] (miller-rabin? p 20)) [1009 10007 1000003]) true)
-  (let [[ps ms] (timed (fn [] (search-for-primes 1000000 3)))]
-    (t/expect "ex1.22" ps [1000003 1000033 1000037])
-    (*println* (format "  search-for-primes 1e6 took %.3f ms" ms))))
+               (t/expect "factorial" [(factorial 6) (factorial2 6) (factorial 19)] [720 720 121645100408832000])
+               (t/expect "factorial 20 overflows" (try (factorial 20) (catch e (e :error))) :overflow)
+               (t/expect-near "factorial 25 float" (/ (factorial-float 25) 1.5511210043330986e25) 1.0)
+               (t/expect "fib" [(fib 20) (fib2 20) (fib2 80) (fib-log 80)] [6765 6765 23416728348467685 23416728348467685])
+               (t/expect "fib 90 overflows (fib 87 is the last that fits)" (try (fib2 90) (catch e (e :error))) :overflow)
+               (t/expect "count-change" (count-change 100) 292)
+               (t/expect "count-change memo" (cc-memo 500 5) 59576)
+               (t/expect "ex1.11" (map f-rec (range 10)) (map f-iter (range 10)))
+               (t/expect "ex1.11 value" (f-iter 30) 61354575194)
+               (t/expect "ex1.12" (map (fn [c] (pascal 4 c)) (range 5)) [1 4 6 4 1])
+               (t/expect "expt" [(expt-rec 2 10) (fast-expt 3 13) (fast-expt-iter 3 13) (fast-expt-iter 2 59)]
+                         [1024 1594323 1594323 576460752303423488])
+               (t/expect "ex1.17/18" (fast-mult 123 4567) (* 123 4567))
+               (t/expect "gcd" [(gcd 206 40) (gcd 28 0)] [2 28])
+               (t/expect "smallest-divisor (ex1.21)" (map smallest-divisor [199 1999 19999]) [199 1999 7])
+               (t/expect "prime?" (filter prime? (range 2 30)) [2 3 5 7 11 13 17 19 23 29])
+               (t/expect "expmod" (expmod 7 560 561) 1)
+               ;; Probabilistic, so each run differs; primes always pass
+               (t/expect "fast-prime? on primes" (every? (fn [p] (fast-prime? p 10)) [1009 10007 1000003]) true)
+               ;; ...and *rand* is just an argument, so a test can pin it: with a = 1+floor(0.5*(n-1)) = 6
+               (t/expect "pinned *rand*" (let [*rand* (fn [] 0.5)] (fermat-test 12)) false)
+               (t/expect "ex1.27 Carmichael" (map fools-fermat? [561 1105 1729 2465 2821 6601]) [true true true true true true])
+               (t/expect "ex1.27 but composite" (map prime? [561 1105 1729]) [false false false])
+               (t/expect "ex1.28 MR catches 561" (miller-rabin? 561 20) false)
+               (t/expect "ex1.28 MR primes" (every? (fn [p] (miller-rabin? p 20)) [1009 10007 1000003]) true)
+               (let [[ps ms] (timed (fn [] (search-for-primes 1000000 3)))]
+                 (t/expect "ex1.22" ps [1000003 1000033 1000037])
+                 (*println* (format "  search-for-primes 1e6 took %.3f ms" ms))))

@@ -5,7 +5,7 @@
   (let [lines (str/split-lines (str/trim text))
         found (for [[f l] (map-indexed vector lines)
                     item (peg-match '(any (+ (group (* (<- :a+) (+ (* " generator" (constant :g))
-                                                                    (* "-compatible microchip" (constant :m)))))
+                                                                   (* "-compatible microchip" (constant :m)))))
                                              1))
                                     l)]
                 (conj item f))                       ; [element kind floor]

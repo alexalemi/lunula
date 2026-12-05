@@ -56,43 +56,43 @@
         ;; the words, left to right: [out pos], the options so far and the positional arguments
         [out pos]
         ((fn again [as out pos]
-          (if (empty? as) [out pos]
-            (let [a (first as) more (vec (rest as))
-                  value-next? (fn [] (and (not (empty? more)) (not (and (str/starts-with? (first more) "-") (> (count (first more)) 1) (nil? (parse-double (first more)))))))]
-              (cond
-                (= a "--") [out (into pos more)]
-                (str/starts-with? a "--")
-                (let [body (subs a 2) i (str/index-of body "=")
-                      key-s (if i (subs body 0 i) body)
-                      k (keyword key-s)]
-                  (cond
-                    i (again more (%put out k (known k) (subs body (+ i 1))) pos)
-                    (and (str/starts-with? key-s "no-") (or (%boolean? (or (spec (keyword (subs key-s 3))) {})) (nil? (spec k))))
-                    (let [k2 (keyword (subs key-s 3))] (known k2) (again more (assoc out k2 false) pos))
-                    :else
-                    (let [o (known k)]
-                      (cond
-                        (%boolean? o) (again more (%put out k o true) pos)
-                        (and (empty? o) (not (value-next?))) (again more (assoc out k true) pos)
-                        (empty? more) (%fail (str (%opt-name k) " needs a value") {:option k})
-                        :else (again (rest more) (%put out k o (first more)) pos)))))
-                (and (str/starts-with? a "-") (> (count a) 1) (nil? (parse-double a)))
-                ;; -abc: each letter a short option; one that takes a value takes the rest of the word, or the next word
-                (let [letters (subs a 1)
-                      [more out]
-                      ((fn again [i more out]
-                        (if (>= i (count letters)) [more out]
-                          (let [c (nth letters i)
-                                k (or (short c) (keyword c))
-                                o (known k)]
-                            (cond
-                              (or (%boolean? o) (and (empty? o) (or (< (+ i 1) (count letters)) (empty? more) (str/starts-with? (first more) "-"))))
-                              (again (+ i 1) more (%put out k o true))
-                              (< (+ i 1) (count letters)) [more (%put out k o (subs letters (+ i 1)))]
-                              (empty? more) (%fail (str "-" c " needs a value") {:option k})
-                              :else [(rest more) (%put out k o (first more))])))) 0 more out)]
-                  (again (vec more) out pos))
-                :else (again more out (conj pos a)))))) (vec args) {} [])
+           (if (empty? as) [out pos]
+             (let [a (first as) more (vec (rest as))
+                   value-next? (fn [] (and (not (empty? more)) (not (and (str/starts-with? (first more) "-") (> (count (first more)) 1) (nil? (parse-double (first more)))))))]
+               (cond
+                 (= a "--") [out (into pos more)]
+                 (str/starts-with? a "--")
+                 (let [body (subs a 2) i (str/index-of body "=")
+                       key-s (if i (subs body 0 i) body)
+                       k (keyword key-s)]
+                   (cond
+                     i (again more (%put out k (known k) (subs body (+ i 1))) pos)
+                     (and (str/starts-with? key-s "no-") (or (%boolean? (or (spec (keyword (subs key-s 3))) {})) (nil? (spec k))))
+                     (let [k2 (keyword (subs key-s 3))] (known k2) (again more (assoc out k2 false) pos))
+                     :else
+                     (let [o (known k)]
+                       (cond
+                         (%boolean? o) (again more (%put out k o true) pos)
+                         (and (empty? o) (not (value-next?))) (again more (assoc out k true) pos)
+                         (empty? more) (%fail (str (%opt-name k) " needs a value") {:option k})
+                         :else (again (rest more) (%put out k o (first more)) pos)))))
+                 (and (str/starts-with? a "-") (> (count a) 1) (nil? (parse-double a)))
+                 ;; -abc: each letter a short option; one that takes a value takes the rest of the word, or the next word
+                 (let [letters (subs a 1)
+                       [more out]
+                       ((fn again [i more out]
+                          (if (>= i (count letters)) [more out]
+                            (let [c (nth letters i)
+                                  k (or (short c) (keyword c))
+                                  o (known k)]
+                              (cond
+                                (or (%boolean? o) (and (empty? o) (or (< (+ i 1) (count letters)) (empty? more) (str/starts-with? (first more) "-"))))
+                                (again (+ i 1) more (%put out k o true))
+                                (< (+ i 1) (count letters)) [more (%put out k o (subs letters (+ i 1)))]
+                                (empty? more) (%fail (str "-" c " needs a value") {:option k})
+                                :else [(rest more) (%put out k o (first more))])))) 0 more out)]
+                   (again (vec more) out pos))
+                 :else (again more out (conj pos a)))))) (vec args) {} [])
         ;; positional names, then defaults
         names (or (settings :args->opts) [])
         n (min (count names) (count pos))
@@ -141,4 +141,3 @@
              {:cmds args})
       (let [r (parse-args (slice args (count (best :cmds))) (best :spec) (merge opts (best :opts)))]
         ((best :fn) (assoc r :cmds (best :cmds)))))))
-

@@ -31,4 +31,3 @@
         grids (reductions-of (fn [g] (enhance rules g)) [".#." "..#" "###"] 18)]
     (*println* "part1" (on (grids 5)))
     (*println* "part2" (on (grids 18)))))
-

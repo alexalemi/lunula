@@ -6,20 +6,20 @@
        (let [bucket (get buckets d)]
          (if (nil? bucket) (again (inc d) buckets dist)
            (let [res (escape (fn [*return*]
-                       (reduce (fn [[buckets dist] i]
-                                 (cond (= i target) (*return* [:done d])
-                                       (< (dist i) d) [buckets dist]
-                                       :else
-                                       (let [r (quot i n) c (mod i n)]
-                                         (reduce (fn [[buckets dist] j]
-                                                   (let [nd (+ d (risk j))]
-                                                     (if (< nd (dist j))
-                                                       [(update buckets nd (fnil conj []) j) (assoc dist j nd)]
-                                                       [buckets dist])))
-                                                 [buckets dist]
-                                                 (concat (when (> r 0) [(- i n)]) (when (< r (dec n)) [(+ i n)])
-                                                         (when (> c 0) [(dec i)]) (when (< c (dec n)) [(inc i)]))))))
-                               [(dissoc buckets d) dist] bucket)))]
+                               (reduce (fn [[buckets dist] i]
+                                         (cond (= i target) (*return* [:done d])
+                                               (< (dist i) d) [buckets dist]
+                                               :else
+                                               (let [r (quot i n) c (mod i n)]
+                                                 (reduce (fn [[buckets dist] j]
+                                                           (let [nd (+ d (risk j))]
+                                                             (if (< nd (dist j))
+                                                               [(update buckets nd (fnil conj []) j) (assoc dist j nd)]
+                                                               [buckets dist])))
+                                                         [buckets dist]
+                                                         (concat (when (> r 0) [(- i n)]) (when (< r (dec n)) [(+ i n)])
+                                                                 (when (> c 0) [(dec i)]) (when (< c (dec n)) [(inc i)]))))))
+                                       [(dissoc buckets d) dist] bucket)))]
              (if (= (first res) :done) (second res)
                (again (inc d) (first res) (second res)))))))
      0 {0 [0]} (assoc (vec (repeat (* n n) 1000000000)) 0 0))))

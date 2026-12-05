@@ -16,8 +16,8 @@
 ;; Henon-Heiles at E = 1/6: mostly chaotic. One chaotic orbit's section, and the fraction of the energy surface it
 ;; fills, measured by the cells of a grid it visits.
 (m/define ((H-henon-heiles) s)
-  (let [[x y] (comps (coordinate s)) [px py] (comps (momentum s))]
-    (+ (* (/ 1 2) (+ (square px) (square py))) (* (/ 1 2) (+ (square x) (square y))) (* (square x) y) (* (/ -1 3) (cube y)))))
+          (let [[x y] (comps (coordinate s)) [px py] (comps (momentum s))]
+            (+ (* (/ 1 2) (+ (square px) (square py))) (* (/ 1 2) (+ (square x) (square y))) (* (square x) y) (* (/ -1 3) (cube y)))))
 (def hh-f (m/compile-state-derivative (m/Hamiltonian->state-derivative (H-henon-heiles)) (m/up 0.0 (m/up 0.0 0.0) (m/down 0.0 0.0))))
 (defn hh-V [x y] (+ (* 0.5 (+ (* x x) (* y y))) (* x x y) (/ (* y y y) -3.0)))
 (defn hh-start [E y py] (let [px2 (- (* 2 E) (* py py) (* 2 (hh-V 0.0 y)))] (when (> px2 0) [0.0 0.0 y (sqrt px2) py])))
@@ -30,8 +30,8 @@
 ;; ───── 4.2 linear stability ─────
 ;; 4.2.1 equilibria: the linearized phase-space derivative of the pendulum, symbolically
 (m/define ((H-pendulum m l g) s)
-  (let [th (coordinate s) p (momentum s)]
-    (- (/ (square p) (* 2 m (square l))) (* m g l (cos th)))))
+          (let [th (coordinate s) p (momentum s)]
+            (- (/ (square p) (* 2 m (square l))) (* m g l (cos th)))))
 (def pend-sysder (m/Hamiltonian->state-derivative (H-pendulum 'm 'l 'g)))
 ;; the derivative of the state derivative at a state is a (down d/dt d/dtheta d/dp) of ups; drop time
 (defn linearization [sysder state]
@@ -52,17 +52,17 @@
 ;; 4.2.2 fixed points of maps: the inverted driven pendulum. The vertical state (pi, 0) is a fixed point of the
 ;; stroboscopic map; it is stable when |trace of the map's Jacobian| < 2 (the determinant is 1).
 (m/define ((T-pend m l g ys) local)
-  (let [t (time-of local) theta (coordinate local) thetadot (velocity local) vys (D ys)]
-    (* (/ 1 2) m (+ (square (* l thetadot)) (square (vys t)) (* 2 l (vys t) thetadot (sin theta))))))
+          (let [t (time-of local) theta (coordinate local) thetadot (velocity local) vys (D ys)]
+            (* (/ 1 2) m (+ (square (* l thetadot)) (square (vys t)) (* 2 l (vys t) thetadot (sin theta))))))
 (m/define ((V-pend m l g ys) local)
-  (let [t (time-of local) theta (coordinate local)]
-    (* m g (- (ys t) (* l (cos theta))))))
+          (let [t (time-of local) theta (coordinate local)]
+            (* m g (- (ys t) (* l (cos theta))))))
 (m/define L-pend (- T-pend V-pend))
 (m/define ((periodic-drive amplitude frequency phase) t) (* amplitude (cos (+ (* frequency t) phase))))
 (defn drive-f [A omega]
   (m/compile-state-derivative
-    (m/Hamiltonian->state-derivative (m/Lagrangian->Hamiltonian (L-pend 1.0 1.0 9.8 (periodic-drive A omega 0))))
-    (m/up 0.0 0.0 0.0)))
+   (m/Hamiltonian->state-derivative (m/Lagrangian->Hamiltonian (L-pend 1.0 1.0 9.8 (periodic-drive A omega 0))))
+   (m/up 0.0 0.0 0.0)))
 (defn strobe-jacobian [f T y]
   (let [h 1e-7
         fl (fn [y] (second (first (n/ode-solve f 0.0 y [T] {:rtol 1e-12 :atol 1e-12}))))

@@ -11,8 +11,8 @@
         w (count (first rows)) h (count rows)
         g (vec (apply str rows))]
     (*println* "part1"
-      ((fn again [g n]
-         (let [[g a] (herd-move g w h ">" [0 1])
-               [g b] (herd-move g w h "v" [1 0])]
-           (if (= 0 (+ a b)) n (again g (inc n)))))
-       g 1))))
+               ((fn again [g n]
+                  (let [[g a] (herd-move g w h ">" [0 1])
+                        [g b] (herd-move g w h "v" [1 0])]
+                    (if (= 0 (+ a b)) n (again g (inc n)))))
+                g 1))))

@@ -8,14 +8,14 @@
       (let [*in* (fn [] (let [{:ball b :paddle p} @*game*] (compare b p)))
             *out* (fn [v]
                     (swap! *game*
-                      (fn [g]
-                        (let [buf (conj (g :buf) v)]
-                          (if (< (count buf) 3) (assoc g :buf buf)
-                            (let [[x y t] buf g (assoc g :buf [])]
-                              (cond (= x -1) (assoc g :score t)
-                                    (= t 4) (assoc-in (assoc g :ball x) [:tiles [x y]] t)
-                                    (= t 3) (assoc-in (assoc g :paddle x) [:tiles [x y]] t)
-                                    :else (assoc-in g [:tiles [x y]] t))))))))]
+                           (fn [g]
+                             (let [buf (conj (g :buf) v)]
+                               (if (< (count buf) 3) (assoc g :buf buf)
+                                 (let [[x y t] buf g (assoc g :buf [])]
+                                   (cond (= x -1) (assoc g :score t)
+                                         (= t 4) (assoc-in (assoc g :ball x) [:tiles [x y]] t)
+                                         (= t 3) (assoc-in (assoc g :paddle x) [:tiles [x y]] t)
+                                         :else (assoc-in g [:tiles [x y]] t))))))))]
         (ic/exec prog 0 0)
         @*game*))))
 

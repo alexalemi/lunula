@@ -122,33 +122,33 @@
 ;; tries the rest of the pattern first, then eats one more character and tries again.
 (defn %glob-tokens [pat]
   ((fn again [i out]
-    (if (>= i (count pat)) out
-      (let [c (nth pat i) more (subs pat i)]
-        (cond
-          (str/starts-with? more "**/") (again (+ i 3) (conj out [:dirs]))
-          (str/starts-with? more "**") (again (+ i 2) (conj out [:all]))
-          (= c "*") (again (+ i 1) (conj out [:star]))
-          (= c "?") (again (+ i 1) (conj out [:one]))
-          (and (= c "[") (str/index-of pat "]" (+ i 1)))
-          (let [j (str/index-of pat "]" (+ i 1))] (again (+ j 1) (conj out [:set (subs pat (+ i 1) j)])))
-          (and (= c "{") (str/index-of pat "}" (+ i 1)))
-          (let [j (str/index-of pat "}" (+ i 1))] (again (+ j 1) (conj out [:alt (str/split (subs pat (+ i 1) j) ",")])))
-          :else (again (+ i 1) (conj out [:lit c])))))) 0 []))
+     (if (>= i (count pat)) out
+       (let [c (nth pat i) more (subs pat i)]
+         (cond
+           (str/starts-with? more "**/") (again (+ i 3) (conj out [:dirs]))
+           (str/starts-with? more "**") (again (+ i 2) (conj out [:all]))
+           (= c "*") (again (+ i 1) (conj out [:star]))
+           (= c "?") (again (+ i 1) (conj out [:one]))
+           (and (= c "[") (str/index-of pat "]" (+ i 1)))
+           (let [j (str/index-of pat "]" (+ i 1))] (again (+ j 1) (conj out [:set (subs pat (+ i 1) j)])))
+           (and (= c "{") (str/index-of pat "}" (+ i 1)))
+           (let [j (str/index-of pat "}" (+ i 1))] (again (+ j 1) (conj out [:alt (str/split (subs pat (+ i 1) j) ",")])))
+           :else (again (+ i 1) (conj out [:lit c])))))) 0 []))
 ;; [pattern rules]: tokens before cont, new rules added to rules
 (defn %glob-compile [tokens cont rules]
   ((fn again [ts cont rules]
-    (if (empty? ts) [cont rules]
-      (let [[k x] (first ts) id (keyword (str "r" (count rules)))]
-        (cond
-          (= k :lit) (again (rest ts) (list '* x cont) rules)
-          (= k :one) (again (rest ts) (list '* '(if-not "/" 1) cont) rules)
-          (= k :set) (again (rest ts) (list '* (list 'set x) cont) rules)
-          (= k :star) (again (rest ts) id (assoc rules id (list '+ cont (list '* '(if-not "/" 1) id))))
-          (= k :all) (again (rest ts) id (assoc rules id (list '+ cont (list '* 1 id))))
-          (= k :dirs) (again (rest ts) id (assoc rules id (list '+ cont (list '* '(some (if-not "/" 1)) "/" id))))
-          (= k :alt) (let [r (reduce (fn [[alts rs] a] (let [[p rs] (%glob-compile (%glob-tokens a) cont rs)] [(conj alts p) rs]))
-                                     [[] (assoc rules id true)] x)]
-                       (again (rest ts) (apply list '+ (r 0)) (r 1))))))) (reverse tokens) cont rules))
+     (if (empty? ts) [cont rules]
+       (let [[k x] (first ts) id (keyword (str "r" (count rules)))]
+         (cond
+           (= k :lit) (again (rest ts) (list '* x cont) rules)
+           (= k :one) (again (rest ts) (list '* '(if-not "/" 1) cont) rules)
+           (= k :set) (again (rest ts) (list '* (list 'set x) cont) rules)
+           (= k :star) (again (rest ts) id (assoc rules id (list '+ cont (list '* '(if-not "/" 1) id))))
+           (= k :all) (again (rest ts) id (assoc rules id (list '+ cont (list '* 1 id))))
+           (= k :dirs) (again (rest ts) id (assoc rules id (list '+ cont (list '* '(some (if-not "/" 1)) "/" id))))
+           (= k :alt) (let [r (reduce (fn [[alts rs] a] (let [[p rs] (%glob-compile (%glob-tokens a) cont rs)] [(conj alts p) rs]))
+                                      [[] (assoc rules id true)] x)]
+                        (again (rest ts) (apply list '+ (r 0)) (r 1))))))) (reverse tokens) cont rules))
 (defn %glob-peg [pat]
   (let [[main rules] (%glob-compile (%glob-tokens pat) -1 {})]
     (assoc (into {} (filter (fn [[k v]] (not= v true)) rules)) :main main)))

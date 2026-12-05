@@ -12,9 +12,9 @@
 (defn expect-near
   ([label got want] (expect-near label got want 1e-6))
   ([label got want tol]
-  (if (and (number? got) (close? got want tol))
-    (swap! *checks* inc)
-    (raise {:error :expect :message (str label ": got " (pr-str got) ", want about " (pr-str want))}))))
+   (if (and (number? got) (close? got want tol))
+     (swap! *checks* inc)
+     (raise {:error :expect :message (str label ": got " (pr-str got) ", want about " (pr-str want))}))))
 
 ;; (with-checks "title" body...) runs body with a fresh *checks* count and prints the total.
 ;; A macro, not a function taking a thunk: a function value that uses *checks* is wrapped with the

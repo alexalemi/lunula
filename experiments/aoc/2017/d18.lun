@@ -21,10 +21,10 @@
 
 (defn recovered [prog]
   (hold nil (fn [*last*]
-    (escape (fn [*return*]
-      (let [*io* (fn [op v] (case op :snd (reset! *last* v)
-                                     :rcv (if (= v 0) v (*return* @*last*))))]
-        (exec prog 0)))))))
+              (escape (fn [*return*]
+                        (let [*io* (fn [op v] (case op :snd (reset! *last* v)
+                                                    :rcv (if (= v 0) v (*return* @*last*))))]
+                          (exec prog 0)))))))
 
 ;; run a program until it ends or waits on an empty inbox: [r inbox sent], r still asking for :rcv
 (defn advance [r inbox]

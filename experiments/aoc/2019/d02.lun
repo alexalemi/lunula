@@ -11,6 +11,6 @@
         prog (ic/load path)]
     (*println* "part1" (run-with prog 12 2))
     (*println* "part2"
-      (first-result (fn [*choose*]
-        (let [noun (*choose* (range 100)) verb (*choose* (range 100))]
-          (if (= 19690720 (run-with prog noun verb)) (+ (* 100 noun) verb) (*choose* []))))))))
+               (first-result (fn [*choose*]
+                               (let [noun (*choose* (range 100)) verb (*choose* (range 100))]
+                                 (if (= 19690720 (run-with prog noun verb)) (+ (* 100 noun) verb) (*choose* []))))))))

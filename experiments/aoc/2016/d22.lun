@@ -2,7 +2,7 @@
 ; data cannot fit on the empty node as walls (the input's intended structure).
 (defn parse [l]
   (when-let [[x y size used] (peg-match '(* "/dev/grid/node-x" (number :d+) "-y" (number :d+) (some " ") (number :d+) "T"
-                                           (some " ") (number :d+) "T")
+                                            (some " ") (number :d+) "T")
                                         l)]
     {:pos [x y] :size size :used used :avail (- size used)}))
 

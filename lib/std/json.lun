@@ -19,7 +19,7 @@
 (def %escape-peg
   `(any (+ (<- (some (if-not "\\" 1)))
            (* "\\u" (/ (* (<- (* (set "dD") (set "89abAB") :h :h)) "\\u" (<- (* (set "dD") (set "cdefCDEF") :h :h)))
-                        ~(fn [hi lo] (char (+ 65536 (* (- (%hex hi) 55296) 1024) (- (%hex lo) 56320))))))
+                       ~(fn [hi lo] (char (+ 65536 (* (- (%hex hi) 55296) 1024) (- (%hex lo) 56320))))))
            (* "\\u" (/ (<- 4) ~(fn [h] (char (%hex h)))))
            (* "\\" (/ (<- 1) {"n" "\n" "t" "\t" "r" ~(char 13) "b" ~(char 8) "f" ~(char 12) "/" "/" "\\" "\\" "\"" "\""})))))
 (defn %unescape [s] (str/join (peg-match %escape-peg s)))
@@ -49,7 +49,7 @@
         r (try (peg-match g s)
                (catch [what l c] (raise {:error :json :line l :column c
                                          :message (str "json: expected " what " at line " l ", column " c)}))
-                    (catch {:error :invalid :message m} (raise {:error :json :message (str "json: " m)})))]
+               (catch {:error :invalid :message m} (raise {:error :json :message (str "json: " m)})))]
     (if r (r 0) (raise {:error :json :message "json: not JSON"}))))
 
 ;; Parses the JSON file at path (options as for parse): (read-file path).

@@ -104,8 +104,8 @@
 
 (defn run-lazy [forms]
   (hold [{:vars (into {} (map (fn [[k f]] [k #primitive f]) primitives)) :up nil}]
-        (fn [*store*]
-          [(reduce (fn [_ form] (actual-value form 0)) nil forms) (count @*store*)])))
+    (fn [*store*]
+      [(reduce (fn [_ form] (actual-value form 0)) nil forms) (count @*store*)])))
 
 (defn lazy [forms] (first (run-lazy forms)))
 
@@ -149,10 +149,10 @@
 (def memoize-attempt
   ;; force a memoize-thunk three times; count how many times its body ran
   (hold [{:vars {'n 0} :up nil}]
-        (fn [*store*]
-          (let [t (memoize (fn [] (set-var! 'n (+ 1 (lookup 'n 0)) 0) :forced))]
-            (t) (t) (t)
-            (lookup 'n 0)))))
+    (fn [*store*]
+      (let [t (memoize (fn [] (set-var! 'n (+ 1 (lookup 'n 0)) 0) :forced))]
+        (t) (t) (t)
+        (lookup 'n 0)))))
 
 (expect "memoize over the held store runs the body every time" memoize-attempt 3)
 

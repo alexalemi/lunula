@@ -48,8 +48,8 @@
 (defn drop-type [x]
   (let [l (level x)]
     (if (or (nil? l) (= l 0)) x
-        (let [p (project x)]
-          (if (equ? (raise-type p) x) (drop-type p) x)))))
+      (let [p (project x)]
+        (if (equ? (raise-type p) x) (drop-type p) x)))))
 (defn raise-to [x l] (if (< (level x) l) (raise-to (raise-type x) l) x))
 
 (defn apply-generic [op & args]
@@ -85,83 +85,83 @@
 
 (defn integer-package []
   (merge
-    (ops-for '(integer integer)
-      {'add (fn [*ops* x y] (+ x y)) 'sub (fn [*ops* x y] (- x y)) 'mul (fn [*ops* x y] (* x y))
-       ;; integer division gives a rational, not a float
-       'div (fn [*ops* x y] (make-rational x y))
-       'equ? (fn [*ops* x y] (= x y))})
-    (ops-for '(integer)
-      {'=zero? (fn [*ops* x] (= x 0)) 'negate (fn [*ops* x] (- x))
-       'raise (fn [*ops* x] (make-rational x 1))})))
+   (ops-for '(integer integer)
+            {'add (fn [*ops* x y] (+ x y)) 'sub (fn [*ops* x y] (- x y)) 'mul (fn [*ops* x y] (* x y))
+             ;; integer division gives a rational, not a float
+             'div (fn [*ops* x y] (make-rational x y))
+             'equ? (fn [*ops* x y] (= x y))})
+   (ops-for '(integer)
+            {'=zero? (fn [*ops* x] (= x 0)) 'negate (fn [*ops* x] (- x))
+             'raise (fn [*ops* x] (make-rational x 1))})))
 
 (defn rational-package []
   (let [numer (fn [[n _]] n) denom (fn [[_ d]] d)
         make-rat (fn [n d] (let [g (gcd (abs n) (abs d)) s (if (neg? d) -1 1)] [(* s (quot n g)) (* s (quot d g))]))
         tag (fn [x] (attach-tag 'rational x))]
     (merge
-      (ops-for '(rational rational)
-        {'add (fn [*ops* x y] (tag (make-rat (+ (* (numer x) (denom y)) (* (numer y) (denom x))) (* (denom x) (denom y)))))
-         'sub (fn [*ops* x y] (tag (make-rat (- (* (numer x) (denom y)) (* (numer y) (denom x))) (* (denom x) (denom y)))))
-         'mul (fn [*ops* x y] (tag (make-rat (* (numer x) (numer y)) (* (denom x) (denom y)))))
-         'div (fn [*ops* x y] (tag (make-rat (* (numer x) (denom y)) (* (denom x) (numer y)))))
-         'equ? (fn [*ops* x y] (= x y))})
-      (ops-for '(rational)
-        {'=zero? (fn [*ops* x] (= 0 (numer x)))
-         'negate (fn [*ops* x] (tag [(- (numer x)) (denom x)]))
-         'raise (fn [*ops* x] (/ (double (numer x)) (denom x)))
-         'project (fn [*ops* x] (quot (numer x) (denom x)))})
-      {['make 'rational] (fn [*ops* n d] (tag (make-rat n d)))})))
+     (ops-for '(rational rational)
+              {'add (fn [*ops* x y] (tag (make-rat (+ (* (numer x) (denom y)) (* (numer y) (denom x))) (* (denom x) (denom y)))))
+               'sub (fn [*ops* x y] (tag (make-rat (- (* (numer x) (denom y)) (* (numer y) (denom x))) (* (denom x) (denom y)))))
+               'mul (fn [*ops* x y] (tag (make-rat (* (numer x) (numer y)) (* (denom x) (denom y)))))
+               'div (fn [*ops* x y] (tag (make-rat (* (numer x) (denom y)) (* (denom x) (numer y)))))
+               'equ? (fn [*ops* x y] (= x y))})
+     (ops-for '(rational)
+              {'=zero? (fn [*ops* x] (= 0 (numer x)))
+               'negate (fn [*ops* x] (tag [(- (numer x)) (denom x)]))
+               'raise (fn [*ops* x] (/ (double (numer x)) (denom x)))
+               'project (fn [*ops* x] (quot (numer x) (denom x)))})
+     {['make 'rational] (fn [*ops* n d] (tag (make-rat n d)))})))
 
 (defn real-package []
   (merge
-    (ops-for '(real real)
-      {'add (fn [*ops* x y] (+ x y)) 'sub (fn [*ops* x y] (- x y)) 'mul (fn [*ops* x y] (* x y))
-       'div (fn [*ops* x y] (/ x y))
-       ;; (= 0.0 0) is false and (= 0.1 0.1000000001) is false: compare reals by tolerance
-       'equ? (fn [*ops* x y] (< (abs (- x y)) 1e-12))})
-    (ops-for '(real)
-      {'=zero? (fn [*ops* x] (= x 0.0)) 'negate (fn [*ops* x] (- x))
-       'raise (fn [*ops* x] (make-complex-from-real-imag x 0.0))
-       ;; project a real to a rational: good enough for reals that are integers or simple fractions
-       'project (fn [*ops* x] (let [d 1000000] (make-rational (round (* x d)) d)))})))
+   (ops-for '(real real)
+            {'add (fn [*ops* x y] (+ x y)) 'sub (fn [*ops* x y] (- x y)) 'mul (fn [*ops* x y] (* x y))
+             'div (fn [*ops* x y] (/ x y))
+             ;; (= 0.0 0) is false and (= 0.1 0.1000000001) is false: compare reals by tolerance
+             'equ? (fn [*ops* x y] (< (abs (- x y)) 1e-12))})
+   (ops-for '(real)
+            {'=zero? (fn [*ops* x] (= x 0.0)) 'negate (fn [*ops* x] (- x))
+             'raise (fn [*ops* x] (make-complex-from-real-imag x 0.0))
+             ;; project a real to a rational: good enough for reals that are integers or simple fractions
+             'project (fn [*ops* x] (let [d 1000000] (make-rational (round (* x d)) d)))})))
 
 (defn rectangular-package []
   (merge
-    (ops-for '(rectangular)
-      {'real-part (fn [*ops* [x _]] x) 'imag-part (fn [*ops* [_ y]] y)
-       'magnitude (fn [*ops* [x y]] (sqrt (+ (square x) (square y))))
-       'angle (fn [*ops* [x y]] (atan2 y x))})
-    {['make-from-real-imag 'rectangular] (fn [*ops* x y] (attach-tag 'rectangular [x y]))
-     ['make-from-mag-ang 'rectangular] (fn [*ops* r a] (attach-tag 'rectangular [(* r (cos a)) (* r (sin a))]))}))
+   (ops-for '(rectangular)
+            {'real-part (fn [*ops* [x _]] x) 'imag-part (fn [*ops* [_ y]] y)
+             'magnitude (fn [*ops* [x y]] (sqrt (+ (square x) (square y))))
+             'angle (fn [*ops* [x y]] (atan2 y x))})
+   {['make-from-real-imag 'rectangular] (fn [*ops* x y] (attach-tag 'rectangular [x y]))
+    ['make-from-mag-ang 'rectangular] (fn [*ops* r a] (attach-tag 'rectangular [(* r (cos a)) (* r (sin a))]))}))
 
 (defn polar-package []
   (merge
-    (ops-for '(polar)
-      {'real-part (fn [*ops* [r a]] (* r (cos a))) 'imag-part (fn [*ops* [r a]] (* r (sin a)))
-       'magnitude (fn [*ops* [r _]] r) 'angle (fn [*ops* [_ a]] a)})
-    {['make-from-mag-ang 'polar] (fn [*ops* r a] (attach-tag 'polar [r a]))}))
+   (ops-for '(polar)
+            {'real-part (fn [*ops* [r a]] (* r (cos a))) 'imag-part (fn [*ops* [r a]] (* r (sin a)))
+             'magnitude (fn [*ops* [r _]] r) 'angle (fn [*ops* [_ a]] a)})
+   {['make-from-mag-ang 'polar] (fn [*ops* r a] (attach-tag 'polar [r a]))}))
 
 (defn complex-package []
   (let [tag (fn [z] (attach-tag 'complex z))
         from-ri (fn [*ops* x y] ((get *ops* ['make-from-real-imag 'rectangular]) *ops* x y))
         from-ma (fn [*ops* r a] ((get *ops* ['make-from-mag-ang 'polar]) *ops* r a))]
     (merge
-      (ops-for '(complex complex)
-        {'add (fn [*ops* z1 z2] (tag (from-ri *ops* (+ (real-part z1) (real-part z2)) (+ (imag-part z1) (imag-part z2)))))
-         'sub (fn [*ops* z1 z2] (tag (from-ri *ops* (- (real-part z1) (real-part z2)) (- (imag-part z1) (imag-part z2)))))
-         'mul (fn [*ops* z1 z2] (tag (from-ma *ops* (* (magnitude z1) (magnitude z2)) (+ (angle z1) (angle z2)))))
-         'div (fn [*ops* z1 z2] (tag (from-ma *ops* (/ (magnitude z1) (magnitude z2)) (- (angle z1) (angle z2)))))
-         'equ? (fn [*ops* z1 z2] (and (< (abs (- (real-part z1) (real-part z2))) 1e-12)
-                                      (< (abs (- (imag-part z1) (imag-part z2))) 1e-12)))})
-      (ops-for '(complex)
-        ;; ex 2.77: real-part etc. of a complex just strips the tag and asks again
-        {'real-part (fn [*ops* z] (real-part z)) 'imag-part (fn [*ops* z] (imag-part z))
-         'magnitude (fn [*ops* z] (magnitude z)) 'angle (fn [*ops* z] (angle z))
-         '=zero? (fn [*ops* z] (= 0.0 (double (magnitude z))))
-         'negate (fn [*ops* z] (tag (from-ri *ops* (- (real-part z)) (- (imag-part z)))))
-         'project (fn [*ops* z] (double (real-part z)))})
-      {['make-from-real-imag 'complex] (fn [*ops* x y] (tag (from-ri *ops* x y)))
-       ['make-from-mag-ang 'complex] (fn [*ops* r a] (tag (from-ma *ops* r a)))})))
+     (ops-for '(complex complex)
+              {'add (fn [*ops* z1 z2] (tag (from-ri *ops* (+ (real-part z1) (real-part z2)) (+ (imag-part z1) (imag-part z2)))))
+               'sub (fn [*ops* z1 z2] (tag (from-ri *ops* (- (real-part z1) (real-part z2)) (- (imag-part z1) (imag-part z2)))))
+               'mul (fn [*ops* z1 z2] (tag (from-ma *ops* (* (magnitude z1) (magnitude z2)) (+ (angle z1) (angle z2)))))
+               'div (fn [*ops* z1 z2] (tag (from-ma *ops* (/ (magnitude z1) (magnitude z2)) (- (angle z1) (angle z2)))))
+               'equ? (fn [*ops* z1 z2] (and (< (abs (- (real-part z1) (real-part z2))) 1e-12)
+                                            (< (abs (- (imag-part z1) (imag-part z2))) 1e-12)))})
+     (ops-for '(complex)
+              ;; ex 2.77: real-part etc. of a complex just strips the tag and asks again
+              {'real-part (fn [*ops* z] (real-part z)) 'imag-part (fn [*ops* z] (imag-part z))
+               'magnitude (fn [*ops* z] (magnitude z)) 'angle (fn [*ops* z] (angle z))
+               '=zero? (fn [*ops* z] (= 0.0 (double (magnitude z))))
+               'negate (fn [*ops* z] (tag (from-ri *ops* (- (real-part z)) (- (imag-part z)))))
+               'project (fn [*ops* z] (double (real-part z)))})
+     {['make-from-real-imag 'complex] (fn [*ops* x y] (tag (from-ri *ops* x y)))
+      ['make-from-mag-ang 'complex] (fn [*ops* r a] (tag (from-ma *ops* r a)))})))
 
 ;; ── 2.5.3 symbolic algebra: polynomials ──
 ;; A term list is a vector of [order coeff], highest order first, coefficients generic.
@@ -181,25 +181,25 @@
 ;; ex 2.91: division of polynomials, giving [quotient remainder]
 (defn div-terms [l1 l2]
   (if (empty? l1) [[] []]
-      (let [[o1 c1] (first l1) [o2 c2] (first l2)]
-        (if (> o2 o1) [[] l1]
-            (let [new-c (div c1 c2) new-o (- o1 o2)
-                  [q r] (div-terms (add-terms l1 (negate-terms (mul-term-by-all-terms [new-o new-c] l2))) l2)]
-              [(adjoin-term [new-o new-c] q) r])))))
+    (let [[o1 c1] (first l1) [o2 c2] (first l2)]
+      (if (> o2 o1) [[] l1]
+        (let [new-c (div c1 c2) new-o (- o1 o2)
+              [q r] (div-terms (add-terms l1 (negate-terms (mul-term-by-all-terms [new-o new-c] l2))) l2)]
+          [(adjoin-term [new-o new-c] q) r])))))
 
 (defn polynomial-package []
   (let [same-var (fn [p1 p2 f]
                    (if (= (p1 :var) (p2 :var)) (make-poly (p1 :var) (f (p1 :terms) (p2 :terms)))
-                       (raise {:error :poly :message (str "Polys not in same var " (p1 :var) " " (p2 :var))})))]
+                     (raise {:error :poly :message (str "Polys not in same var " (p1 :var) " " (p2 :var))})))]
     (merge
-      (ops-for '(polynomial polynomial)
-        {'add (fn [*ops* p1 p2] (same-var p1 p2 add-terms))
-         'mul (fn [*ops* p1 p2] (same-var p1 p2 mul-terms))
-         'sub (fn [*ops* p1 p2] (same-var p1 p2 (fn [a b] (add-terms a (negate-terms b)))))   ; ex 2.88
-         'equ? (fn [*ops* p1 p2] (= p1 p2))})
-      (ops-for '(polynomial)
-        {'=zero? (fn [*ops* p] (every? (fn [[_ c]] (=zero? c)) (p :terms)))                  ; ex 2.87
-         'negate (fn [*ops* p] (make-poly (p :var) (negate-terms (p :terms))))}))))
+     (ops-for '(polynomial polynomial)
+              {'add (fn [*ops* p1 p2] (same-var p1 p2 add-terms))
+               'mul (fn [*ops* p1 p2] (same-var p1 p2 mul-terms))
+               'sub (fn [*ops* p1 p2] (same-var p1 p2 (fn [a b] (add-terms a (negate-terms b)))))   ; ex 2.88
+               'equ? (fn [*ops* p1 p2] (= p1 p2))})
+     (ops-for '(polynomial)
+              {'=zero? (fn [*ops* p] (every? (fn [[_ c]] (=zero? c)) (p :terms)))                  ; ex 2.87
+               'negate (fn [*ops* p] (make-poly (p :var) (negate-terms (p :terms))))}))))
 
 (defn poly-terms [p] ((contents p) :terms))
 
@@ -211,60 +211,60 @@
 (def pi (* 4 (atan 1)))
 
 (t/with-checks "ch2-5"
-  (let [*ops* (all-packages)]
-    ;; ordinary numbers
-    (t/expect "integers" [(add 3 4) (mul 3 4) (sub 3 4)] [7 12 -1])
-    (t/expect "reals drop to rationals when exact" [(add 1.5 2.25) (add 0.1 0.2)] [(make-rational 15 4) (make-rational 3 10)])
-    (t/expect "irrational reals stay real" (type-tag (add (sqrt 2) 1)) (quote real))
-    ;; rationals
-    (let [h (make-rational 1 2) q (make-rational 1 3)]
-      (t/expect "rational add" (add h q) (make-rational 5 6))
-      (t/expect "integer div is rational" (div 1 3) (make-rational 1 3))
-      (t/expect "rational drops to integer" (add h h) 1)
-      (t/expect "rational printed" (pr-str (mul h q)) "#rational [1 6]")
-      (t/expect "=zero?" [(=zero? 0) (=zero? (make-rational 0 5)) (=zero? 0.0) (=zero? h)] [true true true false]))
-    ;; complex, with both representations underneath
-    (let [z (make-complex-from-real-imag 3 4) w (make-complex-from-mag-ang 2 (/ pi 2))]
-      (t/expect "ex2.77 magnitude of a complex" (magnitude z) 5.0)
-      (t/expect-near "complex add" (imag-part (add z w)) 6.0)
-      (t/expect-near "complex mul magnitude" (magnitude (mul z z)) 25.0)
-      (t/expect "complex minus itself drops to 0" (sub z z) 0)
-      (t/expect "complex equ?" (equ? (make-complex-from-real-imag 0 1) (make-complex-from-mag-ang 1 (/ pi 2))) true))
-    ;; the tower: mixed types are raised (ex 2.83/2.84) and results dropped (ex 2.85)
-    (t/expect "raise chain" [(type-tag (raise-type 3)) (type-tag (raise-type (raise-type 3))) (type-tag (raise-type 2.5))]
-              ['rational 'real 'complex])
-    (t/expect "integer + rational" (add 1 (make-rational 1 2)) (make-rational 3 2))
-    (t/expect "rational + real" (add (make-rational 1 2) 0.25) (make-rational 3 4))
-    (t/expect-near "real + complex" (real-part (add 0.5 (make-complex-from-real-imag 1 1))) 1.5)
-    (t/expect "integer + complex = integer when imag cancels"
-              (add 2 (sub (make-complex-from-real-imag 1 1) (make-complex-from-real-imag 0 1))) 3)
-    (t/expect "drop real" (drop-type 2.0) 2)
-    (t/expect "drop complex" (drop-type (make-complex-from-real-imag 1.5 0)) (make-rational 3 2))
-    (t/expect "no method" (try (apply-generic 'frobnicate 1 2) (catch {:error :no-method :op o} o)) 'frobnicate)
-    ;; polynomials with generic coefficients
-    (let [p (make-poly 'x [[2 1] [1 2] [0 1]])        ; x^2 + 2x + 1
-          q (make-poly 'x [[1 1] [0 1]])]             ; x + 1
-      (t/expect "poly add" (poly-terms (add p q)) [[2 1] [1 3] [0 2]])
-      (t/expect "poly mul" (poly-terms (mul q q)) (poly-terms p))
-      (t/expect "ex2.88 poly sub" (poly-terms (sub p (mul q q))) [])
-      (t/expect "ex2.87 =zero?" [(=zero? (sub p p)) (=zero? p)] [true false])
-      (t/expect "rational coefficients" (poly-terms (add (make-poly 'x [[1 (make-rational 1 2)]]) (make-poly 'x [[1 (make-rational 1 2)] [0 1]])))
-                [[1 1] [0 1]])
-      (t/expect "complex coefficients"
-                (type-tag (second (first (poly-terms (mul (make-poly 'x [[1 (make-complex-from-real-imag 0 1)]]) q))))) 'complex)
-      ;; polynomials whose coefficients are polynomials in another variable
-      (let [py (make-poly 'y [[1 1] [0 1]])          ; y + 1
-            pxy (make-poly 'x [[1 py]])]             ; (y+1) x
-        (t/expect "nested polys" (poly-terms (second (first (poly-terms (add pxy pxy))))) [[1 2] [0 2]]))
-      (t/expect "different vars" (try (add p (make-poly 'y [[1 1]])) (catch e (e :error))) :poly)
-      ;; ex 2.91: (x^5 - 1) / (x^2 - 1) = x^3 + x, remainder x - 1
-      (t/expect "ex2.91 div-terms" (div-terms [[5 1] [0 -1]] [[2 1] [0 -1]]) [[[3 1] [1 1]] [[1 1] [0 -1]]])))
+               (let [*ops* (all-packages)]
+                 ;; ordinary numbers
+                 (t/expect "integers" [(add 3 4) (mul 3 4) (sub 3 4)] [7 12 -1])
+                 (t/expect "reals drop to rationals when exact" [(add 1.5 2.25) (add 0.1 0.2)] [(make-rational 15 4) (make-rational 3 10)])
+                 (t/expect "irrational reals stay real" (type-tag (add (sqrt 2) 1)) (quote real))
+                 ;; rationals
+                 (let [h (make-rational 1 2) q (make-rational 1 3)]
+                   (t/expect "rational add" (add h q) (make-rational 5 6))
+                   (t/expect "integer div is rational" (div 1 3) (make-rational 1 3))
+                   (t/expect "rational drops to integer" (add h h) 1)
+                   (t/expect "rational printed" (pr-str (mul h q)) "#rational [1 6]")
+                   (t/expect "=zero?" [(=zero? 0) (=zero? (make-rational 0 5)) (=zero? 0.0) (=zero? h)] [true true true false]))
+                 ;; complex, with both representations underneath
+                 (let [z (make-complex-from-real-imag 3 4) w (make-complex-from-mag-ang 2 (/ pi 2))]
+                   (t/expect "ex2.77 magnitude of a complex" (magnitude z) 5.0)
+                   (t/expect-near "complex add" (imag-part (add z w)) 6.0)
+                   (t/expect-near "complex mul magnitude" (magnitude (mul z z)) 25.0)
+                   (t/expect "complex minus itself drops to 0" (sub z z) 0)
+                   (t/expect "complex equ?" (equ? (make-complex-from-real-imag 0 1) (make-complex-from-mag-ang 1 (/ pi 2))) true))
+                 ;; the tower: mixed types are raised (ex 2.83/2.84) and results dropped (ex 2.85)
+                 (t/expect "raise chain" [(type-tag (raise-type 3)) (type-tag (raise-type (raise-type 3))) (type-tag (raise-type 2.5))]
+                           ['rational 'real 'complex])
+                 (t/expect "integer + rational" (add 1 (make-rational 1 2)) (make-rational 3 2))
+                 (t/expect "rational + real" (add (make-rational 1 2) 0.25) (make-rational 3 4))
+                 (t/expect-near "real + complex" (real-part (add 0.5 (make-complex-from-real-imag 1 1))) 1.5)
+                 (t/expect "integer + complex = integer when imag cancels"
+                           (add 2 (sub (make-complex-from-real-imag 1 1) (make-complex-from-real-imag 0 1))) 3)
+                 (t/expect "drop real" (drop-type 2.0) 2)
+                 (t/expect "drop complex" (drop-type (make-complex-from-real-imag 1.5 0)) (make-rational 3 2))
+                 (t/expect "no method" (try (apply-generic 'frobnicate 1 2) (catch {:error :no-method :op o} o)) 'frobnicate)
+                 ;; polynomials with generic coefficients
+                 (let [p (make-poly 'x [[2 1] [1 2] [0 1]])        ; x^2 + 2x + 1
+                       q (make-poly 'x [[1 1] [0 1]])]             ; x + 1
+                   (t/expect "poly add" (poly-terms (add p q)) [[2 1] [1 3] [0 2]])
+                   (t/expect "poly mul" (poly-terms (mul q q)) (poly-terms p))
+                   (t/expect "ex2.88 poly sub" (poly-terms (sub p (mul q q))) [])
+                   (t/expect "ex2.87 =zero?" [(=zero? (sub p p)) (=zero? p)] [true false])
+                   (t/expect "rational coefficients" (poly-terms (add (make-poly 'x [[1 (make-rational 1 2)]]) (make-poly 'x [[1 (make-rational 1 2)] [0 1]])))
+                             [[1 1] [0 1]])
+                   (t/expect "complex coefficients"
+                             (type-tag (second (first (poly-terms (mul (make-poly 'x [[1 (make-complex-from-real-imag 0 1)]]) q))))) 'complex)
+                   ;; polynomials whose coefficients are polynomials in another variable
+                   (let [py (make-poly 'y [[1 1] [0 1]])          ; y + 1
+                         pxy (make-poly 'x [[1 py]])]             ; (y+1) x
+                     (t/expect "nested polys" (poly-terms (second (first (poly-terms (add pxy pxy))))) [[1 2] [0 2]]))
+                   (t/expect "different vars" (try (add p (make-poly 'y [[1 1]])) (catch e (e :error))) :poly)
+                   ;; ex 2.91: (x^5 - 1) / (x^2 - 1) = x^3 + x, remainder x - 1
+                   (t/expect "ex2.91 div-terms" (div-terms [[5 1] [0 -1]] [[2 1] [0 -1]]) [[[3 1] [1 1]] [[1 1] [0 -1]]])))
 
-  ;; 2.5.2 coercion through a table instead of the tower
-  (let [*ops* (all-packages)
-        *coercions* {['integer 'complex] (fn [n] (make-complex-from-real-imag n 0))}
-        z (make-complex-from-real-imag 3 4)]
-    (t/expect "coerce integer->complex" (real-part (apply-generic-coerce 'add 2 z)) 5)
-    (t/expect "coerce either side" (imag-part (apply-generic-coerce 'add z 2)) 4)
-    (t/expect "ex2.81 same type, no method" (try (apply-generic-coerce 'exp 2 3) (catch {:error :no-method} :none)) :none)
-    (t/expect "no coercion" (try (apply-generic-coerce 'add 2 (make-rational 1 2)) (catch {:error :no-method} :none)) :none)))
+               ;; 2.5.2 coercion through a table instead of the tower
+               (let [*ops* (all-packages)
+                     *coercions* {['integer 'complex] (fn [n] (make-complex-from-real-imag n 0))}
+                     z (make-complex-from-real-imag 3 4)]
+                 (t/expect "coerce integer->complex" (real-part (apply-generic-coerce 'add 2 z)) 5)
+                 (t/expect "coerce either side" (imag-part (apply-generic-coerce 'add z 2)) 4)
+                 (t/expect "ex2.81 same type, no method" (try (apply-generic-coerce 'exp 2 3) (catch {:error :no-method} :none)) :none)
+                 (t/expect "no coercion" (try (apply-generic-coerce 'add 2 (make-rational 1 2)) (catch {:error :no-method} :none)) :none)))

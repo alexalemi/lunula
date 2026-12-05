@@ -144,8 +144,8 @@ The user (2026-12-04), after a list of distinctions Lunula still made them keep 
    lines are not broken, so a file the author laid out by hand keeps its shape. It reads the input and the output and
    refuses to write when they differ. From stdin, an error gives the text back unchanged (so an editor's filter never
    loses a buffer). Neovim: `:LunulaFmt`, `<localleader>tf`, `vim.g.lunula_fmt_on_save`. The repository's own sources are
-   not reformatted in bulk (90 files would change, mostly alignment under first arguments); `tests/fmt.sh` checks that
-   formatting each of them twice changes nothing the second time.
+   formatted with it (the user asked; 90 files changed, mostly alignment under first arguments, outputs the same), and
+   `tests/fmt.sh` fails when one is not.
 6. **Natives that read a sequence let answers in place through.** `nth`, `count`, `sort`, `=` and the rest read a
    sequence in C (a nested call). An answer in place (`hold`'s state, `with-out-str`'s printing, `yields`) needs no
    continuation: its clause runs on top of the stack and returns. The check that refused it below a nested call

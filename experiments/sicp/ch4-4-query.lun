@@ -280,14 +280,14 @@
     always-true frames
     (s-flatmap (fn [frame]
                  (s-append-delayed
-                   (s-flatmap (fn [a] (if-let [f (unify q a frame)] (s-single f) nil)) (s-from microshaft))
-                   (memoize (fn []
-                              (s-flatmap (fn [rule]
-                                           (let [[_ conclusion body] (s-rename rule frame)]
-                                             (if-let [f (unify q conclusion frame)]
-                                               (s-qeval (or body '(always-true)) (s-single f))
-                                               nil)))
-                                         (s-from rules))))))
+                  (s-flatmap (fn [a] (if-let [f (unify q a frame)] (s-single f) nil)) (s-from microshaft))
+                  (memoize (fn []
+                             (s-flatmap (fn [rule]
+                                          (let [[_ conclusion body] (s-rename rule frame)]
+                                            (if-let [f (unify q conclusion frame)]
+                                              (s-qeval (or body '(always-true)) (s-single f))
+                                              nil)))
+                                        (s-from rules))))))
                frames)))
 
 (defn s-query [q] (map (fn [f] (instantiate q f)) (s-take-all (s-qeval q (s-single {})))))

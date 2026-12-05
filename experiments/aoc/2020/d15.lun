@@ -5,8 +5,8 @@
         seen (reduce (fn [v i] (assoc v (start i) (inc i))) (repeat n 0) (range (dec k)))]
     ((fn turn [seen t x]              ; x was spoken on turn t
        (if (= t n) x
-           (let [prev (seen x)]
-             (turn (assoc seen x t) (inc t) (if (= prev 0) 0 (- t prev))))))
+         (let [prev (seen x)]
+           (turn (assoc seen x t) (inc t) (if (= prev 0) 0 (- t prev))))))
      seen k (last start))))
 
 (defn main []
