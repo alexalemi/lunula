@@ -513,10 +513,9 @@ typedef struct Node{u8 k,op,fl;bool last,dropv;int id,n,argc,line;V v;struct Nod
 /* fl, what the pass (inl) reads. On any node: NF_PRE written in the prelude's text (a copy made for it needs no guard), NF_COLD analysed as the
    call behind a guard (nothing is copied into it). On an N_FN: NF_SIMPLE no name, no rest, no recur, so its body can stand for a call;
    NF_GC given to a copy of a function of the program, so its body run in place is a piece of code of its own in a trace; NF_SUB put where
-   a parameter or a capture was. On an N_CALL: op is how deep in copies it was analysed, id how many locals its function had then
-   (NF_ABS: counted in the function it was copied into); NF_NOC it stays a call. NF_PIPE: an argument that is itself a call of a copied
+   a parameter or a capture was. On an N_CALL: op is how deep in copies it stands; NF_NOC it stays a call. NF_PIPE: an argument that is itself a call of a copied
    built-in, which goes where the parameter is read when that is once and first. */
-enum{NF_PRE=1,NF_COLD=2,NF_GC=4,NF_SIMPLE=8,NF_ABS=16,NF_PIPE=32,NF_SUB=64,NF_NOC=128};
+enum{NF_PRE=1,NF_COLD=2,NF_GC=4,NF_SIMPLE=8,NF_NOC=16,NF_PIPE=32,NF_SUB=64};
 /* A copied body keeps its own place in a trace. Each copy made into a function gets a number there (1 and up; 0 is the
    function's own code): whose code it is (p: the function copied, or a stand-in with no name for a fn literal run in
    place), where it was called from (at: a line with the caller's number above bit LNB) and whether that call was in
@@ -544,7 +543,7 @@ typedef struct Sc{V sym;int id;struct Sc*up;V form;struct Sc*at;Lf*lf;int own;bo
 typedef struct Fc{struct Fc*up;Sc*sc;int nid;V self;Node**caps;V*capsym;int ncap,ccap;Node*loop;Ins*code;int n,c;V*k;int nk,ck;int top,max;int reg[256];int depth;bool thru,inrest;Node*selfloop,*inll[32];V selfps;bool wantself,inlb[32];V inln[32],inlpend,inlform;struct Sc*inlat[32];int ninl;bool selfref,multi;int line,*lines;int copying;Cx*cx;u32 ncx,ccx;struct Inl*oinl;int noinl,gbud;struct Gsite*gs;int ngs;struct Pend{Node*n;int gi,dst,top,line,join;}*pend;int npend;const char*src0,*src0e;}Fc; // copying, in the outermost: inside the copied body of a fn that let binds; cx: what the macro calls in such bodies expanded to, for this one compilation
 static int an_line;static const char*esrc,*esrc_e;
 #define OWN(o) (an_line=(an_line&LNM)|(o)<<LNB)
-static int cold,inpre;static bool booting;static struct Fc*passf;static void copied(int g);static bool pristine(int g);static Node*guard(struct Gn*G,Node*b,Node*fb);
+static int cold,inpre;static bool booting;static void copied(int g);static bool pristine(int g);static Node*guard(struct Gn*G,Node*b,Node*fb);
 static int ngstk; /* how many of the functions of the program are being copied into their callers now (gcopy) */
 static const char*ctxsrc(Fc*f,const char**e){int o=an_line>>LNB;if(o>0&&o<=f->noinl){*e=f->oinl[o-1].p->src_e;return f->oinl[o-1].p->src;}*e=f->src0?f->src0e:esrc_e;return f->src0?f->src0:esrc;}
 /* a new piece of copied code in f, called from site: the body of p, or (p 0) of a fn literal written in the code analysed now. 0: no room */
@@ -730,7 +729,7 @@ static Node*lift(Fc*f,V x,bool tail){(void)tail;Fc*g=anew(sizeof*g);g->up=f;g->d
 // Copying library functions into their callers. A parameter bound to a function literal (or a global's name) is
 // replaced by it, so (map (fn [x] ...) v) becomes one loop; stages that can do no more than raise a built-in
 // error are fused, which is why the spec leaves open which of several failing stages reports.
-static int ordr(Node*n);static u32 defseq,macchg,stdchg,umx;static int nocopy;static int gstk[4],ngstk;static bool gcopyable(V x,V name);static Node*gcopy(Fc*f,V x,int g,bool tail); /* defseq counts definitions; macchg, stdchg: the last that made or unmade a macro, that replaced a built-in; umx counts expansions of the program's macros; nocopy: LN_NOINLINE (1: no function of the program is copied into its callers; 2: nothing is copied at all, so every call is a call and a fn that let binds is a closure); gstk: the functions being copied */static bool booting,natmode,defsonly,natboot;static V cmods[64];static int ncmods; // what defc expanded to, while compiling a program
+static int ordr(Node*n);static u32 defseq,macchg,stdchg,umx;static int nocopy;static int gstk[4],ngstk,gnid=60;static bool gcopyable(V x,V name);static Node*gcopy(Fc*f,V x,int g,bool tail); /* defseq counts definitions; macchg, stdchg: the last that made or unmade a macro, that replaced a built-in; umx counts expansions of the program's macros; nocopy: LN_NOINLINE (1: no function of the program is copied into its callers; 2: nothing is copied at all, so every call is a call and a fn that let binds is a closure); gstk: the functions being copied */static bool booting,natmode,defsonly,natboot;static V cmods[64];static int ncmods; // what defc expanded to, while compiling a program
 static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
@@ -810,7 +809,7 @@ static Node*guard(struct Gn*G,Node*b,Node*fb){Node*gd=node(N_GUARD,0);gd->ids=(i
 NI static bool gcopyable(V x,V name){if(!copyable(x,name))return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp||p->d[i]==name||isear(p->d[i]))return false;return true;}
 NI static bool newmac(V x,u32 seq){x=flat(x);if(ISSYM(x)){int h=gfind(x);return h>=0&&gl[h].mseq>seq;}if(IS(x,T_VEC)){for(u32 i=0;i<OBJ(x)->n;i++)if(newmac(VEC(x)->d[i],seq))return true;return false;}return ISPTR(x)&&!IS(x,T_STR);}
 NI static Node*gcopy(Fc*f,V x,int g,bool tail){Glob*G=&gl[g];if(nocopy||cold||inpre||no_imp||!G->srcp||G->macro||G->v!=G->srcp->self||!IS(G->v,T_FN)||impn(g)||!(f->up||f->loop||f->depth))return 0;
- Vec*v=VEC(x),*q=VEC(G->gsrc),*ps=VEC(q->d[1]);u32 n=ps->o.n;if(v->o.n-1!=n||n>8||ngstk>=3||f->depth>8||f->nid>60||f->noinl>900||G->seq<stdchg)return 0;for(int i=0;i<ngstk;i++)if(gstk[i]==g)return 0;
+ Vec*v=VEC(x),*q=VEC(G->gsrc),*ps=VEC(q->d[1]);u32 n=ps->o.n;if(v->o.n-1!=n||n>8||ngstk>=3||f->depth>8||f->nid>gnid||f->noinl>900||G->seq<stdchg)return 0;for(int i=0;i<ngstk;i++)if(gstk[i]==g)return 0;
  V gs=G->gsrc,gv=G->v,gy=G->sym;Proto*gp=G->srcp;u32 gq=G->seq;int sz=fsize(gs);if(f->gbud+sz>400)return 0;if(macchg>G->seq&&newmac(gs,gq))return 0;
  Sc*save=f->sc;Node*ol=f->loop;int oal=an_line,od=f->depth,ong=ngstk;Fc*o=outermost(f);int ocp=o->copying;Node**in=anew(8*sizeof*in);int*ids=anew(8*sizeof*ids);bool lit[8];
  for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);int u=0;for(u32 j=2;j<q->o.n;j++)u+=uses(q->d[j],ps->d[i]);lit[i]=isfn(b->form)&&u>0&&u<=2;}
@@ -832,8 +831,8 @@ static Node*inlinecall(Fc*f,V x,int g){if(gl[g].src==NIL||f->depth>12||f->nid>10
 typedef struct Tm{Node*body;int*ids;int npar,rest,nid;bool any;bool once[8];}Tm; /* any: copied whatever its arguments are; once: the parameter is read once, before anything else is done */
 /* by: added to local ids. caps: what stands for N_CAP i (a fn literal's body, copied where the literal was bound). line: the line every node
    gets (a template has none of its own); else from: the fn the lines were numbered in, own: the number its code has in f, cmap: those of the copies in it.
-   dep, abs: an N_CALL is that much deeper, and counts f's locals. perm: kept for good (a template) */
-typedef struct Cp{Fc*f,*from;Node**caps;int*cmap;int by,own,line,dep;bool abs,perm,bad;}Cp;
+   dep: an N_CALL is that much deeper in copies. perm: kept for good (a template) */
+typedef struct Cp{Fc*f,*from;Node**caps;int*cmap;int by,own,line,dep;bool perm,bad;}Cp;
 static void*cnew(Cp*c,size_t n){return c->perm?calloc(1,n):anew(n);}
 static int cpline(Cp*c,int l){if(c->line)return c->line;if(!c->from)return l;int o=l>>LNB;if(!o)return c->own<<LNB|(l&LNM);if(o>c->from->noinl)return l;
  if(!c->cmap[o]){struct Inl q=c->from->oinl[o-1];int at=cpline(c,q.at),x=ctxnew(c->f,q.p,q.tail&&(q.at>>LNB),at);c->cmap[o]=x?x:-1;} /* a call that was last in the literal is not last where the literal's body now is */
@@ -841,7 +840,7 @@ static int cpline(Cp*c,int l){if(c->line)return c->line;if(!c->from)return l;int
 static Node*ncopy(Cp*c,Node*n){if(!n)return 0;if(n->k==N_CAP&&n->id>=0&&c->caps){Cp d={.f=c->f};Node*x=ncopy(&d,c->caps[n->id]);if(x->k==N_FN)x->fl|=NF_SUB;return x;}
  Node*x=cnew(c,sizeof*x);*x=*n;x->last=x->dropv=false;x->line=cpline(c,n->line);x->a=n->n?cnew(c,(size_t)n->n*sizeof(Node*)):0;
  switch(n->k){case N_LOCAL:case N_LET:case N_TRY:x->id+=c->by;break;case N_LOOP:x->id+=c->by;x->p=0;n->loop=x;break;case N_RECUR:x->loop=n->loop->loop;break;
-  case N_CALL:if(c->abs){x->id+=c->by;x->op=(u8)(x->op+c->dep);x->fl|=NF_ABS;}break;
+  case N_CALL:x->op=(u8)(x->op+c->dep);break;
   case N_CAP:case N_GUARD:case N_HANDLE:case N_DEF:if(c->perm)c->bad=true;break;
   case N_FN:if(c->perm){c->bad=true;break;}if(n->p)break; /* compiled already: the same code */
    {Fc*g=anew(sizeof*g);*g=*n->fc;if(g->noinl){g->oinl=malloc(sizeof(struct Inl)*(size_t)g->noinl);memcpy(g->oinl,n->fc->oinl,sizeof(struct Inl)*(size_t)g->noinl);}
@@ -854,11 +853,10 @@ static bool lead(Node*n,int id){for(;;){int i=0;switch(n->k){case N_LOCAL:return
 NI static Tm*tmsave(Node*q,const char*name){Cp c={.perm=true};int np=q->npar-q->rest;if(np>8)return 0;Node*b=ncopy(&c,q->body);if(c.bad)return 0;Tm*t=calloc(1,sizeof*t);t->body=b;t->npar=np;t->rest=q->rest;t->nid=q->fc->nid;
  t->ids=malloc(sizeof(int)*(size_t)(q->npar+1));memcpy(t->ids,q->ids,sizeof(int)*(size_t)q->npar);t->any=np==1||!strcmp(name,"into");for(int i=0;i<np;i++)t->once[i]=nrefs(b,t->ids[i])==1&&lead(b,t->ids[i]);return t;}
 /* sub: what a parameter of a copied function is, by local id (mv: the argument itself, for the one place that reads it; else a node to copy
-   there: a fn literal, a global, the local of a fn that let binds). lfn: the fn literal a let bound to a local. nid0: the locals the function had when analysed. */
-typedef struct Ps{Fc*f;Node**sub,**lfn;Set mv;int nid0;}Ps;
+   there: a fn literal, a global, the local of a fn that let binds). lfn: the fn literal a let bound to a local. */
+typedef struct Ps{Fc*f;Node**sub,**lfn;Set mv;}Ps;
 static Node*pass(Ps*s,Node*n);
 static void psenv(Ps*s){if(!s->sub){s->sub=anew(512*sizeof(Node*));s->lfn=s->sub+256;}}
-static int psnid(Ps*s,Node*c){return c->fl&NF_ABS?c->id:c->id+s->f->nid-s->nid0;}
 static Node*subval(Ps*s,Node*r){Cp d={.f=s->f};Node*x=ncopy(&d,r);if(x->k==N_FN)x->fl|=NF_SUB;return x;}
 static Node*known(Ps*s,Node*a){return a->k==N_LOCAL&&s->sub&&s->sub[a->id]&&!has(&s->mv,a->id)?s->sub[a->id]:a;}
 /* a call by name of a closed global, its arguments analysed: the primitive or the native, as an_ chooses them; 0 for a count they do not take (the call then raises when run) */
@@ -868,12 +866,12 @@ NI static Node*closed(int g,Node**a,int n){if(!gl[g].closed)return 0;const char*
   if(n==prims[i].ar){Node*p=node(N_PRIM,n);p->op=(u8)op;memcpy(p->a,a,sizeof*a*(size_t)n);return p;}break;}
  if(IS(gl[g].v,T_NATIVE)){Native*nt=(Native*)OBJ(gl[g].v);if(n<nt->lo||(nt->hi>=0&&n>nt->hi))return 0;Node*r=node(N_NAT,n);r->v=gl[g].v;if(n)memcpy(r->a,a,sizeof*a*(size_t)n);return r;}return 0;}
 /* (g args), g a built-in with a template (h: the node that names it): a copy of its body, or 0 */
-NI static Node*tcall(Ps*s,Node*h,Node*c){int g=h->id;Tm*t=gl[g].tm;Fc*f=s->f;int n=c->n-1;if(!t||n!=t->npar||c->op>12||psnid(s,c)>100||f->nid+t->nid>250)return 0;
+NI static Node*tcall(Ps*s,Node*h,Node*c){int g=h->id;Tm*t=gl[g].tm;Fc*f=s->f;int n=c->n-1;if(!t||n!=t->npar||c->op>12||f->nid+t->nid>250)return 0;
  bool gd=!(h->fl&NF_PRE)&&!fixedg(g),fa=t->any;if(gd&&!pristine(g))return 0;Node*r[8];
  for(int i=0;i<n;i++){Node*a=known(s,c->a[i+1]);r[i]=(a->k==N_FN&&(a->fl&NF_SIMPLE))||(a->k==N_GLOBAL&&!gl[a->id].macro&&!impn(a->id))||(a->k==N_LOCAL&&s->lfn&&s->lfn[a->id])?a:0;if(r[i])fa=true;}
  if(!fa)return 0;psenv(s);int by=f->nid;f->nid+=t->nid;Node**in=anew((size_t)(n+1)*sizeof*in);int*ids=anew((size_t)(n+1)*sizeof*ids);
  for(int i=0;i<n;i++){int id=ids[i]=t->ids[i]+by;Node*a=c->a[i+1];in[i]=0;if(r[i])s->sub[id]=r[i];else if(i==n-1&&(a->fl&NF_PIPE)&&t->once[i]&&!gd){s->sub[id]=a;add(&s->mv,id);}else in[i]=pass(s,a);}
- Cp cp={.f=f,.by=by,.line=c->line,.dep=c->op+1,.abs=true};Node*b=ncopy(&cp,t->body);
+ Cp cp={.f=f,.by=by,.line=c->line,.dep=c->op+1};Node*b=ncopy(&cp,t->body);
  if(t->rest){Node*l=node(N_LET,2);l->id=t->ids[n]+by;l->a[0]=node(N_VEC,0);l->a[1]=b;l->line=l->a[0]->line=c->line;b=l;} /* the rest, empty */
  b=pass(s,b);
  if(gd){struct Gn*G=anew(sizeof*G);G->n=1;G->g[0]=g;G->v[0]=0;Node*fb=node(N_CALL,n+1);fb->argc=n+1;fb->fl|=NF_COLD;fb->line=c->line;fb->a[0]=subval(s,h); /* the call, should the name hold another function: of the same values */
@@ -881,19 +879,19 @@ NI static Node*tcall(Ps*s,Node*h,Node*c){int g=h->id;Tm*t=gl[g].tm;Fc*f=s->f;int
  return chain(f,in,ids,n,b);}
 /* (F args), F a fn literal (lf: one that let binds, within what its let allows): its body, the captures as they were where it was written */
 NI static Node*fcall(Ps*s,Node*F,Node*c,bool lf){Fc*f=s->f,*g=F->fc;int n=c->n-1;if(F->p||n!=F->npar||F->rest||f->nid+g->nid>250)return 0;
- if(lf){Lf*l=F->lf;if(c->op>6||psnid(s,c)>100||l->left<l->sz)return 0;l->left-=l->sz;l->uses++;}else if(c->op>=40)return 0;
- Cp cp={.f=f,.from=g,.caps=F->a,.by=f->nid,.own=F->line>>LNB,.dep=c->op+1,.abs=true};cp.cmap=anew((size_t)(g->noinl+1)*sizeof(int));
+ if(lf){Lf*l=F->lf;if(c->op>6||l->left<l->sz)return 0;l->left-=l->sz;l->uses++;}else if(c->op>=40)return 0;
+ Cp cp={.f=f,.from=g,.caps=F->a,.by=f->nid,.own=F->line>>LNB,.dep=c->op+1};cp.cmap=anew((size_t)(g->noinl+1)*sizeof(int));
  if(!lf&&(F->fl&NF_GC)&&c->op<=4){int oal=an_line;an_line=F->line;int x=ctxnew(f,0,false,c->line);an_line=oal;if(x)cp.own=x;}
  f->nid+=g->nid;Node**in=anew((size_t)(n+1)*sizeof*in);int*ids=anew((size_t)(n+1)*sizeof*ids);for(int i=0;i<n;i++){in[i]=pass(s,c->a[i+1]);ids[i]=F->ids[i]+cp.by;}
  return chain(f,in,ids,n,pass(s,ncopy(&cp,F->body)));}
 /* (g args), g a small function of the program named where a copied built-in calls its argument: gcopy, on a form over locals bound to the arguments.
    The functions being copied where the call stands are those its line belongs to (ctxnew) */
-NI static Node*pgcopy(Ps*s,int g,Node*c){Fc*f=s->f;int n=c->n-1;if(n>8||f->nid+n>240)return 0;
- Sc*sv=f->sc;Node*ol=f->loop;int od=f->depth,oal=an_line,opre=inpre,ong=ngstk,onid=f->nid,og[4];Fc*opf=passf;memcpy(og,gstk,sizeof og);
+NI static Node*pgcopy(Ps*s,int g,Node*c){Fc*f=s->f;int n=c->n-1;if(n>8||f->nid>200)return 0;
+ Sc*sv=f->sc;Node*ol=f->loop;int od=f->depth,oal=an_line,opre=inpre,ong=ngstk,onid=f->nid,og[4];memcpy(og,gstk,sizeof og);
  Sc*sc=anew(sizeof*sc);*sc=(Sc){0};f->sc=sc;V x=list(1,gl[g].sym);int*ids=anew(8*sizeof(int));for(int i=0;i<n;i++){char t[16];snprintf(t,16,"%%a%d",i);V y=SYM(t);ids[i]=newid(f,y);x=vpush(x,y);}
  ngstk=0;for(int o=c->line>>LNB;o>0&&o<=f->noinl;o=f->oinl[o-1].at>>LNB){Proto*p=f->oinl[o-1].p;if(p->name==NIL||!ISSYM(p->name))continue;int h=gfind(p->name);if(h>=0&&gl[h].srcp==p){if(ngstk<3)gstk[ngstk]=h;if(ngstk<3)ngstk++;}}
- f->loop=0;f->depth=c->op?c->op:1;an_line=c->line;inpre=0;passf=f;Node*r=gcopy(f,x,g,false);
- f->sc=sv;f->loop=ol;f->depth=od;an_line=oal;inpre=opre;ngstk=ong;passf=opf;memcpy(gstk,og,sizeof og);dec(x);if(!r){f->nid=onid;return 0;}
+ f->loop=0;f->depth=c->op?c->op:1;an_line=c->line;inpre=0;gnid=200;Node*r=gcopy(f,x,g,false);gnid=60;
+ f->sc=sv;f->loop=ol;f->depth=od;an_line=oal;inpre=opre;ngstk=ong;memcpy(gstk,og,sizeof og);dec(x);if(!r){f->nid=onid;return 0;}
  Node**in=anew((size_t)(n+1)*sizeof*in);for(int i=0;i<n;i++)in[i]=pass(s,c->a[i+1]);return chain(f,in,ids,n,pass(s,r));}
 /* a call whose head is a parameter known to be the global h names: what an_ makes of a call by that name */
 NI static Node*gname(Ps*s,Node*h,Node*c){int g=h->id;Node*r=tcall(s,h,c);if(r)return r;
@@ -1033,7 +1031,7 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
    if(IS(gl[g].v,T_NATIVE)){Native*nt=(Native*)OBJ(gl[g].v);if((int)n-1<nt->lo||(nt->hi>=0&&(int)n-1>nt->hi))err("%s: wrong number of arguments (%d)",nt->name,n-1);Node*r=node(N_NAT,n-1);r->v=gl[g].v;for(u32 j=1;j<n;j++)r->a[j-1]=an(f,v->d[j],false);return r;}}
  }
  
- Node*c=node(N_CALL,n);c->argc=n;c->id=f->nid;c->op=(u8)(f->depth<200?f->depth:200);if(f==passf)c->fl|=NF_ABS;
+ Node*c=node(N_CALL,n);c->argc=n;c->op=(u8)(f->depth<200?f->depth:200);
  for(u32 i=0;i<n;i++)c->a[i]=an(f,v->d[i],false);
  if(n>1&&c->a[0]->k==N_GLOBAL&&gl[c->a[0]->id].tm){int g=gcall(f,f->sc,v->d[n-1]);if(g>=0&&(gl[g].src!=NIL||(gl[g].std&&!strcmp(nm(gl[g].sym),"range"))))c->a[n-1]->fl|=NF_PIPE;}
  return c;}
@@ -1275,7 +1273,7 @@ static int digson;static Buf digbuf;static void digline(Proto*p){const u8*d=dige
 static void digdump(void){const char*e=getenv("LN_DIGESTS");if(!e||!digbuf.n)return;int fd=strcmp(e,"1")?open(e,O_WRONLY|O_CREAT|O_APPEND,0644):2;if(fd>=0){if(write(fd,digbuf.s,digbuf.n)<0){}if(fd!=2)close(fd);}digbuf.n=0;}
 
 static Proto*compile_fn(Fc*f,Node*b,int npar,int rest,V name,int*ids){
- Fc*sf=curf;curf=f;if(nocopy<2){Ps ps={.f=f,.nid0=f->nid};int oal=an_line;b=pass(&ps,b);an_line=oal;}
+ Fc*sf=curf;curf=f;if(nocopy<2){Ps ps={.f=f};int oal=an_line;b=pass(&ps,b);an_line=oal;}
  Set s={{0}};
  live(b,&s);f->top=1;if(natmode&&(!booting||natboot))emit(f,OP_ENTER,0,0,0,0);for(int i=0;i<npar;i++)f->reg[ids[i]]=push(f);
  for(int i=0;i<npar;i++)if(!has(&s,ids[i]))emit(f,OP_DROP,f->reg[ids[i]],0,0,0);
