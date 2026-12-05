@@ -262,7 +262,8 @@ static i64 schar(V v,u32 b){ /* the character that byte b is in (or the count, a
  if(sascii(v))return b;SC*c=sc(v);u32 lo=0,hi=c->ni;while(hi-lo>1){u32 m=(lo+hi)/2;if(c->ix[m]<=b)lo=m;else hi=m;}u32 p=c->ix[lo];i64 k=(i64)lo<<6;
  const u8*t=(const u8*)STR(v)->s;while(p<OBJ(v)->n){u32 q=p+clen(t,p,OBJ(v)->n);if(q>b)break;p=q;k++;}return k;}
 static i64 cpat(const u8*u,u32 n){ /* the code point of the character u starts (n bytes left) */ i64 c=u[0];int k=c>=0xf0?3:c>=0xe0?2:c>=0xc0?1:0;if(k&&(u32)k<n){c&=0x3f>>k;for(int i=1;i<=k;i++)c=c<<6|(u[i]&0x3f);}return c;}
-static V schr(V v,i64 i){u32 b=sbyte(v,i);return mkstr(STR(v)->s+b,clen((const u8*)STR(v)->s,b,OBJ(v)->n));}
+/* a character is a one-character string; the ASCII ones are made once and kept (not counted as live: nothing frees them) */
+static V schr(V v,i64 i){u32 b=sbyte(v,i);u8 c=(u8)STR(v)->s[b];if(c<128){static V one[128];if(UN(!one[c])){one[c]=mkstr((char*)&c,1);n_live--;}OBJ(one[c])->rc++;return one[c];}return mkstr(STR(v)->s+b,clen((const u8*)STR(v)->s,b,OBJ(v)->n));}
 static Vec*mkvec(u32 n){return (Vec*)mk(sizeof(Vec)+8ull*n,T_VEC,n,n);}
 static Vec*vown(V v,u32 extra){Vec*a=VEC(v);u32 n=a->o.n;
  if(a->o.rc==1){if(n+extra>a->o.cap){u32 c=a->o.cap*2<n+extra?n+extra:a->o.cap*2;if(c<4)c=4;a=regrow(a,osize(&a->o),sizeof(Vec)+8ull*c);a->o.cap=c;}return a;}
@@ -2474,12 +2475,12 @@ static void natattach(Proto*p){const u8*d=digest(p);for(int i=naots;i--;){int lo
 static void natadd(Proto*p){if(nnp==cnp){cnp=cnp?cnp*2:64;nps=realloc(nps,sizeof*nps*(size_t)cnp);}nps[nnp++]=p;if(naots)natattach(p);}
 static void natload(const struct LnAot*a){rt_init();if(a->abi!=LN_ABI)err("compiled code is for another version");if(naots==64)err("too many compiled modules");*a->rt=rt;aots[naots++]=a;}
 static const bool*efastset; // the protos of this module that have a fast tier
-typedef struct{u8 t[256];}Ctx;typedef struct{int pc;Ctx c;bool done;}Ver;
+typedef struct{u8 t[256],s[256];}Ctx;typedef struct{int pc;Ctx c;bool done;}Ver;
 typedef struct{Buf*b;Proto*p;Ver*v;int nv,cv;bool*join;Set*own;Proto**all;int nall;bool budget;}Em;
 #define EM(...) bfmt(e->b,__VA_ARGS__)
 static void bfmt(Buf*b,const char*f,...){char t[900];va_list a;va_start(a,f);int n=vsnprintf(t,sizeof t,f,a);va_end(a);if(n>=(int)sizeof t)err("compile: line too long");bput(b,t,(size_t)n);}
-static void cnorm(Em*e,int pc,Ctx*c){for(int i=0;i<256;i++)if(c->t[i]&&!has(&e->own[pc],i))c->t[i]=0;}
-static void espill(Em*e,int r,Ctx*c){if(c->t[r]=='I')EM("r[%d]=i_%d;",r,r);else if(c->t[r]=='F')EM("r[%d]=R.flo(f_%d);",r,r);else if(c->t[r]=='U'||c->t[r]=='K')EM("r[%d]=u_%d;",r,r);c->t[r]=0;}
+static void cnorm(Em*e,int pc,Ctx*c){for(int i=0;i<256;i++){if(c->t[i]&&!has(&e->own[pc],i))c->t[i]=0;if(c->t[i]!='A')c->s[i]=0;}}
+static void espill(Em*e,int r,Ctx*c){if(c->t[r]=='I')EM("r[%d]=i_%d;",r,r);else if(c->t[r]=='F')EM("r[%d]=R.flo(f_%d);",r,r);else if(c->t[r]=='U'||c->t[r]=='K')EM("r[%d]=u_%d;",r,r);else if(c->t[r]=='A'){int s=c->s[r];if(c->t[s]=='U')espill(e,s,c);EM("r[%d]=r[%d];inc(r[%d]);",r,s,r);}c->t[r]=0;}
 static int version(Em*e,int pc,const Ctx*c){for(int i=0;i<e->nv;i++)if(e->v[i].pc==pc&&!memcmp(&e->v[i].c,c,sizeof*c))return i;
  if(e->nv==e->cv){e->cv=e->cv?e->cv*2:32;e->v=realloc(e->v,sizeof(Ver)*(size_t)e->cv);}e->v[e->nv]=(Ver){pc,*c,false};return e->nv++;}
 static bool samevecs(const Ctx*x,const Ctx*y){for(int i=0;i<256;i++)if((x->t[i]=='U')!=(y->t[i]=='U'))return false;return true;}
@@ -2521,6 +2522,10 @@ static bool etest(Em*e,int pc,Ctx*c,int kind,int a,int b,i64 k,int fl){char t1[4
  if(!e->budget){if(!ta){elearn(e,pc,a,c);return false;}if(!tb){elearn(e,pc,b,c);return false;}}
  EM("{V x=%s,y=",evl(c,a,t1));if(b<0)EM("(V)%lldll",(long long)k*8);else EM("%s",evl(c,b,t2));EM(";if(!((x|y)&7))t=(i64)x%s(i64)y;else if(!(ISNUM(x)&&ISNUM(y)))",cc2[kind]);if(ta=='F'||tb=='F')EM("{t=0;if(ISPTR(x)&&%d)dec(x);if(ISPTR(y)&&%d)dec(y);",ta=='F',tb=='F'),eexit(e,pc,*c),EM("}");else eexit(e,pc,*c);
  EM("else t=R.%s(x,y,%d);}",kind?"le_d":"lt_d",(ta=='F'?1:ta?0:fl&1)|(tb=='F'?2:tb?0:fl&2));return true;}
+/* (get m k): a flat vector and an int in range are read here; the rest is getv's. dm, dk: m and k are consumed. */
+static void eget(Em*e,int pc,Ctx*c,int a,int m,int k,bool dm,bool dk){espill(e,m,c);bool ki=c->t[k]=='I';if(!ki)espill(e,k,c);EM("{V m=r[%d],x;",m);
+ if(ki)EM("if(ISVEC(m)&&(u64)(i_%d>>3)<OB(m)->n){x=((V*)(OB(m)+1))[i_%d>>3];inc(x);}else{",k,k);else EM("V k=r[%d];if(ISVEC(m)&&ISINT(k)&&(u64)((i64)k>>3)<OB(m)->n){x=((V*)(OB(m)+1))[(i64)k>>3];inc(x);}else{",k);
+ esee(e,pc,c);if(ki)EM("x=R.getv(m,(V)i_%d,NIL);}",k);else EM("x=R.getv(m,k,NIL);}");if(dm)EM("dec(m);");if(dk&&!ki)EM("dec(k);");EM("r[%d]=x;}",a);if(dk)c->t[k]=0;c->t[a]=0;}
 static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)OBJ(e->p->k[q->k]);int b=q->b,n=q->c,a=q->a;const char*s=t->name;char x1[40],x2[40];
  int bit=n>=2&&!strncmp(s,"bit-",4)?(!strcmp(s+4,"and")?1:!strcmp(s+4,"or")?2:!strcmp(s+4,"xor")?3:n>2?0:!strcmp(s+4,"shift-right")?4:!strcmp(s+4,"shift-left")?5:0):0;
  if(bit>=1&&bit<=3&&n>2){if(!e->budget)for(int i=0;i<n;i++)if(!c->t[b+i]){elearni(e,pc,b+i,c);*ended=true;return;}
@@ -2538,7 +2543,13 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
   if(ii&&(*s=='q'||*s=='r'||!strcmp(s,"mod"))){EM("{i64 x=i_%d>>3,y=i_%d>>3;if(UN(!y||y==-1))",b,b+1);eexit(e,pc,*c);EM("i_%d=",a);if(*s=='q')EM("(x/y)*8;}");else if(*s=='r')EM("(x%%y)*8;}");else EM("({i64 m=x%%y;(m&&(m<0)!=(y<0)?m+y:m)*8;});}");c->t[b]=c->t[b+1]=0;c->t[a]='I';return;}
   if((ii||ff)&&*s=='m'&&s[1]!='o'){char k=ii?'i':'f';if(ff){EM("if(f_%d!=f_%d||f_%d!=f_%d)",b,b,b+1,b+1);eexit(e,pc,*c);}EM("%c_%d=%c_%d%s%c_%d?%c_%d:%c_%d;",k,a,k,b+1,s[1]=='i'?"<":">",k,b,k,b+1,k,b);c->t[b]=c->t[b+1]=0;c->t[a]=ii?'I':'F';return;}}
  if(one&&u){EM("f_%d=__builtin_sqrt(%s);",a,edb(c,b,x1));c->t[b]=0;c->t[a]='F';return;}
- if(n==1&&!strcmp(s,"not")&&u){EM("r[%d]=FALSE;",a);c->t[b]=0;c->t[a]=0;return;}
+ if(n==1&&!strcmp(s,"not")){if(u)EM("r[%d]=FALSE;",a);else EM("{V x=r[%d];r[%d]=BOOL(FALSY(x));dec(x);}",b,a);c->t[b]=0;c->t[a]=0;return;}
+ if(n==2&&!strcmp(s,"get")&&b+1!=a){eget(e,pc,c,a,b,b+1,true,true);return;}
+ /* (< a b c ...) on ints: the chain, with no call */
+ {const char*o=n>=3&&n<=8?!strcmp(s,"<")?"<":!strcmp(s,"<=")?"<=":!strcmp(s,">")?">":!strcmp(s,">=")?">=":0:0;
+  if(o){if(!e->budget)for(int i=0;i<n;i++)if(!c->t[b+i]){elearn(e,pc,b+i,c);*ended=true;return;}
+   bool all=true;for(int i=0;i<n;i++)all&=c->t[b+i]=='I';
+   if(all){EM("r[%d]=BOOL(",a);for(int i=0;i+1<n;i++)EM("%si_%d%si_%d",i?"&&":"",b+i,o,b+i+1);EM(");");for(int i=0;i<n;i++)c->t[b+i]=0;c->t[a]=0;return;}}}
  /* assoc and conj in place: nothing can raise there, so where we are is written down only on the way to the call. When
     it worked, the result is a vector only that register holds: 'U', and the next assoc or conj on it checks less. */
  if(n==3&&!strcmp(s,"assoc")&&(!u||u=='U')&&w!='F'&&w!='U'&&w!='K'){char vx[40],ix[40];const char*val=evl(c,b+2,x2);sprintf(vx,u=='U'?"u_%d":"r[%d]",b);sprintf(ix,w=='I'?"i_%d":"r[%d]",b+1);
@@ -2553,15 +2564,35 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
  esee(e,pc,c);
  if((n==2||n==3)&&!strcmp(s,"get")){sprintf(x1,"r[%d]",b+2);EM("{V x=R.getv(r[%d],r[%d],%s);dec(r[%d]);dec(r[%d]);",b,b+1,n==3?x1:"NIL",b,b+1);if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[a]=0;return;}
  EM("*R.top=r+%d;*R.topf=fs;r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);",e->p->nreg,a,q->k,b,n);c->t[a]=0;}
+/* 'A': register a is a copy of register s[a] that has not been counted yet: (v i) copies v only to call it, and the
+   call of a collection needs no count. aok: an op between the COPY and that call that leaves both registers alone;
+   before any other op the copy is made for real (espill). While it is not, r[a] is as an 'F' register: esee gives
+   it a 0 to drop. */
+static bool aok(const Ins*q,int a,int b){int x=q->a,y=q->b,z=q->c;switch(q->op){
+ case OP_QSET:case OP_QGET:return true;case OP_LOADK:case OP_LOADV:case OP_GET_G:case OP_CAP:return x!=a&&x!=b;case OP_COPY:return x!=a&&x!=b&&y!=a;
+ case OP_MOV:case OP_ADDI:case OP_NTHI:case OP_COUNT:return x!=a&&x!=b&&y!=a&&y!=b;
+ case OP_ADD:case OP_SUB:case OP_MUL:case OP_NTH:case OP_GET:return x!=a&&x!=b&&y!=a&&y!=b&&z!=a&&z!=b;
+ case OP_NATIVE:return x!=a&&x!=b&&!(a>=y&&a<y+z)&&!(b>=y&&b<y+z);
+ case OP_CALL:case OP_CALLG:return !(a>=x&&a<=x+z)&&!(b>=x&&b<=x+z);default:return false;}}
+static bool acall(const Ins*q,int a){return (q->op==OP_CALL||q->op==OP_TCALL)&&q->a==a&&q->c==1;}
+static bool alias(Em*e,int pc){const Ins*q=e->p->code+pc;int a=q->a,b=q->b;if(a==b)return false;for(int k=pc+1;k<pc+24&&k<e->p->ncode&&!e->join[k];k++){if(acall(q+(k-pc),a))return true;if(!aok(q+(k-pc),a,b))break;}return false;}
+/* (v i), (m k) and (:k m) with no call, as the VM's COLLCALL: the C variable f on r[a+1], the value to r[a]. f is
+   owned, or borrowed (fl&1; fl&2: known to be a flat vector). Ends in "else ": the caller writes what happens otherwise,
+   then one more "}". A key that is a pointer goes the usual way: hashing it may raise. */
+static void ecoll(Em*e,Ctx*c,int a,int fl){const char*df=fl&1?"":"dec(f);",*iv=fl&2?"":"ISVEC(f)&&";if(c->t[a+1]!='I')espill(e,a+1,c);
+ if(c->t[a+1]=='I')EM("if(%s(u64)(i_%d>>3)<OB(f)->n){V x=((V*)(OB(f)+1))[i_%d>>3];inc(x);%sr[%d]=x;}else{",iv,a+1,a+1,df,a);
+ else EM("if(%sISINT(r[%d])&&(u64)((i64)r[%d]>>3)<OB(f)->n){V x=((V*)(OB(f)+1))[(i64)r[%d]>>3];inc(x);%sr[%d]=x;}else{",iv,a+1,a+1,a+1,df,a);
+ espill(e,a+1,c);EM("V k=r[%d];if(!ISPTR(k)&&ISPTR(f)&&OB(f)->type==%d){V x=R.getv(f,k,NIL);%sr[%d]=x;}else if(TAG(f)==3&&ISPTR(k)&&OB(k)->type==%d){V x=R.getv(k,f,NIL);dec(k);r[%d]=x;}else ",a+1,T_MAP,df,a,T_MAP,a);}
 static void eafter(Em*e,int pc,int a,const Ctx*c){Ctx x=*c;x.t[a]=0;EM("if(UN(v==GONE)){");for(int i=0;i<256;i++)if(x.t[i]&&has(&e->own[pc+1],i))espill(e,i,&x);EM("return GONE;}r[%d]=v;",a);}
 static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p;e->v[vi].done=true;EM("L%d:;",vi);bool first=true;char t1[40],t2[40];
  for(;;){if(!first&&(e->join[pc])){EM("{");ego(e,pc,c,true);return;}first=false;cnorm(e,pc,&c);e->budget=e->nv>400; /* past 40 versions, learning is ints only (one version each), so it stays linear */const Ins*q=p->code+pc;int a=q->a,b=q->b,cc=q->c;
-  {int rs[260],n=ureads(q,rs);if(n<0){for(int i=0;i<256;i++)if(c.t[i]=='U'||c.t[i]=='K')espill(e,i,&c);}else for(int i=0;i<n;i++)if(rs[i]<256&&(c.t[rs[i]]=='U'||c.t[rs[i]]=='K')&&!uaware(p,q,rs[i],c.t[rs[i]]))espill(e,rs[i],&c);}
+  bool al=q->op==OP_COPY&&(!c.t[b]||c.t[b]=='U')&&alias(e,pc);for(int i=0;i<256;i++)if(c.t[i]=='A'&&!acall(q,i)&&!aok(q,i,c.s[i]))espill(e,i,&c);
+  {int rs[260],n=ureads(q,rs);if(n<0){for(int i=0;i<256;i++)if(c.t[i]=='U'||c.t[i]=='K')espill(e,i,&c);}else for(int i=0;i<n;i++)if(rs[i]<256&&(c.t[rs[i]]=='U'||c.t[rs[i]]=='K')&&!al&&!uaware(p,q,rs[i],c.t[rs[i]]))espill(e,rs[i],&c);}
   switch(q->op){
   case OP_ENTER:case OP_QSET:case OP_QGET:break; /* the C has its own shortcut in the NATIVE */
   case OP_LOADK:{V v=p->k[q->k];if(ISINT(v)){EM("i_%d=%lldll;",a,(long long)(i64)v);c.t[a]='I';}else if(ISFLO(v)&&isfinite(fval(v))){EM("f_%d=%a;",a,fval(v));c.t[a]='F';}else{EM("{V v=K[%d];inc(v);r[%d]=v;}",q->k,a);c.t[a]=0;}break;}
   case OP_LOADV:if(ISINT((V)(i64)q->k)){EM("i_%d=%d;",a,q->k);c.t[a]='I';}else{EM("u_%d=(V)(i64)%d;",a,q->k);c.t[a]='K';}break;
-  case OP_MOV:case OP_COPY:{char t=c.t[b];if(t=='U'||t=='K')EM("u_%d=u_%d;",a,b);else if(t=='I')EM("i_%d=i_%d;",a,b);else if(t=='F')EM("f_%d=f_%d;",a,b);else{EM("r[%d]=r[%d];",a,b);if(q->op==OP_COPY)EM("inc(r[%d]);",a);}if(q->op==OP_MOV)c.t[b]=0;c.t[a]=(u8)t;break;}
+  case OP_MOV:case OP_COPY:{char t=c.t[b];if(al){c.t[a]='A';c.s[a]=(u8)b;break;}if(t=='U'||t=='K')EM("u_%d=u_%d;",a,b);else if(t=='I')EM("i_%d=i_%d;",a,b);else if(t=='F')EM("f_%d=f_%d;",a,b);else{EM("r[%d]=r[%d];",a,b);if(q->op==OP_COPY)EM("inc(r[%d]);",a);}if(q->op==OP_MOV)c.t[b]=0;c.t[a]=(u8)t;break;}
   case OP_DROP:if(c.t[a]=='U')EM("dec(u_%d);",a);else if(c.t[a]=='K'){}else if(!c.t[a])EM("dec(r[%d]);",a);c.t[a]=0;break;
   case OP_CAP:if(q->k<0)EM("r[%d]=r[0];",a);else EM("r[%d]=((V*)(r[0]-2))[%d+%d];",a,(int)(offsetof(Fn,cap)/8),q->k);EM("inc(r[%d]);",a);c.t[a]=0;break;
   case OP_GET_G:EM("{V v=GLOB(%d);if(UN(v==HOLE))",q->k);eexit(e,pc,c);EM("inc(v);r[%d]=v;}",a);c.t[a]=0;break;
@@ -2591,7 +2622,7 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
    EM("{V v=r[%d],x;if(ISVEC(v)&&%lldull<((Obj*)(v-2))->n){x=((V*)(v-2))[2+%lld];inc(x);}else{",b,(long long)q->k,(long long)q->k);esee(e,pc,&c);EM("x=R.nthv(v,(V)(%lldll*8));}",(long long)q->k);if(cc)EM("dec(v);");EM("r[%d]=x;}",a);c.t[a]=0;break;}
   case OP_COUNT:if(c.t[b]=='U'){EM("i_%d=(i64)OB(u_%d)->n*8;",a,b);if(q->k){EM("dec(u_%d);",b);c.t[b]=0;}c.t[a]='I';break;}
    if(c.t[b]){eexit(e,pc,c);EM("\n");return;}EM("{V v=r[%d];if(ISVEC(v))i_%d=(i64)((Obj*)(v-2))->n*8;else{",b,a);esee(e,pc,&c);EM(q->c?"i_%d=R.countve(v)*8;}":"i_%d=R.countv(v)*8;}",a);if(q->k)EM("dec(v);");EM("}");c.t[a]='I';break;
-  case OP_GET:espill(e,b,&c);espill(e,cc,&c);EM("{V m=r[%d],k=r[%d];",b,cc);esee(e,pc,&c);EM("V x=R.getv(m,k,NIL);");if(q->k&1)EM("dec(m);");if(q->k&2)EM("dec(k);");EM("r[%d]=x;}",a);c.t[a]=0;break;
+  case OP_GET:eget(e,pc,&c,a,b,cc,q->k&1,q->k&2);break;
   case OP_NATIVE:{bool end=false;enative(e,pc,&c,q,&end);if(end)return;break;}
   case OP_MKVEC:for(int i=0;i<cc;i++)espill(e,b+i,&c);EM("r[%d]=R.vec(r+%d,%d);",a,b,cc);c.t[a]=0;break;
   case OP_CLOS:for(int i=0;i<cc;i++)espill(e,b+i,&c);EM("r[%d]=R.clos((void*)K[%d],r+%d,%d);",a,q->k,b,cc);c.t[a]=0;break;
@@ -2602,11 +2633,14 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
      for(int i=1;i<=cc;i++){if(c.t[a+i])EM(",i_%d",a+i);else EM(",(i64)r[%d]",a+i);}
      EM(");if(LIKELY(!(v&7))){i_%d=v;",a);Ctx x=c;for(int i=1;i<=cc;i++)x.t[a+i]=0;x.t[a]='I';ego(e,pc+1,x,false);
      EM("fzmiss%d++;fzskip%d=v==9?1u<<20:1u<<(fzmiss%d<20?fzmiss%d:20);}\n",me,me,me,me);}} /* the fast tier straight from here: no frame, and the result stays an int */
-   for(int i=g?1:0;i<=cc;i++)espill(e,a+i,&c);EM("{V f=");if(g)EM("GLOB(%d)",q->k);else EM("r[%d]",a);EM(";Pr*p;");
+   bool cf=cc==1&&(!g||({V f=gl[q->k].v;ISV(f)||ISM(f);})),aa=!g&&c.t[a]=='A';int sa=c.s[a]; /* a collection is likely here: tried first, the index still unboxed */
+   if(aa)c.t[a]=0;for(int i=g?1:0;i<=cc;i++)if(!cf||i!=1)espill(e,a+i,&c);EM("{V f=");if(g)EM("GLOB(%d)",q->k);else EM(aa&&c.t[sa]=='U'?"u_%d":"r[%d]",aa?sa:a);EM(";Pr*p;");if(cf)ecoll(e,&c,a,aa?c.t[sa]=='U'?3:1:g);
+   if(aa)EM("{r[%d]=f;inc(f);",a); /* not a collection after all (or an index that raises): the copy is made, and the usual way takes it */
    EM("if(LIKELY(ISFN(f)&&(p=FNP(f))->sig==%d&&p->nat)){",cc);esee(e,pc,&c);EM("fs->ip=code+%d;fs->r=r;fs->p=K;",pc+1);
    if(g)EM("if(p->ncap){inc(f);r[%d]=f;}else r[%d]=0;",a,a);else EM("if(!p->ncap){((Obj*)(f-2))->rc--;r[%d]=0;}",a);
    EM("V v=");if(me>=0)EM("p->nat==fn%d?fn%d(r+%d,fs+1,p->k,0):",me,me,a);EM("p->nat(r+%d,fs+1,p->k,0);",a);eafter(e,pc,a,&c);EM("}else ");
-   if(g){EM("{");Ctx x=c;eexit(e,pc,x);EM("}}");}else{EM("{");esee(e,pc,&c);EM("*R.top=r+%d;*R.topf=fs;if(!R.callnat(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);EM("}}");}c.t[a]=0;break;}
+   if(g){if(cc==1&&!cf)ecoll(e,&c,a,true);EM("{");Ctx x=c;eexit(e,pc,x);EM("}}");if(cc==1)EM("}");}else{EM("{");esee(e,pc,&c);EM("*R.top=r+%d;*R.topf=fs;if(!R.callnat(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);EM("}}");if(cf)EM("}");if(aa)EM("}");}c.t[a]=0;break;}
+  case OP_TCALL:{if(cc!=1){eexit(e,pc,c);EM("\n");return;}bool aa=c.t[a]=='A';int sa=c.s[a];if(aa)c.t[a]=0;espill(e,a,&c);EM(aa&&c.t[sa]=='U'?"{V f=u_%d;":"{V f=r[%d];",aa?sa:a);ecoll(e,&c,a,aa?c.t[sa]=='U'?3:1:0);EM("{");if(aa)EM("r[%d]=f;inc(f);",a);eexit(e,pc,c);EM("}}}{V v=r[%d];",a);if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");return;} /* a collection in tail position; a function is the VM's to enter */
   case OP_TCALLG:{V f=gl[q->k].v;if(p->ncap||p->rest||!IS(f,T_FN)||FN(f)->p!=p||cc!=p->npar){eexit(e,pc,c);EM("\n");return;}
    EM("{V f=GLOB(%d);if(UN(!ISFN(f)||FNP(f)!=(Pr*)K[-1]))",q->k);eexit(e,pc,c);EM("}");Ctx x;memset(&x,0,sizeof x);for(int i=1;i<=cc;i++){char t=c.t[a+i];if(t=='I')EM("i_%d=i_%d;",i,a+i);else if(t=='F')EM("f_%d=f_%d;",i,a+i);else EM("r[%d]=r[%d];",i,a+i);x.t[i]=(u8)t;}EM("{");ego(e,0,x,true);return;}
   case OP_RET:if(p->ncap||c.t[a]!='I'){EM("{V v=%s;",evl(&c,a,t1));if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");}else EM("return (V)i_%d;\n",a);return;
@@ -2697,7 +2731,7 @@ static Buf emitc(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Writ
  for(int i=0;i<m;i++)if(fast[i]){bfmt(&b,"static i64 fz%d(i64",i);for(int j=1;j<=ps[i]->npar;j++)bfmt(&b,",i64");bfmt(&b,");static int fzok%d(void);static unsigned fzmiss%d,fzskip%d;",i,i,i);}int nrm=1;for(int i=0;i<m;i++)if(fast[i]&&ps[i]->nreg>nrm)nrm=ps[i]->nreg;
  /* No deeper than the usual way could go from here (each of its levels takes a frame and fewer than nrm registers),
     counted in an argument d, so a recursion too deep for it fails the same way; and no deeper than 4 MB of C stack. */
- bfmt(&b,"static char*fzlim;static __attribute__((unused,noinline)) i64 fzat(V*r,Fr*fs){long nf=(long)(R.fr_end-fs)-8,nr=((long)(R.stk_end-r)-%d)/%d,d=nf<nr?nf:nr;fzlim=*R.cstack-4000000;return d;}\n",nrm+700,nrm);
+ bfmt(&b,"static char*fzlim;static __attribute__((unused)) inline i64 fzat(V*r,Fr*fs){long nf=(long)(R.fr_end-fs)-8,nr=((long)(R.stk_end-r)-%d)/%d,d=nf<nr?nf:nr;fzlim=*R.cstack-4000000;return d;}\n",nrm+700,nrm);
  for(int i=0;i<m;i++)if(fast[i]){efast(&b,ps[i],i,ps,m);efastok(&b,ps[i],i,fast,ps,m);}
  efastset=fast;for(int i=0;i<m;i++)eproto(&b,ps[i],i,ps,m);efastset=0;free(fast);
  bs(&b,"static const struct LnAotE es[]={");for(int i=0;i<m;i++){bs(&b,"{\"");const u8*d=digest(ps[i]);for(int j=0;j<32;j++)bfmt(&b,"\\%03o",d[j]);bfmt(&b,"\",fn%d},",i);}bs(&b,"{\"\",0}};\n");
