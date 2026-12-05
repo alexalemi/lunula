@@ -154,6 +154,9 @@
 (is (let [inc (fn [x] (* x 10))] (update [1 2] 0 inc)) [10 2])
 ; A fn that let binds stays a fn: def inside it is refused, the let body is analysed once (a macro in it expands
 ; once, however the fn is used and however deep the lets nest), and a name used both ways is both copied and made.
+(defn lf-app [f x] (f x))
+(let [k (fn [v] (+ v 1))] (def lf-x (lf-app k 1)) (def lf-y (let [a 5 b 6] (+ a b (k 1) (lf-app k lf-x)))))
+(is [lf-x lf-y] [2 16])
 (defn top-err [form] (try (eval form) (catch e (get e :message))))
 (is (top-err '(let [d (fn [x] (def lf-d1 x))] (d 1) (d 2))) "def belongs at top level; let makes local names")
 (is (top-err '(let [d (fn [x] (defn lf-d2 [] x))] (d 1))) "def belongs at top level; let makes local names")
@@ -162,7 +165,6 @@
 (is (top-err '(let [d (fn [x] x)] (d (def lf-d5 5)) lf-d5)) 5)
 (def expansions 0)
 (defmacro counted [x] (eval '(def expansions (+ expansions 1))) x)
-(defn lf-app [f x] (f x))
 (is (let [k (fn [v] (+ v 1))] (counted (lf-app k 1))) 2)
 (is (let [k (fn [v] (+ v 1))] (let [j (fn [v] (* v 2))] (counted (+ (lf-app k 1) (try (j 2) (catch e 0)))))) 6)
 (is (let [k (fn [v] (counted (+ v 1)))] (+ (k 1) (lf-app k 2) (k 3))) 9)
@@ -173,6 +175,14 @@
 (is (let [first (fn [v] (+ v 100))] [(first 1) (try (first 2) (catch e 0)) (map first [1 2])]) [101 102 [101 102]])
 (is (let [a 1 k (fn [v] (+ v a)) b (k 10) a 50] [(k b) (lf-app k 0) a]) [12 1 50])
 (is (let [k (fn [v] (+ v 1)) j (fn [v] (lf-app k v))] (j 5)) 6)
+(def lf-form '(let [k (fn [v] (lf-m v))] (+ (k 1) (k 2))))
+(defmacro lf-m [x] 1)
+(is (eval lf-form) 2)
+(defmacro lf-m [x] 2)
+(is (eval lf-form) 4)
+(defn lf-self [n acc] (let [k (fn [v] (+ v 1))] (if (< n 1) acc (let [g (lf-app k n) h (+ g 1)] (lf-self (- n 1) (+ acc g h (k 0)))))))
+(is (lf-self 5 0) 50)
+(is (let [f (fn [i] (try (raise i) (catch e e)))] [(f 0) (f 1) (lf-app f 2)]) [0 1 2])
 ; nth with a default drops it once when the collection is no collection.
 (is (try (nth 1 [1 2] (str "a" "b")) (catch e (get e :error))) :invalid)
 ; The kept hashes of big collections hold a bounded number of them.

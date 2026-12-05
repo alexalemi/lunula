@@ -70,7 +70,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   afterwards. The `let` body is analysed once; keep it so (a second pass doubles at every level of nesting and expands
   macros again). Only the prelude's assignments force a redo, so what analysis marks for good must still be taken back
   (`copied()` keeps a list). While a copied body is analysed the outermost `Fc` has `copying` set: `top()` is false
-  and macro expansions are kept by form. `an_`'s frame is paid at every level of nesting and the WebAssembly engine
+  and macro expansions are kept by form (`cx_find`). The local's id is taken when the `let` binds: trial analyses wind `nid` back. `an_`'s frame is paid at every level of nesting and the WebAssembly engine
   has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
 - Compiled code has a **fast tier** (`fastshape`, `efast`, `efastok` in lunula.c, PLAN Revision 14): functions whose
   every value is an int are also plain C, and give up by rerunning the usual way. An op whose meaning changes must

@@ -188,12 +188,13 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
      value, a call from another fn or inside `try`, a call with the wrong count, a body over 80 nodes or more than 240
      nodes' worth of copies) takes a local, and the `let` fills that local with the closure only if something took it
      or nothing used the name. So a macro in the body expands once however the lets nest (sixty deep compiles at
-     once), and one inside the fn expands once however many calls copy it (the expansion is kept by form, `mx_find`).
+     once), and one inside the fn expands once however many calls copy it (the expansion is kept by form for that one compilation, `cx_find`).
      The copied body is still a fn's: `def`, `defn`, `defmacro` and `defmethod` in it are refused as in any fn
      (`Fc.copying`, read by `top()`). Only the prelude, which assigns, can make a copy wrong; that `let` is done again
      without copies. What can show: a copied fn leaves no frame, so an error inside it has no "in a fn" line in its
-     trace (the message and the line are the same), and since `-O` copies global functions as well, the trace of one
-     program differs between plain and `-O`; given to `map`/`filter`/`reduce` the fn is fused as a literal is (which
+     trace (the message and the line are the same). The trace of one program differs between plain and `-O`: a
+     let-bound fn handed to a function of your own, `(app k v)`, is a closure there and the error reads "in a fn,
+     called from app, called from work"; `-O` copies `app` and then `k`, and it reads "in work". Given to `map`/`filter`/`reduce` the fn is fused as a literal is (which
      failing stage reports is open in the spec); of two compile errors the other may be reported; the collection it
      would have captured is not held when no closure is made (spec/holds.md row 19); and one copy whose body alone
      adds some 150 locals would reach "too many locals" where the closure compiled.
@@ -211,7 +212,9 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
    Two things met on the way. `nth` given a default and something that is no collection drops the default once (the
    unwind after the error drops what is still in the arguments; ASan caught the second drop). `(hash v)` of a
    collection of 64 items or more keeps the value beside its hash, in 256 slots, so `%live` rises over the first
-   calls and then stays: bounded and tested, not a leak, left as it is.
+   calls and then stays: bounded and tested, not a leak, left as it is. Found, not fixed: in a program made by
+   `lunula build`, a global that `eval` defines while it runs takes the place of one a `def` inside a top-level `let`
+   defines later (`(eval '(def a 5)) (let [k 1] (def x (+ k 1)) (def y (+ x 14))) [x y]` prints `[5 2]`).
    Not done: `(prog pc)` and `(r x)` are three instructions each (two copies and a call that finds a vector); a nested
    pattern costs a jump and a nil (a failed outer test is carried as nil); a name a pattern binds and nothing uses is
    still fetched (`get` can raise).
