@@ -40,6 +40,10 @@
 (import "lib/fwd.lun" :as fw)
 (test [(fw/ev? 10) (fw/od? 7) (fw/both [1 2])] [true true [:mine 2]])
 (defn main []
+  ; a malformed import is refused, naming what is wrong
+  (test (map (fn [f] (try (eval f) (catch {:error k :message m} [k (str/includes? m "write (import")])))
+             ['(import "std/comb" as :comb) '(import "std/comb" :as :comb) '(import "std/comb" :as) '(import "std/comb" :as a :as b) '(import "std/comb" :sha256 5) '(import "std/comb" :only [x])])
+        [[:syntax true] [:syntax true] [:syntax true] [:syntax true] [:syntax true] [:syntax true]])
   ; files: *slurp* and *spit*
   (let [tmp (str "/tmp/lunula-spit-" (hash (*clock*)) ".txt")]
     (*spit* tmp "one\n") (*spit* tmp [2 3] :append true)

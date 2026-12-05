@@ -124,6 +124,11 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
   after the function, with its argument order; Janet has no such operator. An optional last part is a backref tag, as
   for the other captures.
 
+- **`import` checks its options** (the user found `(import "std/comb" as :comb)` accepted: the options went into a
+  map, `as` was an unknown key, and the library loaded with no prefix). Now the options must come in pairs, each `:as`
+  (a symbol) or `:sha256` (a string), once; anything else is a :syntax error that names the fault and shows
+  `(import "path" :as name)`. A bare `as` or `sha256` is told to be a keyword.
+
 - **fixes.** Four things Revision 25 found and left, each with a test that fails on the code before.
   - **A built program holds its names and globals at the numbers they had in the build.** The C names a global by its
     slot (`GLOB(448)`) and a symbol or keyword by its number, both given in order of first use, and the program runs
