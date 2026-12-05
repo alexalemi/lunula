@@ -120,3 +120,16 @@
      (match [:x 1] [:a] 1 [:b] 2 [:c] 3 [y z] [y z])]
     [49000000 136318165 [1 3 5] 2 nil [[1 2] [3]] [[1 :b] [1 :d] [2 :a] [2 :c]] 23416728348467685 4 [:x 1]])
 (is [(mod 5.5 2) (mod -5.5 2) (atan 1 1) (asin 1.0) (cosh 0)] [1.5 0.5 0.7853981633974483 1.5707963267948966 1.0])
+; partition-by, range and mapcat answered by natives: the same values as their loops
+(is [(partition-by identity [1 1 2 3 3 3]) (partition-by identity "aabccc") (partition-by odd? nil) (partition-by (fn [x] (quot x 3)) (range 10))
+     (partition-by identity (rest [1 1 2 2])) (partition-by count [[1] [2] [] [3 4] [5 6]]) (partition-by identity [1.0 1 1 :a :a "x" "x" [1] [1] nil nil false])
+     (try (partition-by 5 [1 2]) (catch e (:error e))) (yields (fn [*yield*] (partition-by (fn [x] (*yield* x) (odd? x)) [1 3 2])))]
+    [[[1 1] [2] [3 3 3]] [["a" "a"] ["b"] ["c" "c" "c"]] [] [[0 1 2] [3 4 5] [6 7 8] [9]] [[1] [2 2]] [[[1] [2]] [[]] [[3 4] [5 6]]]
+     [[1.0] [1 1] [:a :a] ["x" "x"] [[1] [1]] [nil nil] [false]] :type [1 3 2]])
+(is [(range 0) (range -3) (range 2 6) (range 6 2) (range 0 10 3) (range 10 0 -3) (range 1 2 5) (range 2.5) (range 0 1 0.25) (range 0 -7 -2) (range -5 5 4) (range 3 -3 2)
+     (range 100000000000000000000 100000000000000000002) (try (range 0 5 0) (catch e (:error e))) (try (range 1 :b) (catch e (:error e))) (owned (range 3))]
+    [[] [] [2 3 4 5] [] [0 3 6 9] [10 7 4 1] [1] [0 1 2] [0 0.25 0.5 0.75] [0 -2 -4 -6] [-5 -1 3] [] [100000000000000000000 100000000000000000001] :value :type [0 1 2]])
+(let [big (vec (range 200))]
+  (is [(mapcat identity [[1] '(2 3) "ab" {:a 1} nil #{5} (take 2 (range)) (rest [1 2 3])]) (count (mapcat (fn [x] (assoc big 0 x)) [1 2 3])) (count (mapcat (fn [x] (rest big)) [1 2 3])) (count big)]
+      [[1 2 3 "a" "b" [:a 1] 5 0 1 2 3] 600 597 200]))
+(is (let [f (fn [] (count (partition-by odd? (mapcat (fn [x] [x x]) (range 50))))) _ (f) a (%live)] (f) (f) (- (%live) a)) 0)
