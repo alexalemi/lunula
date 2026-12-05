@@ -197,6 +197,22 @@
 (is [(r-pick 5) (r-dec [1]) ((thaw (freeze r-pick)) 5) (r-upd {:k 1})] [:mine [:mine] :mine {:k :mine}])
 (def dec (fn [x] (- x 1)))
 
+; built-ins copied by the pass: an argument is evaluated once, a wrong count is an error when it runs, a fn that let binds
+; and a function of the program go into the loop, and the copy steps aside when the name is defined again
+(is (with-out-str (map (fn [x] x) (do (*print* "a") [1])) (filter odd? (do (*print* "b") [1]))) "ab")
+(is (kind (fn [] (map (fn [a b] a) [1 2]))) :arity)
+(is (let [k 3 f (fn [x] (* x k))] [(map (fn [y] (f (f y))) [1 2]) (filter (fn [y] (odd? (f y))) [1 2 3])]) [[9 18] [1 3]])
+(is (let [f (fn [x] (+ x 1)) g f] [(map g [1 2]) (map f [3]) (g 5)]) [[2 3] [4] 6])
+(defn p-twice [x] (* 2 x))
+(defn p-use [v] [(map p-twice v) (filter (fn [x] (> (p-twice x) 2)) v) (some (fn [x] (when (> x 1) (p-twice x))) v)])
+(is (p-use [1 2 3]) [[2 4 6] [2 3] 4])
+(defn p-twice [x] (- x))
+(is (p-use [1 2 3]) [[-1 -2 -3] [] -2])
+(defn p-twice [x] (* 2 x))
+(is (p-use [1 2 3]) [[2 4 6] [2 3] 4])
+(defn p-deep [vs] (map (fn [v] (apply + (map (fn [x] (count (filter (fn [y] (< y x)) v))) v))) vs))
+(is (p-deep [[1 2 3] [5 4] []]) [3 1 0])
+
 ; nothing is left behind
 (defn churn [] (do (use-third [1 2 3]) (try (use-third [1]) (catch e 0)) (try (use-third "ab") (catch e 0)) (cap 3 10) (run-judge 65 8921 50) (each-pair vector [1 2]) (hygiene 10 1) 1))
 (is (do (churn) (let [a (%live)] (churn) (churn) (- (%live) a))) 0)

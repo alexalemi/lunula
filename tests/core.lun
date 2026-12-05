@@ -189,4 +189,6 @@
 ; The kept hashes of big collections hold a bounded number of them.
 (defn hash-fresh [n] (if (< 0 n) (do (hash (map (fn [i] [i]) (range 100))) (hash-fresh (- n 1))) nil))
 (is (let [a (%live)] (hash-fresh 3000) (< (- (%live) a) 30000)) true)
+; an argument that is itself a call of a built-in is evaluated once
+(is (with-out-str (zero? (sum (map (fn [x] (*print* x) x) [1 2])))) "12")
 (defn main [] (*println* "core: ok"))
