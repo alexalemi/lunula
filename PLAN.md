@@ -128,6 +128,16 @@ the work:
 3. **One core form and one inliner**, replacing the four inlining paths in `an()`; ownership/liveness and what
    continuations capture belong to that form, or the complexity only moves. Done in stages, each green on `make test`
    and with the benchmarks; digests of frozen code stay as they are or change on purpose and are recorded.
+   The design is `spec/ir.md`: keep the `Node` tree as the core form; analysis stops copying, and one pass between
+   analysis and `live()` copies nodes from templates (a qualifying function's body as analysed), so no macro is
+   expanded twice and a copy cannot differ from what it stands for. Seven stages: 0 remove assignment (nothing uses
+   `%set!` any more; `N_SET`, cells, `anlet`'s retry go), 1 oracles (`LN_NOINLINE=2`, a digest dump), 2 `-O`'s
+   unguarded copies go, 3 the pass for prelude functions (the speed risk, and the place to stop if instruction
+   counts cannot be matched), 4 fusion as node rewrites, 5 let-bound fns, 6 program functions and tidying.
+   Rulings on its open questions: its recommendations, except that `-O` is removed once it does what a plain run does
+   (no flag that means nothing); the five opcodes no compiler emits keep their numbers until the digest's version
+   changes on purpose; the trace is the one `LN_NOINLINE=1` gives; functions taking `*names*` or naming themselves are
+   not copied yet; `imp_def`'s probe analyses are out of scope.
 4. **Sequences stay values** (Revision 20): a sequence read as it goes compares, hashes and prints as a collection. No
    separate stream type; transducer-style fusion may come later as an optimization users cannot see.
 5. **Implicit `*names*` and handlers stay two mechanisms.** The first is lexical (what a function needs travels with
