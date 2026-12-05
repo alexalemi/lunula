@@ -115,6 +115,59 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 25 (2026-12-05, branch kernel): speed
+
+1. **Compiled code (`lunula build`) stays in C.** Profiles (gprof) and a count of where the C hands over to the
+   interpreter showed three things on the AoC programs: `(v i)` going through `R.callnat`, `enter_slow` and `nthv`; a
+   call of a global collection or of any prelude function leaving the C for the rest of the iteration; and the prelude
+   itself (map, reduce, mapcat, destructuring) running interpreted. What changed:
+   - **Collections called with no call** (`ecoll`): `(v i)`, `(m k)`, `(:k m)` in `CALL`, `CALLG` (a global collection:
+     borrowed) and `TCALL`, as the VM's `COLLCALL`; the index stays an unboxed int. A key that is a pointer, an
+     overlay, a set miss and every error go the usual way, so messages are `enter_slow`'s.
+   - **A copy made only to call it is not counted** (kind 'A', `alias`/`aok`): `COPY v; ...; CALL` reads `v`'s
+     register, so a vector that is 'U' stays 'U' across `(v i)` and the next `assoc` is still in place. Alone it is
+     worth 16% on 2020d15, 23% on 2020d23, 7-11% on 2018d14 and 2017d05, nothing where the vector is captured.
+   - `GET` and `(get m k)` read a flat vector inline; `(< a b c)` and its kin on ints, `not`, and what destructuring
+     and `match` ask (`%nth0`, `%vis`, `vector?`, `entries` of a flat vector) need no native call; `=` on two strings
+     compares bytes in the C (`same`).
+   - **The prelude a program uses is built with it** (`natboot`): its functions get `ENTER` and C like the program's.
+     For this a function must be the same function either way, and it was not for loops (a named fn with a loop
+     already hashed differently built and interpreted): `digest` now skips the loop test written again at the loop's
+     end, and `ENTER` no longer blocks `recur`'s retargeting, so the code differs by `ENTER` and that test only. 74
+     prelude and user functions hash the same both ways; frozen in one and thawed in the other they are `=`.
+   - **Runtime, so the interpreter too.** A one-character ASCII string is made once (`schr`). A vector overlay goes
+     flat after n/16 writes, not n: its 32-item pages hold a copy's worth after n/32 scattered writes, and a write
+     through the tree costs about 60 copied items (2016d16 pushed all of n items through it). Maps keep n.
+   - `fzat` inline: 2-6%, barely above noise.
+   Measured (ms, best of 3, alternating with the build before, output the same by md5), built before -> after, and
+   interpreted before -> after:
+
+   | | built | interpreted |
+   |---|---|---|
+   | 2015d10 | 1688 -> 986 | 1652 -> 1630 |
+   | 2015d18 | 957 -> 298 | 1444 -> 1446 |
+   | 2015d20 | 885 -> 480 | 1294 -> 1251 |
+   | 2016d12 | 2870 -> 1150 | 3315 -> 3273 |
+   | 2016d16 | 2835 -> 814 | 2932 -> 1339 |
+   | 2017d05 | 576 -> 312 | 1081 -> 980 |
+   | 2017d15 | 1067 -> 1065 | 4098 -> 4141 |
+   | 2017d22 | 1808 -> 1156 | 2085 -> 2005 |
+   | 2018d14 | 1521 -> 738 | 2365 -> 2265 |
+   | 2018d18 | 1135 -> 516 | 1765 -> 1774 |
+   | 2019d16 | 605 -> 183 | 1074 -> 963 |
+   | 2020d15 | 1104 -> 721 | 1469 -> 1449 |
+   | 2020d23 | 640 -> 238 | 956 -> 974 |
+   | 2022d20 | 2420 -> 1368 | 3636 -> 3539 |
+   | 2023d17 | 654 -> 484 | 758 -> 760 |
+   | 2024d06 | 1051 -> 454 | 1482 -> 1249 |
+
+   The `(v i)` search loop: 619 -> 149 ms built (447 interpreted). `bench/compare` (fib, loop, trees, map, sieve) is
+   unchanged all three ways. Tests: the corners in `tests/native.lun`, collection forms in `tests/native.py`, and core,
+   data, batteries and seq now also run built under ASan. Left: 2017d15 (a closure called 80M times: the frame and the
+   indirect call), 2022d20 (freeing and slicing vectors of ints item by item), 2016d12 (a closure made per step),
+   vector keys hashed in 2017d22. Found, not fixed: `tests/generic.lun` built under UBSan trips the trace walk on a
+   frame with no `ip` (it did before this work); a built program refuses to run with `LN_EAGER=1` (also before).
+
 ## Revision 24 (2026-12-04, branch kernel): the REPL's editor
 
 Asked for colours, bracket matching and maybe parinfer, after clove's REPL (colours, the matched pair reversed, brackets

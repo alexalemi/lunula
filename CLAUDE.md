@@ -68,6 +68,11 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - The C emitter's known register kinds (`Ctx.t`): 'I' int and 'F' float in locals, 'U' a flat vector only that
   register holds (after an in-place `assoc`/`conj`), 'K' an immediate. An op the emitter reads registers of must be
   listed in `ureads` (or every 'U'/'K' is spilled before it), and `uaware` names the ops that take them as they are.
+  'A' is a copy not counted yet (`Ctx.s` names the register it copies): made at a `COPY` whose only use is to call
+  it with one argument (`alias`), kept only across the ops `aok` lists, counted for real by `espill` before any other.
+- `lunula build` and the program it builds also give the prelude functions they load `ENTER` and native code
+  (`natboot`). A function must hash the same with and without `ENTER`: `digest` skips it and a loop's second test
+  (`looptest`); `tests/native` runs core, data, batteries and seq built, which is what checks the prelude's C.
 - Hot natives have inline fast paths in `O(NATIVE)`, chosen by an id in `Native.fl>>8` (assoc, conj, mod, quot, rem,
   get). `(assoc v i x)` and `(conj v x)` also get a `QSET` in front of their argument moves (see `qset()`): an in-place
   shortcut that jumps past the moves and the NATIVE; `(get m i)`/`(get m i d)` get a `QGET`.
