@@ -624,6 +624,12 @@ static Node*target(Fc*f,V s){
  Node*l=lookup(f,s);if(!l||!l->cell)return 0;l->op=2;l->cell->set=true;
  for(Fc*g=f;g!=l->cell->home;g=g->up){if(!g)err("cannot assign %s",nm(s));if(g->thru)l->cell->cap=true;}
  return l;}
+/* (loop [a ea b eb] body) as (let [a ea b eb] (%loop [a a b b] body)): each init sees the names before it. Kept out of
+   an(), whose frame every level of nesting pays for */
+NI static V loopform(Vec*v,u32 n){if(n<2||!IS(v->d[1],T_VEC)||OBJ(v->d[1])->n&1)err("loop needs a vector of pairs, as let does");Vec*b=VEC(v->d[1]);u32 m=b->o.n/2;
+ V lb=PTR(mkvec(0)),ib=PTR(mkvec(0));for(u32 i=0;i<m;i++){V q=b->d[2*i],e=b->d[2*i+1];inc(q);inc(e);if(ISSYM(q)){lb=vpush(vpush(lb,q),e);ib=vpush(vpush(ib,q),q);}
+  else{char t[32];snprintf(t,32,"l__%lld",(long long)gsn++);V g=SYM(t);inc(q);lb=vpush(vpush(vpush(vpush(lb,g),e),q),g);ib=vpush(vpush(ib,q),g);}}
+ V y=list(2,s_loop,ib);for(u32 j=2;j<n;j++){inc(v->d[j]);y=vpush(y,v->d[j]);}y=list(3,s_let,lb,y);immortal(y);return y;}
 static bool mentions(V x,V s){x=flat(x);if(x==s)return true;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],s))return true;return false;}
 enum{C_PLAIN,C_REST,C_ABORT};
 static Node*anhandle(Fc*f,V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<3)err("%handle takes an expression and clauses");int nc=n-2;if(nc>100)err("%handle has too many clauses");Node*r=node(N_HANDLE,nc+1);int*tb=malloc((nc+1)*sizeof(int));{static int**allt;static u32 nt,ct;if(nt==ct){ct=ct?2*ct:64;allt=realloc(allt,sizeof*allt*ct);}allt[nt++]=tb;} /* kept for good, as protos are; an analysis that is dropped would lose it */tb[0]=nc;r->p=(Proto*)tb;
@@ -837,10 +843,7 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
    l->id=f->nid;l->ids=anew((m+1)*sizeof(Cell*));for(u32 i=0;i<m;i++){newid(f,tmpn[i]);((Cell**)l->ids)[i]=f->sc->cell;}if(f->wantself){f->wantself=false;f->selfloop=l;}if(f->inlpend&&f->inlform==x){f->inln[f->ninl]=f->inlpend;f->inll[f->ninl]=l;f->inlb[f->ninl++]=false;f->inlpend=0;f->inlform=0;}Node*ol=f->loop;f->loop=l;l->a[m]=body(f,x,2,true);l->op=tail;f->loop=ol;f->sc=save;return l;}
   if(h==s_recur||h==SYM("recur")){if(!f->loop)err("recur: not inside a loop, or a fn with fixed parameters");if(!tail)err("recur: not in tail position; it must be the last thing its loop or fn does");if((int)n-1!=f->loop->n-1)err("recur: expected %d args, got %d",f->loop->n-1,n-1);Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
   if(h==s_set){if(!booting)err("%%set! is the prelude's own");if(n!=3)err("set! takes a place and a value");return anset(f,v->d[1],v->d[2]);}
-  if(h==SYM("loop")){if(n<2||!IS(v->d[1],T_VEC)||OBJ(v->d[1])->n&1)err("loop needs a vector of pairs, as let does");Vec*b=VEC(v->d[1]);u32 m=b->o.n/2; /* (let [a ea b eb] (%loop [a a b b] body)): each init sees the names before it */
-   V lb=PTR(mkvec(0)),ib=PTR(mkvec(0));for(u32 i=0;i<m;i++){V q=b->d[2*i],e=b->d[2*i+1];inc(q);inc(e);if(ISSYM(q)){lb=vpush(vpush(lb,q),e);ib=vpush(vpush(ib,q),q);}
-    else{char t[32];snprintf(t,32,"l__%lld",(long long)gsn++);V g=SYM(t);inc(q);lb=vpush(vpush(vpush(vpush(lb,g),e),q),g);ib=vpush(vpush(ib,q),g);}}
-   V y=list(2,s_loop,ib);for(u32 j=2;j<n;j++){inc(v->d[j]);y=vpush(y,v->d[j]);}y=list(3,s_let,lb,y);immortal(y);return an(f,y,tail);}
+  if(h==SYM("loop"))return an(f,loopform(v,n),tail);
   if(h==SYM("set!"))err("set!: names do not change in Lunula. Bind a new name with let, rebind loop names with recur, or keep state with (hold v (fn [*n*] body)) and swap!");
   if(h==s_handle){V y=hraise(x);if(y){Node*r=an(f,y,tail);dec(y);return r;}return lift(f,x,false);}
   if(h==s_try)return lift(f,x,false);
