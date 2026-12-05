@@ -352,7 +352,7 @@ static V vset(V v,u32 i,V x){V*s=vslot(&v,i);V o=*s;*s=x;dec(o);return v;}
    no page there. The credit is counted as for a write through the tree (writable twice), so the flat copy comes when it did. */
 #define OVTAIL(o,n) ((o)->tail!=NIL&&OBJ((o)->tail)->rc==1&&OVOPEN(o)&&(n)==(o)->t0+OBJ((o)->tail)->n)
 static V vadd(V v,V x){if(IS(v,T_VEC)&&(OBJ(v)->rc==1||OBJ(v)->n<=SHARE_AT))return vpush(v,x);
- if(IS(v,T_OVEC)&&OBJ(v)->rc==1){Ov*o=OV(v);u32 n=o->o.n;if(OVTAIL(o,n)&&OBJ(o->base)->rc>1&&o->credit+2<=(i64)n){o->credit+=2;o->tail=vpush(o->tail,x);o->o.n=n+1;return v;}}
+ if(IS(v,T_OVEC)&&OBJ(v)->rc==1){Ov*o=OV(v);u32 n=o->o.n;if(OVTAIL(o,n)&&OBJ(o->base)->rc>1&&o->credit+2<=(i64)(n>>4)){o->credit+=2;o->tail=vpush(o->tail,x);o->o.n=n+1;return v;}}
  if(writable(&v))return vpush(v,x);u32 n=OBJ(v)->n;
  {Ov*o=OV(v);if(o->tail==NIL&&!(n&31)&&o->pmax<=n>>5){o->tail=PTR(mk(sizeof(Vec)+8ull*32,T_VEC,0,32));o->t0=n;}
   if(OVTAIL(o,n)){if(writable(&v))return vpush(v,x);o->tail=vpush(o->tail,x);o->o.n=n+1;return v;}}

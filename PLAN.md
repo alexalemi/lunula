@@ -128,8 +128,9 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
    - **An overlay keeps what is added at its end in a flat vector** (`Ov.tail`, items `t0` and up; `vadd`, `vslot`,
      `vat`, `ovapply`). The tail starts when the count is a multiple of 32 and the tree has no page there (`pmax`); it
      is written in place only while one overlay holds it and no page lies at or past `t0` (`OVOPEN`), and otherwise
-     the tree takes the write as before and is read first. Credit is counted as it was (two per `conj`), so a flat
-     copy is made exactly when it used to be and the copy counts the tests pin are unchanged. An overlay that is
+     the tree takes the write as before and is read first. Credit is counted as for a write through the tree (two per
+     `conj`), against the same limit (n/16 for a vector after item 3), so a flat copy is made when it would be anyway.
+     Merged with item 3, the tail and the earlier flat copy together took 2016d16 from 1817 to 1241 ms interpreted. An overlay that is
      copied shares the tail; neither writes it in place while both live.
    - **`into` a vector is one native** (`%into`: one growth, the items copied, or moved when the source has no
      other holder). Other targets (maps, sets, nil) keep the loop of `conj`.
