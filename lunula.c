@@ -1034,7 +1034,7 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
  
  Node*c=node(N_CALL,n);c->argc=n;c->op=(u8)(f->depth<200?f->depth:200);
  for(u32 i=0;i<n;i++)c->a[i]=an(f,v->d[i],false);
- if(n>1&&c->a[0]->k==N_GLOBAL&&gl[c->a[0]->id].tm){Tm*t=gl[c->a[0]->id].tm;int e=0;bool fa=t->any;for(u32 i=1;i<n;i++){Node*a=c->a[i];if(a->k==N_FN&&a->fc&&(a->fl&NF_SIMPLE)){fa=true;e+=a->fc->nid+a->fc->est;}else if(a->k==N_GLOBAL){fa=true;e+=gl[a->id].gnl;}}if(fa&&(int)n-1==t->npar)f->est+=t->nid+e; /* est: the locals the pass will add here, which the copies made during analysis must leave room for */
+ if(n>1&&c->a[0]->k==N_GLOBAL&&gl[c->a[0]->id].tm){Tm*t=gl[c->a[0]->id].tm;int e=0;bool fa=t->any;for(u32 i=1;i<n;i++){Node*a=c->a[i];if(a->k==N_FN&&a->fc&&(a->fl&NF_SIMPLE)){fa=true;e+=a->fc->nid+a->fc->est;}else if(a->k==N_GLOBAL)fa=true;}if(fa&&(int)n-1==t->npar)f->est+=t->nid+e; /* est: the locals the pass will add here, which the copies made during analysis must leave room for */
   int g=gcall(f,f->sc,v->d[n-1]);if(g>=0&&(gl[g].src!=NIL||(gl[g].std&&!strcmp(nm(gl[g].sym),"range"))))c->a[n-1]->fl|=NF_PIPE;}
  return c;}
 
