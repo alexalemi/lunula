@@ -1,0 +1,12 @@
+(defn leaf [x]
+  (nth x 9))
+(defn a1 [x] (leaf x))
+(defn a2 [x]
+  (let [y (a1 x)]
+    y))
+(defn a3 [x]
+  (if (vector? x)
+    (a2 x)
+    0))
+(defn main []
+  (+ 1 (a3 [1])))

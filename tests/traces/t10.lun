@@ -1,0 +1,10 @@
+(defn ap [f x]
+  (f x))
+(defn ap2 [f x]
+  (ap (fn [y]
+        (f (+ y 1)))
+      x))
+(defn main []
+  (ap2 (fn [z]
+         (quot z 0))
+       1))

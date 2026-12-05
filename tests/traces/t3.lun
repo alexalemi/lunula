@@ -1,0 +1,9 @@
+(defn inner [x]
+  (quot 10 x))
+(defn mid [x]
+  (+ 1
+    (inner (- x 1))))
+(defn outer [x]
+  [(mid (+ x 1))
+   (mid x)])
+(defn main [] (outer 1))

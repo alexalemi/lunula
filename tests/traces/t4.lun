@@ -1,0 +1,6 @@
+(defn app [v]
+  (map (fn [x]
+    (quot 1 x)) v))
+
+(defn main []
+  (count (app [1 0])))

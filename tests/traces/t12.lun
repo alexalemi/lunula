@@ -1,0 +1,11 @@
+(defn each [f n]
+  ((fn go [i acc]
+     (if (= i n) acc
+       (go (+ i 1)
+           (+ acc (f i))))) 0 0))
+(defn pick [v i]
+  (nth v i))
+(defn main []
+  (let [v [1 2 3]]
+    (each (fn [i]
+            (pick v i)) 5)))

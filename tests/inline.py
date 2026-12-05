@@ -58,8 +58,10 @@ def strip(s):return s.replace('(','[').replace(')',']').replace('nil','').split(
 with tempfile.TemporaryDirectory() as d:
     f=d+'/p.clj';open(f,'w').write(clj+pre+body);w=subprocess.run(['bb',f],capture_output=True,text=True);assert w.returncode==0,w.stderr[:800]
     f=d+'/p.lun';open(f,'w').write((pre+body).replace('(println ','(*println* '))
-    for b in sys.argv[3:] or ['lunula','lunula-asan','lunula -O','lunula-asan -O']:
-        g=subprocess.run([root+'/'+b.split()[0]]+b.split()[1:]+['-'],stdin=open(f),capture_output=True,text=True,env=env);x,y=strip(w.stdout),strip(g.stdout)
+    fm=d+'/m.lun';ls=body.replace('(println ','(*println* ').split('\n');open(fm,'w').write(pre.replace('(println ','(*println* ')+''.join(f'(defn m{i} []\n'+'\n'.join(ls[i:i+50])+')\n' for i in range(0,len(ls),50))+'(defn main [] (do '+' '.join(f'(m{i})' for i in range(0,len(ls),50))+'))\n') # inside a function: there calls of the program's functions get their bodies (LN_NOINLINE: none does)
+    for b in sys.argv[3:] or ['lunula','lunula-asan','lunula -O','lunula-asan -O','lunula main','lunula-asan main','lunula noinline']:
+        b,fx,ev=(b.split()[0],fm,env) if b.endswith(' main') else (b.split()[0],fm,{**env,'LN_NOINLINE':'1'}) if b.endswith(' noinline') else (b,f,env)
+        g=subprocess.run([root+'/'+b.split()[0]]+b.split()[1:]+[fx if fx==fm else '-'],stdin=open(fx),capture_output=True,text=True,env=ev);x,y=strip(w.stdout),strip(g.stdout)
         if x!=y or g.returncode:
             k=0;c=0
             for k,(p,q) in enumerate(zip(x,y)):
