@@ -170,6 +170,41 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
    `DROP`s of registers that hold ints: one instruction that drops several would cut them. 2016d16 still copies the
    whole vector once per doubling (the credit runs out at the last `conj`), 0.3 s of what is left.
 
+2. **`match` on tagged vectors, small local functions, constant operands (the interpreter; target 2016 day 12).**
+   gprof says only that the time is in the VM's loop (92%), so the profile is a count of instructions run: 1756M for
+   28.6M assembunny instructions, 61 each, at about 1.4 ns apiece whatever they are. Time is the number of
+   instructions; each step removes some. Sized by hand first: the `val` closure written in place 3.2 -> 3.0 s, the
+   `match` as a `cond` over `(get i 0)` 3.2 -> 2.0, both 1.65, and `(update r x inc)` as an `assoc` 1.45.
+   - **`JNVEC`**: one instruction asks "a vector of n items (or n or more), whose first is this keyword?" and jumps
+     when not. `vector?`, `%vis`, `%vat` and the new `%vtag`/`%vtag+` compile to it as an `if`'s test (`cjump`).
+     `match` writes a vector pattern that starts with a keyword as one `%vtag`, and under its `case` on the first item
+     tests only the length. Before, each sub-pattern was a native call, a `get`, an `=` and `and`'s plumbing.
+   - **`(if (if a b false) x y)`**, which `and` expands to, jumps straight to `y` when `a` is false; the inner value
+     is never made. (On its own 2.70 -> 2.65 s: it pays once the tests are single instructions.)
+   - **A fn literal that `let` binds and that is only called is not a closure** (`anlet`, `lfcall`): each call is the
+     literal's body, as `((fn [params] body) args)` already was. Tried first; the `let` is analysed again the plain
+     way when the name is used as a value, from another fn or inside `try`, is called with the wrong count (still an
+     error of the call that runs), is never called (its body is still checked), is over 80 nodes or would be copied
+     more than 240 nodes' worth. What can show: an error inside it has no "in a fn" line in its trace (the message
+     and the line are the same); given to `map`/`filter`/`reduce` it is fused as a literal is (which failing stage
+     reports is open in the spec); of two compile errors the other may be reported; the collection it would have
+     captured is not held (spec/holds.md row 19); and one copy whose body alone adds some 150 locals would reach "too
+     many locals" where the closure compiled.
+   - **`GETI`**: `(get v 3)` with the index in the instruction. **`JNEQI` takes a keyword**: `(= x :k)` as a test
+     compares words in one instruction; frozen code names the keyword (`kwword`), checked from one process to another.
+   - **`(update m k inc)`**, and `dec`: the item is taken out, added to and put back, with no call.
+   Measured (best of 3 to 5, alternating with the build before, every output equal by md5, `-O` and `lunula build`
+   too): 2016d12 3.58 -> 1.21 s in the interpreter (773M instructions, 27 each; 49x OCaml's 73 ms before, 17x now)
+   and 2.99 -> 0.73 s built. Loops of 30M: a two-clause match 1.80 -> 0.49 s, four clauses under a `case` 2.72 ->
+   0.85, a `let`-bound fn 0.86 -> 0.33, `(update v 1 inc)` 0.57 -> 0.42. Of the other fifteen AoC programs three run
+   fewer instructions: 2015d18 7% (1.46 -> 1.38 s), 2017d22 7% (2.06 -> 1.96), 2023d17 4% (0.79 -> 0.73). The rest,
+   and fib, loop, map, trees and sieve, run exactly the instructions they did, and time within 6% either way (2016d16
+   0.94x, 2019d16 and 2022d20 0.96x, 2020d23 1.19x): where the code landed. One unused function added to the build
+   before moved 2019d16 by 15%.
+   Not done: `(prog pc)` and `(r x)` are three instructions each (two copies and a call that finds a vector); a nested
+   pattern costs a jump and a nil (a failed outer test is carried as nil); a name a pattern binds and nothing uses is
+   still fetched (`get` can raise).
+
 ## Revision 24 (2026-12-04, branch kernel): the REPL's editor
 
 Asked for colours, bracket matching and maybe parinfer, after clove's REPL (colours, the matched pair reversed, brackets

@@ -453,14 +453,14 @@ static int gslot(V s){int g=gfind(s);if(g>=0)return g;u32 i=s>>3;
 
 // ───── Compiler: analysis
 // a b c registers/flags, k immediate. X macros keep opcode, name and table in step.
-#define OPS(X) X(LOADK)X(LOADV)X(MOV)X(COPY)X(DROP)X(CAP)X(GET_G)X(DEF_G)X(JMP)X(JF)X(ADD)X(SUB)X(MUL)X(ADDI)X(LT)X(LE)X(EQ)X(JNLT)X(JNLE)X(JNEQ)X(JNLTI)X(JNLEI)X(JNGTI)X(JNGEI)X(JNEQI)X(NTH)X(NTHI)X(GET)X(COUNT)X(CALL)X(CALLG)X(TCALL)X(TCALLG)X(RET)X(CLOS)X(MKVEC)X(NATIVE)X(TAKE)X(APPLY)X(PUSHT)X(PUSHH)X(ASK)X(POPH)X(UNM)X(WITH)X(CELL)X(CPUT)X(RCELL)X(RPUT)X(QSET)X(QGET)X(ENTER)X(HALT)
+#define OPS(X) X(LOADK)X(LOADV)X(MOV)X(COPY)X(DROP)X(CAP)X(GET_G)X(DEF_G)X(JMP)X(JF)X(ADD)X(SUB)X(MUL)X(ADDI)X(LT)X(LE)X(EQ)X(JNLT)X(JNLE)X(JNEQ)X(JNLTI)X(JNLEI)X(JNGTI)X(JNGEI)X(JNVEC)X(JNEQI)X(NTH)X(NTHI)X(GET)X(GETI)X(COUNT)X(CALL)X(CALLG)X(TCALL)X(TCALLG)X(RET)X(CLOS)X(MKVEC)X(NATIVE)X(TAKE)X(APPLY)X(PUSHT)X(PUSHH)X(ASK)X(POPH)X(UNM)X(WITH)X(CELL)X(CPUT)X(RCELL)X(RPUT)X(QSET)X(QGET)X(ENTER)X(HALT)
 typedef struct Ins{u8 op,a,b,c;int32_t k;}Ins;
 enum{
 #define X(n) OP_##n,
 OPS(X)
 #undef X
 NOPS};
-static bool retarget(int op){switch(op){case OP_LOADK:case OP_LOADV:case OP_MOV:case OP_COPY:case OP_ADD:case OP_SUB:case OP_MUL:case OP_ADDI:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_NTHI:case OP_GET:case OP_COUNT:case OP_NATIVE:case OP_MKVEC:case OP_CLOS:case OP_GET_G:return true;}return false;}
+static bool retarget(int op){switch(op){case OP_LOADK:case OP_LOADV:case OP_MOV:case OP_COPY:case OP_ADD:case OP_SUB:case OP_MUL:case OP_ADDI:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_NTHI:case OP_GET:case OP_GETI:case OP_COUNT:case OP_NATIVE:case OP_MKVEC:case OP_CLOS:case OP_GET_G:return true;}return false;}
 static bool touches(Ins q,int T){ // conservative: may the instruction read or write register T?
  switch(q.op){case OP_PUSHT:case OP_PUSHH:case OP_POPH:case OP_UNM:case OP_WITH:case OP_ENTER:return true;
   case OP_CALL:case OP_CALLG:case OP_TCALL:case OP_TCALLG:case OP_APPLY:case OP_ASK:if(T>=q.a)return true;break;
@@ -473,7 +473,10 @@ static bool touches(Ins q,int T){ // conservative: may the instruction read or w
    QGET is the same in front of (get m i) and (get m i d), for a flat map or vector and an int i: c is i's register, k
    d's as above (512: there is a d) | 32768 m is taken. Each is wholly fixed by the instructions it skips and the
    native they call: qset() works it out from them, for the compiler and to check thawed code. */
+/* JNVEC: is register a a vector of c items (b&2: c or more) and (b&8) is its first item the keyword in the next word's k?
+   Jumps by k when not, else goes on past that word. b&1: a is taken. What match and vector? compile to as tests. */
 #define QSKIP(k) ((int)((k)>>10&15))
+static bool kwword(const Ins*code,int i){return i>0&&code[i].op==OP_HALT&&((code[i-1].op==OP_JNVEC&&(code[i-1].b&8))||(code[i-1].op==OP_JNEQI&&(code[i-1].b&2)));} /* a word that holds a keyword: named, not numbered, where code is kept or compared */
 static bool qset(const Ins*code,int n,int i,const V*kt,int nk,Ins*out){int op=code[i].op,s=QSKIP((u32)code[i].k);if(s<2||i+s>n)return false;const Ins*nt=code+i+s-1;bool cl=nt->op==OP_CALL; /* a QGET in front of (f i): f may be a vector or a map */
  if(cl?op!=OP_QGET||nt->c!=1:nt->op!=OP_NATIVE||nt->k<0||nt->k>=nk||!IS(kt[nt->k],T_NATIVE))return false;
  int id=cl?0:((Native*)OBJ(kt[nt->k]))->fl>>8,nb=cl?nt->a:nt->b,na=cl?2:nt->c,src[3],own[3];u32 imm=0;bool im=false;
@@ -498,7 +501,8 @@ typedef struct Arena{struct Arena*next;}Arena;static Arena*arena;
 // an error unwinding out of eval drops the analysis arenas it had made
 static Arena*afree(Arena*keep){while(arena&&arena!=keep){Arena*a=arena;arena=a->next;free(a);}return keep;}
 static void*anew(size_t n){Arena*a=calloc(1,sizeof(Arena)+n);a->next=arena;arena=a;return a+1;}
-typedef struct Sc{V sym;int id;struct Sc*up;Cell*cell;V form;struct Sc*at;}Sc;   // sym 0: nothing local is visible past here; form: an inlined argument and its scope
+typedef struct Lf{bool bad;int uses,left;}Lf; // a fn literal that let binds, copied into its calls: bad when it must be a closure after all
+typedef struct Sc{V sym;int id;struct Sc*up;Cell*cell;V form;struct Sc*at;Lf*lf;}Sc;   // sym 0: nothing local is visible past here; form: an inlined argument and its scope
 typedef struct Fc{struct Fc*up;Sc*sc;int nid;V self;Node**caps;V*capsym;int ncap,ccap;Node*loop;Ins*code;int n,c;V*k;int nk,ck;int top,max;int reg[256];int depth;bool thru,inrest;Cell**capcell;Node*selfloop,*inll[32];V selfps;bool wantself,inlb[32];V inln[32],inlpend,inlform;int ninl;Cell*par[256];int bx[64];int nbx;bool selfref,multi;int line,*lines;}Fc;
 static Node*node(int k,int n){Node*x=anew(sizeof*x);x->k=k;x->n=n;x->a=n?anew(n*sizeof(Node*)):0;return x;}
 static int newid(Fc*f,V s){if(f->nid>=255)err("function has too many locals");Sc*c=anew(sizeof*c);*c=(Sc){s,f->nid,f->sc,anew(sizeof(Cell)),0,0};c->cell->home=f;f->sc=c;return f->nid++;}
@@ -517,7 +521,7 @@ static V cur_env=NIL,cmd_args=NIL;static bool io_vis;static V hostget(V k);V ln_
 static bool mentions(V x,V s);
 static bool shadowed(Fc*f,V s){for(Sc*c=f->sc;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return false;}
 static Node*lookup(Fc*f,V s){
- for(Sc*c=f->sc;c;c=c->up){if(!c->sym)return 0;if(c->sym==s){if(c->id<0){Sc*sv=f->sc;f->sc=c->at;Node*r=an(f,c->form,false);f->sc=sv;return r;}Node*x=node(N_LOCAL,0);x->id=c->id;x->cell=c->cell;x->v=s;return x;}}
+ for(Sc*c=f->sc;c;c=c->up){if(!c->sym)return 0;if(c->sym==s){if(c->id<0){if(c->lf){c->lf->bad=true;return konst(NIL);}Sc*sv=f->sc;f->sc=c->at;Node*r=an(f,c->form,false);f->sc=sv;return r;}Node*x=node(N_LOCAL,0);x->id=c->id;x->cell=c->cell;x->v=s;return x;}}
  for(int j=f->ninl-1;j>=0;j--)if(f->inln[j]==s){f->inlb[j]=true;return konst(NIL);}
  if(f->self==s){f->selfref=true;Node*x=node(N_CAP,0);x->id=-1;return x;}
  if(!f->up)return 0;
@@ -690,7 +694,7 @@ static int ordr(Node*n);static bool strict(Node**a,int n);static bool clash(Node
 static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
-static Sc*bindform(Sc*up,V sym,V form,Sc*at){for(Sc*c;ISSYM(form)&&(c=formof(at,form));){form=c->form;at=c->at;}Sc*c=anew(sizeof*c);*c=(Sc){sym,-1,up,0,form,at};return c;}
+static Sc*bindform(Sc*up,V sym,V form,Sc*at){Lf*lf=0;for(Sc*c;ISSYM(form)&&(c=formof(at,form));){form=c->form;at=c->at;lf=c->lf;}Sc*c=anew(sizeof*c);*c=(Sc){sym,-1,up,0,form,at,lf};return c;}
 static bool isfn(V x){for(int i=0;i<ndont;i++)if(dont[i]==x)return false;if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp)return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],SYM("recur")))return false; /* its recur needs its own loop */return true;}
 static int gcall(Fc*f,Sc*at,V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||!OBJ(x)->n||!ISSYM(VEC(x)->d[0])||VEC(x)->d[0]==s_fn||local(f,at,VEC(x)->d[0]))return -1;return gfind(VEC(x)->d[0]);}
 static int gsym(const char*s){return gfind(SYM(s));}
@@ -712,13 +716,15 @@ static bool purefn(Fc*f,V x,Sc*at){Sc*c=bindform(0,s_fn,x,at);x=c->form;at=c->at
 static Node*chain(Fc*f,Node**in,int*ids,Cell**cl,int n,Node*bd){(void)f;Node*nn[256];int m=0;for(int i=0;i<n;i++)if(in[i]){if(clash(in[i],bd))conflict=true;nn[m++]=in[i];}if(strict(nn,m)){for(int i=n-1;i>=0;i--)if(in[i]){Node*l=node(N_LET,2);l->id=ids[i];l->cell=cl[i];l->a[0]=in[i];l->a[1]=bd;bd=l;}return bd;}
  for(int p=2;p>=0;p--)for(int i=n-1;i>=0;i--)if(in[i]&&ordr(in[i])==p){Node*l=node(N_LET,2);l->id=ids[i];l->cell=cl[i];l->a[0]=in[i];l->a[1]=bd;bd=l;}return bd;}
 // ((fn [params] body) args): args are analysed where they stand, the body where the literal was written.
-static Node*beta(Fc*f,V fn,Sc*at,V call){Vec*q=VEC(fn),*ps=VEC(q->d[1]),*v=VEC(call);u32 n=ps->o.n;if(v->o.n-1!=n)err("fn: expected %u arguments, got %u",n,v->o.n-1);Node*in[256];int ids[256];Cell*cl[256];
+static Node*beta(Fc*f,V fn,Sc*at,V call){Vec*q=VEC(fn),*ps=VEC(q->d[1]),*v=VEC(call);u32 n=ps->o.n;if(v->o.n-1!=n)err("fn: expected %u arguments, got %u",n,v->o.n-1);Node**in=anew((n+1)*sizeof*in);int*ids=anew((n+1)*sizeof*ids);Cell**cl=anew((n+1)*sizeof*cl); /* not on the stack: this nests as deep as the code does */
  Sc*save=f->sc;Node*ol=f->loop;f->loop=0;for(u32 i=0;i<n;i++)in[i]=an(f,v->d[i+1],false);
  f->sc=at;if(!n||!ISSYM(ps->d[0])||nm(ps->d[0])[0]!='%'||nm(ps->d[0])[1]<'a'){Sc*mk_=anew(sizeof*mk_);*mk_=(Sc){s_mark,0,f->sc,0,fn,0};f->sc=mk_;}V bs_=PTR(mkvec(0));for(u32 i=0;i<n;i++){V p=ps->d[i];if(!ISSYM(p)){char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);bs_=destruct(p,s,bs_);p=s;}newid(f,p);ids[i]=f->sc->id;cl[i]=f->sc->cell;}
  V y=bodylet(fn,2,bs_);f->depth++;Node*b=an(f,y,false);f->depth--;dec(y);f->sc=save;f->loop=ol;return chain(f,in,ids,cl,n,b);}
 static V form(const char*src,V*sub_,int n){Rd r={src,src+strlen(src),0}; /* line 0: a template has no line of its own */V x=rd(&r);for(int i=0;i<n;i++){char t[16];snprintf(t,16,"%%%c",'A'+i);V nm_=SYM(t);
   V stack[64];int sp=0;stack[sp++]=x;while(sp){V y=stack[--sp];if(IS(y,T_VEC))for(u32 j=0;j<OBJ(y)->n;j++){V*e=&VEC(y)->d[j];if(*e==nm_){inc(sub_[i]);*e=sub_[i];}else if(IS(*e,T_VEC)&&sp<63)stack[sp++]=*e;}}}return x;}
-static void used(const char*n){if(!booting){int g=gsym(n);gl[g].inlined=true;}}
+static int inlj[1024],ninlj; /* the globals marked as copied, in order: an analysis that is thrown away takes its marks back */
+static void copied(int g){if(!gl[g].inlined){gl[g].inlined=true;if(ninlj<1024)inlj[ninlj++]=g;}}
+static void used(const char*n){if(!booting)copied(gsym(n));}
 static Node*inreduce(Fc*f,V x,Sc*at){Vec*v=VEC(x);if(v->o.n!=4||!intact("reduce"))return 0;Sc*save=f->sc;Sc*base=anew(sizeof*base);*base=(Sc){0,0,0,0,0,0};
  Sc*F=bindform(base,SYM("%F"),v->d[1],at),*C=bindform(0,s_fn,v->d[3],at);bool pf=purefn(f,v->d[1],at);
  bool lit=isfn(F->form)||(ISSYM(F->form)&&!local(f,F->at,F->form)&&gfind(F->form)>=0);if(!lit||(ISSYM(F->form)&&!isfn(F->form)&&impn(gfind(F->form))))return 0; /* one that takes names from here is wrapped where it is named */
@@ -726,7 +732,7 @@ static Node*inreduce(Fc*f,V x,Sc*at){Vec*v=VEC(x);if(v->o.n!=4||!intact("reduce"
  for(;ns<8&&pf;){int g=gcall(f,ca,c);if(g<0||OBJ(c)->n!=3||gl[g].src==NIL||gl[g].user)break;const char*nm_=nm(gl[g].sym);int k=!strcmp(nm_,"map")?1:!strcmp(nm_,"filter")?2:!strcmp(nm_,"remove")?3:0;if(!k||!purefn(f,VEC(c)->d[1],ca))break;{Sc*z=bindform(0,s_fn,VEC(c)->d[1],ca);if(ISSYM(z->form)&&!local(f,z->at,z->form)){int h=gfind(z->form);if(h>=0&&impn(h))break;}}used(nm_);
   st[ns].k=k;st[ns].fn=VEC(c)->d[1];st[ns++].at=ca;Sc*z=bindform(0,s_fn,VEC(c)->d[2],ca);c=z->form;ca=z->at;}
  int g=gcall(f,ca,c);bool rng=g>=0&&OBJ(c)->n==2&&!strcmp(nm(gl[g].sym),"range")&&gl[g].std;
- used("reduce");if(rng)gl[g].inlined|=!booting;
+ used("reduce");if(rng&&!booting)copied(g);
  Sc*sc=bindform(F,SYM("%I"),v->d[2],at);sc=bindform(sc,SYM("%C"),rng?VEC(c)->d[1]:c,ca);
  V e=SYM(rng?"%k":"%e"),step=list(3,SYM("%F"),SYM("%z"),SYM("%y0"));
  // build from the last stage inwards: %y0 is what the fold sees, %yN the raw element
@@ -745,7 +751,7 @@ static Node*inlineuser(Fc*f,V x,int g){Vec*v=VEC(x),*q=VEC(gl[g].src),*ps=VEC(q-
  if(!any)return 0;Node*ol=f->loop;f->loop=0;for(u32 i=0;i<n;i++)if(!lit[i])in[i]=an(f,v->d[i+1],false);
  Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0};
  for(u32 i=0;i<n;i++){if(lit[i])sc=bindform(sc,ps->d[i],v->d[i+1],save);else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;cl[i]=f->sc->cell;sc=f->sc;f->sc=save;}}
- gl[g].inlined=true;f->sc=sc;f->depth++;Node*b=body(f,gl[g].src,2,false);f->depth--;f->sc=save;f->loop=ol;return chain(f,in,ids,cl,n,b);}
+ copied(g);f->sc=sc;f->depth++;Node*b=body(f,gl[g].src,2,false);f->depth--;f->sc=save;f->loop=ol;return chain(f,in,ids,cl,n,b);}
 static Node*inlinecall(Fc*f,V x,int g){if(gl[g].user)return inlineuser(f,x,g);Vec*v=VEC(x);V src=gl[g].src;if(src==NIL||f->depth>12||f->nid>100||!intact("reduce"))return 0;
  if(!strcmp(nm(gl[g].sym),"reduce"))return inreduce(f,x,f->sc);
  Vec*q=VEC(src),*ps=VEC(q->d[1]);u32 n=ps->o.n;
@@ -796,9 +802,24 @@ static Node*an_(Fc*f,V x,bool tail);static int an_line;static const char*esrc,*e
 static struct{const char*s,*e;char*name;}srcs[64];static int nsrcs;static const char*srcname(const char*s){for(int i=0;i<nsrcs;i++)if(srcs[i].s==s)return srcs[i].name;return 0;}
 static const char*eloc_s,*eloc_e,*eloc_name;static int eloc_line;
 static Node*an(Fc*f,V x,bool tail){int ol=an_line;if(ISPTR(x)&&IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->pad)an_line=OBJ(x)->pad;Node*n=an_(f,x,tail);if(n&&!n->line)n->line=an_line;an_line=ol;return n;}
+NI static int updby(Fc*f,V s){if(!ISSYM(s)||isear(s))return 0;const char*z=nm(s);int by=!strcmp(z,"inc")?1:!strcmp(z,"dec")?2:0;if(!by||!intact(z)||lookup(f,s))return 0;used(z);return by;}
+/* (let [f (fn [params] body) ...] ...): a name bound to a fn literal and only ever called is not a closure: each call is
+   the literal's body, as ((fn [params] body) args) is. Tried first, and analysed again the plain way if the name is used
+   as a value or from another fn, is called with the wrong count, or is never called (its body must still be checked).
+   Kept out of an(), whose frame every level of nesting pays for */
+NI static bool lfcall(Fc*f,Lf*l,V h,V x){int z=fsize(h);if(l->bad||OBJ(x)->n-1!=OBJ(VEC(h)->d[1])->n||f->depth>6||f->nid>100||l->left<z||cstack-(char*)__builtin_frame_address(0)>LN_DEEP/3){ /* the body is analysed as deep as the call is: only with stack to spare */l->bad=true;return false;}l->left-=z;l->uses++;return true;}
+NI static Node*anlet(Fc*f,V x,bool tail){Vec*b=VEC(VEC(x)->d[1]);u32 m=b->o.n/2;Sc*save=f->sc;Node*first=0,*prev=0,*bd;Lf*lf[8];int nl=0,nid0=f->nid,c0=crossed,deep=0,j0=ninlj;bool cf=conflict;
+ for(Fc*g=f;g;g=g->up)for(Sc*c=g->sc;c;c=c->up)if(c->lf)deep++; /* each failed try analyses the body twice: not past four deep */
+ for(int plainly=f->nid>100||deep>3;;plainly=1){first=prev=0;nl=0;f->sc=save;f->nid=nid0;
+  for(u32 i=0;i<m;i++){V q=b->d[2*i],e=b->d[2*i+1];if(!ISSYM(q))err("let binds symbols");
+   if(!plainly&&nl<8&&!isear(q)&&isfn(e)&&fsize(e)<=80){Lf*l=anew(sizeof*l);l->left=240;lf[nl++]=l;Sc*c=bindform(f->sc,q,e,f->sc);c->lf=l;f->sc=c;continue;}
+   Node*l=node(N_LET,2);l->a[0]=an(f,e,false);l->id=newid(f,q);l->cell=f->sc->cell;if(prev)prev->a[1]=l;else first=l;prev=l;}
+  if(nl)conflict=false;bd=body(f,x,2,tail);if(!nl)break;bool bad=conflict||crossed!=c0;conflict|=cf;for(int i=0;i<nl;i++)if(lf[i]->bad||!lf[i]->uses)bad=true;if(!bad)break;if(ninlj<j0)j0=ninlj;while(ninlj>j0)gl[inlj[--ninlj]].inlined=false;}
+ f->sc=save;if(!prev)return bd;prev->a[1]=bd;return first;}
 static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
- if(ISSYM(x)){Sc*c=formof(f->sc,x);if(c){Sc*s=f->sc;f->sc=c->at;Node*r=an(f,c->form,false);f->sc=s;return r;}}
+ if(ISSYM(x)){Sc*c=formof(f->sc,x);if(c){if(c->lf){c->lf->bad=true;return konst(NIL);}Sc*s=f->sc;f->sc=c->at;Node*r=an(f,c->form,false);f->sc=s;return r;}}
  else if(IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->n&&ISSYM(VEC(x)->d[0])){Sc*c=formof(f->sc,VEC(x)->d[0]);if(c){V h=c->form;
+  if(c->lf&&!(isfn(h)&&lfcall(f,c->lf,h,x))){c->lf->bad=true;return konst(NIL);} /* the let is analysed again, plainly: no need to go on here */
   if(isfn(h)&&f->depth<40)return beta(f,h,c->at,x);
   if(ISSYM(h)&&(local(f,c->at,h)||local(f,f->sc,h))){Node*r=node(N_CALL,OBJ(x)->n);r->argc=r->n;r->a[0]=an(f,VEC(x)->d[0],false);for(u32 i=1;i<OBJ(x)->n;i++)r->a[i]=an(f,VEC(x)->d[i],false);return r;}
   if(ISSYM(h)){V y=list(1,h);for(u32 i=1;i<OBJ(x)->n;i++){inc(VEC(x)->d[i]);y=vpush(y,VEC(x)->d[i]);}Node*r=an(f,y,false);immortal(y);return r;}}}
@@ -852,8 +873,7 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==s_let||h==s_loop){if(n<2||!IS(v->d[1],T_VEC)||OBJ(v->d[1])->n&1)err("%s needs a vector of pairs",nm(h));if(h==s_let&&!OBJ(v->d[1])->n)return body(f,x,2,tail);Vec*b=VEC(v->d[1]);u32 m=b->o.n/2;Sc*save=f->sc;
    if(patterned(b,2)){V nb=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 i=0;i<m;i++){V q=b->d[2*i],e=b->d[2*i+1];inc(e);if(h==s_let){nb=destruct(q,e,nb);continue;}if(ISSYM(q)){nb=vpush(nb,q);nb=vpush(nb,e);}else{char t[32];snprintf(t,32,"l__%lld",(long long)gsn++);V s=SYM(t);nb=vpush(nb,s);nb=vpush(nb,e);bs_=destruct(q,s,bs_);}}
     V y=h==s_let?bodylet(x,2,nb):list(3,s_loop,nb,bodylet(x,2,bs_));if(h==s_let)dec(bs_);Node*r=an(f,y,tail);dec(y);return r;}
-   if(h==s_let){Node*first=0,*prev=0;for(u32 i=0;i<m;i++){if(!ISSYM(b->d[2*i]))err("let binds symbols");Node*l=node(N_LET,2);l->a[0]=an(f,b->d[2*i+1],false);l->id=newid(f,b->d[2*i]);l->cell=f->sc->cell;if(prev)prev->a[1]=l;else first=l;prev=l;}
-    Node*bd=body(f,x,2,tail);f->sc=save;if(!prev)return bd;prev->a[1]=bd;return first;}
+    if(h==s_let)return anlet(f,x,tail);
    Node*l=node(N_LOOP,m+1);l->id=f->nid;Node**in=l->a;
    // loop inits see only earlier loop names; ids are consecutive, so reserve them after analysing inits
    V*tmpn=anew((m+1)*8);for(u32 i=0;i<m;i++){if(!ISSYM(b->d[2*i]))err("loop binds symbols");tmpn[i]=b->d[2*i];in[i]=an(f,b->d[2*i+1],false);}
@@ -871,7 +891,7 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
    V bv=PTR(mkvec(0));bv=vpush(bv,q->d[1]);bv=vpush(bv,me);V lt=list(2,s_let,bv);for(u32 i=3;i<q->o.n;i++){inc(q->d[i]);lt=vpush(lt,q->d[i]);}
    V y=immortal(list(2,SYM("%memo-self"),list(3,s_fn,ps,lt)));return an(f,y,tail);}}
   if(h==s_apply){if(n<3)err("apply takes a function and arguments");Node*r=node(N_APPLY,n-1);for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);return r;}
-  if(h==s_update){if(n<4)err("update takes a collection, key, function");Node*r=node(N_UPDATE,n-1);for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);return r;}
+  if(h==s_update){if(n<4)err("update takes a collection, key, function");Node*r=node(N_UPDATE,n-1);if(n==4&&(r->op=(u8)updby(f,v->d[3])))r->n=2; /* (update m k inc): the item is taken out, added to, and put back, with no call */for(int i=0;i<r->n;i++)r->a[i]=an(f,v->d[i+1],false);return r;}
   int g=gfind(h);
   if(g>=0&&gl[g].src!=NIL){int c0,nd=ndont;Node*r;bool cf=conflict;do{c0=crossed;if(!f->depth)conflict=false;r=inlinecall(f,x,g);}while(!f->depth&&crossed!=c0);if(!f->depth){ndont=nd;if(conflict)r=0;conflict=cf;}if(r)return r;}
   if(g>=0&&gl[g].macro){V args[256];if(n>256)err("macro has too many arguments");for(u32 i=1;i<n;i++){inc(v->d[i]);args[i-1]=v->d[i];}V e=imp_busy?mx_find(x):0;if(e){for(u32 i=0;i<n-1;i++)dec(args[i]);}else{in_macro++;e=call(gl[g].v,args,n-1);in_macro--;immortal(e);if(imp_busy)mx_add(x,e);}if(defsonly&&!strcmp(nm(gl[g].sym),"defc")&&ncmods<64)cmods[ncmods++]=e;return an(f,e,tail);}
@@ -951,10 +971,16 @@ static void put(Fc*f,Node*t,int q,bool dead,V name){if(t->k!=N_LOCAL&&t->k!=N_CA
  if(t->cell->home==f){emit(f,OP_CPUT,q,t->cell->reg,0,0);emit(f,OP_DROP,q,0,0,0);return;}
  int l=push(f);gen(f,t,l,false);emit(f,OP_RPUT,q,l,0,kadd(f,name));emit(f,OP_DROP,q,0,0,0);f->top--;}
 static bool imm(Node*n){return n->k==N_CONST&&ISINT(n->v)&&IVAL(n->v)>=-(1<<24)&&IVAL(n->v)<(1<<24);}
+static bool subset(const Set*a,const Set*b){for(int w=0;w<4;w++)if(a->w[w]&~b->w[w])return false;return true;}
+static V f_vis(V*,int),f_vat(V*,int),f_isvec(V*,int),f_vtag(V*,int),f_vtagp(V*,int);
+static bool idword(V v){return v==NIL||v==TRUE||v==FALSE||(ISKW(v)&&v<(1ull<<31));} /* equal only to itself, and fits an instruction's k */
 static int cjump(Fc*f,Node*t){ // emit a jump taken when t is false; returns its index
+ if(t->k==N_NAT){Nat fn=((Native*)OBJ(t->v))->f;int kd=fn==f_isvec?0:fn==f_vis?1:fn==f_vat?2:fn==f_vtag?3:fn==f_vtagp?4:-1; /* is it a vector, of so many items, with this keyword first: one instruction */
+  if(kd>=0&&(!kd||(t->a[1]->k==N_CONST&&ISINT(t->a[1]->v)&&(u64)IVAL(t->a[1]->v)<256))&&(kd<3||(t->a[2]->k==N_CONST&&ISKW(t->a[2]->v)&&t->a[2]->v<(1ull<<31)))){
+   int sv=f->top;Opd o=operand1(f,t->a[0]);int j=emit(f,OP_JNVEC,o.r,o.own|(kd==0||kd==2||kd==4?2:0)|(kd>=3?8:0),kd?(int)IVAL(t->a[1]->v):0,0);emit(f,OP_HALT,0,0,0,kd>=3?(i64)t->a[2]->v:0);f->top=sv;return j;}}
  if(t->k==N_PRIM&&t->op>=P_LT&&t->op<=P_EQ){Node*l=t->a[0],*r=t->a[1];int op=t->op;int sv=f->top;Opd o[2];
-  if(op==P_EQ&&l->k==N_CONST&&r->k!=N_CONST&&(l->v==NIL||l->v==TRUE||l->v==FALSE||imm(l))){Node*x=l;l=r;r=x;}
-  if(op==P_EQ&&r->k==N_CONST&&(r->v==NIL||r->v==TRUE||r->v==FALSE)){o[0]=operand1(f,l);int j=emit(f,OP_JNEQI,o[0].r,o[0].own|2,0,0);emit(f,OP_HALT,0,0,0,(int)r->v);f->top=sv;return j;}
+  if(op==P_EQ&&l->k==N_CONST&&r->k!=N_CONST&&(idword(l->v)||imm(l))){Node*x=l;l=r;r=x;}
+  if(op==P_EQ&&r->k==N_CONST&&idword(r->v)){o[0]=operand1(f,l);int j=emit(f,OP_JNEQI,o[0].r,o[0].own|2,0,0);emit(f,OP_HALT,0,0,0,(int)r->v);f->top=sv;return j;}
   if(imm(r)){static const u8 m[]={OP_JNLTI,OP_JNLEI,OP_JNGTI,OP_JNGEI,OP_JNEQI};o[0]=operand1(f,l);int j=emit(f,m[op-P_LT],o[0].r,o[0].own,0,0);emit(f,OP_HALT,0,0,0,IVAL(r->v));f->top=sv;return j;}
   operands(f,t->a,2,o);int a=0,b=1;if(op==P_GT||op==P_GE){a=1;b=0;}
   int j=emit(f,op==P_EQ?OP_JNEQ:op==P_LT||op==P_GT?OP_JNLT:OP_JNLE,o[a].r,o[b].r,o[a].own|o[b].own<<1,0);f->top=sv;return j;}
@@ -972,7 +998,11 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_LOCAL:{int r=f->reg[n->id];if(boxed(n)){if(n->cell->home==f)emit(f,OP_CELL,dst,n->cell->reg,n->op==4,kadd(f,n->v));else{int q=push(f);emit(f,n->last?OP_MOV:OP_COPY,q,r,0,0);emit(f,OP_RCELL,dst,q,n->op==4,kadd(f,n->v));}break;}if(tail&&n->last){ret(f,r,true);return;}if(r!=dst||!n->last)emit(f,n->last?OP_MOV:OP_COPY,dst,r,0,0);break;}
  case N_CAP:if(boxed(n)&&n->id>=0){int q=push(f);emit(f,OP_CAP,q,0,0,n->id);emit(f,OP_RCELL,dst,q,n->op==4,kadd(f,n->v));break;}emit(f,OP_CAP,dst,0,0,n->id);break;
  case N_GLOBAL:emit(f,OP_GET_G,dst,0,0,n->id);break;
- case N_IF:{int j=cjump(f,n->a[0]);if(lp_pending&&lp_pending->ifn==n){lp_pending->bstart=f->n;lp_pending=0;}drops(f,&n->d0);gen(f,n->a[1],dst,tail);int e=tail||n->a[1]->k==N_RECUR?-1:emit(f,OP_JMP,0,0,0,0);patch(f,j);drops(f,&n->d1);gen(f,n->a[2],dst,tail);if(e>=0)patch(f,e);return;}
+ case N_IF:{Node*t=n->a[0];int js[16],nj=0;Set*ds[16]; /* (if (if a b false) x y), as (and a b) is: a false jumps straight to y, by way of the drops its own else would make */
+  while(nj<16&&t->k==N_IF&&t->a[2]->k==N_CONST&&(t->a[2]->v==FALSE||t->a[2]->v==NIL)&&(!nj||subset(&t->d1,ds[nj-1]))){js[nj]=cjump(f,t->a[0]);ds[nj++]=&t->d1;drops(f,&t->d0);t=t->a[1];}
+  int j=cjump(f,t);if(lp_pending&&lp_pending->ifn==n){lp_pending->bstart=f->n;lp_pending=0;}drops(f,&n->d0);gen(f,n->a[1],dst,tail);int e=tail||n->a[1]->k==N_RECUR?-1:emit(f,OP_JMP,0,0,0,0);
+  for(int i=0;i<nj;i++){patch(f,js[i]);Set d=*ds[i];if(i+1<nj)for(int w=0;w<4;w++)d.w[w]&=~ds[i+1]->w[w];drops(f,&d);}
+  patch(f,j);drops(f,&n->d1);gen(f,n->a[2],dst,tail);if(e>=0)patch(f,e);return;}
  case N_LET:{if(n->cell&&n->cell->cap){int c=push(f);gen(f,n->a[0],c,false);f->top=c;push(f);int cc=c;n->cell->reg=cc;int l=push(f);f->reg[n->id]=l;emit(f,OP_WITH,l,cc,0,0);if(f->nbx==64)err("too many nested variables");f->bx[f->nbx++]=cc;if(n->dropv)emit(f,OP_DROP,l,0,0,0);gen(f,n->a[1],dst,false);unbox(f);emit(f,OP_DROP,cc,0,0,0);break;}if(plain(n->a[0])&&n->a[0]->last){int r=f->reg[n->a[0]->id];f->reg[n->id]=r;if(n->dropv)emit(f,OP_DROP,r,0,0,0);gen(f,n->a[1],dst,tail);f->top=sv;return;} /* bound to a name's last use: the same register */
   int r=push(f);f->reg[n->id]=r;gen(f,n->a[0],r,false);if(n->dropv)emit(f,OP_DROP,r,0,0,0);gen(f,n->a[1],dst,tail);f->top=sv;return;}
  case N_DO:for(int i=0;i<n->n;i++){bool l=i+1==n->n;if(l)gen(f,n->a[i],dst,tail);else{int r=push(f);gen(f,n->a[i],r,false);if(!noval(n->a[i]))emit(f,OP_DROP,r,0,0,0);f->top=sv;}}return;
@@ -991,6 +1021,7 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
   if(l->test&&l->bstart>=0){int t=cjump(f,l->test);Ins*q=&f->code[t];if(q->op>=OP_JNLT&&q->op<=OP_JNEQ)q->c|=4;else q->b|=4;q->k=l->bstart-t;} // test here: true goes straight back into the body
   int j=emit(f,OP_JMP,0,0,0,0);f->code[j].k=l->head-j;f->top=b;return;}
  case N_PRIM:{Opd o[2]={{0,0},{0,0}};int op=n->op;
+  if(op==P_GET&&imm(n->a[1])&&IVAL(n->a[1]->v)>=0){o[0]=operand1(f,n->a[0]);emit(f,OP_GETI,dst,o[0].r,o[0].own,(int)IVAL(n->a[1]->v));break;}
   if(op==P_NTH&&imm(n->a[1])&&IVAL(n->a[1]->v)>=0){o[0]=operand1(f,n->a[0]);emit(f,OP_NTHI,dst,o[0].r,o[0].own,(int)IVAL(n->a[1]->v));break;}
   if((op==P_ADD||op==P_SUB)&&imm(n->a[1])){o[0]=operand1(f,n->a[0]);i64 k=IVAL(n->a[1]->v);emit(f,OP_ADDI,dst,o[0].r,o[0].own,op==P_SUB?-k:k);break;}
   if(op==P_ADD&&imm(n->a[0])){o[0]=operand1(f,n->a[1]);emit(f,OP_ADDI,dst,o[0].r,o[0].own,IVAL(n->a[0]->v));break;} /* (+ 1 x) */
@@ -1029,7 +1060,9 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
   if(j>=0)patch(f,j);f->top=sv;return;}
  case N_APPLY:{int b=f->top;gargs(f,n->a,n->n);emit(f,OP_APPLY,b,tail,n->n-1,0);if(tail){f->top=sv;return;}emit(f,OP_MOV,dst,b,0,0);break;} /* b=1: a tail call */
  case N_UPDATE:{ // m k f args... : m and k sit below the call; the child is moved out, f runs, result is put back
-  int b=f->top;int m=push(f),k=push(f);int cb=push(f);int nc=push(f);int x=n->n-3;for(int i=0;i<x;i++)push(f);
+  int b=f->top;int m=push(f),k=push(f);int cb=push(f);int nc=push(f);
+   if(n->op){bool st=strict(n->a,2);for(int p=0;p<3;p++)for(int i=0;i<2;i++)if(st?p==0:ordrs(n->a,2,i)==p)gen(f,n->a[i],i?k:m,false);emit(f,OP_TAKE,nc,m,k,0);emit(f,OP_ADDI,cb,nc,1,n->op==1?1:-1);emit(f,OP_NATIVE,dst,m,3,({int g_=gslot(SYM("assoc"));kadd(f,gl[g_].v);}));break;}
+   int x=n->n-3;for(int i=0;i<x;i++)push(f);
   int at[256];at[0]=m;at[1]=k;at[2]=cb;for(int i=0;i<x;i++)at[3+i]=nc+1+i;
   bool st=strict(n->a,n->n);for(int p=0;p<3;p++)for(int i=0;i<n->n;i++)if(st?p==0:ordrs(n->a,n->n,i)==p)gen(f,n->a[i],at[i],false);
   emit(f,OP_TAKE,nc,m,k,0);emit(f,OP_CALL,cb,0,1+x,0);if(f->max<cb+x+4)f->max=cb+x+4;(void)b;
@@ -1058,7 +1091,7 @@ static const u8*digest(Proto*p){if(p->dig)return p->dig;Buf b={0};bput(&b,"lunul
   case OP_LOADK:case OP_NATIVE:case OP_CELL:case OP_RCELL:case OP_RPUT:vcanon(&b,p->k[q->k],p);break;case OP_LOADV:vcanon(&b,(V)(i64)q->k,p);break;
   case OP_CLOS:bput(&b,(const char*)digest((Proto*)(uintptr_t)p->k[q->k]),32);break;case OP_GET_G:case OP_DEF_G:case OP_CALLG:case OP_TCALLG:case OP_ASK:bs(&b,nm(gl[q->k].sym));bs(&b," ");break;
   case OP_PUSHH:{int*t=(int*)(uintptr_t)p->k[q->k];for(int j=0;j<=t[0];j++){if(j){bnum(&b,t[j]>>24);bs(&b,nm(gl[t[j]&0xffffff].sym));}else bnum(&b,t[0]);}break;}
-  case OP_HALT:if(i&&q[-1].op==OP_PUSHT){bput(&b,(const char*)(uintptr_t)p->k[q->k],sizeof(Set));break;}bnum(&b,q->k);break;case OP_JMP:case OP_JF:case OP_PUSHT:case OP_JNLT:case OP_JNLE:case OP_JNEQ:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:bnum(&b,at[i+q->k]-at[i]);break;default:bnum(&b,q->k);}}
+  case OP_HALT:if(i&&q[-1].op==OP_PUSHT){bput(&b,(const char*)(uintptr_t)p->k[q->k],sizeof(Set));break;}if(kwword(p->code,i)){vcanon(&b,(V)(i64)q->k,p);break;}bnum(&b,q->k);break;case OP_JMP:case OP_JF:case OP_PUSHT:case OP_JNLT:case OP_JNLE:case OP_JNEQ:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNVEC:case OP_JNEQI:bnum(&b,at[i+q->k]-at[i]);break;default:bnum(&b,q->k);}}
  free(at);u8*d=malloc(32);sha256((const u8*)b.s,b.n,d);free(b.s);return p->dig=d;}
 // Will code from here on read the function's own captures?
 static u8*need0(Proto*p){if(p->need0)return p->need0;u8*n=calloc(p->ncode+1,1);for(bool ch=true;ch;){ch=false;for(int i=p->ncode-1;i>=0;i--){const Ins*q=p->code+i;u8 x=q->op==OP_CAP;
@@ -1078,9 +1111,9 @@ static Set*owned(Proto*p){if(p->own)return p->own;Set*S=calloc(p->ncode,sizeof(S
   case OP_MOV:TAKES(b);GIVES(a);break;case OP_DROP:case OP_DEF_G:TAKES(a);break;
   case OP_JMP:nx[0]=i+q->k;break;case OP_JF:TAKES(a);nx[1]=i+q->k;break;
   case OP_ADD:case OP_SUB:case OP_MUL:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_GET:if(q->k&1)TAKES(b);if(q->k&2)TAKES(c);GIVES(a);break;
-  case OP_ADDI:case OP_NTHI:if(c)TAKES(b);GIVES(a);break;case OP_COUNT:if(q->k)TAKES(b);GIVES(a);break;
+  case OP_ADDI:case OP_NTHI:case OP_GETI:if(c)TAKES(b);GIVES(a);break;case OP_COUNT:if(q->k)TAKES(b);GIVES(a);break;
   case OP_JNLT:case OP_JNLE:case OP_JNEQ:if(c&1)TAKES(a);if(c&2)TAKES(b);nx[1]=i+q->k;break;
-  case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:if(b&1)TAKES(a);nx[0]=i+2;nx[1]=i+q->k;break;
+  case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNVEC:case OP_JNEQI:if(b&1)TAKES(a);nx[0]=i+2;nx[1]=i+q->k;break;
   case OP_CALL:case OP_APPLY:for(int j=0;j<=c;j++)TAKES(a+j);if(q->op==OP_APPLY&&q->b)nx[0]=-1;else GIVES(a);break;
   case OP_CALLG:case OP_ASK:for(int j=1;j<=c;j++)TAKES(a+j);GIVES(a);break;
   case OP_TCALL:case OP_TCALLG:for(int j=q->op==OP_TCALLG;j<=c;j++)TAKES(a+j);nx[0]=-1;break;
@@ -1308,7 +1341,7 @@ static void trace_take(void){ntrc=trc_more=0;if(!cur.K||!cur.fs)return;trace_add
    anew from elsewhere (a literal raised twice), it takes the new one */
 static void trace_again(void){typeof(trc[0]) o[12];int on=ntrc,om=trc_more;memcpy(o,trc,sizeof o);trace_take();bool sub=ntrc<=on&&!trc_more;
  for(int i=0;sub&&i<ntrc;i++)sub=trc[i].p==o[on-ntrc+i].p&&trc[i].line==o[on-ntrc+i].line;if(sub){memcpy(trc,o,sizeof o);ntrc=on;trc_more=om;}}
-static const u8 noresult[256]={[OP_HALT]=1,[OP_JF]=1,[OP_JNLT]=1,[OP_JNLE]=1,[OP_JNEQ]=1,[OP_JNLTI]=1,[OP_JNLEI]=1,[OP_JNGTI]=1,[OP_JNGEI]=1,[OP_JNEQI]=1}; // what they leave in a is not a result
+static const u8 noresult[256]={[OP_HALT]=1,[OP_JF]=1,[OP_JNLT]=1,[OP_JNLE]=1,[OP_JNEQ]=1,[OP_JNLTI]=1,[OP_JNLEI]=1,[OP_JNGTI]=1,[OP_JNGEI]=1,[OP_JNVEC]=1,[OP_JNEQI]=1}; // what they leave in a is not a result
 static inline Set activeset(const Ins*ip,V*K,bool top){Proto*p=(Proto*)(uintptr_t)K[-1];Set s=owned(p)[ip-p->code];if(!top){const Ins*q=ip-1;if(!noresult[q->op])del(&s,q->a);}return s;}
 static void dropact(const Ins*ip,V*r,V*K,bool top,Set*keepset){Set s=activeset(ip,K,top);for(int w=0;w<4;w++){u64 m=s.w[w]&~(keepset?keepset->w[w]:0);while(m){int b=__builtin_ctzll(m);m&=m-1;dec(r[w*64+b]);}}}
 // Throw frames away until something wants the value. cur is where to go on; false: nothing in this run.
@@ -1348,6 +1381,7 @@ NI static void perform(V*q,int n,bool tail){if(sp_n){n=sp_n;sp_n=0;}V f=sp_f;Fra
  inc(cl);V tmp[256];memcpy(tmp,q+1,8ull*n);memcpy(b+1,tmp,8ull*n);b[n+1]=PTR(c);b[0]=p->ncap?cl:0;if(!p->ncap)dec(cl);
  mtop=t->prev;qtrim();cur=(struct Cur){p->code,b,t,p->k};}
 static V f_conj(V*,int),f_assoc(V*,int);
+NI static bool vecis(V v,u32 fl,u32 n,V k){u32 m=OBJ(v)->n;if(!(fl&2?m>=n:m==n))return false;if(!(fl&8))return true;if(!m)return false;V x=getv(v,INT(0),NIL);bool t=x==k;dec(x);return t;} /* JNVEC of a vector that is not flat */
 #if THREADED
 #define ARGS const Ins*ip,V*r,Frame*fs,V*K
 typedef __attribute__((preserve_none)) void(*Op)(ARGS);
@@ -1398,10 +1432,12 @@ CMPI(JNLTI,<,lt_d(a,k,ip->b&1))
 CMPI(JNLEI,<=,le_d(a,k,ip->b&1))
 CMPI(JNGTI,>,lt_d(k,a,(ip->b&1)<<1))
 CMPI(JNGEI,>=,le_d(k,a,(ip->b&1)<<1))
-O(JNEQI){V a=A,k=ip->b&2?(V)(i64)ip[1].k:INT(ip[1].k);bool t=UN((a|k)&7)?({SV;EQFAST(a,k,ip->b&1);}):a==k;ip+=t^(ip->b>>2)?2:ip->k;}NEXT;END /* b: 1 a is owned, 2 k is nil, true or false rather than an integer, 4 jump when equal */
+O(JNVEC){V v=A;u32 n=ip->c,fl=ip->b;bool t=false;if(LIKELY(IS(v,T_VEC))){u32 m=OBJ(v)->n;t=(fl&2?m>=n:m==n)&&(!(fl&8)||(m&&VEC(v)->d[0]==(V)(i64)ip[1].k));}else if(UN(IS(v,T_OVEC))){SV;t=vecis(v,fl,n,(V)(i64)ip[1].k);}if(fl&1)dec(v);ip+=t?2:ip->k;}NEXT;END
+O(JNEQI){V a=A;bool t;if(ip->b&2){t=a==(V)(i64)ip[1].k;if(ip->b&1)dec(a);}else{V k=INT(ip[1].k);t=UN(a&7)?({SV;EQFAST(a,k,ip->b&1);}):a==k;}ip+=t^(ip->b>>2&1)?2:ip->k;}NEXT;END /* b: 1 a is owned, 2 k is nil, true, false or a keyword (equal only to itself) rather than an integer, 4 jump when equal */
 O(NTH){V v=B,i=C,x;if(IS(v,T_VEC)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n){x=VEC(v)->d[IVAL(i)];inc(x);}else{SV;x=nthv(v,i);}if(ip->k&1)dec(v);if(UN(ip->k&2))dec(i);A=x;}ip++;NEXT;END
 O(NTHI){V v=B,x;u32 i=(u32)ip->k;if(LIKELY(IS(v,T_VEC)&&i<OBJ(v)->n)){x=VEC(v)->d[i];inc(x);}else{SV;x=nthv(v,INT(i));}if(ip->c)dec(v);A=x;}ip++;NEXT;END /* nth with a constant index */
 O(GET){V m=B,k=C,x;if(LIKELY(IS(m,T_VEC)&&ISINT(k)&&(u64)IVAL(k)<OBJ(m)->n)){x=VEC(m)->d[IVAL(k)];inc(x);}else{SV;x=getv(m,k,NIL);}if(ip->k&1)dec(m);if(ip->k&2)dec(k);A=x;}ip++;NEXT;END
+O(GETI){V m=B,x;u32 i=(u32)ip->k;if(LIKELY(IS(m,T_VEC)&&i<OBJ(m)->n)){x=VEC(m)->d[i];inc(x);}else{SV;x=getv(m,INT(i),NIL);}if(ip->c)dec(m);A=x;}ip++;NEXT;END /* get with a constant index */
 O(COUNT){SV;V v=B;i64 c=LIKELY(ISV(v)||ISM(v)||(IS(v,T_STR)&&OBJ(v)->flag==1))?(i64)OBJ(v)->n:ip->c?countve(v):countv(v);if(ip->k)dec(v);A=INT(c);}ip++;NEXT;END
 /* (v i), (m k) and (:k m) with no call: the value goes to q[0], then DONE */
 #define COLLCALL(DONE) if(UN(!IS(f,T_FN))&&n==1){V i_=q[1],x_;\
@@ -1606,6 +1642,8 @@ static Buf*outcap; // the nREPL and the notebook collect what a program prints
 extern bool serving;NAT(h_write){ND;if(!IS(a[0],T_STR))err("*print*: not a string");if(outcap)bput(outcap,STR(a[0])->s,OBJ(a[0])->n);else{fwrite(STR(a[0])->s,1,OBJ(a[0])->n,stdout);if(serving)fflush(stdout);}dec(a[0]);return NIL;}
 NAT(h_now){(void)a;ND;struct timespec t;clock_gettime(CLOCK_REALTIME,&t);return INT(t.tv_sec*1000ll+t.tv_nsec/1000000);}
 NAT(f_isvec){ND;bool b=ISV(a[0]);dec(a[0]);return BOOL(b);}
+NAT(f_vtag){ND;bool b=ISV(a[0])&&ISINT(a[1])&&IVAL(a[1])>=0&&vecis(a[0],8,(u32)IVAL(a[1]),a[2]);dec(a[0]);dec(a[2]);return BOOL(b);} /* match: a vector of n items, the first the keyword k; %vtag+: of n or more */
+NAT(f_vtagp){ND;bool b=ISV(a[0])&&ISINT(a[1])&&IVAL(a[1])>=0&&vecis(a[0],10,(u32)IVAL(a[1]),a[2]);dec(a[0]);dec(a[2]);return BOOL(b);}
 NAT(f_vis){ND;bool b=ISV(a[0])&&(i64)OBJ(a[0])->n==IVAL(a[1]);dec(a[0]);return BOOL(b);} /* match: a vector of n items */
 NAT(f_vat){ND;bool b=ISV(a[0])&&(i64)OBJ(a[0])->n>=IVAL(a[1]);dec(a[0]);return BOOL(b);} /* match: a vector of n or more */NAT(f_isset){ND;bool b=ISSET(a[0]);dec(a[0]);return BOOL(b);}
 NAT(f_ismap){ND;bool b=ISM(a[0])&&!ISSET(a[0]);dec(a[0]);return BOOL(b);}
@@ -2011,7 +2049,7 @@ static void fzp(Fz*z,Proto*p){if(p==&unm_proto){wb(z,'u');return;}if(p==&ipu_pro
    case'h':{int*t=(int*)(uintptr_t)k;wb(z,'h');wu(z,(u64)t[0]);for(int j=1;j<=t[0];j++){wu(z,(u64)(t[j]>>24)&255);wname(z,nm(gl[t[j]&0xffffff].sym));}break;}
    case's':wb(z,'s');bput(&z->b,(const char*)(uintptr_t)k,sizeof(Set));break;default:wb(z,'v');fzv(z,k);}}
  free(kind);
- for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;wb(z,q->op);wb(z,q->a);wb(z,q->b);wb(z,q->c);if(isglobop(q->op))wname(z,nm(gl[q->k].sym));else if(q->op==OP_LOADV)fzv(z,(V)(i64)q->k);else wi(z,q->k);}}
+ for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;wb(z,q->op);wb(z,q->a);wb(z,q->b);wb(z,q->c);if(isglobop(q->op))wname(z,nm(gl[q->k].sym));else if(q->op==OP_LOADV||kwword(p->code,i))fzv(z,(V)(i64)q->k);else wi(z,q->k);}}
 static u32 lcanon(Fz*z,u32 l){for(int i=0;i<z->nlb;i++)if(z->lb[i]==l)return (u32)i+16;if(z->nlb>=256)return l;z->lb[z->nlb++]=l;return (u32)z->nlb+15;} /* labels of cells and runs, as their order of appearance */
 static u32 hcanon(Fz*z,u32 h){for(int i=0;i<z->nh;i++)if(z->hl[i]==h)return (u32)i+1;if(z->nh>=64)err("freeze: too many handlers in one value");z->hl[z->nh++]=h;return (u32)z->nh;}
 static void fzv(Fz*z,V v){DEEP();
@@ -2056,10 +2094,11 @@ static Proto*twp_(Tz*z,bool nest){u8 c=rb(z);if(c=='u')return &unm_proto;if(c=='
    case's':{if((size_t)(z->e-z->p)<sizeof(Set))err("thaw: the bytes end too soon");Set*x=malloc(sizeof(Set));memcpy(x,z->p,sizeof(Set));z->p+=sizeof(Set);p->k[i]=(V)(uintptr_t)x;break;}
    case'v':p->k[i]=twv(z);break;default:err("thaw: damaged bytes");}}
  for(int i=0;i<p->ncode;i++){Ins*q=p->code+i;q->op=rb(z);q->a=rb(z);q->b=rb(z);q->c=rb(z);if(q->op>=NOPS)err("thaw: damaged bytes");
-  if(isglobop(q->op))q->k=gslot(rname(z,false));else if(q->op==OP_LOADV){V x=twv(z);if(ISPTR(x)){dec(x);err("thaw: damaged bytes");}q->k=(int32_t)(i64)x;if((V)(i64)q->k!=x)err("thaw: damaged bytes");}else q->k=(int32_t)ri(z);}
+  if(isglobop(q->op))q->k=gslot(rname(z,false));else if(q->op==OP_LOADV||kwword(p->code,i)){V x=twv(z);if(ISPTR(x)){dec(x);err("thaw: damaged bytes");}q->k=(int32_t)(i64)x;if((V)(i64)q->k!=x)err("thaw: damaged bytes");}else q->k=(int32_t)ri(z);}
  for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;if((q->op==OP_CLOS||q->op==OP_PUSHH||q->op==OP_LOADK||q->op==OP_NATIVE||q->op==OP_CELL||q->op==OP_RCELL||q->op==OP_RPUT||(q->op==OP_HALT&&i&&q[-1].op==OP_PUSHT))&&(q->k<0||q->k>=p->nk))err("thaw: damaged bytes");}
  {bool bad=false;char*kw=calloc((size_t)p->nk+1,1);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;char want=q->op==OP_CLOS?'p':q->op==OP_PUSHH?'h':q->op==OP_HALT&&i&&q[-1].op==OP_PUSHT?'s':'v';if(q->k>=0&&q->k<p->nk&&(q->op==OP_CLOS||q->op==OP_PUSHH||q->op==OP_LOADK||q->op==OP_NATIVE||q->op==OP_CELL||q->op==OP_RCELL||q->op==OP_RPUT||want=='s')){if(kw[q->k]&&kw[q->k]!=want)bad=true;kw[q->k]=want;}}
-  for(int i=0;i<p->nk;i++)if((kw[i]?kw[i]:'v')!=kr[i])bad=true;free(kw);free(kr);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;switch(q->op){case OP_JMP:case OP_JF:case OP_PUSHT:case OP_JNLT:case OP_JNLE:case OP_JNEQ:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:if(i+(i64)q->k<0||i+(i64)q->k>p->ncode)bad=true;break;case OP_CAP:if(q->k<-1||q->k>=p->ncap)bad=true;break;case OP_QSET:case OP_QGET:{Ins g;if(!qset(p->code,p->ncode,i,p->k,p->nk,&g)||memcmp(&g,q,sizeof g))bad=true;break;}}if(q->a>=p->nreg+2||q->b>=p->nreg+2||q->c>=p->nreg+2||((q->op==OP_CALL||q->op==OP_TCALL||q->op==OP_CALLG||q->op==OP_TCALLG||q->op==OP_ASK)&&q->a+q->c>=p->nreg+2)){if(getenv("LN_THAWDBG"))fprintf(stderr,"thaw reject op=%d a=%d b=%d c=%d nreg=%d\n",q->op,q->a,q->b,q->c,p->nreg);bad=true;}}
+  for(int i=0;i<p->nk;i++)if((kw[i]?kw[i]:'v')!=kr[i])bad=true;free(kw);free(kr);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;switch(q->op){case OP_JMP:case OP_JF:case OP_PUSHT:case OP_JNLT:case OP_JNLE:case OP_JNEQ:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNVEC:case OP_JNEQI:if(i+(i64)q->k<0||i+(i64)q->k>p->ncode)bad=true;break;case OP_CAP:if(q->k<-1||q->k>=p->ncap)bad=true;break;case OP_QSET:case OP_QGET:{Ins g;if(!qset(p->code,p->ncode,i,p->k,p->nk,&g)||memcmp(&g,q,sizeof g))bad=true;break;}}if(q->op==OP_JNVEC&&(q->b&~11||i+1>=p->ncode||q[1].op!=OP_HALT||((q->b&8)&&!ISKW((V)(i64)q[1].k))))bad=true;
+  if(q->a>=p->nreg+2||(q->op!=OP_JNVEC&&(q->b>=p->nreg+2||q->c>=p->nreg+2))||((q->op==OP_CALL||q->op==OP_TCALL||q->op==OP_CALLG||q->op==OP_TCALLG||q->op==OP_ASK)&&q->a+q->c>=p->nreg+2)){if(getenv("LN_THAWDBG"))fprintf(stderr,"thaw reject op=%d a=%d b=%d c=%d nreg=%d\n",q->op,q->a,q->b,q->c,p->nreg);bad=true;}}
   if(bad)err("thaw: damaged bytes");}
  z->t[at]=(V)(uintptr_t)p|1;Proto*o=pfind(digest(p));
  if(!o){for(int i=0;i<p->nk;i++)if(ISPTR(p->k[i]))immortal(p->k[i]);immortal(p->name);immortal(p->self);padd(p);return p;}
@@ -2143,7 +2182,7 @@ NAT(f_mpromote){ND;if(!ISKW(a[0])||!ISKW(a[1]))err("defpromote: takes two kinds,
 NAT(f_mpromotion){ND;Vec*k=mkvec(2);k->d[0]=a[0];k->d[1]=a[1];V kv=PTR(k);V r=getv(gen_pro,kv,NIL);dec(kv);return r;}
 NAT(f_mlookup){ND;V op=a[0],xs=a[1];if(!IS(xs,T_VEC))err("%%mlookup: takes a vector");V f=gen_find(op,VEC(xs)->d,(int)OBJ(xs)->n);dec(xs);return f;}
 NAT(f_isdefined){ND;int g=ISSYM(a[0])?gfind(a[0]):-1;return BOOL(g>=0&&gl[g].v!=HOLE);}
-static const struct{const char*s;Nat f;int lo,hi;}nats[]={{"%seq?",f_isseq,1,1},{"%seq2?",f_isseq2,2,2},{"%mkseq",f_mkseq,1,1},{"%seqp",f_seqp,1,1},{"%count-e",f_counte,1,1},{"%seq-any?",f_seqany,2,2},{"%seq-take",f_seqtake,2,2},{"%chunk",f_chunk,1,1},{"%method-add!",f_madd,3,3},{"%method-decl!",f_mdecl,1,1},{"%methods",f_methods,1,1},{"%generic?",f_isgeneric,1,1},{"%builtin-generic?",f_isbuiltgen,1,1},{"%derive!",f_mderive,2,2},{"%parent",f_mparent,1,1},{"%promote!",f_mpromote,3,3},{"%promotion",f_mpromotion,2,2},{"%mlookup",f_mlookup,2,2},{"%defined?",f_isdefined,1,1},{"%eval-with",f_evalio,2,2},{"%host",f_io,1,-1},{"%host-get",f_hostget,1,1},{"%quiet-begin",f_qbegin,0,0},{"%quiet-end",f_qend,1,1},{"%implicits",f_implicits,1,1},{"%global-raw",f_globalraw,1,1},{"conj",f_conj,1,-1},{"%into",f_intov,2,2},{"assoc",f_assoc,3,-1},{"dissoc",f_dissoc,2,-1},{"hash-map",f_hashmap,0,-1},{"hash-set",f_hashset,0,-1},{"set?",f_isset,1,1},{"get",f_get,2,3},{"nth",f_nth,2,3},{"count",f_count,1,1},{"contains?",f_contains,2,2},{"pop",f_pop,1,1},{"slice",f_slice,2,3},{"concat",f_concat,0,-1},{"%concat-list",f_concatl,0,-1},{"list",f_list,0,-1},{"vector",f_vector,0,-1},{"keys",f_keys,1,1},{"vals",f_vals,1,1},{"entries",f_entries,1,1},{"str",f_str,0,-1},{"pr-str",f_prstr,1,1},{"%line",f_line,1,1},{"+",f_add,0,-1},{"-",f_sub,1,-1},{"*",f_mul,0,-1},{"<",f_lt,1,-1},{"<=",f_le,1,-1},{">",f_gt,1,-1},{">=",f_ge,1,-1},{"=",f_eq,1,-1},{"/",f_div,1,-1},{"quot",f_quot,2,2},{"rem",f_rem,2,2},{"mod",f_mod,2,2},{"mulmod",f_mulmod,3,3},{"powmod",f_powmod,3,3},{"sqrt",f_sqrt,1,1},{"floor",f_floor,1,1},{"ceil",f_ceil,1,1},{"round",f_round,1,1},{"int",f_int,1,1},{"double",f_double,1,1},{"pow",f_pow,2,2},{"exp",f_exp,1,1},{"log",f_log,1,1},{"sin",f_sin,1,1},{"cos",f_cos,1,1},{"tan",f_tan,1,1},{"atan",f_atan,1,2},{"asin",f_asin,1,1},{"acos",f_acos,1,1},{"sinh",f_sinh,1,1},{"cosh",f_cosh,1,1},{"tanh",f_tanh,1,1},{"atan2",f_atan2,2,2},{"not",f_not,1,1},{"compare",f_cmp,2,2},{"hash",f_hash,1,1},{"gensym",f_gensym,0,0},{"symbol",f_symbol,1,1},{"keyword",f_keyword,1,1},{"name",f_name,1,1},{"type",f_type,1,1},{"raise",f_raise,1,1},{"%copies",f_copies,0,0},{"%live",f_live,0,0},{"%refs",f_refs,1,1},{"%clock",f_clock,0,0},{"peek",f_peek,1,1},{"%sort",f_sort,1,1},{"%split",f_split,2,2},{"subs",f_subs,2,3},{"ord",f_ord,1,2},{"apropos",f_apropos,1,1},{"str/sha256",f_ssha,1,1},{"str/md5",f_md5,1,1},{"str/bytes",f_sbytes,1,1},{"bit-set",f_bset,2,2},{"bit-clear",f_bclr,2,2},{"parse-int",f_pint,1,2},{"%sort-keys",f_sortkeys,2,2},{"vector?",f_isvec,1,1},{"%vis",f_vis,2,2},{"%vat",f_vat,2,2},{"map?",f_ismap,1,1},{"owned",f_owned,1,1},{"%native?",f_isnative,1,1},{"%here",f_here,0,1},{"%set-doc",f_setdoc,2,2},{"str/upper-case",f_upper,1,1},{"str/lower-case",f_lower,1,1},{"str/trim",f_trim,1,1},{"str/triml",f_triml,1,1},{"str/trimr",f_trimr,1,1},{"str/index-of",f_indexof,2,3},{"str/last-index-of",f_lastindexof,2,3},{"str/includes?",f_includes,2,2},{"str/starts-with?",f_startswith,2,2},{"str/ends-with?",f_endswith,2,2},{"%str-replace",f_sreplace,3,3},{"str/join",f_join,1,2},{"char",f_char,1,1},{"byte",f_byte,1,1},{"format",f_format,1,-1},{"%out-begin",f_outbegin,0,0},{"%out-end",f_outend,0,0},{"read-forms",f_readforms,1,1},{"read-string",f_readstr,1,1},{"%import",f_import,3,3},{"%judged",f_judged,3,3},{"%doc-of",f_docof,1,1},{"%macro-of",f_macroof,1,1},{"%qq",f_qq,1,1},{"%try-form",f_trym,1,1},{"freeze",f_freeze,1,1},{"thaw",f_thaw,1,1},{"min",f_min,1,-1},{"max",f_max,1,-1},{"bit-and",f_band,2,-1},{"bit-or",f_bor,2,-1},{"bit-xor",f_bxor,2,-1},{"bit-shift-left",f_shl,2,2},{"bit-not",f_bnot,1,1},{"bit-test",f_btest,2,2},{"%nth0",f_nth0,2,2},{"%drop",f_dropv,2,2},{"bit-shift-right",f_shr,2,2},{"%shares",f_shares,0,0},{"%peg",f_peg,2,3},{"%peg-find",f_pegfind,2,3},{"%later?",f_islater,1,1},{"%run-level",f_runlevel,0,0},{"%mark-run",f_markrun,1,1},{"%in-place",f_inplace,3,3},{"%in-place-each",f_inplace_each,2,2},{"%run-state",f_runstate,0,0},{"%done-with",f_ipdone,2,2},{"%done-in-place",f_ipdoneq,1,1},{"tagged",f_tagged,2,2},{"tag",f_tagof,1,1},{"digest",f_digest,1,1},{"native",f_native,1,1},{"%cload",f_cload,2,2},{"untag",f_untag,1,1},{"%later-form",f_exprform,1,1},{"%memo",f_memo,1,1},{"%cfn",f_cfn,1,1},{"%chas",f_chas,2,2},{"%cget",f_cget,2,2},{"%crefs",f_crefs,1,1},{"%cput",f_cput,4,4},{"eval",f_eval,1,1},{0,0,0,0}};
+static const struct{const char*s;Nat f;int lo,hi;}nats[]={{"%seq?",f_isseq,1,1},{"%seq2?",f_isseq2,2,2},{"%mkseq",f_mkseq,1,1},{"%seqp",f_seqp,1,1},{"%count-e",f_counte,1,1},{"%seq-any?",f_seqany,2,2},{"%seq-take",f_seqtake,2,2},{"%chunk",f_chunk,1,1},{"%method-add!",f_madd,3,3},{"%method-decl!",f_mdecl,1,1},{"%methods",f_methods,1,1},{"%generic?",f_isgeneric,1,1},{"%builtin-generic?",f_isbuiltgen,1,1},{"%derive!",f_mderive,2,2},{"%parent",f_mparent,1,1},{"%promote!",f_mpromote,3,3},{"%promotion",f_mpromotion,2,2},{"%mlookup",f_mlookup,2,2},{"%defined?",f_isdefined,1,1},{"%eval-with",f_evalio,2,2},{"%host",f_io,1,-1},{"%host-get",f_hostget,1,1},{"%quiet-begin",f_qbegin,0,0},{"%quiet-end",f_qend,1,1},{"%implicits",f_implicits,1,1},{"%global-raw",f_globalraw,1,1},{"conj",f_conj,1,-1},{"%into",f_intov,2,2},{"assoc",f_assoc,3,-1},{"dissoc",f_dissoc,2,-1},{"hash-map",f_hashmap,0,-1},{"hash-set",f_hashset,0,-1},{"set?",f_isset,1,1},{"get",f_get,2,3},{"nth",f_nth,2,3},{"count",f_count,1,1},{"contains?",f_contains,2,2},{"pop",f_pop,1,1},{"slice",f_slice,2,3},{"concat",f_concat,0,-1},{"%concat-list",f_concatl,0,-1},{"list",f_list,0,-1},{"vector",f_vector,0,-1},{"keys",f_keys,1,1},{"vals",f_vals,1,1},{"entries",f_entries,1,1},{"str",f_str,0,-1},{"pr-str",f_prstr,1,1},{"%line",f_line,1,1},{"+",f_add,0,-1},{"-",f_sub,1,-1},{"*",f_mul,0,-1},{"<",f_lt,1,-1},{"<=",f_le,1,-1},{">",f_gt,1,-1},{">=",f_ge,1,-1},{"=",f_eq,1,-1},{"/",f_div,1,-1},{"quot",f_quot,2,2},{"rem",f_rem,2,2},{"mod",f_mod,2,2},{"mulmod",f_mulmod,3,3},{"powmod",f_powmod,3,3},{"sqrt",f_sqrt,1,1},{"floor",f_floor,1,1},{"ceil",f_ceil,1,1},{"round",f_round,1,1},{"int",f_int,1,1},{"double",f_double,1,1},{"pow",f_pow,2,2},{"exp",f_exp,1,1},{"log",f_log,1,1},{"sin",f_sin,1,1},{"cos",f_cos,1,1},{"tan",f_tan,1,1},{"atan",f_atan,1,2},{"asin",f_asin,1,1},{"acos",f_acos,1,1},{"sinh",f_sinh,1,1},{"cosh",f_cosh,1,1},{"tanh",f_tanh,1,1},{"atan2",f_atan2,2,2},{"not",f_not,1,1},{"compare",f_cmp,2,2},{"hash",f_hash,1,1},{"gensym",f_gensym,0,0},{"symbol",f_symbol,1,1},{"keyword",f_keyword,1,1},{"name",f_name,1,1},{"type",f_type,1,1},{"raise",f_raise,1,1},{"%copies",f_copies,0,0},{"%live",f_live,0,0},{"%refs",f_refs,1,1},{"%clock",f_clock,0,0},{"peek",f_peek,1,1},{"%sort",f_sort,1,1},{"%split",f_split,2,2},{"subs",f_subs,2,3},{"ord",f_ord,1,2},{"apropos",f_apropos,1,1},{"str/sha256",f_ssha,1,1},{"str/md5",f_md5,1,1},{"str/bytes",f_sbytes,1,1},{"bit-set",f_bset,2,2},{"bit-clear",f_bclr,2,2},{"parse-int",f_pint,1,2},{"%sort-keys",f_sortkeys,2,2},{"vector?",f_isvec,1,1},{"%vis",f_vis,2,2},{"%vat",f_vat,2,2},{"%vtag",f_vtag,3,3},{"%vtag+",f_vtagp,3,3},{"map?",f_ismap,1,1},{"owned",f_owned,1,1},{"%native?",f_isnative,1,1},{"%here",f_here,0,1},{"%set-doc",f_setdoc,2,2},{"str/upper-case",f_upper,1,1},{"str/lower-case",f_lower,1,1},{"str/trim",f_trim,1,1},{"str/triml",f_triml,1,1},{"str/trimr",f_trimr,1,1},{"str/index-of",f_indexof,2,3},{"str/last-index-of",f_lastindexof,2,3},{"str/includes?",f_includes,2,2},{"str/starts-with?",f_startswith,2,2},{"str/ends-with?",f_endswith,2,2},{"%str-replace",f_sreplace,3,3},{"str/join",f_join,1,2},{"char",f_char,1,1},{"byte",f_byte,1,1},{"format",f_format,1,-1},{"%out-begin",f_outbegin,0,0},{"%out-end",f_outend,0,0},{"read-forms",f_readforms,1,1},{"read-string",f_readstr,1,1},{"%import",f_import,3,3},{"%judged",f_judged,3,3},{"%doc-of",f_docof,1,1},{"%macro-of",f_macroof,1,1},{"%qq",f_qq,1,1},{"%try-form",f_trym,1,1},{"freeze",f_freeze,1,1},{"thaw",f_thaw,1,1},{"min",f_min,1,-1},{"max",f_max,1,-1},{"bit-and",f_band,2,-1},{"bit-or",f_bor,2,-1},{"bit-xor",f_bxor,2,-1},{"bit-shift-left",f_shl,2,2},{"bit-not",f_bnot,1,1},{"bit-test",f_btest,2,2},{"%nth0",f_nth0,2,2},{"%drop",f_dropv,2,2},{"bit-shift-right",f_shr,2,2},{"%shares",f_shares,0,0},{"%peg",f_peg,2,3},{"%peg-find",f_pegfind,2,3},{"%later?",f_islater,1,1},{"%run-level",f_runlevel,0,0},{"%mark-run",f_markrun,1,1},{"%in-place",f_inplace,3,3},{"%in-place-each",f_inplace_each,2,2},{"%run-state",f_runstate,0,0},{"%done-with",f_ipdone,2,2},{"%done-in-place",f_ipdoneq,1,1},{"tagged",f_tagged,2,2},{"tag",f_tagof,1,1},{"digest",f_digest,1,1},{"native",f_native,1,1},{"%cload",f_cload,2,2},{"untag",f_untag,1,1},{"%later-form",f_exprform,1,1},{"%memo",f_memo,1,1},{"%cfn",f_cfn,1,1},{"%chas",f_chas,2,2},{"%cget",f_cget,2,2},{"%crefs",f_crefs,1,1},{"%cput",f_cput,4,4},{"eval",f_eval,1,1},{0,0,0,0}};
 
 // ───── Prelude
 static const char prelude[]=
@@ -2154,7 +2193,7 @@ static const char prelude[]=
 "(defn last [v] (%nth0 v (- (count v) 1))) (defn empty? [v] (= 0 (%count-e v))) (defn nil? [x] (= x nil))\n"
 "(defn identity [x] x) (defn inc [x] (+ x 1)) (defn dec [x] (- x 1))\n"
 "(defmacro cond [& cs] (if (empty? cs) nil `(if ~(first cs) ~(nth cs 1) (cond ~@(slice cs 2)))))\n"
-"(defmacro and [& xs] (if (empty? xs) true (if (= 1 (count xs)) (first xs) (let [x (first xs)] (if (if (= (type x) :list) (contains? #{(quote <) (quote >) (quote <=) (quote >=) (quote =) (quote not=) (quote not) (quote nil?) (quote some?) (quote empty?) (quote zero?) (quote pos?) (quote neg?) (quote even?) (quote odd?) (quote contains?)} (first x)) false) `(if ~x (and ~@(rest xs)) false) `(let [x# ~x] (if x# (and ~@(rest xs)) x#)))))))\n"
+"(defmacro and [& xs] (if (empty? xs) true (if (= 1 (count xs)) (first xs) (let [x (first xs)] (if (if (= (type x) :list) (contains? #{(quote <) (quote >) (quote <=) (quote >=) (quote =) (quote not=) (quote not) (quote nil?) (quote some?) (quote empty?) (quote zero?) (quote pos?) (quote neg?) (quote even?) (quote odd?) (quote contains?) (quote %vis) (quote %vat) (quote %vtag) (quote %vtag+)} (first x)) false) `(if ~x (and ~@(rest xs)) false) `(let [x# ~x] (if x# (and ~@(rest xs)) x#)))))))\n"
 "(defmacro or [& xs] (if (empty? xs) nil (if (= 1 (count xs)) (first xs) `(let [x# ~(first xs)] (if x# x# (or ~@(rest xs)))))))\n"
 "(defn partition [n & more] (if (%seq? (last more)) (%lpart n (if (= 2 (count more)) (first more) n) (last more) false) (do (when (> (count more) 2) (raise {:error :arity :message \"partition takes n, an optional step, and a collection; there is no pad: (partition n step (into xs pad))\"})) (let [step (if (= 2 (count more)) (first more) n) xs (last more) v (if (vector? xs) xs (into [] xs)) m (count v)] (%loop [i 0 o []] (if (> (+ i n) m) o (%recur (+ i step) (conj o (slice v i (+ i n))))))))))\n"
 "(defmacro -> [x & fs] (if (empty? fs) x (let [f (first fs)] `(-> ~(if (= :list (type f)) (concat (list (first f) x) (rest f)) (list f x)) ~@(rest fs)))))\n"
@@ -2205,22 +2244,24 @@ static const char prelude[]=
 "(defn %istag [p] (and (= :list (type p)) (= 'tagged (first p))))\n"
 "(defn %plist [p] (if (= :list (type p)) (if (contains? #{'quote 'hash-map 'hash-set 'tagged} (nth p 0)) nil (if (if (= 3 (count p)) (= :when (nth p 1)) false) :when (raise {:error :syntax :message (str \"match: \" (pr-str p) \" is not a pattern: a list is matched by a vector pattern, [a b], and a guard is (pattern :when test)\")}))) nil))\n"
 "(defn %binds [p s] (cond (= '_ p) [] (= :symbol (type p)) [p s] (%plist p) (%binds (nth p 0) s) (= :vector (type p)) (let [b (%subs p s %binds)] (if (%amp p) (into b [(last p) (list '%from s (- (count p) 2))]) b)) (%ismap p) (%pairs p s %binds) (%istag p) (%binds (nth p 2) (list 'untag s)) true []))\n"
-"(defn %test [p s] (cond (= :symbol (type p)) [] (%plist p) (conj (%test (nth p 0) s) (list 'let (%binds (nth p 0) s) (nth p 2))) (%istag p) (into [(list '= (nth p 1) (list 'tag s))] (%test (nth p 2) (list 'untag s))) (= :vector (type p)) (into [(if (%amp p) (list '%vat s (- (count p) 2)) (list '%vis s (count p)))] (%subs p s %test))\n"
+"(defn %test [p s] (cond (= :symbol (type p)) [] (%plist p) (conj (%test (nth p 0) s) (list 'let (%binds (nth p 0) s) (nth p 2))) (%istag p) (into [(list '= (nth p 1) (list 'tag s))] (%test (nth p 2) (list 'untag s))) (= :vector (type p)) (let [a (%amp p) n (if a (- (count p) 2) (count p)) t (%subs p s %test)] (if (if (> n 0) (= :keyword (type (nth p 0))) false) (into [(list (if a '%vtag+ '%vtag) s n (nth p 0))] (slice t 1)) (into [(list (if a '%vat '%vis) s n)] t)))\n"
 " (%ismap p) (into (into [(list 'map? s)] (%loop [i 1 o []] (if (< i (count p)) (%recur (+ i 2) (conj o (list 'contains? s (get p i)))) o))) (%pairs p s %test)) true [(list '= s p)]))\n"
 "(defn %once [b p] (let [ns (%loop [i 0 o []] (if (< i (count b)) (%recur (+ i 2) (conj o (nth b i))) o))] (if (= (count ns) (count (set ns))) b (raise {:error :syntax :message (str \"match: a name appears twice in the pattern \" (pr-str p) \": each name binds once; to require equal parts, bind two names and add :when (= a b)\")}))))\n"
 "(defn %hoist [p s] (if (and (= :vector (type p)) (not (%amp p))) (reduce (fn [acc i] (let [sp (nth p i)] (if (and (= :vector (type sp)) (not (%amp sp))) (let [g (gensym)] (into (conj acc [(list 'get s i) g]) (%hoist sp g))) acc))) [] (range (count p))) []))\n"
 "(defn %repl [x m] (let [t (type x) y (cond (= t :list) (apply list (map (fn [e] (%repl e m)) x)) (= t :vector) (into [] (map (fn [e] (%repl e m)) x)) true x)] (if (contains? m y) (get m y) y)))\n"
-"(defn %clause [v p body next] (let [hs (%hoist p v) m (into {} hs) es (into {} (map (fn [[e g]] [g e]) hs)) ts (map (fn [t] (%repl t m)) (%test p v)) bs (%repl (%once (%binds p v) p) m)\n"
-"   gs (reduce (fn [acc t] (if (and (= :list (type t)) (= 3 (count t)) (contains? #{'%vis '%vat} (nth t 0)) (contains? es (nth t 1))) (conj acc [(nth t 1) [t]]) (conj (pop acc) [(nth (peek acc) 0) (conj (nth (peek acc) 1) t)]))) [[nil []]] ts)\n"
+"(defn %clause [v p body next kn] (let [hs (%hoist p v) m (into {} hs) es (into {} (map (fn [[e g]] [g e]) hs)) t0 (%test p v)\n"
+"   t0 (if (and (not= kn nil) (= kn (%head p))) (if (= :keyword (type kn)) (into [(list (if (%amp p) '%vat '%vis) v (nth (first t0) 2))] (slice t0 1)) (into [(first t0)] (slice t0 2))) t0)\n" /* under the case on the head: only the length is left to test */
+"   ts (map (fn [t] (%repl t m)) t0) bs (%repl (%once (%binds p v) p) m)\n"
+"   gs (reduce (fn [acc t] (if (and (= :list (type t)) (< 2 (count t)) (contains? #{'%vis '%vat '%vtag '%vtag+} (nth t 0)) (contains? es (nth t 1))) (conj acc [(nth t 1) [t]]) (conj (pop acc) [(nth (peek acc) 0) (conj (nth (peek acc) 1) t)]))) [[nil []]] ts)\n"
 "   inner `(if (and ~@(nth (peek gs) 1)) (let ~bs ~body) ~next)]\n"
 "  (reduce (fn [acc k] (let [g (nth (nth gs k) 0)] `(let [~g (if (and ~@(nth (nth gs (- k 1)) 1)) ~(%repl (get es g) {}))] ~acc))) inner (reverse (range 1 (count gs))))))\n"
 "(defn %head [p] (if (and (= :vector (type p)) (> (count p) 0) (not (= '& (nth p 0)))) (let [h (nth p 0)] (if (contains? #{:keyword :int :string} (type h)) h :%any)) :%any))\n"
-"(defmacro %match [v cs else] (if (empty? cs) else\n"
+"(defmacro %match [v cs else & kn] (if (empty? cs) else\n"
 "  (let [ps (take-nth 2 cs) hs (map %head ps) lits (reduce (fn [a h] (if (or (= h :%any) (contains? (set a) h)) a (conj a h))) [] hs)]\n"
 "    (if (>= (count lits) 3)\n"
 "      (let [h (gensym) pick (fn [l] (into [] (mapcat (fn [i] (if (contains? #{l :%any} (nth hs i)) [(nth cs (* 2 i)) (nth cs (+ 1 (* 2 i)))] [])) (range (count hs)))))]\n"
-"        `(let [~h (if (vector? ~v) (get ~v 0))] (case ~h ~@(mapcat (fn [l] [l `(%match ~v ~(pick l) ~else)]) lits) (%match ~v ~(pick :%none) ~else))))\n"
-"      (%clause v (first cs) (nth cs 1) `(%match ~v ~(slice cs 2) ~else))))))\n"
+"        `(let [~h (if (vector? ~v) (get ~v 0))] (case ~h ~@(mapcat (fn [l] [l `(%match ~v ~(pick l) ~else ~l)]) lits) (%match ~v ~(pick :%none) ~else))))\n"
+"      (%clause v (first cs) (nth cs 1) `(%match ~v ~(slice cs 2) ~else ~@kn) (first kn))))))\n"
 "(defmacro match [x & cs] `(let [v# ~x] (%match v# ~cs (raise {:error :no-match :message (str \"no match for \" (pr-str v#)) :value v#}))))\n"
 "(defmacro %catch [e & cs] `(%match ~e ~(%loop [i 0 o []] (if (< i (count cs)) (let [c (nth cs i)] (%recur (+ i 1) (conj (conj o (nth c 1)) (concat (list 'do) (slice c 2))))) o)) (raise ~e)))\n"
 "(defn %peg-do [x] (cond (%later? x) (let [p (%later-form x) f (nth p 0) a (map %peg-do (nth p 1))] (if (map? f) (get f (last a)) (apply f a))) (and (vector? x) (not= :list (type x))) (map %peg-do x) true x))\n"
@@ -2522,8 +2563,8 @@ static const char*evl(const Ctx*c,int r,char*t){if(c->t[r]=='I')sprintf(t,"((V)i
    place; assoc, conj, nth and count then need only the index checks. Every other reader gets it spilled to r[N]. */
 static int ureads(const Ins*q,int*rs){int n=0;switch(q->op){
  case OP_ENTER:case OP_QSET:case OP_QGET:case OP_LOADK:case OP_LOADV:case OP_CAP:case OP_GET_G:case OP_JMP:case OP_HALT:return 0;
- case OP_MOV:case OP_COPY:case OP_ADDI:case OP_NTHI:case OP_COUNT:rs[n++]=q->b;return n;
- case OP_DROP:case OP_JF:case OP_RET:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNEQI:rs[n++]=q->a;return n;
+ case OP_MOV:case OP_COPY:case OP_ADDI:case OP_NTHI:case OP_GETI:case OP_COUNT:rs[n++]=q->b;return n;
+ case OP_DROP:case OP_JF:case OP_RET:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNVEC:case OP_JNEQI:rs[n++]=q->a;return n;
  case OP_ADD:case OP_SUB:case OP_MUL:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_GET:case OP_TAKE:rs[n++]=q->b;rs[n++]=q->c;return n;
  case OP_JNLT:case OP_JNLE:case OP_JNEQ:rs[n++]=q->a;rs[n++]=q->b;return n;
  case OP_CALL:case OP_CALLG:case OP_TCALL:case OP_TCALLG:for(int j=0;j<=q->c;j++)rs[n++]=q->a+j;return n;
@@ -2604,6 +2645,9 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
   case OP_JNLT:case OP_JNLE:case OP_JNEQ:if(!etest(e,pc,&c,q->op-OP_JNLT,a,b,0,cc&3))return;if(cc&1)c.t[a]=0;if(cc&2)c.t[b]=0;EM(cc&4?"if(t){":"if(!t){");ego(e,pc+q->k,c,true);break;
   case OP_JNLTI:case OP_JNLEI:case OP_JNEQI:{int kd=q->op==OP_JNLTI?0:q->op==OP_JNLEI?1:2;i64 k=q[1].k;
    if(kd<2&&c.t[a]=='F')EM("t=f_%d%s%lld.0;",a,cc2[kd],(long long)k);else if(!etest(e,pc,&c,kd,a,-1,k,b&3))return;if(b&1)c.t[a]=0;EM(b&4?"if(t){":"if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
+  case OP_JNVEC:{espill(e,a,&c);EM("{V v=r[%d];t=0;if(ISPTR(v)&&(OB(v)->type==%d||OB(v)->type==%d)&&OB(v)->n%s%du){",a,T_VEC,T_OVEC,b&2?">=":"==",cc);
+   if(b&8){EM("if(OB(v)->n){if(OB(v)->type==%d)t=((V*)(OB(v)+1))[0]==(V)%lldull;else{",T_VEC,(long long)q[1].k);esee(e,pc,&c);EM("V x=R.getv(v,(V)0,NIL);t=x==(V)%lldull;dec(x);}}",(long long)q[1].k);}else EM("t=1;");
+   EM("}%s}",b&1?"dec(v);":"");if(b&1)c.t[a]=0;EM("if(!t){");ego(e,pc+q->k,c,true);pc++;break;}
   case OP_JNGTI:case OP_JNGEI:{i64 k=q[1].k;const char*o=q->op==OP_JNGTI?">":">=";
    if(c.t[a]=='F')EM("t=f_%d%s%lld.0;",a,o,(long long)k);else if(c.t[a]=='I')EM("t=i_%d%s%lldll;",a,o,(long long)k*8);else if(!e->budget){elearn(e,pc,a,&c);return;}
    else{EM("{V x=r[%d];if(ISINT(x))t=(i64)x%s%lldll;else if(ISFLO(x))t=R.%s((V)%lldll,x,%d);else",a,o,(long long)k*8,q->op==OP_JNGTI?"lt_d":"le_d",(long long)k*8,(b&1)<<1);eexit(e,pc,c);EM("}");}
@@ -2617,6 +2661,7 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
    EM("{V v=r[%d],x;if(ISVEC(v)&&%lldull<((Obj*)(v-2))->n){x=((V*)(v-2))[2+%lld];inc(x);}else{",b,(long long)q->k,(long long)q->k);esee(e,pc,&c);EM("x=R.nthv(v,(V)(%lldll*8));}",(long long)q->k);if(cc)EM("dec(v);");EM("r[%d]=x;}",a);c.t[a]=0;break;}
   case OP_COUNT:if(c.t[b]=='U'){EM("i_%d=(i64)OB(u_%d)->n*8;",a,b);if(q->k){EM("dec(u_%d);",b);c.t[b]=0;}c.t[a]='I';break;}
    if(c.t[b]){eexit(e,pc,c);EM("\n");return;}EM("{V v=r[%d];if(ISVEC(v))i_%d=(i64)((Obj*)(v-2))->n*8;else{",b,a);esee(e,pc,&c);EM(q->c?"i_%d=R.countve(v)*8;}":"i_%d=R.countv(v)*8;}",a);if(q->k)EM("dec(v);");EM("}");c.t[a]='I';break;
+  case OP_GETI:espill(e,b,&c);EM("{V m=r[%d],x;if(LIKELY(ISVEC(m)&&%lldull<OB(m)->n)){x=((V*)(OB(m)+1))[%lld];inc(x);}else{",b,(long long)q->k,(long long)q->k);esee(e,pc,&c);EM("x=R.getv(m,(V)(%lldll*8),NIL);}",(long long)q->k);if(cc)EM("dec(m);");EM("r[%d]=x;}",a);c.t[a]=0;break;
   case OP_GET:espill(e,b,&c);espill(e,cc,&c);EM("{V m=r[%d],k=r[%d];",b,cc);esee(e,pc,&c);EM("V x=R.getv(m,k,NIL);");if(q->k&1)EM("dec(m);");if(q->k&2)EM("dec(k);");EM("r[%d]=x;}",a);c.t[a]=0;break;
   case OP_NATIVE:{bool end=false;enative(e,pc,&c,q,&end);if(end)return;break;}
   case OP_MKVEC:for(int i=0;i<cc;i++)espill(e,b+i,&c);EM("r[%d]=R.vec(r+%d,%d);",a,b,cc);c.t[a]=0;break;

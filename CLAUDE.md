@@ -62,6 +62,13 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - `gl[gslot(...)]` is a bug: `gslot` can grow `gl`. Assign the slot to a variable first.
 - A new instruction goes in the `OPS(X)` list and needs the VM handler, the owned-register verifier, the C emitter and
   the thaw loader's checks. Bits in `b`/`c` that are not registers (invert bit, constant flags) must be allowed there.
+- An instruction with a second word (`JNEQI`, `JNVEC`: an `OP_HALT` after it holds the constant) sits between `JNLTI` and
+  `JNEQI` in `OPS`, which the code walkers test as a range. When that word is a keyword, `kwword()` says so: freeze, thaw
+  and the digest then write its name, not its number.
+- `let` binding a fn literal that is only called makes no closure (`anlet`, `lfcall`, `Sc.lf`; PLAN Revision 25): the
+  body is analysed at each call, and the whole `let` again, plainly, if that fails. Analysis can therefore run twice:
+  anything it marks for good must be taken back (`copied()` keeps a list). `an_`'s frame is paid at every level of
+  nesting and the WebAssembly engine has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
 - Compiled code has a **fast tier** (`fastshape`, `efast`, `efastok` in lunula.c, PLAN Revision 14): functions whose
   every value is an int are also plain C, and give up by rerunning the usual way. An op whose meaning changes must
   change there too. `LN_NOFAST=1` turns it off; `tests/fast.lun` and `tests/fast.py` compare it with the interpreter.
