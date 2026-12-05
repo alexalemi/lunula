@@ -135,9 +135,16 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
   - **A vector is freed where its count reaches zero** (`freeobj`): its items are dropped in place and only those
     that reach zero themselves wait in `dead`, so a vector of immediates, or of items something else holds, never
     goes through the queue or `osize`. Still iterative: an item that reaches zero is queued, never freed by a nested call.
-  - **`partition-by` is `(%runs items keys)`**: bytecode computes the keys with `map` (so `f` is called as before,
-    in order, once an item, and may ask or raise), and skips that when `f` is `identity`; the native splits where two
-    keys next to each other differ, by `veq` as `=` does. `%mapcat1` hands a vector result straight to `%into`
+  - **`partition-by` splits in a native when no key's `=` can run code** (`%runs items keys`, `%plain?`). A key is
+    plain when it is an immediate, a string, a float, a big integer, or a flat vector of up to 8 of those; a
+    sequence made as it is read is not, since comparing reads it (and reading may print, raise, or call
+    `partition-by` again). Bytecode calls `f` once an item, in order, and collects the keys while they are plain;
+    then the native splits where two keys next to each other differ, by `veq` as `=` does. At the first key that is
+    not plain it hands the keys so far to the loop `partition-by` was (`%pby`), which uses them and calls `f` only
+    for the items after: `f` is never called twice, and its calls and the reads stay in the order they had. When `f`
+    is `identity` itself (`%same?`, the same object) no key is computed: the items are the keys. `%runs` checks the
+    keys again before it allocates anything and gives nil if one is not plain.
+    `%mapcat1` hands a vector result straight to `%into`
     (which now takes an overlay too). **`range` of small ints with a step that is not 0 is one native** (`%range`);
     anything else (floats, big ints, a wrong type, step 0) gets nil from it and takes the loop, so values and errors
     are the loop's.
@@ -147,7 +154,7 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
 
   | | interpreted | built |
   |---|---|---|
-  | 2015d10 | 1560 -> 865 | 1066 -> 719 |
+  | 2015d10 | 1575 -> 912 | 1083 -> 742 |
   | 2017d22 | 2078 -> 1657 | 1376 -> 1177 |
   | 2023d17 | 780 -> 639 | 583 -> 466 |
   | 2022d20 | 1372 -> 1255 | 879 -> 781 |
@@ -157,7 +164,9 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
   | 2024d06 | 1298 -> 1248 | 477 -> 478 |
 
   The other eight (2015d18, 2015d20, 2016d12, 2016d16, 2017d05, 2017d15, 2018d14, 2020d23) are within 4% either way
-  in both columns over repeated runs. Instructions: 2015d10 662M -> 263M, 2023d17 264M -> 203M. `bench/compare`:
+  in both columns over repeated runs. Instructions: 2015d10 662M -> 263M, 2023d17 264M -> 203M.
+  `partition-by` alone over a million ints, five times each with `odd?` and with a fn literal: 557 -> 397 ms; with
+  `identity`, ten times: 487 -> 129. `bench/compare`:
   fib 259/258, loop 299/297, trees 212/194, map 180/184 interpreted, and built the same within noise; sieve 366 ->
   383 interpreted, which is where the code landed (the same source with one unused function added runs it in 372,
   360 ms of CPU against 360 before). Start-up 2.2 ms both.

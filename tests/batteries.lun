@@ -133,3 +133,13 @@
   (is [(mapcat identity [[1] '(2 3) "ab" {:a 1} nil #{5} (take 2 (range)) (rest [1 2 3])]) (count (mapcat (fn [x] (assoc big 0 x)) [1 2 3])) (count (mapcat (fn [x] (rest big)) [1 2 3])) (count big)]
       [[1 2 3 "a" "b" [:a 1] 5 0 1 2 3] 600 597 200]))
 (is (let [f (fn [] (count (partition-by odd? (mapcat (fn [x] [x x]) (range 50))))) _ (f) a (%live)] (f) (f) (- (%live) a)) 0)
+; keys whose = reads a sequence: compared in bytecode, f called once an item and in step with the reads
+(defn %pk [x] (lazy-cons (count (partition-by identity [x x 1 (lazy-cons x nil)])) nil))
+(is [(partition-by %pk [1 1 2 3 3])
+     (with-out-str (*print* (partition-by (fn [x] (*print* "f" x "") (if (> x 2) (lazy-cons (do (*print* "r" x "") (quot x 2)) nil) x)) [1 1 2 3 4 5])))
+     (try (partition-by (fn [x] (if (= x 4) (raise {:error :f4}) (lazy-cons (if (= x 3) (raise {:error :boom}) 1) nil))) [1 2 3 4]) (catch e (:error e)))
+     (count (partition-by identity [(lazy-cons 1 nil) [1] 2])) (partition-by identity [[1] [1] 2 2 [[1]] [[1]] {:a 1} {:a 1} 1.5 1.5 100000000000000000000 100000000000000000000])
+     (partition-by (fn [x] [x (lazy-cons 1 nil)]) [1 1 2]) (partition-by (fn [x] (rest [0 x])) [1 1 2])]
+    [[[1 1] [2 3 3]] "f 1 f 1 f 2 f 3 r 3 f 4 r 4 f 5 r 5 [[1 1] [2] [3] [4 5]]" :boom
+     2 [[[1] [1]] [2 2] [[[1]] [[1]]] [{:a 1} {:a 1}] [1.5 1.5] [100000000000000000000 100000000000000000000]] [[1 1] [2]] [[1 1] [2]]])
+(is (let [f (fn [] (try (partition-by (fn [x] (lazy-cons (if (= x 3) (raise {:error :boom}) 1) nil)) [1 2 3 4]) (catch e nil)) (count (partition-by %pk [1 1 2]))) _ (f) a (%live)] (f) (f) (- (%live) a)) 0)
