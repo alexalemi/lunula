@@ -476,8 +476,8 @@ static bool touches(Ins q,int T){ // conservative: may the instruction read or w
 #define QSKIP(k) ((int)((k)>>10&15))
 static bool qset(const Ins*code,int n,int i,const V*kt,int nk,Ins*out){int op=code[i].op,s=QSKIP((u32)code[i].k);if(s<2||i+s>n)return false;const Ins*nt=code+i+s-1;bool cl=nt->op==OP_CALL; /* a QGET in front of (f i): f may be a vector or a map */
  if(cl?op!=OP_QGET||nt->c!=1:nt->op!=OP_NATIVE||nt->k<0||nt->k>=nk||!IS(kt[nt->k],T_NATIVE))return false;
- int id=cl?8:((Native*)OBJ(kt[nt->k]))->fl>>8,nb=cl?nt->a:nt->b,na=cl?2:nt->c,src[3],own[3];u32 imm=0;bool im=false;
- if(op==OP_QSET?!((id==1&&na==3)||(id==2&&na==2)):!((id==6&&(na==2||na==3))||(id==7&&na==2)||id==8))return false;for(int j=0;j<na;j++){src[j]=nb+j;own[j]=1;}int j0=i+1;bool last=op==OP_QSET||na==3;
+ int id=cl?0:((Native*)OBJ(kt[nt->k]))->fl>>8,nb=cl?nt->a:nt->b,na=cl?2:nt->c,src[3],own[3];u32 imm=0;bool im=false;
+ if(op==OP_QSET?!((id==1&&na==3)||(id==2&&na==2)):!((id==6&&(na==2||na==3))||(id==7&&na==2)||cl))return false;for(int j=0;j<na;j++){src[j]=nb+j;own[j]=1;}int j0=i+1;bool last=op==OP_QSET||na==3;
  if(last&&code[j0].op==OP_LOADV&&code[j0].a==nb+na-1){u32 x=(u32)code[j0].k;if(x>=65536||ISPTR((V)x))return false;imm=x;im=true;j0++;}
  for(int j=j0;j<i+s-1;j++){const Ins*q=code+j;if((q->op!=OP_MOV&&q->op!=OP_COPY)||q->a<nb||q->a>=nb+na||src[q->a-nb]!=q->a||(im&&q->a==nb+na-1)||q->b>=nb)return false;src[q->a-nb]=q->b;own[q->a-nb]=q->op==OP_MOV;}
  if(op==OP_QSET&&(!own[0]||(!im&&src[na-1]==src[0])))return false;
@@ -953,7 +953,7 @@ static void put(Fc*f,Node*t,int q,bool dead,V name){if(t->k!=N_LOCAL&&t->k!=N_CA
 static bool imm(Node*n){return n->k==N_CONST&&ISINT(n->v)&&IVAL(n->v)>=-(1<<24)&&IVAL(n->v)<(1<<24);}
 static int cjump(Fc*f,Node*t){ // emit a jump taken when t is false; returns its index
  if(t->k==N_PRIM&&t->op>=P_LT&&t->op<=P_EQ){Node*l=t->a[0],*r=t->a[1];int op=t->op;int sv=f->top;Opd o[2];
-  if(op==P_EQ&&l->k==N_CONST&&(l->v==NIL||l->v==TRUE||l->v==FALSE)){Node*x=l;l=r;r=x;}
+  if(op==P_EQ&&l->k==N_CONST&&r->k!=N_CONST&&(l->v==NIL||l->v==TRUE||l->v==FALSE||imm(l))){Node*x=l;l=r;r=x;}
   if(op==P_EQ&&r->k==N_CONST&&(r->v==NIL||r->v==TRUE||r->v==FALSE)){o[0]=operand1(f,l);int j=emit(f,OP_JNEQI,o[0].r,o[0].own|2,0,0);emit(f,OP_HALT,0,0,0,(int)r->v);f->top=sv;return j;}
   if(imm(r)){static const u8 m[]={OP_JNLTI,OP_JNLEI,OP_JNGTI,OP_JNGEI,OP_JNEQI};o[0]=operand1(f,l);int j=emit(f,m[op-P_LT],o[0].r,o[0].own,0,0);emit(f,OP_HALT,0,0,0,IVAL(r->v));f->top=sv;return j;}
   operands(f,t->a,2,o);int a=0,b=1;if(op==P_GT||op==P_GE){a=1;b=0;}
@@ -1413,6 +1413,9 @@ O(CALL){V*q=r+ip->a;V f=q[0];int n=ip->c;Proto*p;
  if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);if(!p){ip++;NEXT;}if(UN(p==SPECIAL)){perform(q,n,false);LD;NEXT;}}else p=FN(f)->p;
  CHECK(p,q);if(!p->ncap){OBJ(f)->rc--;q[0]=0;}fs->ip=ip+1;fs->r=r;fs->p=(Proto*)K;fs++;r=q;K=p->k;ip=p->code;}NEXT;END
 O(CALLG){V*q=r+ip->a;V f=gl[ip->k].v;int n=ip->c;Proto*p;
+ if(UN(!IS(f,T_FN))&&n==1){V i_=q[1],x_; /* a global vector or map called: as COLLCALL, with f the global's own */
+  if(IS(f,T_VEC)&&ISINT(i_)&&(u64)IVAL(i_)<OBJ(f)->n){x_=VEC(f)->d[IVAL(i_)];inc(x_);q[0]=x_;ip++;NEXT;}
+  if(IS(f,T_MAP)){if(ISPTR(i_)){SV;}Ent*e_=mfind(MAP(f),vhash(i_),i_);x_=e_?e_->v:NIL;inc(x_);dec(i_);q[0]=x_;ip++;NEXT;}}
  if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;if(UN(f==HOLE))err("undefined: %s",nm(gl[ip->k].sym));inc(f);q[0]=f;xq=q;xn=1;p=enter_slow(q,n,f);if(!p){xn=0;ip++;NEXT;}if(UN(p==SPECIAL)){perform(q,n,false);xn=0;LD;NEXT;}xn=0;if(!p->ncap)OBJ(f)->rc--;}else{p=FN(f)->p;if(UN(p->ncap))inc(f);}
  CHECK(p,q);q[0]=p->ncap?f:0;fs->ip=ip+1;fs->r=r;fs->p=(Proto*)K;fs++;r=q;K=p->k;ip=p->code;}NEXT;END
 O(ASK){V*q=r+ip->a;V f=gl[ip->k].v;int n=ip->c;
@@ -1454,6 +1457,7 @@ O(NATIVE){Native*t=(Native*)OBJ(K[ip->k]);V*q=r+ip->b;
   case 2:if(ip->c==2){V v=q[0];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&OBJ(v)->n<OBJ(v)->cap)){VEC(v)->d[OBJ(v)->n++]=q[1];A=v;ip++;NEXT;}}break; /* conj: room at the end */
   case 7:{V m=q[0],k=q[1];if(LIKELY(IS(m,T_VEC)&&ISINT(k)&&(u64)IVAL(k)<OBJ(m)->n)){V x=VEC(m)->d[IVAL(k)];inc(x);dec(m);A=x;ip++;NEXT;}}break; /* %nth0 of a vector */
   case 6:if(ip->c>=2){V m=q[0],k=q[1];if(LIKELY(IS(m,T_MAP)&&ISINT(k))){Ent*e=mfind(MAP(m),vhash(k),k);V x;if(e){x=e->v;inc(x);if(ip->c==3)dec(q[2]);}else x=ip->c==3?q[2]:NIL;dec(m);A=x;ip++;NEXT;}}break; /* get from a flat map by an int */
+  case 8:case 9:case 10:{V x=q[0],y=q[1];if(LIKELY(ip->c==2&&!((x|y)&7))){int id=t->fl>>8;A=id==8?x&y:id==9?x|y:x^y;ip++;NEXT;}}break; /* bit-and bit-or bit-xor on small integers: the tag is 0 */
   case 3:case 4:case 5:{V x=q[0],y=q[1];if(LIKELY(ip->c==2&&ISINT(x)&&ISINT(y)&&IVAL(y)!=0)){i64 a=IVAL(x),b=IVAL(y),m=a%b;if((t->fl>>8)==3)m=m&&(m<0)!=(b<0)?m+b:m;else if((t->fl>>8)==4){i64 d=a/b;if(UN(d>INTMAX61||d<INTMIN61))break;m=d;}A=INT(m);ip++;NEXT;}}break; /* mod quot rem on integers */
  }
  SV;A=ncall(t,r+ip->b,ip->c);}ip++;NEXT;END
@@ -2855,7 +2859,7 @@ static int natflags(const char*s){static const char*aware[]={"%seq?","%seq-any?"
  *reads[]={"nth","get","count","contains?","peek","type","not","=","<","<=",">",">=","compare","hash","mod","quot","rem","/","sqrt","+","-","*","min","max","name","ord","parse-int","subs","bit-and","bit-or","bit-xor","bit-shift-right","bit-shift-left","bit-not","bit-test","bit-set","bit-clear","str/md5","str/sha256","%nth0","keys","vals","entries","pr-str","vector?","map?",0},
  *eff[]={"%method-add!","%method-decl!","%derive!","%promote!","%mlookup","%eval-with","%host","%host-get","%quiet-begin","%quiet-end","raise","gensym","owned","%copies","%live","%shares","%refs","%clock","%peg","%peg-find","%memo","%crefs","%chas","%cget","%cput","%cfn","eval","native","%cload","%judged","%import","%out-begin","%out-end","%http-serve","%doc-of","%macro-of","thaw","%here","append-file","%run-level","%mark-run","%in-place","%in-place-each","%run-state",0};int f=0;
 
- static const char*fast[]={"assoc","conj","mod","quot","rem","get","%nth0",0};for(int i=0;fast[i];i++)if(!strcmp(s,fast[i]))f|=(i+1)<<8;
+ static const char*fast[]={"assoc","conj","mod","quot","rem","get","%nth0","bit-and","bit-or","bit-xor",0};for(int i=0;fast[i];i++)if(!strcmp(s,fast[i]))f|=(i+1)<<8;
  for(int i=0;aware[i];i++)if(!strcmp(s,aware[i]))f|=1;for(int i=0;reads[i];i++)if(!strcmp(s,reads[i]))f|=2;for(int i=0;eff[i];i++)if(!strcmp(s,eff[i]))f|=4;return f;}
 static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;ipu_k[0]=(V)(uintptr_t)&ipu_proto;stk=malloc(8ull*NSTK);frs=malloc(sizeof(Frame)*NFRM);fr_ip=calloc(NFRM,sizeof*fr_ip);fr_K=calloc(NFRM,sizeof*fr_K);tcs=calloc(NFRM,sizeof*tcs);stk_end=stk+NSTK;fr_end=frs+NFRM;
  gen_m=gen_par=gen_pro=NIL;gsy[0]=SYM("+");gsy[1]=SYM("-");gsy[2]=SYM("*");gsy[3]=SYM("<");s_question=SYM("%question");s_inplace=SYM("%in place");s_ipdone=SYM("%in place done");s_fn=SYM("fn");s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("%loop");s_recur=SYM("%recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");s_mark=SYM("%mark");s_handle=SYM("%handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("%defop");s_apply=SYM("apply");

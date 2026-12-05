@@ -115,6 +115,61 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 25 (2026-12-05, branch kernel): speed
+
+1. **Five slow interpreter rows, profiled; four general changes.** gprof says only "the VM" for most of them (`exec`
+   is 84-99%), so the breakdown came from a build that counts instructions and native calls. What it showed:
+   2016d16 spent 2.7 of its 3.0 s adding to a vector something else holds (37.7M `conj`, each through the overlay's
+   tree: `ndput`, `writable` twice); 2022d20 ran `into`'s loop in bytecode for 275M items and `(v i)` as a call 127M
+   times; 2018d14 is 1.39G instructions spread evenly (COPY 22%, DROP 16%, CALL 8%); 2017d15 is 2.5G instructions of
+   which 53% move values into argument slots (MOV, COPY, LOADV, LOADK) for 140M calls of a three-instruction `gen`;
+   2015d10 is 0.66G instructions around 22M small vectors. The interpreter runs 1.1 ns an instruction in a loop without
+   calls and 1.5-1.7 ns with them, so what pays is running fewer instructions.
+   - **An overlay keeps what is added at its end in a flat vector** (`Ov.tail`, items `t0` and up; `vadd`, `vslot`,
+     `vat`, `ovapply`). The tail starts when the count is a multiple of 32 and the tree has no page there (`pmax`); it
+     is written in place only while one overlay holds it and no page lies at or past `t0` (`OVOPEN`), and otherwise
+     the tree takes the write as before and is read first. Credit is counted as it was (two per `conj`), so a flat
+     copy is made exactly when it used to be and the copy counts the tests pin are unchanged. An overlay that is
+     copied shares the tail; neither writes it in place while both live.
+   - **`into` a vector is one native** (`%into`: one growth, the items copied, or moved when the source has no
+     other holder). Other targets (maps, sets, nil) keep the loop of `conj`.
+   - **`(f i)` with `f` a local gets a `QGET` in front of its argument moves**, as `(get m i)` has: when `f` is a flat
+     vector or map and `i` an int it reads the item and jumps past the moves and the `CALL` (no copy of `f`, no count
+     changed); anything else runs the call. `qset()` builds and checks it, so thawed code is checked the same way;
+     the C emitter skips a `QGET` as before. A global vector or map called (`CALLG`) is answered in place too.
+   - **`bit-and`, `bit-or`, `bit-xor` of two small ints** are answered in `O(NATIVE)`, and `(= 0 x)` compiles to
+     the compare-with-constant jump as `(= x 0)` did.
+
+   Interpreter, ms, best of 5, the build before and after run alternately, same output by md5:
+
+   | | before | after |
+   |---|---|---|
+   | 2022d20 | 3600 | 1316 |
+   | 2016d16 | 2922 | 1775 |
+   | 2018d14 | 2487 | 2148 |
+   | 2020d23 | 839 | 665 |
+   | 2019d16 | 970 | 858 |
+   | 2015d20 | 1416 | 1257 |
+   | 2020d15 | 1323 | 1194 |
+   | 2017d22 | 2055 | 1910 |
+   | 2024d06 | 1537 | 1440 |
+   | 2016d12 | 3431 | 3234 |
+   | 2017d15 | 4129 | 4050 |
+   | 2015d10 | 1735 | 1718 |
+
+   2015d18, 2017d05, 2018d18 and 2023d17 are within 2% either way; fib 249/251, loop 290/289, map 231/212, trees
+   194/195, sieve 382/374 (best of 12 for the ones that looked different at 5), start-up 2.7 ms both.
+
+   Measured and not done: 2017d15 with `bit-and` replaced by `mod` (a native that already had a fast path) ran 3%
+   faster, and with `gen` written out by hand at its three call sites 20% faster (3.34 s), so even with every call
+   inlined it stays at 6x OCaml: its cost is the count of instructions, and the next step for it is `mod`, `quot`,
+   `rem` and the bit operations as three-address instructions like `ADD` (two argument moves and a native dispatch
+   less per use; it needs the C emitter and the fast tier, which read `NATIVE` for them now) and inlining small global
+   functions under the redefinition epoch. 2015d10 did not move: its time is `partition-by` and `mapcat` in bytecode
+   and 22M vectors of one or two items. In 2018d14 a third of the instructions on the early exit of `ends-with?` are
+   `DROP`s of registers that hold ints: one instruction that drops several would cut them. 2016d16 still copies the
+   whole vector once per doubling (the credit runs out at the last `conj`), 0.3 s of what is left.
+
 ## Revision 24 (2026-12-04, branch kernel): the REPL's editor
 
 Asked for colours, bracket matching and maybe parinfer, after clove's REPL (colours, the matched pair reversed, brackets
