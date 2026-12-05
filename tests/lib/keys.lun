@@ -1,0 +1,6 @@
+;; destructuring with :keys and :strs of names this library also defines
+(defn id [x] x)
+(defn name [x] x)
+(defn pick [{:keys [id name] :or {id 9}}] [id name (ks-id 3)])
+(defn ks-id [x] (id x))
+(defn spick [{:strs [id] :as m}] [id (count m)])

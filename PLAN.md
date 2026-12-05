@@ -129,6 +129,11 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
   (a symbol) or `:sha256` (a string), once; anything else is a :syntax error that names the fault and shows
   `(import "path" :as name)`. A bare `as` or `sha256` is told to be a keyword.
 
+- **A library's `{:keys [x]}` when the library also defines `x`** (found by a review the user passed on): `import`
+  renames the library's own names through its source (`renm`), so the pattern became `{:keys [lib/x]}` and read the
+  key `:lib/x`. `renm` now writes such an entry key first, `{:x lib/x}` (and `{"x" lib/x}` for `:strs`), so the key
+  stays and the local is renamed with its uses and its `:or` default. Test: `tests/lib/keys.lun`.
+
 - **fixes.** Four things Revision 25 found and left, each with a test that fails on the code before.
   - **A built program holds its names and globals at the numbers they had in the build.** The C names a global by its
     slot (`GLOB(448)`) and a symbol or keyword by its number, both given in order of first use, and the program runs

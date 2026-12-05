@@ -2,6 +2,8 @@
 (import "lib/stack.lun" :as st)
 (import "lib/stack.lun" :as st)
 (import "lib/stack.lun" :as pinned :sha256 "dd2241fabec98f0cc05e9effa52e9cb435ec4132e1567e0123a5835f2657ec21")
+(import "lib/keys.lun" :as ks)
+(test [(ks/pick {:id 5 :name 1}) (ks/pick {:name 2}) (ks/spick {"id" 4})] [[5 1 3] [9 2 3] [4 1]])
 (defn push [x] [:mine x])
 (test (st/top (st/push (st/push (st/empty-stack) 1) 2)) 2)
 (test (push 5) [:mine 5])

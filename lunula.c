@@ -1940,6 +1940,12 @@ extern const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[];extern c
 #endif
 static V renm(V x,V names){DEEP();if(ISSYM(x)){V y=mget(names,vhash(x),x);if(y!=TOMB)return y;if(!strncmp(nm(x),"core/",5)&&nm(x)[5])return SYM(nm(x)+5);return x;} // core/NAME: the built-in, even where the library defines NAME
  if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}x=flat(x);Vec*v=VEC(x);if(v->o.flag==1&&v->o.n&&v->d[0]==s_quote){inc(x);return x;}
+ if(v->o.flag&&v->o.n&&v->d[0]==s_hm){static V ks,ss;if(!ks){ks=kw("keys");ss=kw("strs");} /* {:keys [a]} names the key a: when a library renames a, the pattern becomes {:a lib/a} */
+  V w=PTR(mkvec(0));OBJ(w)->flag=v->o.flag;OBJ(w)->pad=v->o.pad;inc(v->d[0]);w=vpush(w,v->d[0]);
+  for(u32 i=1;i<v->o.n;i++){V k=v->d[i];if(i+1<v->o.n&&(i&1)&&(k==ks||k==ss)&&IS(v->d[i+1],T_VEC)){Vec*q=VEC(v->d[i+1]);V keep=PTR(mkvec(0));OBJ(keep)->flag=q->o.flag;
+    for(u32 j=0;j<q->o.n;j++){V s=q->d[j],y=renm(s,names);if(ISSYM(s)&&y!=s){w=vpush(w,k==ks?kw(nm(s)):mkstr(nm(s),strlen(nm(s))));w=vpush(w,y);}else{dec(y);inc(s);keep=vpush(keep,s);}}
+    inc(k);w=vpush(w,k);w=vpush(w,keep);i++;continue;}w=vpush(w,renm(k,names));}
+  return w;}
  Vec*w=mkvec(v->o.n);w->o.flag=v->o.flag;w->o.pad=v->o.pad; /* keeps its line */for(u32 i=0;i<v->o.n;i++)w->d[i]=renm(v->d[i],names);return PTR(w);}
 NAT(f_import){ND;if(!IS(a[0],T_STR))err("import takes a path");const char*p=STR(a[0])->s;char full[2048];if(*p=='/')snprintf(full,sizeof full,"%s",p);else snprintf(full,sizeof full,"%s/%s",ldir,p);Buf b={0};bput(&b,"",0);
  if(!strncmp(p,"std/",4)){const char*nm_=p+4;size_t nl=strlen(nm_);if(nl>4&&!strcmp(nm_+nl-4,".lun"))nl-=4;int i=0;for(;stdlibs[i].name;i++)if(strlen(stdlibs[i].name)==nl&&!strncmp(stdlibs[i].name,nm_,nl))break;
