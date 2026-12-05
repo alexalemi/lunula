@@ -26,4 +26,8 @@
 (is (let [f (fn [i] [(peg-match calc "2 * (3 + 4)") (peg-match json "[1, {\"a\": 2}]") (try (peg-match '(* (<- 1) (<- 1 :t) (error)) "abc") (catch e 0)) (try (peg-match '(* (<- 1) (error (<- 1 :t))) "abc") (catch e 0)) (peg-match '(+ (* (<- 1) (<- 1 :t) "z") 1) "abc") (try (peg-match '(* (<- 1) (foo)) "abc") (catch e 0))])] (f 0) (f 0) (let [a (%live)] ((fn again [i] (if (< i 20) (do (f i) (again (+ i 1))) nil)) 0) (- (%live) a))) 0)
 ;; a negated class matches a whole character
 (is [(peg-match '(<- :S) "λx") (peg-match '(<- :S*) "aλb c") (peg-match '(<- :S+) "→→ ") (peg-match '(<- :S?) "→→") (peg-match '(* :W (position)) "→a")] [["λ"] ["aλb"] ["→→"] ["→"] [1]])
+;; (tagged sym patt): one capture, the text matched, or a vector of several; a later value stays later
+(is [(peg-match '(tagged num (<- :d+)) "42") (peg-match '(tagged num :d+) "42") (peg-match '(tagged pt (* (<- :d+) "," (<- :d+))) "3,4") (peg-match `(tagged num (/ (<- :d+) ~parse-int)) "42") (peg-match '(tagged num (<- :d+)) "x") (peg-match '(* (tagged k (<- :a) :x) (-> :x)) "a")] [[#num "42"] [#num "42"] [#pt ["3" "4"]] [#num 42] nil [#k "a" #k "a"]])
+(is (match (first (peg-match `(tagged num (/ (<- :d+) ~parse-int)) "42")) #num n (+ n 1)) 43)
+(is (kind (fn [] (peg-match '(tagged :num (<- :d+)) "42"))) :invalid)
 (defn main [] (*println* "peg: ok"))

@@ -115,6 +115,15 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 26 (2026-12-05, branch kernel): more speed
+
+- **A PEG capture that tags** (asked for by the user): `(tagged sym patt)` captures `(tagged 'sym x)`, so a grammar's
+  results go straight into `match` on `#sym` patterns. x is patt's one capture, the text matched when patt captures
+  nothing (so `(tagged num :d+)` works without `<-`), or a vector of the captures when there are several (as `group`).
+  Shorter than `(/ patt ~(fn [m] (tagged 'sym m)))`, and the tag is checked to be a symbol when the grammar runs. Named
+  after the function, with its argument order; Janet has no such operator. An optional last part is a backref tag, as
+  for the other captures.
+
 ## Revision 25 (2026-12-05, branch kernel): speed
 
 1. **Five slow interpreter rows, profiled; four general changes.** gprof says only "the VM" for most of them (`exec`

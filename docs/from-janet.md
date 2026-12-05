@@ -201,7 +201,7 @@ grammar vocabulary: `*` `+` `!` `>` `any` `some` `opt`/`?` `between` `at-least`
 `at-most` `repeat` and `(n patt)`, `if` `if-not` `look` `to` `thru` `set` `range`,
 `<-`/`capture`/`quote` with tags, `group`, `%`/`accumulate`, `/`/`replace`,
 `constant`, `$`/`position`, `line`, `column`, `number` (with a base), `drop`,
-`->`/`backref`, `backmatch`, `error`, `sub` and `split`. The classes `:d :a :w :s :h`
+`->`/`backref`, `backmatch`, `error`, `sub` and `split`, plus `tagged` (below). The classes `:d :a :w :s :h`
 and their negations `:D :A :W :S :H`, with `+` and `*` suffixes, are built in. A
 grammar is a map of rules starting at `:main`.
 
@@ -232,6 +232,9 @@ What differs, each checked against Janet 1.41:
 - **Actions are ordinary code** that runs once the match has succeeded, so a function
   in `/` may ask its run a question, and `all-results` can even resume the match twice.
 - `str/replace` also accepts a PEG as the pattern, and so does `str/split`.
+- **`(tagged sym patt)`**, not in Janet, captures a tagged value `#sym x` for `match`: x is
+  patt's one capture, the text matched when it captures nothing, or a vector of its captures
+  when it captures several.
 
 ```lunula
 (peg-match `(/ (<- :d+) ~parse-long) "42")             ;; => [42]
@@ -239,6 +242,8 @@ What differs, each checked against Janet 1.41:
 (peg-match '(cmt (<- 1) identity) "a")                 ;; raises :invalid
 (try (peg-match '(* (<- 1) (error (constant :bad))) "ab") (catch e e))  ;; => :bad
 (str/replace "a1b22" '(some :d) "#")                   ;; => "a#b#"
+(peg-match `(any (+ (tagged num (/ (<- :d+) ~parse-long)) (tagged word :a+) 1)) "ab 12")  ;; => [#word "ab" #num 12]
+(peg-match '(tagged pt (* (<- :d+) "," (<- :d+))) "3,4") ;; => [#pt ["3" "4"]]
 ```
 
 ## Fibers and `ev` become runs
