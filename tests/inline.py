@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as d:
     f=d+'/p.clj';open(f,'w').write(clj+pre+body);w=subprocess.run(['bb',f],capture_output=True,text=True);assert w.returncode==0,w.stderr[:800]
     f=d+'/p.lun';open(f,'w').write((pre+body).replace('(println ','(*println* '))
     fm=d+'/m.lun';ls=body.replace('(println ','(*println* ').split('\n');open(fm,'w').write(pre.replace('(println ','(*println* ')+''.join(f'(defn m{i} []\n'+'\n'.join(ls[i:i+50])+')\n' for i in range(0,len(ls),50))+'(defn main [] (do '+' '.join(f'(m{i})' for i in range(0,len(ls),50))+'))\n') # inside a function: there calls of the program's functions get their bodies (LN_NOINLINE: none does)
-    for b in sys.argv[3:] or ['lunula','lunula-asan','lunula -O','lunula-asan -O','lunula main','lunula-asan main','lunula noinline','lunula noinline2','lunula-asan noinline2']:
+    for b in sys.argv[3:] or ['lunula','lunula-asan','lunula main','lunula-asan main','lunula noinline','lunula noinline2','lunula-asan noinline2']:
         b,fx,ev=(b.split()[0],fm,env) if b.endswith(' main') else (b.split()[0],fm,{**env,'LN_NOINLINE':'1'}) if b.endswith(' noinline') else (b.split()[0],fm,{**env,'LN_NOINLINE':'2'}) if b.endswith(' noinline2') else (b,f,env) # noinline2: nothing is copied at all, a built-in's body included
         g=subprocess.run([root+'/'+b.split()[0]]+b.split()[1:]+[fx if fx==fm else '-'],stdin=open(fx),capture_output=True,text=True,env=ev);x,y=strip(w.stdout),strip(g.stdout)
         if x!=y or g.returncode:

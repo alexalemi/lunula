@@ -15,9 +15,8 @@ work. Don't stop to ask the user to write code.
 
 ```sh
 make lunula              # the interpreter (zig cc, clang 22; -falign-functions=64 matters for stable timings)
-make test                # everything: ASan build, embed test, fuzzers, native code, guides, notebook, AoC (~10 min)
+make test                # everything: ASan build, embed test, fuzzers, native code, guides, notebook, AoC (~6 min)
 ./lunula tests/core.lun  # one suite; also data, batteries, effects, ideas, peg, state, freeze, import, implicit
-./lunula -O FILE         # the same with the optimizer on; tests/run.sh runs most suites both ways
 ./lunula test tests/std    # std library tests: files of (test expr expected); --accept fills them in
 ./tests/guides.sh        # checks every example in docs/from-*.md against the real output
 ./tests/notebook.sh      # the notebook tool
@@ -77,8 +76,8 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   `MULI`; the case lists `ARI3`, `ARI3I`). They compute two small ints in place and give everything else to the native
   of that name through `ari_slow`, so a change of meaning is made in the native.
 - **Every copy of a global function is guarded** (PLAN Revision 27): a small `defn` of the program copied into its
-  caller (`gcopy`, Revision 26), a built-in's body (`inlinecall`, `inreduce`, `updby`), a function given fn literals
-  under `-O` (`inlineuser`). The guard is no instruction. The copy is the `N_IF` of an `N_GUARD` (`guard()`), `gen`
+  caller (`gcopy`, Revision 26), a built-in's body (`inlinecall`, `inreduce`, `updby`). There is one mode: the compiler
+  copies the same in every run (no optimizer flag). The guard is no instruction. The copy is the `N_IF` of an `N_GUARD` (`guard()`), `gen`
   writes a `Gsite` for it in `Proto.gs` (where the copy starts, where the call behind it is, the globals and what each
   must hold: a constant of the proto, or the built-in the prelude gave it, `pristine()`), and when `DEF_G` changes a
   global that has sites (`Glob.inlined`, `gs_def`) the copy's first instruction is overwritten with a jump to the

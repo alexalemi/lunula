@@ -252,6 +252,61 @@ the work:
      1682/1672, 2016d12 1049/1068, 2023d17 516/524, 2018d14 1707/1701, 2020d15 1112/1116. (An earlier pass with
      `bench/aoc/run.sh time`, best of 3, two pairs each, had this build 1 to 3% slower in seven of ten pairs
      and faster in three; the bytecode is the same, and a start build with only the dump added moved as much.)
+   - **Stage 2, `-O` removed.** Done. `-O` copied a top-level `defn` given fn literals into its caller
+     (`inlineuser`): guarded since item 1, but with no trial analysis and wherever the call stood, code that runs
+     once included, where `gcopy` copies nothing. That path, `inuser`, `Glob.user` (with its branches in `copied`
+     and `gwrap`, which made that guard) and the `optimise` flag are deleted (9 lines of `lunula.c`, 3640 ->
+     3631), so the compiler copies the same in every run. As ruled, the flag is not kept as a
+     no-op: `lunula -O FILE` is "unknown option -O" (exit 2) as any other option, `lunula run -O FILE` takes `-O`
+     for the file's name as it does any word there, `lunula repl` ignores what follows it as before. Gone with it:
+     the two `--help` lines, the cheat sheet's row (replaced by one for `lunula run`, so the sheet is two pages
+     laid out as before), the `lunula -O` row and sentence of `bench/compare/README.md` and its `run.sh` line,
+     `LnAot.optimised` (the struct, its text in `rt_preamble` and the initialiser the emitter writes; `LN_ABI` went
+     up, and the built suites and `native.py` pass, so it went without harm). No environment variable enabled
+     it, and neither the Neovim files nor the notebook tool passed it. `tests/run.sh` lost its `-O` runs (15
+     suites and `inline.lun`, in each of the two builds), `inline.py` two of its nine runs, `kernel_fuzz.py` one of four,
+     `bigint.py` one of five (its `LN_NOFAST=1` run is kept, plain); `make test` takes 6 min (it was about 10).
+     `experiments/warts-*.md` and the older revisions here still name `-O`: they are dated records.
+     - **What read `user` past the compiler**: the REPL's `,edit NAME`, which for a name with no input and no file
+       to open wrote the function's form into the editor only when `user` was set, so only under `-O`; in a plain
+       run it answered "NAME is built in" for a function the program had defined (by `eval`, or in a library).
+       It now reads `Glob.std` (set while the prelude loads, cleared by a `def` of the program), which is the flag
+       that says what the message says: a function of the program or of an imported library opens as its form,
+       `map`, `inc` and a built-in not loaded yet (`juxt`) are built in. No new field was needed.
+     - **What `-O` had been doing**: more than its name said. The test in `def` did not ask who was defining, so a
+       prelude function loaded after start (lazily) was marked too and its calls went to `inlineuser` in place of
+       the built-in path with its fusion: an empty program already compiled `apply` to other code and never
+       compiled `reduce`. Of the 306 programs of the dump, 305 gave other digests under `-O` than plain.
+     - **Digests unchanged** in plain mode, `LN_NOINLINE=1`, `=2` and `lunula build`: the dump of stages 0 and 1
+       (`tests/*.lun`, `tests/std`, `aoc/`, `bench/`, `bench/compare`, `tools/`, the 255 programs of
+       `experiments/aoc` on their inputs, the prelude eagerly), 66,424 + 63,818 + 60,934 + 57,303 lines, equal in
+       every file. The C that `lunula build` writes for the 22 programs below differs in the three ABI lines only.
+     - **Nothing relied on `-O`.** The start commit with `-O`, the same plain, and this commit, runs alternating,
+       best of 5, outputs equal by md5, ms. Interpreted (`-O` before / plain before / plain now): fib 236/237/237,
+       loop 219/220/218, trees 176/176/177, map 160/161/159, sieve 358/362/358, 2015d10 832/833/835, 2015d18
+       1275/1249/1271, 2015d20 1111/1079/1098, 2016d12 1256/1103/1132, 2016d16 1366/1191/1208, 2017d05
+       1011/664/671, 2017d15 2003/1746/1882, 2017d22 1427/1376/1328, 2018d14 1851/1769/1792, 2018d18
+       1547/1537/1505, 2019d16 729/706/723, 2020d15 1294/1142/1140, 2020d23 710/591/597, 2022d20 1783/1172/1171,
+       2023d17 634/535/531, 2024d06 1102/1104/1093. Built (`lunula -O build` before / `build` before / `build`
+       now): fib 48/47/47, loop 105/104/104, trees 120/118/122, map 143/143/148, sieve 176/172/178, 2015d10
+       730/733/728, 2015d18 325/290/290, 2015d20 426/419/419, 2016d12 586/425/423, 2016d16 814/734/736, 2017d05
+       223/93/93, 2017d15 581/535/534, 2017d22 1076/997/988, 2018d14 694/651/650, 2018d18 428/440/440, 2019d16
+       164/164/164, 2020d15 848/738/745, 2020d23 291/263/267, 2022d20 955/708/707, 2023d17 462/406/400, 2024d06
+       482/460/462. Interpreted, no program is slower now than it was with `-O` by more than 1% (fib, trees,
+       2015d10: 1 to 3 ms), and six are 12 to 34% faster (2016d16, 2017d05, 2020d15, 2020d23, 2022d20, 2023d17). Built, **one program had gained from `-O`:
+       2018d18, 428 against 440 ms (2.7%; 445 against 455 in a second pass of 10)**; trees, map and sieve are 1 to
+       4% above their `-O` time in the first pass, and in the second map is 5% and trees 2% above and sieve 2%
+       below; their C text is what plain gave before, whose times moved as much (map 143 and 145 before, 148 and
+       155 now), so that is taken to be the runtime's layout (not shown by an experiment, as it is for 2017d15 below). 2018d18 is not "much slower". The program defines no function
+       that is given a fn literal: what differed under `-O` is the prelude's functions loaded after start and the
+       copies of `mapv` and `filter` in its `step`, made by `inlineuser` in place of the built-in path. That code
+       is what stages 3 and 4 write again (guarded where it must be), so 2018d18 built is one to measure there.
+     - **Layout, once more.** 2017d15 interpreted is 9% slower in this build than in the start build plain
+       (1734 against 1889, best of 10, and the same in three other passes) on the same bytecode. The same source
+       with one, two, three or six unused functions put where `inlineuser` was gives 1939, 1901, 1838 and 1791 ms
+       against 1793 for the start build in that pass; built with gcc this commit is the faster one (2682 against
+       2728), with clang the slower. So it is where the C compiler put the VM, not what the VM does; no other of
+       the 21 moves more than 3.5% either way. Not chased: stage 3 moves the code again.
 4. **Sequences stay values** (Revision 20): a sequence read as it goes compares, hashes and prints as a collection. No
    separate stream type; transducer-style fusion may come later as an optimization users cannot see.
 5. **Implicit `*names*` and handlers stay two mechanisms.** The first is lexical (what a function needs travels with

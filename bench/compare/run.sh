@@ -36,7 +36,6 @@ for p in $PROGS; do
 
   time_cmd c-gcc-O2      $p "$OUT/$p.c.bin"
   time_cmd lunula        $p "$LUNULA" "$d/$p.lun"
-  time_cmd lunula-O      $p "$LUNULA" -O "$d/$p.lun"
   time_cmd lunula-c      $p "$OUT/$p.lun.bin"
   time_cmd chez          $p scheme --script "$d/$p.chez.ss"
   time_cmd racket        $p racket "$d/$p.rkt"

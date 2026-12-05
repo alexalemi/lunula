@@ -20,10 +20,13 @@ out=$(printf ',edit %s/new.lun\nzz\n,load %s/f.lun\n,edit hh\n(hh)\n' "$d" "$d" 
 want ",edit FILE made and ran it" "$out" "loaded $d/new.lun
 7"
 want ",edit NAME opened its file at its line" "$(cat "$d/log")" "+3 $d/f.lun"
+out=$(printf "(eval '(defn ee [x] (* x x)))\n,edit ee\n,edit juxt\n" | EDITOR=cat VISUAL= ./lunula 2>&1)
+want ",edit NAME with no input or file to open gives its form" "$out" "(def ee (fn [x] (* x x)))"
+want ",edit of a built-in" "$out" "juxt is built in"
 o=$(./lunula --bogus 2>&1); [ $? = 2 ] || { echo "repl: an unknown option should exit 2"; bad=1; }; want "an unknown option" "$o" "lunula help"
 printf '(defn main [] (*println* *args*))\n' > "$d/a.lun"
 want "a file" "$(./lunula "$d/a.lun" p q)" '["p" "q"]'
-want "run -O" "$(./lunula run -O "$d/a.lun" r)" '["r"]'
+want "run" "$(./lunula run "$d/a.lun" r)" '["r"]'
 want "eval" "$(./lunula eval '(+ 1 2)')$(./lunula -e '(+ 2 2)')" '34'
 want "hash" "$(./lunula hash "$d/a.lun")" "$d/a.lun"
 ./lunula build "$d/a.lun" "$d/a" >/dev/null 2>&1 && want "build" "$("$d/a" z)" '["z"]' || { echo "repl: build failed"; bad=1; }

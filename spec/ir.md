@@ -4,7 +4,7 @@ Read from `lunula.c` at bb6d60d (branch `kernel`), before item 1 landed. Item 1 
 global is the `N_IF` of an `N_GUARD`, which is no instruction but an entry in the function's table of copies
 (`Gsite`, `Proto.gs`; a `def` that changes the global patches the copy's first instruction into a jump to the call);
 `copied()` and `used()` are how a copying path names the globals it relied on; the "copied into earlier code" error
-is gone. Stages 0 and 1 of section 4 are implemented; the rest is not. Line counts are of the dense C.
+is gone. Stages 0, 1 and 2 of section 4 are implemented; the rest is not. Line counts are of the dense C.
 
 ## 1. What exists now
 
@@ -21,13 +21,12 @@ are entry points to that one mechanism, each with its own conditions:
 |---|---|---|---|
 | prelude copies | a call of one of 17 prelude functions (`inl[]`: `map filter remove into keep mapcat sum some every?` and the one-liners `inc dec zero? pos? neg? even? odd?`) gets its body; fn literals and global names among the arguments are bound as forms, the rest by `let`; a last argument that is itself such a call is bound as a form ("pipe") | `inlinecall`, `Glob.src` kept at boot | always on; needs a function argument unless one parameter or `into`; `depth<=12`, `nid<=100`; refuses arguments that take *names*; a variadic one only with its rest empty (a 16-entry cache of rewritten forms); hygiene rests on the prelude naming parameters `%x` |
 | fusion | `(reduce f init (map g (filter p c)))`: up to 8 `map`/`filter`/`remove` stages and a `range` source become one loop, built from text templates | `inreduce`, `form()` | stages fuse only when each function is free of effects (`purefn`, `pureform`, `hides`, a list of 19 names taken as pure); a bare `reduce` becomes a loop regardless |
-| `-O` copies | a top-level `defn` given at least one fn literal used once or twice | `inlineuser`, `Glob.user`, `inuser` | `-O` only; `copyable` (80 form nodes, 8 params, no rest, no self, no `recur`); `depth<=6` |
 | guarded copies | a call of a small `defn` of the program: `(if guard body call)`, arguments let-bound, literals bound as forms and written again in the call | `gcopy`, `gcopyable`, `Glob.gsrc/srcp/seq`, `gstk`, `gbud` | only in code that runs more than once; 3 deep, 400 nodes; refuses *names*, bodies that expanded a program macro (`umx`), a name that became a macro since (`newmac`), a built-in redefined since (`stdchg`); a `setjmp` around the body in case its analysis raises |
 | let-bound fn | `(let [k (fn ...)] ...)`: a call of `k` is the body; another use takes a local the `let` fills afterwards | `anlet`, `lfapply`, `lfcall`, `lfval`, `Lf` | 8 literals a `let`, 80 nodes, 240 nodes of copies, `depth<=6`; `Fc.copying` so `top()` is false; macro expansions kept by form (`cx_find`) |
 | beta | a call of any form-bound name whose form is a fn literal | `beta_`, `chain` | `depth<40`; `isfn` (no rest, no `recur`); a trace entry only for a literal given to a guarded copy (`Sc.gc`) |
 
 Not copies, but tangled with them: `((fn name [..] ..) args)` as a loop (`inlpend`, `inln/inll/inlb/inlat`: tried and
-undone; inside copies only when `ngstk||inuser`); a named fn's own loop (`selfloop`); `(update m k inc)` (`updby`);
+undone; inside copies only when `ngstk`); a named fn's own loop (`selfloop`); `(update m k inc)` (`updby`);
 `+ - * < = nth get count mod ...` as `N_PRIM` and closed natives as `N_NAT`; `try`/`handle` lifted to a function of
 their own, called at once (`lift`, `Fc.thru`); the *names* fixed point (`imp_def`, which analyses a `def` up to 16
 times and keeps macro expansions by form, `mx_find`).
@@ -37,7 +36,7 @@ somewhere else: `mx`/`cx`, `umx`/`newmac`/`stdchg`, the `setjmp` trial with `nid
 `OWN`/`Sc.own` for lines, `%`-named prelude parameters, `local`/`formof`/`hides`, and budgets counted in three
 units (`depth`, `gbud`, `Lf.left`).
 
-**Overlaps.** `inlineuser` is `gcopy` without the guard and with a narrower condition. `inlinecall` is `gcopy` for the
+**Overlaps.** `inlinecall` is `gcopy` for the
 prelude with one more binding rule (pipe). `lfapply` and the literal arguments of all three end in `beta_`. Two
 purity analyses: `pureform`/`purefn` on forms (for fusion) and `pure()`/`ordr`/`wrnat` on nodes (for the order
 siblings are evaluated in). `LN_NOINLINE=1` turns off `gcopy` only; `=2` turns off every row of the table, at four
@@ -49,6 +48,10 @@ apply to).
 `gargs`, `N_RECUR`, the whole of `Cell` (`cap`, `set` and the fields only those two led to), `box/unbox/put/conv`,
 the `%mark` scopes, `Lf.bad` and `anlet`'s retry loop. All of it is deleted; `%set!` is the `:syntax` error `set!`
 is. The compiler never emits `WITH`, `CELL`, `CPUT`, `RCELL`, `RPUT`; the VM keeps them (question 1).
+
+**`-O` is gone (stage 2).** It copied a top-level `defn` given at least one fn literal used once or twice into its
+caller (`inlineuser`, `Glob.user`, `inuser`; `copyable`, `depth<=6`): `gcopy` with a narrower condition, no trial
+analysis and no test of where the call stands (guarded like the rest since item 1; unguarded when this was read). The path and the flag are deleted, with `ln_aot.optimised`; the compiler has one mode.
 
 **The node kinds are already a core form**: closed (names resolved), macro-free, with primitives chosen.
 
@@ -153,7 +156,7 @@ use as a value is dropped and no closure is made; otherwise the `let` stays and 
 
 - `gcopy`: rules 1-6 with a template in place of `gsrc`. The trial `setjmp`, `newmac`, `stdchg`, `umx`, `gbud` go.
   A function whose body used one of the program's macros can now be copied (Revision 26 "not done").
-- `inlineuser`: deleted; it is `gcopy` once copies are guarded.
+- `inlineuser`: deleted in stage 2; it was `gcopy` with a narrower condition.
 - `lfapply`/`lfval`/`anlet`'s bookkeeping, `beta_`: "known targets" above. `anlet` becomes a plain `let`.
 - `inlinecall`: prelude functions get templates when loaded; rule 4 carries its condition, a flag on the global
   replaces the `inl[]` scan, and the `%`-name convention is no longer what keeps user names out.
@@ -168,7 +171,7 @@ use as a value is dropped and no closure is made; otherwise the `let` stays and 
   its guard). No helper returns a closure, so nothing needs a known target to survive a guarded copy. The text
   templates in C go. A sequence made as it is read takes `reduce`'s own path in the copied body (Revision 20.7).
 - The named-fn loop and `updby` stay in `an_`: they are analysis of one form, and the reason the loop was limited
-  inside copies (`ngstk||inuser`) goes, since a body is analysed once, at depth 0.
+  inside copies (`ngstk`) goes, since a body is analysed once, at depth 0.
 
 **What it must preserve, and what checks it.**
 
@@ -201,10 +204,11 @@ second, builds alternating, since layout alone moves timings 10%.
 1. **Oracles.** *Done* (PLAN Revision 27, item 3): no suite, guide, fuzzer or program tells mode 2 from plain; the three
    differences known are listed there. `LN_NOINLINE=2` makes every call a call and every let-bound fn a closure (one test at each entry
    point). `LN_DIGESTS=1` prints `name digest` per proto. `tests/run.sh` runs the suites and the three fuzzers under
-   `=2` as it does under `-O`. *Risk*: none to behaviour; the new mode may expose order or `%live` differences that
+   `=2`. *Risk*: none to behaviour; the new mode may expose order or `%live` differences that
    exist today, which are recorded or fixed before anything moves. Digests unchanged in the old modes.
-2. **`-O` copies go.** `inlineuser`, `inuser` and `Glob.user` as a copy condition deleted (one reader past the
-   compiler, near line 3600, uses `user` to print a function's form: it keeps a flag of its own); `-O` copies what
+2. **`-O` copies go.** *Done* (PLAN Revision 27, item 3): 9 lines, plain digests unchanged; `-O` itself is removed
+   as ruled (question 2), with `ln_aot.optimised`, and `tests/run.sh` lost its `-O` runs. `inlineuser`, `inuser` and `Glob.user` as a copy condition deleted (one reader past the
+   compiler, near line 3600, uses `user` to print a function's form: it reads `Glob.std`, not set for the program's functions); `-O` copies what
    plain does (question 2). *Risk*: `-O` timings of programs that leaned on unguarded copies in straight-line
    code. *Check*: `bench/compare` and the 16 AoC programs with `-O` before and after; plain digests unchanged.
 3. **The pass, for prelude functions.** `Node` slimmed, the fn record, `ncopy`, `inl` with `env` and rules 1-6,
@@ -229,7 +233,7 @@ second, builds alternating, since layout alone moves timings 10%.
    once). *Check*: `tests/core.lun` line 155 on, compile time of `tests/core.lun` and of the sixty-deep and
    twelve-deep nests, 2016d12 by instruction count. Digests expected unchanged; a gate.
 6. **Program functions through the pass; tidy.** Templates at `N_DEF`; `gcopy` and its refusals, `beta_`,
-   `bindform`, `formof`, `Sc.form/at/own/gc`, `OWN`, the `ngstk||inuser` condition deleted. One order function
+   `bindform`, `formof`, `Sc.form/at/own/gc`, `OWN`, the `ngstk` condition deleted. One order function
    where `ordr`/`pure` were; guard merging if question 5 says yes; CLAUDE.md's compiler notes rewritten. *Risk*:
    trace entries of nested copies; a literal argument shared between the copy and the call. *Check*:
    `tests/inline.lun`, `tests/traces.sh`, `tests/fast.lun`/`fast.py` (a copy in a fast function), freeze/thaw of
@@ -246,6 +250,7 @@ A path moves to the pass only after everything its copied bodies feed into has m
 2. **What `-O` means** once every copy is guarded. *Recommend*: nothing; the flag is accepted and does what plain
    does, `tests/run.sh` drops its `-O` runs after stage 2, and `ln_aot.optimised` stays in the ABI unused. One mode
    halves the test matrix. (Alternative: larger budgets under `-O`; then every budget needs two test runs.)
+   *Ruled otherwise* (PLAN Revision 27, item 3): no flag that means nothing. Stage 2 removed `-O` and the field.
 3. **One rule for traces.** Today a copy of a program function leaves the frames its call would have, a fn literal
    given to one leaves "in a fn", and prelude copies and let-bound fns leave nothing (a function given to `map`
    shows as its caller's line). *Recommend*: keep exactly that, stated as "the trace is the one `LN_NOINLINE=1`

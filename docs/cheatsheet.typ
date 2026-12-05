@@ -61,7 +61,7 @@
 #tbl(
   [`lunula`], [the REPL],
   [`lunula f.lun a b`], [run a file's definitions, then `(main)`; `*args*` is `["a" "b"]`],
-  [`lunula -O f.lun`], [the same, with the optimizer],
+  [`lunula run f.lun`], [the same, for any file name],
   [`lunula eval '(+ 1 2)'`], [print a value (also `-e`); `lunula -` reads stdin],
   [`lunula build f.lun out`], [a native program, through C],
   [`lunula test [--accept]`], [run `*_test.lun`, `test_*.lun` files; fill in answers],

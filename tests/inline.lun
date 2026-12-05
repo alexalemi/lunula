@@ -119,7 +119,6 @@
 (defn go [x] [:global-go x])
 (defn call-go [f n] ((fn go [i acc] (if (= i n) acc (go (+ i 1) (conj acc (f i))))) 0 []))
 (is (call-go (fn [i] (go i)) 2) [[:global-go 0] [:global-go 1]])
-; (with -O a function given fn literals is copied too, behind the same check)
 (is (eval '(do (defn judge [a b n step-a step-b] [:redefined (step-a a) (step-b b) n]) (run-judge 1 2 3))) [:redefined 16807 96542 3])
 
 ; a fn that calls itself by name, inside a copied function: the name is the fn's, not a global's of that name
@@ -136,7 +135,7 @@
 (defn ap1 [f x] (f x))
 (defn nested [] (ap1 (fn [a] (ap1 (fn [b] (+ b (once 1))) (once a))) (once 3)))
 (is [expanded (nested)] [3 4])
-; the copy cannot be made (the literal takes two): the call is left, and fails when it runs (-O, which copies without a check, refuses the code)
+; the copy cannot be made (the literal takes two): the call is left, and fails when it runs
 (is (try (eval '(do (defn bad-arity [] (try (ap1 (fn [a b] a) (once 1)) (catch e :err))) [(bad-arity) (- expanded 3)])) (catch e [:err 1])) [:err 1])
 
 ; calls in tail position stay tail calls, however deep; a recursion too deep fails as it did

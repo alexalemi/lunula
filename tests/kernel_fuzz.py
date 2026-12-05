@@ -91,10 +91,9 @@ def run(env, *flags, file=None):
 
 a = run({})
 b = run({'LN_NOINPLACE': '1'})
-c = run({}, '-O')
 d = run({}, file=plain)
 os.remove(path); os.remove(plain)
-for name, x in [('in place', a), ('-O', c), ('caches', d)]:
+for name, x in [('in place', a), ('caches', d)]:
     if x.stdout != b.stdout or x.returncode != b.returncode:
         la, lb = x.stdout.splitlines(), b.stdout.splitlines()
         for i, p in enumerate(progs):

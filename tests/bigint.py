@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Integers past 61 bits against Python's: + - * quot rem mod pow compare, printing and parse-int, around the limb and
-61-bit edges and with limbs that stress division; as literals and inside compiled functions; in the interpreter, -O,
+61-bit edges and with limbs that stress division; as literals and inside compiled functions; in the interpreter,
 the asan build, without the fast tier, and as a -c program."""
 import random, subprocess, sys, os, tempfile
 seed = int(sys.argv[1]) if len(sys.argv) > 1 else 1; N = int(sys.argv[2]) if len(sys.argv) > 2 else 400
@@ -63,7 +63,7 @@ cases = cases[:N] + [(e, w) for e, _, w in fcases] + [("edge/const", v) for _, v
 env = {**os.environ, 'ASAN_OPTIONS': 'detect_leaks=0'}
 with tempfile.TemporaryDirectory() as d:
     f = d + '/b.lun'; open(f, 'w').write(body + "\n")
-    for b in sys.argv[3:] or ['lunula', 'lunula -O', 'lunula-asan', 'LN_NOFAST=1 lunula -O', '-c']:
+    for b in sys.argv[3:] or ['lunula', 'lunula-asan', 'LN_NOFAST=1 lunula', '-c']:
         if b == '-c':
             x = d + '/bx'; c = subprocess.run([root + '/lunula', 'build', f, x], capture_output=True, text=True)
             if c.returncode: print('-c failed', c.stderr[:400]); sys.exit(1)

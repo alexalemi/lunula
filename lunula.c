@@ -456,12 +456,12 @@ static V rd(Rd*r){DEEP();ws(r);if(r->p>=r->e)err("line %d: unexpected end of inp
 
 // ───── Globals
 // std: the prelude's own definition; src: its source, when calls to it are copied in place
-static bool prelude_uses(V s);typedef struct{V sym,v;bool macro,closed,inlined,std,declared,user;V src,lazy;V imp,form,uses;V gsrc;Proto*srcp;u32 seq,mseq;}Glob; /* gsrc: the fn form of a small function of the program, which calls may copy behind a check (gcopy); srcp: what it was compiled to; seq, mseq: when it was analysed, when the name last was or became a macro (defseq) */ /* imp: the *names* a function is passed for you (0: none); form: its def, to compile again when a callee's change; uses: [name imp] of the globals it named *//* lazy: a prelude defn not compiled yet */static V*bootv;static u32 nboot;static Glob*gl;static u32 ngl,cgl;static int*symglob;static u32 csymglob;
+static bool prelude_uses(V s);typedef struct{V sym,v;bool macro,closed,inlined,std,declared;V src,lazy;V imp,form,uses;V gsrc;Proto*srcp;u32 seq,mseq;}Glob; /* gsrc: the fn form of a small function of the program, which calls may copy behind a check (gcopy); srcp: what it was compiled to; seq, mseq: when it was analysed, when the name last was or became a macro (defseq) */ /* imp: the *names* a function is passed for you (0: none); form: its def, to compile again when a callee's change; uses: [name imp] of the globals it named *//* lazy: a prelude defn not compiled yet */static V*bootv;static u32 nboot;static Glob*gl;static u32 ngl,cgl;static int*symglob;static u32 csymglob;
 static void force(int g);
 static int gfind(V s){u32 i=s>>3;int g=i<csymglob?symglob[i]-1:-1;if(g>=0&&UN(gl[g].lazy!=NIL))force(g);return g;}
 static int gslot(V s){int g=gfind(s);if(g>=0)return g;u32 i=s>>3;
  if(i>=csymglob){u32 c=i*2+256;symglob=realloc(symglob,c*sizeof(int));memset(symglob+csymglob,0,(c-csymglob)*sizeof(int));csymglob=c;}
- if(ngl==cgl){cgl=cgl?cgl*2:256;gl=realloc(gl,cgl*sizeof*gl);}gl[ngl]=(Glob){s,HOLE,false,false,false,false,false,false,NIL,NIL,0,0,0};symglob[i]=ngl+1;return ngl++;}
+ if(ngl==cgl){cgl=cgl?cgl*2:256;gl=realloc(gl,cgl*sizeof*gl);}gl[ngl]=(Glob){s,HOLE,false,false,false,false,false,NIL,NIL,0,0,0};symglob[i]=ngl+1;return ngl++;}
 
 // ───── Compiler: analysis
 // a b c registers/flags, k immediate. X macros keep opcode, name and table in step.
@@ -723,7 +723,7 @@ static Node*lift(Fc*f,V x,bool tail){(void)tail;Fc*g=anew(sizeof*g);g->up=f;g->d
 // Copying library functions into their callers. A parameter bound to a function literal (or a global's name) is
 // replaced by it, so (map (fn [x] ...) v) becomes one loop; stages that can do no more than raise a built-in
 // error are fused, which is why the spec leaves open which of several failing stages reports.
-static int ordr(Node*n);static u32 defseq,macchg,stdchg,umx;static int nocopy;static int gstk[4],ngstk,inuser;static bool gcopyable(V x,V name);static Node*gcopy(Fc*f,V x,int g,bool tail); /* defseq counts definitions; macchg, stdchg: the last that made or unmade a macro, that replaced a built-in; umx counts expansions of the program's macros; nocopy: LN_NOINLINE (1: no function of the program is copied into its callers; 2: nothing is copied at all, so every call is a call and a fn that let binds is a closure); gstk: the functions being copied */static bool booting,optimise,natmode,defsonly,natboot;static V cmods[64];static int ncmods; // what defc expanded to, while compiling a program
+static int ordr(Node*n);static u32 defseq,macchg,stdchg,umx;static int nocopy;static int gstk[4],ngstk;static bool gcopyable(V x,V name);static Node*gcopy(Fc*f,V x,int g,bool tail); /* defseq counts definitions; macchg, stdchg: the last that made or unmade a macro, that replaced a built-in; umx counts expansions of the program's macros; nocopy: LN_NOINLINE (1: no function of the program is copied into its callers; 2: nothing is copied at all, so every call is a call and a fn that let binds is a closure); gstk: the functions being copied */static bool booting,natmode,defsonly,natboot;static V cmods[64];static int ncmods; // what defc expanded to, while compiling a program
 static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
@@ -731,12 +731,12 @@ static Sc*bindform(Sc*up,V sym,V form,Sc*at){Lf*lf=0;int own=an_line>>LNB,pre=in
 static bool isfn(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp)return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],SYM("recur")))return false; /* its recur needs its own loop */return true;}
 static int gcall(Fc*f,Sc*at,V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||!OBJ(x)->n||!ISSYM(VEC(x)->d[0])||VEC(x)->d[0]==s_fn||local(f,at,VEC(x)->d[0]))return -1;return gfind(VEC(x)->d[0]);}
 static int gsym(const char*s){return gfind(SYM(s));}
-static bool intact(const char*n){int g=gsym(n);return g>=0&&gl[g].src!=NIL&&!gl[g].user&&(booting||pristine(g));}
+static bool intact(const char*n){int g=gsym(n);return g>=0&&gl[g].src!=NIL&&(booting||pristine(g));}
 static bool pureform(Fc*f,Sc*at,V x,int d){x=flat(x);if(d>20)return false;if(!IS(x,T_VEC))return true;Vec*v=VEC(x);if(!v->o.n)return true;u32 i=0;
  if(v->o.flag){V h=v->d[0];i=1;if(h==s_quote)return true;if(isfn(h)||ISKW(h)){if(isfn(h))return false;}
   else if(!ISSYM(h))return false;
   else{Sc*c=formof(at,h);if(c){if(isfn(c->form)){Vec*q=VEC(c->form);for(u32 j=2;j<q->o.n;j++)if(!pureform(f,c->at,q->d[j],d+1)||mentions(q->d[1],h))return false;}
-    else if(ISSYM(c->form)&&!local(f,c->at,c->form)){int g=gfind(c->form);if(g<0||!((gl[g].closed&&IS(gl[g].v,T_NATIVE)&&!(((Native*)OBJ(gl[g].v))->fl&4))||(gl[g].std&&gl[g].src==NIL&&!gl[g].user)))return false;}else return false;}
+    else if(ISSYM(c->form)&&!local(f,c->at,c->form)){int g=gfind(c->form);if(g<0||!((gl[g].closed&&IS(gl[g].v,T_NATIVE)&&!(((Native*)OBJ(gl[g].v))->fl&4))||(gl[g].std&&gl[g].src==NIL)))return false;}else return false;}
    else if(local(f,at,h))return false;
    else if(h!=s_if){int g=gfind(h);static const char*ok[]={"and","or","when","cond","not=","inc","dec","odd?","even?","zero?","pos?","neg?","first","second","last","nil?","empty?","identity","abs",0};bool o=false;
     if(g<0)return false;if(gl[g].closed)o=IS(gl[g].v,T_NATIVE)&&!(((Native*)OBJ(gl[g].v))->fl&4);else if(gl[g].std)for(int j=0;ok[j];j++)if(!strcmp(ok[j],nm(h)))o=true;if(!o)return false;if(!gl[g].closed&&!gl[g].macro)copied(g);}}} /* taken to have no effect because it is the built-in: so the copy made on that depends on it too */
@@ -769,15 +769,15 @@ static void pumark(V x){pumark_(x,IS(x,T_VEC)&&OBJ(x)->n>=2?VEC(x)->d[1]:0);}
 static bool fixedg(int g){u32 i=(u32)(gl[g].sym>>3);return (gl[g].std||gl[g].lazy!=NIL)&&*nm(gl[g].sym)!='%'&&i<cpusym&&pusym[i];}
 static int gacc[64],ngacc,gbase,gact;static bool gbad;static void copied(int g);
 static bool pristine(int g);
-static void copied(int g){if(booting||inpre||!gact||(!gl[g].user&&fixedg(g)))return;if(gl[g].user?!(gl[g].srcp&&IS(gl[g].v,T_FN)&&gl[g].v==gl[g].srcp->self):!pristine(g)){gbad=true;return;}for(int i=gbase;i<ngacc;i++)if(gacc[i]==g)return;if(ngacc<64)gacc[ngacc++]=g;else gbad=true;}
+static void copied(int g){if(booting||inpre||!gact||fixedg(g))return;if(!pristine(g)){gbad=true;return;}for(int i=gbase;i<ngacc;i++)if(gacc[i]==g)return;if(ngacc<64)gacc[ngacc++]=g;else gbad=true;}
 static void used(const char*n){copied(gsym(n));}
-NI static Node*gwrap(Fc*f,Node*r,V x,bool tail){if(!r||(ngacc==gbase&&!gbad))return r;if(gbad||ngacc-gbase>GSN)return 0;struct Gn*G=anew(sizeof*G);G->n=ngacc-gbase;for(int i=0;i<G->n;i++){int g=gacc[gbase+i];G->g[i]=g;G->v[i]=gl[g].user?gl[g].v:0;}
+NI static Node*gwrap(Fc*f,Node*r,V x,bool tail){if(!r||(ngacc==gbase&&!gbad))return r;if(gbad||ngacc-gbase>GSN)return 0;struct Gn*G=anew(sizeof*G);G->n=ngacc-gbase;for(int i=0;i<G->n;i++){int g=gacc[gbase+i];G->g[i]=g;G->v[i]=0;}
  int gb=gbase,ga=ngacc;bool bd=gbad;Fc*o=outermost(f);o->copying++;cold++;Node*fb=an(f,x,tail);cold--;o->copying--;gbase=gb;ngacc=ga;gbad=bd;return guard(G,r,fb);}
 static Node*inreduce(Fc*f,V x,Sc*at){Vec*v=VEC(x);if(v->o.n!=4||!intact("reduce"))return 0;Sc*save=f->sc;Sc*base=anew(sizeof*base);*base=(Sc){0,0,0,0,0,0};
  Sc*F=bindform(base,SYM("%F"),v->d[1],at),*C=bindform(0,s_fn,v->d[3],at);bool pf=purefn(f,v->d[1],at);
  bool lit=isfn(F->form)||(ISSYM(F->form)&&!local(f,F->at,F->form)&&gfind(F->form)>=0);if(!lit||(ISSYM(F->form)&&!isfn(F->form)&&impn(gfind(F->form))))return 0; /* one that takes names from here is wrapped where it is named */
  struct{int k;V fn;Sc*at;}st[8];int ns=0;V c=C->form;Sc*ca=C->at;
- for(;ns<8&&pf;){int g=gcall(f,ca,c);if(g<0||OBJ(c)->n!=3||gl[g].src==NIL||gl[g].user)break;const char*nm_=nm(gl[g].sym);int k=!strcmp(nm_,"map")?1:!strcmp(nm_,"filter")?2:!strcmp(nm_,"remove")?3:0;if(!k||!purefn(f,VEC(c)->d[1],ca))break;{Sc*z=bindform(0,s_fn,VEC(c)->d[1],ca);if(ISSYM(z->form)&&!local(f,z->at,z->form)){int h=gfind(z->form);if(h>=0&&impn(h))break;}}used(nm_);
+ for(;ns<8&&pf;){int g=gcall(f,ca,c);if(g<0||OBJ(c)->n!=3||gl[g].src==NIL)break;const char*nm_=nm(gl[g].sym);int k=!strcmp(nm_,"map")?1:!strcmp(nm_,"filter")?2:!strcmp(nm_,"remove")?3:0;if(!k||!purefn(f,VEC(c)->d[1],ca))break;{Sc*z=bindform(0,s_fn,VEC(c)->d[1],ca);if(ISSYM(z->form)&&!local(f,z->at,z->form)){int h=gfind(z->form);if(h>=0&&impn(h))break;}}used(nm_);
   st[ns].k=k;st[ns].fn=VEC(c)->d[1];st[ns++].at=ca;Sc*z=bindform(0,s_fn,VEC(c)->d[2],ca);c=z->form;ca=z->at;}
  int g=gcall(f,ca,c);bool rng=g>=0&&OBJ(c)->n==2&&!strcmp(nm(gl[g].sym),"range")&&gl[g].std;
  used("reduce");if(rng&&!booting)copied(g);
@@ -793,13 +793,6 @@ static Node*inreduce(Fc*f,V x,Sc*at){Vec*v=VEC(x);if(v->o.n!=4||!intact("reduce"
 static int uses(V x,V s){x=flat(x);if(x==s)return 1;int n=0;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=uses(VEC(x)->d[i],s);return n;}
 static int fsize(V x){x=flat(x);int n=1;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=fsize(VEC(x)->d[i]);return n;}
 static bool copyable(V x,V name){if(!isfn(x)||OBJ(VEC(x)->d[1])->n>8||fsize(x)>80)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(!ISSYM(p->d[i]))return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],name)||mentions(VEC(x)->d[i],SYM("recur")))return false;return true;}
-static Node*inlineuser(Fc*f,V x,int g){Vec*v=VEC(x),*q=VEC(gl[g].src),*ps=VEC(q->d[1]);u32 n=ps->o.n;if(v->o.n-1!=n||f->depth>6||f->nid>100)return 0;
- bool any=false;Sc*save=f->sc;Node*in[8]={0};int ids[8];bool lit[8];
- for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);int u=0;for(u32 j=2;j<q->o.n;j++)u+=uses(q->d[j],ps->d[i]);lit[i]=isfn(b->form)&&u>0&&u<=2;any|=lit[i];}
- if(!any)return 0;Node*ol=f->loop;f->loop=0;for(u32 i=0;i<n;i++)if(!lit[i])in[i]=an(f,v->d[i+1],false);
- Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0};
- for(u32 i=0;i<n;i++){if(lit[i])sc=bindform(sc,ps->d[i],v->d[i+1],save);else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;sc=f->sc;f->sc=save;}}
- copied(g);f->sc=sc;f->depth++;inuser++;int opre=inpre;inpre=0;Node*b=body(f,gl[g].src,2,false);inpre=opre;inuser--;f->depth--;f->sc=save;f->loop=ol;return chain(f,in,ids,n,b);}
 /* A call of a small function of the program gets the function's body, behind a check that the name still holds that
    function (N_GUARD, Gsite); the call itself is the other branch, so defining the name again changes what runs at once.
    The body is analysed where the call is, among the globals as they are now: so nothing is copied that could come out
@@ -822,7 +815,7 @@ NI static Node*gcopy(Fc*f,V x,int g,bool tail){Glob*G=&gl[g];if(nocopy||cold||in
  an_line=oal;f->sc=sc;f->loop=0;f->depth=od+1;ngstk=ong+1;o->copying=ocp+1;V cfm=list(1,gy);for(u32 i=0;i<n;i++)cfm=vpush(cfm,ps->d[i]);immortal(cfm);cold++;Node*fb=an(f,cfm,tail);cold--; /* the call, should the name hold another function: the arguments are the locals, and the literals written again */
  f->sc=save;f->loop=ol;f->depth=od;ngstk=ong;o->copying=ocp;inpre=opre;if(!b)return chain(f,in,ids,n,fb);
  struct Gn*GN=anew(sizeof*GN);GN->n=1;GN->g[0]=g;GN->v[0]=gv;return chain(f,in,ids,n,guard(GN,b,fb));}
-static Node*inlinecall(Fc*f,V x,int g){if(gl[g].user)return inlineuser(f,x,g);Vec*v=VEC(x);V src=gl[g].src;if(src==NIL||f->depth>12||f->nid>100||!intact("reduce"))return 0;
+static Node*inlinecall(Fc*f,V x,int g){Vec*v=VEC(x);V src=gl[g].src;if(src==NIL||f->depth>12||f->nid>100||!intact("reduce"))return 0;
  if(!strcmp(nm(gl[g].sym),"reduce"))return inreduce(f,x,f->sc);
  Vec*q=VEC(src),*ps=VEC(q->d[1]);u32 n=ps->o.n;
 
@@ -836,7 +829,7 @@ static Node*inlinecall(Fc*f,V x,int g){if(gl[g].user)return inlineuser(f,x,g);Ve
  for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);if(ISSYM(b->form)&&!local(f,b->at,b->form)){int h=gfind(b->form);if(h>=0&&impn(h))return 0;} /* a function that takes names from here: named as a value it is wrapped where it is named */if(isfn(b->form)||(ISSYM(b->form)&&!local(f,b->at,b->form)&&gfind(b->form)>=0&&!gl[gfind(b->form)].macro))fnarg=true;}
  if(!fnarg&&n>1&&strcmp(nm(gl[g].sym),"into"))return 0;
  Sc*base=anew(sizeof*base);*base=(Sc){0,0,0,0,0,0};Sc*sc=base;
- for(u32 i=0;i<n;i++){Sc*b=bindform(sc,ps->d[i],v->d[i+1],save);int h=gcall(f,b->at,b->form);bool pipe=i+1==n&&h>=0&&((gl[h].src!=NIL&&!gl[h].user)||(gl[h].std&&!strcmp(nm(gl[h].sym),"range")));
+ for(u32 i=0;i<n;i++){Sc*b=bindform(sc,ps->d[i],v->d[i+1],save);int h=gcall(f,b->at,b->form);bool pipe=i+1==n&&h>=0&&(gl[h].src!=NIL||(gl[h].std&&!strcmp(nm(gl[h].sym),"range")));
   bool fl=isfn(b->form)||(ISSYM(b->form)&&!local(f,b->at,b->form)&&gfind(b->form)>=0&&!gl[gfind(b->form)].macro);
   if(fl||pipe){sc=b;continue;}
   Node*ol=f->loop;f->loop=0;in[i]=an(f,v->d[i+1],false);f->loop=ol;f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;sc=f->sc;f->sc=save;}
@@ -859,7 +852,7 @@ NI static int updby(Fc*f,V s){if(!ISSYM(s)||isear(s))return 0;const char*z=nm(s)
    Kept out of an(), whose frame every level of nesting pays for */
 NI static bool lfcall(Fc*f,Lf*l,V h,V x){int z=fsize(h);if(OBJ(x)->n-1!=OBJ(VEC(h)->d[1])->n||f->depth>6||f->nid>100||l->left<z||cstack-(char*)__builtin_frame_address(0)>LN_DEEP/3)return false; /* the body is analysed as deep as the call is: only with stack to spare */l->left-=z;l->uses++;return true;}
 // (k args), k a fn that let binds: its body in place of the call, or a call of the closure.
-/* A call of a built-in (or, with -O, of a function given fn literals) that inlinecall can copy. The globals the copy took are
+/* A call of a built-in that inlinecall can copy. The globals the copy took are
    noted on the way (copied), and with any the copy goes behind a guard on them (gwrap), whose other branch is this
    call, analysed again as a plain call: so its macros are expanded once (copying, cx_find). */
 NI static Node*copycall(Fc*f,V x,int g,bool tail){Node*r;bool need=!booting&&!inpre,bd0=gbad;int gb0=gbase,ga0=ngacc;Fc*o=outermost(f);o->copying+=need;gact++;
@@ -905,7 +898,7 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
     if the body uses the name any other way */
  if(IS(h,T_VEC)&&OBJ(h)->flag==1&&OBJ(h)->n>=4&&VEC(h)->d[0]==s_fn&&ISSYM(VEC(h)->d[1])&&IS(VEC(h)->d[2],T_VEC)&&OBJ(VEC(h)->d[2])->n==n-1&&!lookup(f,s_fn)){
   Vec*fv=VEC(h),*ps=VEC(fv->d[2]);bool ok=true;for(u32 j=0;j<ps->o.n;j++)if(!ISSYM(ps->d[j])||ps->d[j]==s_amp||ps->d[j]==SYM("%argc"))ok=false;
-  if(ok&&(!f->depth||ngstk||inuser)){ /* in a copy of one of the program's functions too: its loop then runs the fn literals it was given in place */V lb=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){inc(ps->d[j]);inc(v->d[j+1]);lb=vpush(vpush(lb,ps->d[j]),v->d[j+1]);}V y=list(2,s_loop,lb);for(u32 j=3;j<fv->o.n;j++){inc(fv->d[j]);y=vpush(y,fv->d[j]);}immortal(y);
+  if(ok&&(!f->depth||ngstk)){ /* in a copy of one of the program's functions too: its loop then runs the fn literals it was given in place */V lb=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){inc(ps->d[j]);inc(v->d[j+1]);lb=vpush(vpush(lb,ps->d[j]),v->d[j+1]);}V y=list(2,s_loop,lb);for(u32 j=3;j<fv->o.n;j++){inc(fv->d[j]);y=vpush(y,fv->d[j]);}immortal(y);
    if(f->ninl<32){int lv=f->ninl,nid=f->nid;V sp=f->inlpend,sf=f->inlform;f->inlpend=fv->d[1];f->inlform=y;Node*r=an(f,y,tail);f->inlpend=sp;f->inlform=sf;bool bad=f->ninl>lv&&f->inlb[lv];f->ninl=lv;if(!bad)return r;f->nid=nid;}}}
  if(tail&&f->ninl&&h==f->inln[f->ninl-1]&&f->loop==f->inll[f->ninl-1]&&(int)n-1==f->loop->n-1&&!shadowed(f,h)){Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
  if(tail&&f->selfloop&&h==f->self&&f->loop==f->selfloop&&(int)n-1==f->loop->n-1&&!shadowed(f,h)){Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
@@ -927,12 +920,11 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
     V ps=PTR(mkvec(0));ps=vpush(vpush(ps,s_amp),a);V y=list(3,s_do,list(3,s_def,w,v->d[2]),list(3,s_def,v->d[1],list(3,s_fn,ps,body)));return an(f,immortal(y),tail);}}
   if(h==s_def&&x!=imp_defskip&&!no_imp&&!imp.probe&&n==3&&ISSYM(v->d[1])&&!f->up&&!f->sc&&isfnf(v->d[2]))return imp_def(f,x,tail);
   if(h==s_def){for(Fc*u=f;u;u=u->up)if(u->inrest)err("def does not belong in a handle whose clause resumes k");if(!top(f))err("def belongs at top level; let makes local names");if(n!=3||!ISSYM(v->d[1]))err("def takes a name and a value");int g=gslot(v->d[1]);gl[g].declared=true;if(gl[g].closed)err("%s is closed and cannot be redefined",nm(v->d[1]));if(!booting&&(gl[g].std||gl[g].lazy!=NIL)&&*nm(gl[g].sym)!='%'&&prelude_uses(gl[g].sym))err("%s is built in and cannot be redefined: choose another name (the built-in functions that call it would change too)",nm(v->d[1]));bool unimp=x!=imp_defskip&&impn(g); /* no longer a fn that takes *names*: its callers are compiled again (after the value, which may name the old one) */gl[g].std=booting;gl[g].src=NIL;Node*r=node(N_DEF,1);r->id=g;
-   if(optimise&&!f->up&&!f->sc&&copyable(v->d[2],v->d[1])){inc(v->d[2]);gl[g].src=immortal(v->d[2]);gl[g].user=true;}else gl[g].user=false;
    gl[g].gsrc=0;gl[g].srcp=0;if(!booting&&(gl[g].std||gl[g].lazy!=NIL))stdchg=++defseq;bool gc_=!booting&&!nocopy&&!no_imp&&!f->up&&!f->sc&&gcopyable(v->d[2],v->d[1]);u32 um_=umx,sq_=++defseq;
    if(booting)for(int i=0;inl[i];i++)if(!strcmp(inl[i],nm(v->d[1]))&&IS(v->d[2],T_VEC)&&OBJ(v->d[2])->flag==1&&OBJ(v->d[2])->n==3&&VEC(v->d[2])->d[0]==s_fn&&IS(VEC(v->d[2])->d[1],T_VEC)){ /* a variadic one too: inlined when called with only its fixed arguments */inc(v->d[2]);gl[g].src=immortal(v->d[2]);}
    V e=v->d[2];if(IS(e,T_VEC)&&OBJ(e)->flag==1&&OBJ(e)->n&&VEC(e)->d[0]==s_fn&&!f->up&&!f->sc){Node*q=fnform(f,e,1,NIL,false);q->v=v->d[1];r->a[0]=q;if(gc_&&um_==umx){inc(e);r->v=immortal(e);r->argc=(int)sq_;}}else r->a[0]=an(f,e,false);if(unimp){gl[g].imp=0;imp_mark(g);}return r;}
   if(h==s_defmacro){if(n<4||!ISSYM(v->d[1]))err("defmacro takes name, params, body");u32 i0=2;if(IS(v->d[2],T_STR)&&n>4){i0=3;if(!docs)docs=immortal(PTR(mknew(0,4)));OBJ(docs)->rc-=IMMORTAL;inc(v->d[2]);docs=mset(docs,v->d[1],v->d[2]);OBJ(docs)->rc+=IMMORTAL;} /* a docstring */
-  V l=list(3,s_def,v->d[1],NIL);V fnf=list(1,s_fn);for(u32 i=i0;i<n;i++){inc(v->d[i]);fnf=vpush(fnf,v->d[i]);}VEC(l)->d[2]=fnf;bool onm=no_imp;no_imp=true;Node*r=an(f,l,false);no_imp=onm;r->op=1;r->v=0;int g=gfind(v->d[1]);gl[g].user=false;gl[g].src=NIL;dec(l);return r;}
+  V l=list(3,s_def,v->d[1],NIL);V fnf=list(1,s_fn);for(u32 i=i0;i<n;i++){inc(v->d[i]);fnf=vpush(fnf,v->d[i]);}VEC(l)->d[2]=fnf;bool onm=no_imp;no_imp=true;Node*r=an(f,l,false);no_imp=onm;r->op=1;r->v=0;int g=gfind(v->d[1]);gl[g].src=NIL;dec(l);return r;}
   if(h==s_let||h==s_loop){if(n<2||!IS(v->d[1],T_VEC)||OBJ(v->d[1])->n&1)err("%s needs a vector of pairs",nm(h));if(h==s_let&&!OBJ(v->d[1])->n)return body(f,x,2,tail);Vec*b=VEC(v->d[1]);u32 m=b->o.n/2;Sc*save=f->sc;
    if(patterned(b,2)){V nb=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 i=0;i<m;i++){V q=b->d[2*i],e=b->d[2*i+1];inc(e);if(h==s_let){nb=destruct(q,e,nb);continue;}if(ISSYM(q)){nb=vpush(nb,q);nb=vpush(nb,e);}else{char t[32];snprintf(t,32,"l__%lld",(long long)gsn++);V s=SYM(t);nb=vpush(nb,s);nb=vpush(nb,e);bs_=destruct(q,s,bs_);}}
     V y=h==s_let?bodylet(x,2,nb):list(3,s_loop,nb,bodylet(x,2,bs_));if(h==s_let)dec(bs_);Node*r=an(f,y,tail);dec(y);return r;}
@@ -2980,7 +2972,7 @@ static Buf emitc_(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Wri
  if(src){bs(&b,"static const char src[]=");bcstr(&b,src,n);bs(&b,";\n");bs(&b,"const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[]={");for(int i=0;i<nrecimp;i++){bs(&b,"{");bcstr(&b,recimp[i].p,strlen(recimp[i].p));bs(&b,",");bcstr(&b,recimp[i].s,recimp[i].n);bfmt(&b,",%zuul},",recimp[i].n);}bs(&b,"{0,0,0}};\n");
   bs(&b,"const char*const ln_names[]={");for(u32 i=0;i<nnames;i++){bcstr(&b,names[i].s,names[i].n);bs(&b,",");}bs(&b,"0};\n"); /* every name in the order it was made: a symbol in compiled code is its number */
   bs(&b,"const unsigned ln_globs[]={");for(u32 i=0;i<ngl;i++)bfmt(&b,"%u,",(u32)(gl[i].sym>>3));bfmt(&b,"0};const unsigned ln_nglobs=%u;\n",ngl);} /* and every global's name in the order of the slots: a global in compiled code is its slot */
- bfmt(&b,"const struct LnAot ln_aot={LN_ABI,%d,es,&R,%s,%zu,%d,%d,%s};\n",m,src?"src":"0",n,optimise,src?ncmods:0,src&&ncmods?"cs":"0");free(ps);return b;}
+ bfmt(&b,"const struct LnAot ln_aot={LN_ABI,%d,es,&R,%s,%zu,%d,%s};\n",m,src?"src":"0",n,src?ncmods:0,src&&ncmods?"cs":"0");free(ps);return b;}
 
 static void need_ok(int rc,const char*log){if(!rc){if(log)remove(log);return;}char t[420]="";if(log){FILE*f=fopen(log,"rb");if(f){size_t n=fread(t,1,sizeof t-1,f);t[n]=0;fclose(f);}remove(log);}char*e=strstr(t,"error:");err("C: %.300s",e?e:*t?t:"the compiler failed");}
 static void cpath(char*o,size_t n,const char*p){if(strchr(p,'\'')||strlen(p)+8>n)err("compile: cannot use the path %s",p);snprintf(o,n,"%s",p);}
@@ -3325,11 +3317,10 @@ static const char usage[]=
 "usage:\n"
 "  lunula                       the REPL (,help there lists its commands)\n"
 "  lunula FILE.lun [ARGS]       run a file: its definitions, then (main) when it defines main\n"
-"  lunula run [-O] FILE [ARGS]  the same (for a file named like a subcommand)\n"
-"  lunula -O FILE.lun [ARGS]    run with user functions copied per argument kind (faster, slower start)\n"
+"  lunula run FILE [ARGS]       the same (for a file named like a subcommand)\n"
 "  lunula eval 'CODE'           run code and print the last value, inside the host, as in the REPL (also -e)\n"
 "  lunula -                     run the code on stdin, inside the host, as in the REPL\n"
-"  lunula repl [-O]             the REPL\n"
+"  lunula repl                  the REPL\n"
 "  lunula test [--accept|--accept-all] [PATH ...]\n"
 "                               run the (test expr expected) forms of test files (*_test.lun, *-test.lun, test_*.lun) or of the\n"
 "                               files named (default: tests/), each failure shown with what it got;\n"
@@ -3582,7 +3573,7 @@ static void rcmd(char*line){char*p=line+1;while(*p==' ')p++;char*cmd=p;while(*p&
   if(!al)init=rin(rnum-1);else if(arg[0]>='0'&&arg[0]<='9'){init=rin(atoi(arg));if(!init){printf("there is no input %s\n",arg);return;}}
   else{for(int i=rnum-1;i>=1&&!init;i--){const char*s=rin(i);if(!s)continue;const char*q=s;while(*q==' '||*q=='\n')q++;if(*q!='(')continue;q++;if(strncmp(q,"def",3))continue;while(*q&&*q!=' ')q++;while(*q==' ')q++;if(!strncmp(q,arg,al)&&(q[al]==' '||q[al]=='\n'||q[al]==0))init=s;}
    if(!init){char fp[4200];int ln=rdefline(arg,al,fp,sizeof fp);if(ln){int rc=redit(fp,ln);if(rc!=0){printf("the editor exited with %d: nothing was run\n",rc);return;}rload(fp);return;}}
-   if(!init){int g=gfind(SYM(arg));if(g>=0&&gl[g].form&&gl[g].user){Buf b={0};pr(&b,gl[g].form,true);own=b.s;init=own;}else if(g>=0&&(gl[g].v!=HOLE||gl[g].lazy!=NIL)){printf("%s is built in: (doc %s) describes it\n",arg,arg);return;}else{Buf b={0};bs(&b,"(defn ");bs(&b,arg);bs(&b," []\n  )");own=b.s;init=own;}}}
+   if(!init){int g=gfind(SYM(arg));if(g>=0&&gl[g].form&&!gl[g].std){Buf b={0};pr(&b,gl[g].form,true);own=b.s;init=own;}else if(g>=0&&(gl[g].v!=HOLE||gl[g].lazy!=NIL)){printf("%s is built in: (doc %s) describes it\n",arg,arg);return;}else{Buf b={0};bs(&b,"(defn ");bs(&b,arg);bs(&b," []\n  )");own=b.s;init=own;}}}
   char path[]="/tmp/lunula-edit-XXXXXX.lun";int fd=mkstemps(path,4);if(fd<0){perror("edit");free(own);return;}FILE*f=fdopen(fd,"w");if(init)fprintf(f,"%s\n",init);fclose(f);free(own);
   int rc=redit(path,0);
   f=fopen(path,"rb");Buf b={0};char t[4096];size_t n;bput(&b,"",0);if(f){while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);}unlink(path);
@@ -3608,18 +3599,18 @@ static int repl(void){rtty=isatty(0)&&isatty(1);if(rtty)rh_load();rnum=1;
 int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT
  {V ca=PTR(mkvec(0));for(int i=1;i<c;i++)ca=vpush(ca,mkstr(v[i],strlen(v[i])));cmd_args=immortal(ca);} /* a native program's arguments are all its own */
- natmode=natboot=true;optimise=ln_aot.optimised;natload(&ln_aot);io_vis=true;if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main(); /* an error at the top level is shown as the interpreter shows it: kind, line, trace, hint */
+ natmode=natboot=true;natload(&ln_aot);io_vis=true;if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main(); /* an error at the top level is shown as the interpreter shows it: kind, line, trace, hint */
 #else
  {V av=PTR(mkvec(0));for(int i=1;i<c;i++)av=vpush(av,mkstr(v[i],strlen(v[i])));int g=gslot(SYM("%argv"));gl[g].v=immortal(av);}
- /* lunula [-O] [FILE|SUBCOMMAND] ...: a file runs; a subcommand names a tool (a file of that name runs as ./NAME or with run) */
- int i=1;if(i<c&&!strcmp(v[i],"-O")){optimise=true;i++;}
+ /* lunula [FILE|SUBCOMMAND] ...: a file runs; a subcommand names a tool (a file of that name runs as ./NAME or with run) */
+ int i=1;
  const char*cmd=i<c?v[i]:"repl";
 #define SETARGS(from) do{V ca_=PTR(mkvec(0));for(int k_=(from);k_<c;k_++)ca_=vpush(ca_,mkstr(v[k_],strlen(v[k_])));cmd_args=immortal(ca_);}while(0)
  SETARGS(c);
  if(!strcmp(cmd,"help")||!strcmp(cmd,"-h")||!strcmp(cmd,"--help")){fputs(usage,stdout);return 0;}
- if(!strcmp(cmd,"repl")){if(i+1<c&&!strcmp(v[i+1],"-O"))optimise=true;io_vis=true;return repl();}
- if(i==1&&!strcmp(cmd,"test"))return test_main(c,v);
- if(i==1&&(!strcmp(cmd,"notebook")||!strcmp(cmd,"fmt"))){ // tools/X.lun next to the binary (a checkout) or in ../share/lunula (installed)
+ if(!strcmp(cmd,"repl")){io_vis=true;return repl();}
+ if(!strcmp(cmd,"test"))return test_main(c,v);
+ if(!strcmp(cmd,"notebook")||!strcmp(cmd,"fmt")){ // tools/X.lun next to the binary (a checkout) or in ../share/lunula (installed)
   char d[700];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)k=0;d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[800];
   snprintf(t,sizeof t,"%s/tools/%s.lun",d,cmd);if(access(t,R_OK))snprintf(t,sizeof t,"%s/../share/lunula/%s.lun",d,cmd);
   FILE*f=fopen(t,"rb");if(!f){fprintf(stderr,"lunula: %s.lun is not installed next to this binary\n",cmd);return 1;}
@@ -3630,7 +3621,7 @@ int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
  if(!strcmp(cmd,"hash")){if(i+1>=c){fprintf(stderr,"usage: lunula hash FILE\n");return 2;}FILE*f=fopen(v[i+1],"rb");if(!f){perror(v[i+1]);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);u8 d[32];sha256((const u8*)b.s,b.n,d);for(int k=0;k<32;k++)printf("%02x",d[k]);printf("  %s\n",v[i+1]);return 0;}
  if(!strcmp(cmd,"eval")||!strcmp(cmd,"-e")){if(i+1>=c){fprintf(stderr,"usage: lunula eval CODE\n");return 2;}SETARGS(i+2);io_vis=true;if(eval_src(v[i+1],strlen(v[i+1]),&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}if(o!=NIL){Buf b={0};pr(&b,o,true);fwrite(b.s,1,b.n,stdout);fputc('\n',stdout);}return 0;} /* a nil result is not printed: (*println* x) prints x alone */
  if(!strcmp(cmd,"-")){SETARGS(i+1);Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,stdin)))bput(&b,t,n);io_vis=true;int e=eval_src(b.s,b.n,&o);free(b.s);if(e){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return 0;} /* - : the program on stdin, as if typed at the REPL: io is in scope */
- if(!strcmp(cmd,"run")){i++;if(i<c&&!strcmp(v[i],"-O")){optimise=true;i++;}if(i>=c){fprintf(stderr,"usage: lunula run [-O] FILE.lun [ARGS]\n");return 2;}}
+ if(!strcmp(cmd,"run")){i++;if(i>=c){fprintf(stderr,"usage: lunula run FILE.lun [ARGS]\n");return 2;}}
  else if(cmd[0]=='-'){fprintf(stderr,"lunula: unknown option %s (lunula help lists them)\n",cmd);return 2;}
  {const char*file=v[i];SETARGS(i+1);{const char*sl=strrchr(file,'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-file),file);}FILE*f=fopen(file,"rb");if(!f){perror(file);return 1;}
   Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);io_vis=true;if(eval_src(b.s,b.n,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main();}
