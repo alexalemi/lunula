@@ -333,7 +333,7 @@ static V flatown(V v){V x=flat(v);if(x!=v){inc(x);dec(v);}return x;}
 static bool writable(V*pv){V v=*pv;Obj*x=OBJ(v); // true when flat
  if(x->type==T_VEC||x->type==T_MAP){if(x->rc==1)return true;if(x->n<=SHARE_AT){*pv=x->type==T_VEC?PTR(vown(v,0)):PTR(mown(v));return true;}*pv=v=ovnew(v);}
  Ov*o=OV(v);if(o->o.rc>1){Ov*q=(Ov*)mk(sizeof(Ov),o->o.type,o->o.n,o->o.cap);q->base=o->base;q->root=o->root;q->credit=0;q->off=o->off;inc(o->base);inc(o->root);dec(v);o=q;*pv=v=PTR(q);}
- bool sole=OBJ(o->base)->rc==1;if(!sole&&!o->off&&++o->credit<=(i64)o->o.n)return false; /* a view is made flat at its first change */
+ bool sole=OBJ(o->base)->rc==1;if(!sole&&!o->off&&++o->credit<=(i64)(o->o.type==T_OVEC?o->o.n>>4:o->o.n))return false; /* a vector's pages hold a copy's worth after n/32 scattered writes, and a write here costs some 60 times a copied item */ /* a view is made flat at its first change */
  V f=ovapply(o,sole);if(sole)o->base=NIL;dec(v);*pv=f;return true;}
 static u64 pgh(u64 p){return mix(p+1);}
 static V*vslot(V*pv,u32 i){ // writable slot for index i < capacity of the value; overlay slots past the end may hold stale values
@@ -673,7 +673,7 @@ static Node*lift(Fc*f,V x,bool tail){(void)tail;Fc*g=anew(sizeof*g);g->up=f;g->d
 // Copying library functions into their callers. A parameter bound to a function literal (or a global's name) is
 // replaced by it, so (map (fn [x] ...) v) becomes one loop; stages that can do no more than raise a built-in
 // error are fused, which is why the spec leaves open which of several failing stages reports.
-static int ordr(Node*n);static bool strict(Node**a,int n);static bool clash(Node*x,Node*y);static bool conflict;static bool booting,optimise,natmode,defsonly;static V cmods[64];static int ncmods; // what defc expanded to, while compiling a program
+static int ordr(Node*n);static bool strict(Node**a,int n);static bool clash(Node*x,Node*y);static bool conflict;static bool booting,optimise,natmode,defsonly,natboot;static V cmods[64];static int ncmods; // what defc expanded to, while compiling a program
 static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
@@ -964,7 +964,7 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_DO:for(int i=0;i<n->n;i++){bool l=i+1==n->n;if(l)gen(f,n->a[i],dst,tail);else{int r=push(f);gen(f,n->a[i],r,false);if(!noval(n->a[i]))emit(f,OP_DROP,r,0,0,0);f->top=sv;}}return;
  case N_LOOP:{int m=n->n-1;int b=f->top;for(int i=0;i<m;i++)push(f);for(int i=0;i<m;i++){f->reg[n->id+i]=b+i;gen(f,n->a[i],b+i,false);}
   int nb0=f->nbx;bool anyb=false;for(int i=0;i<m;i++){Cell*c=((Cell**)n->ids)[i];if(c->cap){anyb=true;c->reg=b+i;int l=push(f);f->reg[n->id+i]=l;emit(f,OP_WITH,l,b+i,0,0);if(f->nbx==64)err("too many nested variables");f->bx[f->nbx++]=b+i;}}bool t0=tail;if(anyb)tail=false;
-  int hd=f->n;if(natmode&&!booting)emit(f,OP_ENTER,0,0,0,hd);Lp*l=anew(sizeof*l);*l=(Lp){hd,f->top,tail,f->nbx,0,0,-1};n->p=(Proto*)l;drops(f,&n->d0);
+  int hd=f->n;if(natmode&&(!booting||natboot))emit(f,OP_ENTER,0,0,0,hd);Lp*l=anew(sizeof*l);*l=(Lp){hd,f->top,tail,f->nbx,0,0,-1};n->p=(Proto*)l;drops(f,&n->d0);
   {Node*bd=n->a[m];if(f->n==hd&&!anyb&&bd->k==N_IF&&testok(bd->a[0])){l->test=bd->a[0];l->ifn=bd;lp_pending=l;}}gen(f,n->a[m],dst,tail);if(anyb){while(f->nbx>nb0){int c=f->bx[f->nbx-1];unbox(f);emit(f,OP_DROP,c,0,0,0);}f->top=sv;ret(f,dst,t0);return;}f->top=sv;return;}
  case N_RECUR:{Lp*l=(Lp*)n->loop->p;int lid=n->loop->id,b=f->top;int tmp[256],st0[256],en[256];
   bool st=strict(n->a,n->n);for(int p=0;p<3;p++)for(int i=0;i<n->n;i++){Node*a=n->a[i];if(st?p!=0:ordrs(n->a,n->n,i)!=p)continue;if(!st&&p==2&&plain(a)&&a->id==lid+i&&a->last){tmp[i]=-1;continue;}tmp[i]=push(f);st0[i]=f->n;gen(f,a,tmp[i],false);en[i]=f->n;}
@@ -1089,7 +1089,7 @@ static Proto*compile_fn(Fc*f,Node*b,int npar,int rest,V name,int*ids){
  if(nu)conv(f,b);
  for(int i=0;i<npar;i++)if(f->par[i]&&f->par[i]->cap)hold=true;
  Set s={{0}};
- live(b,&s);f->top=1;if(natmode&&!booting)emit(f,OP_ENTER,0,0,0,0);for(int i=0;i<npar;i++)f->reg[ids[i]]=push(f);
+ live(b,&s);f->top=1;if(natmode&&(!booting||natboot))emit(f,OP_ENTER,0,0,0,0);for(int i=0;i<npar;i++)f->reg[ids[i]]=push(f);
  for(int i=0;i<npar;i++){Cell*c=f->par[i];if(c&&c->cap){f->reg[ids[i]]=box(f,c,f->reg[ids[i]]);if(!has(&s,ids[i]))emit(f,OP_DROP,f->reg[ids[i]],0,0,0);}else if(!has(&s,ids[i]))emit(f,OP_DROP,f->reg[ids[i]],0,0,0);}
  for(int i=0;i<nu;i++){int r=push(f);emit(f,OP_CAP,r,0,0,uc[i]->cap_);if(uc[i]->cap){f->reg[uc[i]->vid]=box(f,uc[i],r);if(!has(&s,uc[i]->vid))emit(f,OP_DROP,f->reg[uc[i]->vid],0,0,0);}else{f->reg[uc[i]->vid]=r;if(!has(&s,uc[i]->vid))emit(f,OP_DROP,r,0,0,0);}}
  int d=push(f);gen(f,b,d,!hold);
@@ -1111,7 +1111,7 @@ static Proto*compile_fn(Fc*f,Node*b,int npar,int rest,V name,int*ids){
 OPS(X)
 #undef X
  };fprintf(stderr,"== %s (nreg %d)\n",p->name==NIL?"fn":nm(p->name),p->nreg);for(int i=0;i<p->ncode;i++){Ins q=p->code[i];fprintf(stderr,"%3d %-7s a%-3d b%-3d c%-3d k%-6d line %d\n",i,on[q.op],q.a,q.b,q.c,q.k,p->lines?p->lines[i]:0);}}}
- if(natmode&&!booting)natadd(p);
+ if(natmode&&(!booting||natboot))natadd(p);
  return p;}
 
 // ───── VM
@@ -2560,10 +2560,16 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
   EM("{V v=%s;if(LIKELY(%sOB(v)->n<OB(v)->cap)){((V*)(OB(v)+1))[OB(v)->n++]=%s;u_%d=v;",vx,u=='U'?"":"ISVEC(v)&&OB(v)->rc==1&&",val,a);
   {Ctx x=*c;x.t[b]=x.t[b+1]=0;x.t[a]='U';ego(e,pc+1,x,false);}
   for(int i=0;i<n;i++)espill(e,b+i,c);esee(e,pc,c);EM("*R.top=r+%d;*R.topf=fs;r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);}",e->p->nreg,a,q->k,b,n);c->t[a]=0;return;}
+ /* what destructuring and match ask of a flat vector, answered here; anything else is the native's */
+ int cl=0;if(!u&&n<=2&&(n==1||w=='I'||!w)){const char*ix=w=='I'?"i_%d":"(i64)r[%d]";char i1[40];sprintf(i1,ix,b+1);
+  if(n==2&&!strcmp(s,"%nth0")){EM("{V m=r[%d];if(LIKELY(ISVEC(m)&&%s(u64)(%s>>3)<OB(m)->n)){V x=((V*)(OB(m)+1))[%s>>3];inc(x);dec(m);r[%d]=x;}else{",b,w?"":(sprintf(x1,"ISINT(r[%d])&&",b+1),x1),i1,i1,a);cl=2;}
+  else if(n==2&&w=='I'&&!strcmp(s,"%vis")){EM("{V m=r[%d];if(LIKELY(!ISPTR(m)||OB(m)->type==%d)){r[%d]=BOOL(ISPTR(m)&&(i64)OB(m)->n==i_%d>>3);dec(m);}else{",b,T_VEC,a,b+1);cl=2;}
+  else if(n==1&&!strcmp(s,"vector?")){EM("{V m=r[%d];if(LIKELY(!ISPTR(m)||OB(m)->type==%d)){r[%d]=BOOL(ISPTR(m));dec(m);}else{",b,T_VEC,a);cl=2;}
+  else if(n==1&&!strcmp(s,"entries")){EM("{V m=r[%d];if(LIKELY(ISVEC(m)))r[%d]=m;else{",b,a);cl=2;}}
  for(int i=0;i<n;i++)espill(e,b+i,c);
  esee(e,pc,c);
  if((n==2||n==3)&&!strcmp(s,"get")){sprintf(x1,"r[%d]",b+2);EM("{V x=R.getv(r[%d],r[%d],%s);dec(r[%d]);dec(r[%d]);",b,b+1,n==3?x1:"NIL",b,b+1);if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[a]=0;return;}
- EM("*R.top=r+%d;*R.topf=fs;r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);",e->p->nreg,a,q->k,b,n);c->t[a]=0;}
+ EM("*R.top=r+%d;*R.topf=fs;r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);",e->p->nreg,a,q->k,b,n);while(cl--)EM("}");c->t[a]=0;}
 /* 'A': register a is a copy of register s[a] that has not been counted yet: (v i) copies v only to call it, and the
    call of a collection needs no count. aok: an op between the COPY and that call that leaves both registers alone;
    before any other op the copy is made for real (espill). While it is not, r[a] is as an 'F' register: esee gives
@@ -2928,7 +2934,7 @@ static void recimports(const char*src,size_t n,const char*dir){Rd r={src,src+n,1
     if(f){Buf b={0};bput(&b,"",0);char t[4096];size_t k;while((k=fread(t,1,4096,f)))bput(&b,t,k);fclose(f);int i=nrecimp++;recimp[i].p=strdup(p);recimp[i].s=b.s;recimp[i].n=b.n;
      char d2[1024];snprintf(d2,sizeof d2,"%s",full);char*sl=strrchr(d2,'/');if(sl)*sl=0;else snprintf(d2,sizeof d2,".");recimports(b.s,b.n,d2);}}}
   dec(x);}rd_nolines=0;}
-static int compile_file(const char*in,const char*out){FILE*f=fopen(in,"rb");if(!f){perror(in);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);V o;natmode=defsonly=true;io_vis=true; /* the program's top level sees the host, as when it runs */
+static int compile_file(const char*in,const char*out){FILE*f=fopen(in,"rb");if(!f){perror(in);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);V o;natmode=defsonly=natboot=true;io_vis=true; /* the program's top level sees the host, as when it runs */
  {char dir[1024];snprintf(dir,sizeof dir,"%s",in);char*sl=strrchr(dir,'/');if(sl)*sl=0;else snprintf(dir,sizeof dir,".");jmp_buf jb,*oj=err_jb;if(!setjmp(jb)){err_jb=&jb;recimports(b.s,b.n,dir);}err_jb=oj;rd_nolines=0;snprintf(ldir,sizeof ldir,"%s",dir);}
  if(eval_src(b.s,b.n,&o)){fprintf(stderr,"error: %s\n",err_msg);return 1;}jmp_buf jb;if(setjmp(jb)){errtext();fprintf(stderr,"error: %s\n",err_msg);return 1;}err_jb=&jb;Buf c=emitc(b.s,b.n);if(!out){fwrite(c.s,1,c.n,stdout);return 0;}
  char p[600],q[600],d[600],cmd[4000];cpath(q,sizeof q,out);snprintf(p,sizeof p,"%s.c",q);spew(p,c.s,c.n);const char*h=getenv("LN_HOME");if(h)cpath(d,sizeof d,h);else{ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)err("compile: set LN_HOME to where lunula.c is");d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[700];snprintf(t,sizeof t,"%s/lunula.c",d);if(access(t,R_OK)){snprintf(t,sizeof t,"%s/../share/lunula",d);snprintf(d,sizeof d,"%s",t);}cpath(cmd,sizeof cmd,d);}
@@ -3354,7 +3360,7 @@ int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT
  {V ca=PTR(mkvec(0));for(int i=1;i<c;i++)ca=vpush(ca,mkstr(v[i],strlen(v[i])));cmd_args=immortal(ca);} /* a native program's arguments are all its own */
  for(u32 i=0;ln_names[i];i++)if(intern(ln_names[i],strlen(ln_names[i]))!=i){fprintf(stderr,"error: the names of this compiled program do not match this runtime (%s): compile it again\n",ln_names[i]);return 1;}
- natmode=true;optimise=ln_aot.optimised;natload(&ln_aot);io_vis=true;if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fprintf(stderr,"error: %s\n",err_msg);return 1;}return run_main();
+ natmode=natboot=true;optimise=ln_aot.optimised;natload(&ln_aot);io_vis=true;if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fprintf(stderr,"error: %s\n",err_msg);return 1;}return run_main();
 #else
  {V av=PTR(mkvec(0));for(int i=1;i<c;i++)av=vpush(av,mkstr(v[i],strlen(v[i])));int g=gslot(SYM("%argv"));gl[g].v=immortal(av);}
  /* lunula [-O] [FILE|SUBCOMMAND] ...: a file runs; a subcommand names a tool (a file of that name runs as ./NAME or with run) */
