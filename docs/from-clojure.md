@@ -337,7 +337,9 @@ Polymorphism comes from data, and from methods chosen by the kinds of all the ar
 - **`defmethod`** opens a function: `(defmethod area [#circle r] ...)` makes `area` a generic function (or adds to
   it). A parameter is `name` (any value), `:kind name`, or `#tag pattern`; a value's kind is its tag as a keyword,
   else its `type`. The method whose kinds fit most specifically, argument by argument, is called; there is no
-  dispatch function and no `defmulti`. `(derive :dog :animal)` and `isa?` work on kinds.
+  dispatch function and no `defmulti`. `(derive :dog :animal)` and `isa?` work on kinds. A method is a function like
+  any `defn`: the earmuffed names it uses come from whoever calls the generic function, so a method's `*print*` goes
+  into a caller's `with-out-str`, and its `*yield*` reaches the caller's `yields`.
 - **The built-in arithmetic is generic**: `+ - * / <` and the math functions take methods for other kinds (a tag,
   `:symbol`, `:string`...), never for numbers alone, and a method runs only where the built-in would raise: `(+ 1 2)`
   and `(/ 1 2)` mean the same in every program. `(defpromote :int :v2 f)`

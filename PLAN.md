@@ -161,6 +161,17 @@ The user (2026-12-04), after a list of distinctions Lunula still made them keep 
    (`%seq2?`) where it stays: a nested `for` over `(range n)` costs what it did before, since the compiler's counted
    loop for `(reduce f a (range n))` is kept. `(range 0 ##Inf)` (or a NaN end) raises :invalid instead of building
    forever. `--fmt` keeps blank lines inside strings. The Neovim stale-port check counts a server on `::1` as alive.
+9. **A method's earmuffed names come from its caller** (the user: "fix the other issue you noticed": a method's
+   `*print*` was the host's, so `(with-out-str (area x))` printed to the terminal, and a library's method could not
+   print at all). For a generic function of the program's own, each method is a global `defn` (`area-method:sq`),
+   taking its *names* as any defn does, and the generic is a `defn` the macro writes again at each defmethod
+   (`%generic-form`): it asks `%mlookup` for the method's name (`%method-add!` stores the name) and calls it by name,
+   so the generic needs the *names* of all its methods and `imp_cascade` recompiles its callers when that changes.
+   The macro writes the generic over the methods it already has before the new method's defn, so a method can call
+   its own generic. A promotion for such a generic gives the converted arguments and the generic calls itself with
+   them. Methods of the built-in `+ - * / <` and math functions are unchanged: C calls them, so their *names* are
+   where they are defined. A side effect: a method may now ask the code around it (`*yield*` in a method reaches the
+   caller's `yields`), which used to raise :pause.
 7. **Fusion of chains: not done, on purpose.** Over collections, `(map f (filter p xs))` runs p on every item and then
    f; fused, they would interleave, which changes the order effects happen in ("nothing changes"). Over sequences the
    stages already interleave item by item, and fusing would save only a wrapper per stage.

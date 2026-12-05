@@ -119,7 +119,10 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - Generic functions (PLAN Revision 19): `(defmethod f [#tag pat :kind x y] ...)` dispatches on the kinds of all the
   arguments (a tag as a keyword, else `type`); `derive`/`isa?`, `defpromote`. The built-in `+ - * / <` and math
   functions consult methods only where they would raise (`gen_on`, `generic()` in lunula.c), never for numbers alone.
-  Methods are called with `call()` (nested); compiled code stores `*R.top`/`*R.topf` before each native call for it.
+  A method of the program's own generic is a `defn` named `f-method:kind...`, and `f` itself is a `defn` that the
+  macro writes again with each method (`%generic-form`): it calls each method by name, so it takes the *names* they
+  need and its callers pass them. A built-in's methods are called from C with `call()` (nested; compiled code stores
+  `*R.top`/`*R.topf` before each native call for it), with the *names* where they were defined.
 - A built-in that another built-in names (in the prelude text) cannot be redefined (`prelude_uses`); the others can.
   The contract checker is `ensure`.
 - Maps print in hash order, not insertion order.
