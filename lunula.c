@@ -1835,8 +1835,9 @@ static void ppush(Peg*P,V v,V tag){if(P->n==P->cap){P->cap=P->cap?P->cap*2:16;P-
 static void pback(Peg*P,u32 n,u32 nt){while(P->n>n)dec(P->c[--P->n]);while(P->nt>nt)dec(P->tg[2*--P->nt+1]);}
 static V pgrab(Peg*P,u32 n){Vec*v=mkvec(P->n-n);if(P->n>n)memcpy(v->d,P->c+n,8ull*(P->n-n));P->n=n;return PTR(v);}
 static V*ptag(Peg*P,V t){for(u32 i=P->nt;i--;)if(P->tg[2*i]==t)return &P->tg[2*i+1];return 0;}
-static bool later(V v){if(IS(v,T_EXPR))return OBJ(v)->n==77;if(IS(v,T_VEC))for(u32 i=0;i<OBJ(v)->n;i++)if(later(VEC(v)->d[i]))return true;return false;}
-static V mklater(V f,V args){Expr*e=(Expr*)mk(sizeof(Expr),T_EXPR,77,0);V p=PTR(mkvec(0));inc(f);p=vpush(p,f);e->form=vpush(p,args);return PTR(e);}
+#define LATER_N 77 /* an Expr whose n is this is a deferred PEG action: (f args) run once the match has succeeded */
+static bool later(V v){if(IS(v,T_EXPR))return OBJ(v)->n==LATER_N;if(IS(v,T_VEC))for(u32 i=0;i<OBJ(v)->n;i++)if(later(VEC(v)->d[i]))return true;return false;}
+static V mklater(V f,V args){Expr*e=(Expr*)mk(sizeof(Expr),T_EXPR,LATER_N,0);V p=PTR(mkvec(0));inc(f);p=vpush(p,f);e->form=vpush(p,args);return PTR(e);}
 static int pcls(char k,u8 c){switch(k){case 'd':return c>='0'&&c<='9';case 'a':return (c|32)>='a'&&(c|32)<='z'&&c<128;case 'w':return (c>='0'&&c<='9')||((c|32)>='a'&&(c|32)<='z'&&c<128);case 's':return c==' '||(c>=9&&c<=13)||!c;
  case 'h':return (c>='0'&&c<='9')||((c|32)>='a'&&(c|32)<='f'&&c<128);case 'u':return c>='A'&&c<='Z';case 'l':return c>='a'&&c<='z';}return -1;}
 static i64 pm(Peg*P,V x,i64 i);
@@ -1961,7 +1962,7 @@ NAT(f_bclr){ND;if(!ISINTY(a[0])||!ISINT(a[1])||IVAL(a[1])<0)err("bit-clear: take
 NAT(f_apropos){ND;if(!IS(a[0],T_STR))err("apropos: takes a string");V out=PTR(mkvec(0));for(u32 g=0;g<ngl;g++){if((gl[g].v==HOLE&&gl[g].lazy==NIL)||!gl[g].v)continue;const char*c=nm(gl[g].sym);if(*c=='%'||!strstr(c,STR(a[0])->s))continue;out=vpush(out,gl[g].sym);}
  dec(a[0]);V t[1]={out};return f_sort(t,1);}
 NAT(f_digest){ND;Buf b={0};if(!vcanon(&b,a[0],0)){free(b.s);err("digest: a paused program has no lasting identity");}u8 d[32];sha256((u8*)b.s,b.n,d);free(b.s);char t[65];for(int i=0;i<32;i++)snprintf(t+2*i,3,"%02x",d[i]);dec(a[0]);return mkstr(t,64);}
-NAT(f_native);NAT(f_cload);NAT(f_islater){ND;bool b=IS(a[0],T_EXPR)&&OBJ(a[0])->n==77;dec(a[0]);return BOOL(b);}
+NAT(f_native);NAT(f_cload);NAT(f_islater){ND;bool b=IS(a[0],T_EXPR)&&OBJ(a[0])->n==LATER_N;dec(a[0]);return BOOL(b);}
 NAT(f_type){ND;V v=a[0];const char*s=ISINTY(v)?"int":ISFLO(v)?"float":ISKW(v)?"keyword":ISSYM(v)?"symbol":v==NIL?"nil":v==TRUE||v==FALSE?"bool":0;if(!s)switch(OBJ(v)->type){case T_STR:s="string";break;case T_VEC:s=OBJ(v)->flag?"list":"vector";break;case T_OVEC:s="vector";break;case T_OMAP:case T_MAP:s=ISSET(v)?"set":"map";break;case T_EXPR:s="later";break;case T_TAGD:s=isseq(v)?"seq":"tagged";break;case T_CACHE:s="fn";break;default:s="fn";}V r=(V)((u64)intern(s,strlen(s))<<3|3);dec(v);return r;}
 NAT(f_raise){ND;V v=a[0];a[0]=NIL;throwx(v,NOFLOOR,false);return NIL;}
 NAT(f_copies){(void)a;ND;impure("%copies");return INT(n_copies);}NAT(f_live){(void)a;ND;impure("%live");return INT(n_live);}

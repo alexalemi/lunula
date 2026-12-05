@@ -134,8 +134,11 @@ the work:
    its calls), the second dynamic (delimited, captures continuations); merging them by evidence passing would be a
    new effect runtime, not a removal.
 6. Natives keep owning their arguments: writers update in place because of it, and the read-only natives that are
-   hot already skip the call in the VM. Small cleanups: the test runner's markers out of the reader, and the
-   deferred-action marker `77` named.
+   hot already skip the call in the VM. The deferred PEG action's marker is named (`LATER_N`). The test
+   runner's hook stays in the reader (`judging`, in `rdseq`): it is how `lunula test` knows where each `(test ...)`
+   form and its expected value lie in the text, nested ones included, so `--accept` can write values in place;
+   taking it out would mean the reader recording a span for every list, or a second reader. It is six lines, and off
+   unless `lunula test` runs.
 
 ## Revision 26 (2026-12-05, branch kernel): more speed
 
