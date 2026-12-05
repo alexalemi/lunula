@@ -1,6 +1,6 @@
 (defn gen [x f] (mod (* x f) 0))
 (defn judge [a n step-a]
   ((fn go [a i] (if (= i n) a
-     (go (step-a a) (inc i)))) a 0))
+                  (go (step-a a) (inc i)))) a 0))
 (defn main []
   (judge 1 3 #(gen % 7)))

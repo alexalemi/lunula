@@ -1,7 +1,7 @@
 (defn third [v] (nth v 2))
 (defn safe [v]
   (try (+ 1 (third v))
-    (catch {:error :nope} 0)))
+       (catch {:error :nope} 0)))
 (defn caller [v]
   (+ 1 (safe v)))
 (defn main [] (caller [1]))

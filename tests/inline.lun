@@ -131,6 +131,15 @@
 (defn use-hof [] [(hof (fn [z] (+ z 5)) 1) (hof2 (fn [z] (* z 2)) 5) (map (fn [k] (hof2 (fn [z] (+ k z)) k)) [1 2 3]) (hof3 (fn [a] (+ a 2)) 10) (hof3 (fn [a] (hof3 (fn [b] (+ b 1)) (+ a 2))) 3) (hof3 (fn [a] (count (again a))) 2)])
 (is (use-hof) [[1 [5 5] [1 5] [1 5]] 240 [2 6 24] 20 6 2])
 
+; an argument is compiled once, whatever becomes of the copy: a macro in it is expanded once
+(def expanded 0)
+(defmacro once [x] (do (eval '(def expanded (+ expanded 1))) x))
+(defn ap1 [f x] (f x))
+(defn nested [] (ap1 (fn [a] (ap1 (fn [b] (+ b (once 1))) (once a))) (once 3)))
+(is [expanded (nested)] [3 4])
+; the copy cannot be made (the literal takes two): the call is left, and fails when it runs (-O, which copies without a check, refuses the code)
+(is (try (eval '(do (defn bad-arity [] (try (ap1 (fn [a b] a) (once 1)) (catch e :err))) [(bad-arity) (- expanded 3)])) (catch e [:err 1])) [:err 1])
+
 ; calls in tail position stay tail calls, however deep; a recursion too deep fails as it did
 (defn ev? [n] (if (= n 0) true (od? (- n 1)))) (defn od? [n] (if (= n 0) false (ev? (- n 1))))
 (defn par [n] (ev? n))

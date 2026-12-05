@@ -122,7 +122,7 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
    literals given to a `judge` whose loop is a named fn. An instruction count showed two things: `mod` and `bit-and`
    each cost a NATIVE call with its argument moves, and the calls themselves (argument moves, frames, `CALL` of a
    closure) were most of the rest. Writing the program out by hand (the loop in `main`, `gen` in place) gave the
-   bound: 2.05 s interpreted, 0.55 s built.
+   bound: 2.05 s interpreted, 0.53 s built.
    - **`mod`, `quot`, `rem`, `bit-and`, `bit-or`, `bit-xor`, `bit-shift-left`, `bit-shift-right` are three-address
      instructions** like `ADD` (`MOD`..`SHR`, and `MODI`..`SHRI`, `MULI` with the right operand in the instruction when
      it is an int that fits 32 bits). On two small ints the VM, the C emitter and the fast tier compute in place (the
@@ -146,7 +146,7 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
      `judge` with its two literals into one loop in `main`.
      The body is analysed again where the call is, so it must come out as it did: nothing is copied whose analysis
      could differ (a name in it became a macro since, `newmac`; a built-in was redefined since, `stdchg`), and a body whose
-     analysis raises is left a call (a `setjmp` around the attempt). The global must hold exactly the function the
+     analysis raises is left a call (a `setjmp` around the attempt; the arguments are analysed before it, once). The global must hold exactly the function the
      saved form compiled to (`Glob.gsrc`/`srcp`, set together when the `def`'s code is generated).
      A fn's name used other than as a tail call, inside a copied body, used to be looked up past the copy's scope
      barrier as a global; `lookup` now checks the loop names that belong to the same side of the barrier.
@@ -159,21 +159,46 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
      functions they copied (a function compiled before its callee was defined differs from one compiled after).
      A function frozen with a copy inside carries the callee; thawed elsewhere its check fails and it calls.
    - In the fast tier a `JNG` is checked once, on entry (`efastok`), and the call behind it is dead code there.
-   - Measured (ms, best of 3, before and after run alternately; before is a9777c2; the machine was shared, so rows
-     within 5% are noise):
+   - **Divisions divide the values, not the tagged words.** `mod`, `rem` and the bit operations give the same bits on
+     the tagged words, and the first version computed them there. For the bit operations that is right. A division
+     takes longer the longer its operands (Zen 3+ here), and the three tag bits cost 2017d15's part two a quarter
+     of its time built (hand-written, 347 ms before, 443 with tagged words, 339 with values). The VM and the fast
+     tier divide the values; the usual tier divides tagged words only by a constant, where the C compiler multiplies
+     and it measured faster (158 against 176 ms for part one).
+   - Measured (ms, best of 3, before and after run alternately on a quiet machine; before is a9777c2):
 
      | | interpreted before | after | built before | after |
      |---|---|---|---|---|
-     | 2017d15 | 4054 | 2205 | 1101 | 668 |
-     | 2017d05 | 982 | 718 | 320 | 91 |
-     | 2015d20 | 1161 | 1154 | 511 | 373 |
-     | 2018d14 | 2192 | 1903 | 765 | 698 |
-     | 2019d16 | 1030 | 834 | 208 | 191 |
-     | loop | 297 | 233 | 123 | 116 |
+     | 2015d10 | 1488 | 1499 | 1028 | 1020 |
+     | 2015d18 | 1278 | 1370 | 295 | 297 |
+     | 2015d20 | 1108 | 1100 | 498 | 359 |
+     | 2016d12 | 1065 | 1055 | 415 | 412 |
+     | 2016d16 | 1197 | 1195 | 722 | 717 |
+     | 2017d05 | 928 | 680 | 303 | 86 |
+     | 2017d15 | 3829 | 1946 | 1044 | 533 |
+     | 2017d22 | 1643 | 1662 | 1160 | 1139 |
+     | 2018d14 | 2053 | 1791 | 722 | 657 |
+     | 2018d18 | 1651 | 1688 | 482 | 477 |
+     | 2019d16 | 871 | 715 | 180 | 168 |
+     | 2020d15 | 1155 | 1164 | 726 | 726 |
+     | 2020d23 | 599 | 604 | 241 | 256 |
+     | 2022d20 | 1286 | 1282 | 832 | 767 |
+     | 2023d17 | 679 | 700 | 492 | 493 |
+     | 2024d06 | 1194 | 1182 | 449 | 462 |
+     | fib | 237 | 244 | 44 | 44 |
+     | loop | 272 | 226 | 111 | 104 |
+     | trees | 188 | 192 | 126 | 125 |
+     | map | 174 | 161 | 135 | 136 |
+     | sieve | 370 | 372 | 177 | 181 |
 
-     The other eleven puzzles and `fib`, `trees`, `map`, `sieve` did not move. 2017d15 built is within 5% of the
-     hand-written bound; what is left against OCaml there is the tag checks on values that come from `peg-match`.
-     Compile time did not move (tests/core.lun 0.2 s, `lunula test tests/std` 0.24 s).
+     Three rows are slower and stay so over seven runs: 2015d18 interpreted (1312 to 1348), 2020d23 built (238 to
+     255), 2024d06 built (445 to 457). `LN_NOINLINE=1` gives the same times for them, and they run almost none of
+     the new instructions, so it is where the code landed (the VM has 18 more handlers), not what it does.
+     2017d15 built is at OCaml's 0.54 s, and the same program written out by hand is 0.49 s. By part, built: the
+     first (40M steps of the loop) 158 ms, 4 ns a step; the second 339 ms for 60M steps of `gen-multiple`, 5.6 ns
+     each with two divisions, which is what is left.
+     Compile time did not move (tests/core.lun 0.2 s, `lunula test tests/std` 0.24 s); a twelve-deep nest of calls
+     given fn literals compiles in 8 ms, and each argument is analysed once whatever becomes of the copy.
    - Not done: a function that mentions itself is never copied (2017d15's `gen-multiple`), and a function that
      uses one of the program's macros is not either.
 

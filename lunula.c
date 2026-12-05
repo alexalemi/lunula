@@ -466,7 +466,7 @@ NOPS};
 #define ARI3I case OP_MODI:case OP_QUOTI:case OP_REMI:case OP_BANDI:case OP_BORI:case OP_BXORI:case OP_SHLI:case OP_SHRI
 static bool retarget(int op){switch(op){case OP_LOADK:case OP_LOADV:case OP_MOV:case OP_COPY:case OP_ADD:case OP_SUB:case OP_MUL:case OP_ADDI:ARI3:ARI3I:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_NTHI:case OP_GET:case OP_GETI:case OP_COUNT:case OP_NATIVE:case OP_MKVEC:case OP_CLOS:case OP_GET_G:return true;}return false;}
 static bool touches(Ins q,int T){ // conservative: may the instruction read or write register T?
- switch(q.op){case OP_PUSHT:case OP_PUSHH:case OP_POPH:case OP_UNM:case OP_WITH:return true;case OP_ENTER:return false;
+ switch(q.op){case OP_PUSHT:case OP_PUSHH:case OP_POPH:case OP_UNM:case OP_WITH:return true;case OP_ENTER:case OP_JNG:return false;
   case OP_CALL:case OP_CALLG:case OP_TCALL:case OP_TCALLG:case OP_APPLY:case OP_ASK:if(T>=q.a)return true;break;
   case OP_NATIVE:case OP_MKVEC:case OP_CLOS:if(T>=q.b&&T<=q.b+q.c)return true;break;case OP_QSET:case OP_QGET:if((q.k&255)==T)return true;break;}
  return q.a==T||q.b==T||q.c==T;}
@@ -522,6 +522,7 @@ typedef struct Sc{V sym;int id;struct Sc*up;Cell*cell;V form;struct Sc*at;Lf*lf;
 typedef struct Fc{struct Fc*up;Sc*sc;int nid;V self;Node**caps;V*capsym;int ncap,ccap;Node*loop;Ins*code;int n,c;V*k;int nk,ck;int top,max;int reg[256];int depth;bool thru,inrest;Cell**capcell;Node*selfloop,*inll[32];V selfps;bool wantself,inlb[32];V inln[32],inlpend,inlform;struct Sc*inlat[32];int ninl;Cell*par[256];int bx[64];int nbx;bool selfref,multi;int line,*lines;int copying;Cx*cx;u32 ncx,ccx;struct Inl*oinl;int noinl,gbud;const char*src0,*src0e;}Fc; // copying, in the outermost: inside the copied body of a fn that let binds; cx: what the macro calls in such bodies expanded to, for this one compilation
 static int an_line;static const char*esrc,*esrc_e;
 #define OWN(o) (an_line=(an_line&LNM)|(o)<<LNB)
+static int ngstk; /* how many of the functions of the program are being copied into their callers now (gcopy) */
 static const char*ctxsrc(Fc*f,const char**e){int o=an_line>>LNB;if(o>0&&o<=f->noinl){*e=f->oinl[o-1].p->src_e;return f->oinl[o-1].p->src;}*e=f->src0?f->src0e:esrc_e;return f->src0?f->src0:esrc;}
 /* a new piece of copied code in f, called from site: the body of p, or (p 0) of a fn literal written in the code analysed now. 0: no room */
 static int ctxnew(Fc*f,Proto*p,bool tail,int site){if(f->noinl>=1000)return 0;if(!p){p=calloc(1,sizeof*p);p->name=NIL;p->self=NIL;p->src=ctxsrc(f,&p->src_e);}
@@ -650,7 +651,7 @@ static Node*fnform(Fc*f,V x,u32 i,V name,bool thru){Vec*v=VEC(x);if(i<v->o.n&&IS
  bool pat=false;for(u32 j=0;j<ps->o.n;j++)if(!ISSYM(ps->d[j]))pat=true;
  if(pat){V np=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){V q=ps->d[j];if(ISSYM(q)){inc(q);np=vpush(np,q);continue;}char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);np=vpush(np,s);bs_=destruct(q,s,bs_);}
   V y=list(3,s_fn,np,bodylet(x,i+1,bs_));Node*r=fnform(f,y,1,name,thru);immortal(y);return r;}
- Fc*g=anew(sizeof*g);g->up=f;g->self=name;g->thru=thru;g->multi=ps->o.n&&ps->d[0]==SYM("%argc");int np=0,rest=0;int*ids=anew(256*sizeof(int));
+ Fc*g=anew(sizeof*g);g->up=f;g->self=name;g->thru=thru;g->gbud=ngstk?f->gbud:0; /* a fn inside copied code: its copies count with the code around's (or literals inside literals would multiply) */g->multi=ps->o.n&&ps->d[0]==SYM("%argc");int np=0,rest=0;int*ids=anew(256*sizeof(int));
  for(u32 j=0;j<ps->o.n;j++){V s=ps->d[j];if(!ISSYM(s))err("parameter must be a symbol");if(s!=s_amp&&nm(s)[0]=='&')err("%s: a parameter cannot start with &. Optional arguments are [x & [y]], the rest are [x & more]",nm(s));if(s==s_amp){if(j+2!=ps->o.n)err("& must be followed by one name");rest=1;continue;}if(*nm(s)!='_')for(u32 k=0;k<j;k++)if(ps->d[k]==s)err("%s is a parameter twice: each parameter needs its own name",nm(s));ids[np++]=newid(g,s);g->par[np-1]=g->sc->cell;if(np>200)err("too many parameters");}
  /* a named fn that calls itself: its body is a loop over its parameters, and a self call in tail position jumps */
  g->selfps=v->d[i];bool sl=false;if(!rest&&!g->multi)for(u32 j=i+1;j<OBJ(x)->n;j++)if((name!=NIL&&np>0&&mentions(VEC(x)->d[j],name))||mentions(VEC(x)->d[j],SYM("recur")))sl=true; /* recur in it: the same loop */
@@ -797,16 +798,16 @@ NI static bool newmac(V x,u32 seq){x=flat(x);if(ISSYM(x)){int h=gfind(x);return 
 NI static Node*gcopy(Fc*f,V x,int g,bool tail){Glob*G=&gl[g];if(nocopy||no_imp||!G->srcp||G->macro||G->v!=G->srcp->self||!IS(G->v,T_FN)||impn(g)||!(f->up||f->loop||f->depth))return 0;
  Vec*v=VEC(x),*q=VEC(G->gsrc),*ps=VEC(q->d[1]);u32 n=ps->o.n;if(v->o.n-1!=n||n>8||ngstk>=3||f->depth>8||f->nid>60||f->noinl>900||G->seq<stdchg)return 0;for(int i=0;i<ngstk;i++)if(gstk[i]==g)return 0;
  V gs=G->gsrc,gv=G->v,gy=G->sym;Proto*gp=G->srcp;u32 gq=G->seq;int sz=fsize(gs);if(f->gbud+sz>400)return 0;if(macchg>G->seq&&newmac(gs,gq))return 0;
- Sc*save=f->sc;Node*ol=f->loop;int oal=an_line,od=f->depth,ong=ngstk,onid=f->nid,obud=f->gbud;Fc*o=outermost(f);int ocp=o->copying;Node*in[8]={0};int ids[8];Cell*cl[8];bool lit[8];Node*volatile res=0;
- jmp_buf jb,*oj=err_jb;if(setjmp(jb)){err_jb=oj;f->sc=save;f->loop=ol;an_line=oal;f->depth=od;ngstk=ong;f->nid=onid;f->gbud=obud;o->copying=ocp;return 0;}err_jb=&jb;
+ Sc*save=f->sc;Node*ol=f->loop;int oal=an_line,od=f->depth,ong=ngstk,c0=crossed,nd=ndont;Fc*o=outermost(f);int ocp=o->copying;bool cf=conflict;Node**in=anew(8*sizeof*in);int*ids=anew(8*sizeof*ids);Cell**cl=anew(8*sizeof*cl);bool lit[8];
  for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);int u=0;for(u32 j=2;j<q->o.n;j++)u+=uses(q->d[j],ps->d[i]);lit[i]=isfn(b->form)&&u>0&&u<=2;}
- f->loop=0;for(u32 i=0;i<n;i++)if(!lit[i])in[i]=an(f,v->d[i+1],false);
- int c=ctxnew(f,gp,tail,an_line);if(c){Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0,0,0,0};
-  for(u32 i=0;i<n;i++){if(lit[i]){sc=bindform(sc,ps->d[i],v->d[i+1],save);sc->gc=true;}else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;cl[i]=f->sc->cell;sc=f->sc;f->sc=save;}}
-  an_line=c<<LNB|(OBJ(gs)->flag==1?OBJ(gs)->pad:0);gstk[ngstk++]=g;o->copying++;f->depth++;f->gbud+=sz;f->sc=sc;Node*b=body(f,gs,2,tail);
-  an_line=oal;V cf=list(1,gy);for(u32 i=0;i<n;i++)cf=vpush(cf,ps->d[i]);immortal(cf);Node*fb=an(f,cf,tail); /* the call, should the name hold another function: the arguments are the locals, and the literals written again */
-  Node*gd=node(N_GUARD,0);gd->id=g;gd->v=gv;Node*r=node(N_IF,3);r->a[0]=gd;r->a[1]=b;r->a[2]=fb;res=chain(f,in,ids,cl,n,r);}
- err_jb=oj;f->sc=save;f->loop=ol;an_line=oal;f->depth=od;ngstk=ong;o->copying=ocp;return res;}
+ f->loop=0;for(u32 i=0;i<n;i++)in[i]=lit[i]?0:an(f,v->d[i+1],false); /* the arguments, once: whatever happens to the body below, they are not analysed again */
+ Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0,0,0,0};for(u32 i=0;i<n;i++){if(lit[i]){sc=bindform(sc,ps->d[i],v->d[i+1],save);sc->gc=true;}else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;cl[i]=f->sc->cell;sc=f->sc;f->sc=save;}}
+ int c=ctxnew(f,gp,tail,an_line),onid=f->nid,obud=f->gbud;Node*volatile b=0;gstk[ngstk++]=g;o->copying++;f->depth++;f->sc=sc;
+ if(c){jmp_buf jb,*oj=err_jb;if(!setjmp(jb)){err_jb=&jb;an_line=c<<LNB|(OBJ(gs)->flag==1?OBJ(gs)->pad:0);f->gbud+=sz;if(!od)conflict=false;b=body(f,gs,2,tail);if(!od&&(conflict||crossed!=c0))b=0;}
+  err_jb=oj;if(!b){f->nid=onid;f->gbud=obud;}if(!od){conflict=cf;ndont=nd;}} /* a body that raised, or that the prelude's own copying took back: the call alone */
+ an_line=oal;f->sc=sc;f->loop=0;f->depth=od+1;ngstk=ong+1;o->copying=ocp+1;V cfm=list(1,gy);for(u32 i=0;i<n;i++)cfm=vpush(cfm,ps->d[i]);immortal(cfm);Node*fb=an(f,cfm,tail); /* the call, should the name hold another function: the arguments are the locals, and the literals written again */
+ f->sc=save;f->loop=ol;f->depth=od;ngstk=ong;o->copying=ocp;if(!b)return chain(f,in,ids,cl,n,fb);
+ Node*gd=node(N_GUARD,0);gd->id=g;gd->v=gv;Node*r=node(N_IF,3);r->a[0]=gd;r->a[1]=b;r->a[2]=fb;return chain(f,in,ids,cl,n,r);}
 static Node*inlinecall(Fc*f,V x,int g){if(gl[g].user)return inlineuser(f,x,g);Vec*v=VEC(x);V src=gl[g].src;if(src==NIL||f->depth>12||f->nid>100||!intact("reduce"))return 0;
  if(!strcmp(nm(gl[g].sym),"reduce"))return inreduce(f,x,f->sc);
  Vec*q=VEC(src),*ps=VEC(q->d[1]);u32 n=ps->o.n;
@@ -957,7 +958,7 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(h==s_update){if(n<4)err("update takes a collection, key, function");Node*r=node(N_UPDATE,n-1);if(n==4&&(r->op=(u8)updby(f,v->d[3])))r->n=2; /* (update m k inc): the item is taken out, added to, and put back, with no call */for(int i=0;i<r->n;i++)r->a[i]=an(f,v->d[i+1],false);return r;}
   int g=gfind(h);
   if(g>=0&&gl[g].src!=NIL){int c0,nd=ndont;Node*r;bool cf=conflict;do{c0=crossed;if(!f->depth)conflict=false;r=inlinecall(f,x,g);}while(!f->depth&&crossed!=c0);if(!f->depth){ndont=nd;if(conflict)r=0;conflict=cf;}if(r)return r;}
-  if(g>=0&&gl[g].gsrc){int c0,nd=ndont;Node*r;bool cf=conflict;do{c0=crossed;if(!f->depth)conflict=false;r=gcopy(f,x,g,tail);}while(r&&!f->depth&&crossed!=c0);if(!f->depth){ndont=nd;if(conflict)r=0;conflict=cf;}if(r)return r;}
+  if(g>=0&&gl[g].gsrc){Node*r=gcopy(f,x,g,tail);if(r)return r;}
   if(g>=0&&gl[g].macro){umx+=!gl[g].std;V args[256];if(n>256)err("macro has too many arguments");for(u32 i=1;i<n;i++){inc(v->d[i]);args[i-1]=v->d[i];}Fc*o=outermost(f);V e=imp_busy?mx_find(x):o->copying?cx_find(o,x):0;if(e){for(u32 i=0;i<n-1;i++)dec(args[i]);}else{in_macro++;e=call(gl[g].v,args,n-1);in_macro--;immortal(e);if(imp_busy)mx_add(x,e);else if(o->copying){inc(x);cx_add(o,immortal(x),e);}} /* held like the expansion: a form made for the moment would give its address to another */if(defsonly&&!strcmp(nm(gl[g].sym),"defc")&&ncmods<64)cmods[ncmods++]=e;return an(f,e,tail);}
   if(g>=0&&gl[g].closed){
    for(int i=0;prims[i].s;i++)if(!strcmp(prims[i].s,nm(h))){int op=prims[i].op;
@@ -1514,9 +1515,9 @@ O(MULI){V a=B;i64 x;if(UN((a&7)||__builtin_mul_overflow((i64)a,(i64)ip->k,&x))){
 /* x, y: the operands as they are (a small int is its value times 8, so % & | ^ need no shifts) */
 #define ARIOP(N,id,ok,ex) O(N){V a=B,b=C;i64 x=(i64)a,y=(i64)b;(void)x;(void)y;if(LIKELY(!((a|b)&7)&&(ok)))A=(V)(ex);else{SV;A=ari_slow(id,a,b,ip->k);}}ip++;NEXT;END \
  O(N##I){V a=B,b=INT(ip->k);i64 x=(i64)a,y=(i64)b;(void)x;(void)y;if(LIKELY(!(a&7)&&(ok)))A=(V)(ex);else{SV;A=ari_slow(id,a,b,ip->c|2);}}ip++;NEXT;END
-ARIOP(MOD,0,y!=0,({i64 m=x%y;m&&(m^y)<0?m+y:m;}))
-ARIOP(QUOT,1,y!=0&&x!=INT64_MIN,(x/y)*8)
-ARIOP(REM,2,y!=0,x%y)
+ARIOP(MOD,0,y!=0,({i64 q=y>>3,m=(x>>3)%q;(m&&(m^q)<0?m+q:m)*8;})) /* the values themselves are divided, not the tagged words: a division takes longer the longer its operands */
+ARIOP(QUOT,1,y!=0&&x!=INT64_MIN,((x>>3)/(y>>3))*8)
+ARIOP(REM,2,y!=0,((x>>3)%(y>>3))*8)
 ARIOP(BAND,3,true,x&y)
 ARIOP(BOR,4,true,x|y)
 ARIOP(BXOR,5,true,x^y)
@@ -2758,10 +2759,10 @@ static void ecoll(Em*e,Ctx*c,int a,int fl){const char*df=fl&1?"":"dec(f);",*iv=f
  espill(e,a+1,c);EM("V k=r[%d];if(!ISPTR(k)&&ISPTR(f)&&OB(f)->type==%d){V x=R.getv(f,k,NIL);%sr[%d]=x;}else if(TAG(f)==3&&ISPTR(k)&&OB(k)->type==%d){V x=R.getv(k,f,NIL);dec(k);r[%d]=x;}else ",a+1,T_MAP,df,a,T_MAP,a);}
 /* mod quot rem and the bit operations on two small ints x and y (as they are: times 8) into d; fail is what to do with anything
    the VM's instruction would hand to the native. nz: y is known not to be 0. */
-static void ebin(Buf*b,int op,bool nz,const char*d,const char*fail){switch(op){
- case 0:if(!nz){bs(b,"if(UN(!y))");bs(b,fail);}bfmt(b,"{i64 m=x%%y;%s=m&&(m^y)<0?m+y:m;}",d);break;
- case 1:bs(b,nz?"if(UN(x==(-9223372036854775807ll-1)))":"if(UN(!y||x==(-9223372036854775807ll-1)))");bs(b,fail);bfmt(b,"%s=(x/y)*8;",d);break;
- case 2:if(!nz){bs(b,"if(UN(!y))");bs(b,fail);}bfmt(b,"%s=x%%y;",d);break;
+static void ebin(Buf*b,int op,bool nz,bool tg,const char*d,const char*fail){switch(op){ /* nz: y is a constant, not 0; tg: divide the tagged words (see case 0) */
+ case 0:if(!nz){bs(b,"if(UN(!y))");bs(b,fail);}bfmt(b,tg?"{i64 m=x%%y;%s=m&&(m^y)<0?m+y:m;}":"{i64 y_=y>>3,m=(x>>3)%%y_;%s=(m&&(m^y_)<0?m+y_:m)*8;}",d);break; /* the values are divided, as the VM does (a division takes longer the longer its operands); the tagged words only by a constant in the usual tier, where measured it was the faster (2017d15's loop: 157 against 176 ms), and in the fast tier the slower (338 against 396 ms) */
+ case 1:bs(b,nz?"if(UN(x==(-9223372036854775807ll-1)))":"if(UN(!y||x==(-9223372036854775807ll-1)))");bs(b,fail);bfmt(b,tg?"%s=(x/y)*8;":"%s=((x>>3)/(y>>3))*8;",d);break;
+ case 2:if(!nz){bs(b,"if(UN(!y))");bs(b,fail);}bfmt(b,tg?"%s=x%%y;":"%s=((x>>3)%%(y>>3))*8;",d);break;
  case 3:case 4:case 5:bfmt(b,"%s=x%sy;",d,op==3?"&":op==4?"|":"^");break;
  case 6:bs(b,"if(UN((u64)y>480||(i64)((u64)x<<(y>>3))>>(y>>3)!=x))");bs(b,fail);bfmt(b,"%s=(i64)((u64)x<<(y>>3));",d);break;
  case 7:bs(b,"if(UN((u64)y>480))");bs(b,fail);bfmt(b,"%s=(x>>(y>>3))&~7ll;",d);break;}}
@@ -2793,7 +2794,7 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
    if((c.t[b]&&c.t[b]!='I')||(!im&&c.t[cc]&&c.t[cc]!='I')){eexit(e,pc,c);EM("\n");return;} /* a float: the VM's */
    Buf x={0};bput(&x,"",0);{Buf*o=e->b;e->b=&x;eexit(e,pc,c);e->b=o;}EM("{");if(!c.t[b]){EM("if(UN(!ISINT(r[%d])))",b);bs(e->b,x.s);}if(!im&&!c.t[cc]){EM("if(UN(!ISINT(r[%d])))",cc);bs(e->b,x.s);}
    EM(c.t[b]?"i64 x=i_%d,y=":"i64 x=(i64)r[%d],y=",b);if(im)EM("%lldll;",(long long)q->k*8);else EM(c.t[cc]?"i_%d;":"(i64)r[%d];",cc);
-   sprintf(d,"i_%d",a);ebin(e->b,op,im&&q->k,d,x.s);EM("}");free(x.s);if(im?cc:q->k&1)c.t[b]=0;if(!im&&q->k&2)c.t[cc]=0;c.t[a]='I';break;}
+   sprintf(d,"i_%d",a);ebin(e->b,op,im&&q->k,im&&q->k,d,x.s);EM("}");free(x.s);if(im?cc:q->k&1)c.t[b]=0;if(!im&&q->k&2)c.t[cc]=0;c.t[a]='I';break;}
   case OP_LT:case OP_LE:case OP_EQ:if(!etest(e,pc,&c,q->op-OP_LT,b,cc,0,q->k))return;if(q->k&1)c.t[b]=0;if(q->k&2)c.t[cc]=0;EM("r[%d]=BOOL(t);",a);c.t[a]=0;break;
   case OP_JNLT:case OP_JNLE:case OP_JNEQ:if(!etest(e,pc,&c,q->op-OP_JNLT,a,b,0,cc&3))return;if(cc&1)c.t[a]=0;if(cc&2)c.t[b]=0;EM(cc&4?"if(t){":"if(!t){");ego(e,pc+q->k,c,true);break;
   case OP_JNLTI:case OP_JNLEI:case OP_JNEQI:{int kd=q->op==OP_JNLTI?0:q->op==OP_JNLEI?1:2;i64 k=q[1].k;
@@ -2904,7 +2905,7 @@ static void efast(Buf*b,Proto*p,int id,Proto**all,int nall){
   case OP_ADD:case OP_SUB:case OP_MUL:{static const char*nm3[]={"add","sub","mul"};int op=q->op-OP_ADD;bfmt(b,"if(UN(__builtin_%s_overflow(x%d%s,x%d,&x%d)))return 1;",nm3[op],bb,op==2?">>3":"",c,a);break;}
   case OP_ADDI:bfmt(b,"if(UN(__builtin_add_overflow(x%d,%lldll,&x%d)))return 1;",bb,(long long)q->k*8,a);break;
   case OP_MULI:bfmt(b,"if(UN(__builtin_mul_overflow(x%d,%lldll,&x%d)))return 1;",bb,(long long)q->k,a);break;
-  ARI3:ARI3I:{bool im=q->op>=OP_MODI;char d[16];sprintf(d,"x%d",a);bfmt(b,"{i64 x=x%d,y=",bb);if(im)bfmt(b,"%lldll;",(long long)q->k*8);else bfmt(b,"x%d;",c);ebin(b,q->op-(im?OP_MODI:OP_MOD),im&&q->k,d,"return 1;");bs(b,"}");break;}
+  ARI3:ARI3I:{bool im=q->op>=OP_MODI;char d[16];sprintf(d,"x%d",a);bfmt(b,"{i64 x=x%d,y=",bb);if(im)bfmt(b,"%lldll;",(long long)q->k*8);else bfmt(b,"x%d;",c);ebin(b,q->op-(im?OP_MODI:OP_MOD),im&&q->k,false,d,"return 1;");bs(b,"}");break;}
   case OP_JMP:bfmt(b,"goto P%d;",pc+q->k);break;
   case OP_JNLT:case OP_JNLE:case OP_JNEQ:bfmt(b,"t=x%d%sx%d;if(%st)goto P%d;",a,cc2[q->op-OP_JNLT],bb,c&4?"":"!",pc+q->k);break;
   case OP_JNLTI:case OP_JNLEI:case OP_JNEQI:{int kd=q->op==OP_JNLTI?0:q->op==OP_JNLEI?1:2;i64 k=q[1].k;
