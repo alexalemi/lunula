@@ -2692,7 +2692,13 @@ static Buf emitc(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Writ
 
 static void need_ok(int rc,const char*log){if(!rc){if(log)remove(log);return;}char t[420]="";if(log){FILE*f=fopen(log,"rb");if(f){size_t n=fread(t,1,sizeof t-1,f);t[n]=0;fclose(f);}remove(log);}char*e=strstr(t,"error:");err("C: %.300s",e?e:*t?t:"the compiler failed");}
 static void cpath(char*o,size_t n,const char*p){if(strchr(p,'\'')||strlen(p)+8>n)err("compile: cannot use the path %s",p);snprintf(o,n,"%s",p);}
-static const char*ccmd(void){const char*c=getenv("LN_CC");return c?c:"$(command -v clang || command -v cc)";}
+/* the C compiler for native code: $LN_CC, else the one lunula was built with (make passes it: the VM in a compiled
+   program runs ~1.5x slower built by clang 18 than by the clang 22 of zig cc), else clang, else cc */
+#ifndef LN_CCDEF
+#define LN_CCDEF "clang"
+#endif
+static const char*ccmd(void){const char*c=getenv("LN_CC");if(c)return c;static char b[400];if(!*b){char w[64]={0};sscanf(LN_CCDEF,"%63s",w);
+ snprintf(b,sizeof b,"$( (command -v %s >/dev/null 2>&1 && echo '%s') || command -v clang || command -v cc)",w,LN_CCDEF);}return b;}
 static void spew(const char*path,const char*s,size_t n){FILE*f=fopen(path,"wb");if(!f||fwrite(s,1,n,f)!=n)err("cannot write %s",path);fclose(f);}
 #ifndef LN_NOCC
 #include <dlfcn.h>
@@ -3037,7 +3043,7 @@ static const char usage[]=
 "  lunula help                  this\n\n"
 "environment:\n"
 "  LN_CACHE    where native code built by native, defc and build is kept (default ~/.cache/lunula)\n"
-"  LN_CC       the C compiler for native code (default clang, else cc)\n"
+"  LN_CC       the C compiler for native code (default: the one lunula was built with, else clang, else cc)\n"
 "  LN_HOME     where lunula.c lives, for build (default: next to the binary, or ../share/lunula)\n"
 "  LN_DIS=1    list the bytecode of each function as it is compiled, on stderr\n"
 "  LN_NOFAST=1 compiled code without its fast tier (plain C for functions of ints), to compare\n\n"
@@ -3055,9 +3061,17 @@ static int run_main(void){return call_host("main",0,0);}
 #include <sys/ioctl.h>
 static struct termios rl_orig;static bool rl_raw;static char**rh;static int nrh,crh;static char rh_path[600];
 static void rl_off(void){if(rl_raw){tcsetattr(0,TCSANOW,&rl_orig);rl_raw=false;}}
-static bool rl_on(void){if(rl_raw)return true;if(tcgetattr(0,&rl_orig)<0)return false;struct termios t=rl_orig;t.c_iflag&=~(tcflag_t)(BRKINT|ICRNL|INPCK|ISTRIP|IXON);t.c_cflag|=CS8;t.c_lflag&=~(tcflag_t)(ECHO|ICANON|IEXTEN|ISIG);t.c_cc[VMIN]=1;t.c_cc[VTIME]=0;
+static void rl_sig(int g){if(rl_raw)tcsetattr(0,TCSANOW,&rl_orig);signal(g,SIG_DFL);raise(g);}
+static bool rl_on(void){if(rl_raw)return true;if(tcgetattr(0,&rl_orig)<0)return false;static bool hk;if(!hk){hk=true;signal(SIGTERM,rl_sig);signal(SIGHUP,rl_sig);}struct termios t=rl_orig;t.c_iflag&=~(tcflag_t)(BRKINT|ICRNL|INPCK|ISTRIP|IXON);t.c_cflag|=CS8;t.c_lflag&=~(tcflag_t)(ECHO|ICANON|IEXTEN|ISIG);t.c_cc[VMIN]=1;t.c_cc[VTIME]=0;
  if(tcsetattr(0,TCSANOW,&t)<0)return false;rl_raw=true;return true;}
-static void rh_add(const char*s){char*t=strdup(s);for(char*p=t;*p;p++)if(*p=='\n'||*p=='\t')*p=' ';size_t n=strlen(t);while(n&&t[n-1]==' ')t[--n]=0;
+/* a form on one line that reads the same: comments dropped, line breaks outside strings made spaces, inside them \n */
+static char*rl_flat(const char*s){Buf b={0};bput(&b,"",0);int st=0; /* 0 code, 1 string, 2 raw string */
+ for(const char*p=s;*p;p++){char c=*p;
+  if(st==0){if(c==';'){while(p[1]&&p[1]!='\n')p++;continue;}if(c=='\n'||c=='\t'||c=='\r'){if(b.n&&b.s[b.n-1]!=' ')bs(&b," ");continue;}
+   if(c==' '&&b.n&&b.s[b.n-1]==' ')continue;if(c=='"')st=1;else if(c=='#'&&p[1]=='"'){bs(&b,"#\"");p++;st=2;continue;}bput(&b,&c,1);}
+  else{if(c=='\n'){bs(&b,st==1?"\\n":" ");continue;}if(st==1&&c=='\\'&&p[1]){bput(&b,p,2);p++;continue;}if(c=='"')st=0;bput(&b,&c,1);}}
+ return b.s;}
+static void rh_add(const char*s){char*t=rl_flat(s);size_t n=strlen(t);while(n&&t[n-1]==' ')t[--n]=0;
  if(!n||(nrh&&!strcmp(rh[nrh-1],t))){free(t);return;}if(nrh==crh){crh=crh?crh*2:256;rh=realloc(rh,sizeof*rh*(size_t)crh);}rh[nrh++]=t;
  if(*rh_path){FILE*f=fopen(rh_path,"a");if(f){fprintf(f,"%s\n",t);fclose(f);}}}
 static void rh_load(void){const char*x=getenv("XDG_STATE_HOME"),*h=getenv("HOME");char d[520];if(x&&*x)snprintf(d,sizeof d,"%s/lunula",x);else if(h)snprintf(d,sizeof d,"%s/.local/state/lunula",h);else return;
@@ -3070,34 +3084,39 @@ static size_t rl_width(const char*s,size_t n){size_t w=0;for(size_t i=0;i<n;i++)
 static const char*rl_cmds[]={",help",",edit",",time",",hist",",rerun",",load",",save",",who",",quit",0};
 static bool rl_delim(char c){return strchr(" \t()[]{}'\"`,@~#;^",c)!=0;}
 /* the names that start with what is before the cursor: the one there is, or what they share, or a list of them */
-static void rl_complete(char**bp,size_t*len,size_t*cap,size_t*pos,const char*prompt){char*b=*bp;size_t ws=*pos;while(ws&&!rl_delim(b[ws-1]))ws--;
- bool cmd=ws==1&&b[0]==',';if(cmd)ws=0;size_t pl=*pos-ws;char pre[256];if(pl>=sizeof pre)return;memcpy(pre,b+ws,pl);pre[pl]=0;
+static bool rl_complete(char**bp,size_t*len,size_t*cap,size_t*pos,const char*prompt){char*b=*bp;size_t ws=*pos;while(ws&&!rl_delim(b[ws-1]))ws--;
+ bool cmd=ws==1&&b[0]==',';if(cmd)ws=0;size_t pl=*pos-ws;char pre[256];if(pl>=sizeof pre)return false;bool listed=false;memcpy(pre,b+ws,pl);pre[pl]=0;
  const char**m=0;int nm_=0,cm=0;
  if(cmd){for(int i=0;rl_cmds[i];i++)if(!strncmp(rl_cmds[i],pre,pl)){if(nm_==cm){cm=cm?cm*2:64;m=realloc(m,sizeof*m*(size_t)cm);}m[nm_++]=rl_cmds[i];}}
- else{if(!pl)return;for(u32 i=0;i<ngl;i++){if(gl[i].v==HOLE&&gl[i].lazy==NIL)continue;const char*s=nm(gl[i].sym);if(strncmp(s,pre,pl)||(*s=='%'&&*pre!='%'))continue;
+ else{if(!pl)return false;for(u32 i=0;i<ngl;i++){if(gl[i].v==HOLE&&gl[i].lazy==NIL)continue;const char*s=nm(gl[i].sym);if(strncmp(s,pre,pl)||(*s=='%'&&*pre!='%'))continue;
   if(nm_==cm){cm=cm?cm*2:64;m=realloc(m,sizeof*m*(size_t)cm);}m[nm_++]=s;}}
- if(!nm_){free(m);return;}size_t k=strlen(m[0]);for(int i=1;i<nm_;i++){size_t j=0;while(j<k&&m[i][j]==m[0][j])j++;k=j;}
+ if(!nm_){free(m);return false;}size_t k=strlen(m[0]);for(int i=1;i<nm_;i++){size_t j=0;while(j<k&&m[i][j]==m[0][j])j++;k=j;}
  const char*add=m[0]+pl;size_t an=k>pl?k-pl:0;if(nm_==1){an=strlen(add);}
  if(an||nm_==1){size_t ex=an+(nm_==1&&!cmd?0:0);if(*len+ex+2>*cap){*cap=(*len+ex)*2+16;*bp=b=realloc(b,*cap);}memmove(b+*pos+ex,b+*pos,*len-*pos+1);memcpy(b+*pos,add,an);*len+=ex;*pos+=ex;}
  else{for(int i=0;i<nm_;i++)for(int j=i+1;j<nm_;j++)if(strcmp(m[j],m[i])<0){const char*t=m[i];m[i]=m[j];m[j]=t;}
   int cols=rl_cols(),x=0;fputs("\r\n",stdout);for(int i=0;i<nm_&&i<200;i++){int w=(int)strlen(m[i])+2;if(x&&x+w>cols){fputs("\r\n",stdout);x=0;}printf("%s  ",m[i]);x+=w;}
-  if(nm_>200)printf("\r\n(%d more)",nm_-200);fputs("\r\n",stdout);(void)prompt;}
- free(m);}
+  if(nm_>200)printf("\r\n(%d more)",nm_-200);fputs("\r\n",stdout);(void)prompt;listed=true;}
+ free(m);return listed;}
 /* one line from the terminal, or 0 at the end of input; "\x03" when ctrl-c cancels it */
 static char*rl_read(const char*prompt){if(!rl_on()){fputs(prompt,stdout);fflush(stdout);char l[8192];if(!fgets(l,sizeof l,stdin))return 0;l[strcspn(l,"\n")]=0;return strdup(l);}
- size_t cap=256,len=0,pos=0;char*b=malloc(cap);b[0]=0;int hi=nrh;char*saved=0;Buf o={0};
- for(;;){o.n=0;bs(&o,"\r");bs(&o,prompt);bput(&o,b,len);bs(&o,"\x1b[0K\r");size_t col=rl_width(prompt,strlen(prompt))+rl_width(b,pos);if(col){char t[24];snprintf(t,sizeof t,"\x1b[%zuC",col);bs(&o,t);}
-  if(write(1,o.s,o.n)<0){}
+ size_t cap=256,len=0,pos=0;char*b=malloc(cap);b[0]=0;int hi=nrh;char*saved=0;Buf o={0};size_t lrow=0,lend=0;bool done=false;
+ /* the line may wrap: go up to its first row, clear to the end of the screen, draw it, and put the cursor at pos */
+#define RL_DRAW() do{size_t cols_=(size_t)rl_cols(),pw_=rl_width(prompt,strlen(prompt)),tot_=pw_+rl_width(b,len),cur_=pw_+rl_width(b,pos);char t_[32];o.n=0;\
+  if(lrow){snprintf(t_,sizeof t_,"\x1b[%zuA",lrow);bs(&o,t_);}bs(&o,"\r\x1b[J");bs(&o,prompt);bput(&o,b,len);size_t end_=tot_/cols_;if(tot_&&tot_%cols_==0)bs(&o,"\r\n");\
+  size_t crow_=cur_/cols_;if(done){crow_=end_;cur_=tot_;}if(end_>crow_){snprintf(t_,sizeof t_,"\x1b[%zuA",end_-crow_);bs(&o,t_);}bs(&o,"\r");\
+  if(cur_%cols_){snprintf(t_,sizeof t_,"\x1b[%zuC",cur_%cols_);bs(&o,t_);}lrow=crow_;lend=end_;if(write(1,o.s,o.n)<0){}}while(0)
+#define RL_BELOW() do{if(lend>lrow){char t_[32];snprintf(t_,sizeof t_,"\x1b[%zuB",lend-lrow);fputs(t_,stdout);}lrow=lend=0;}while(0)
+ for(;;){RL_DRAW();
   u8 c;if(read(0,&c,1)<=0){free(b);b=0;break;}
-  if(c==13||c==10){fputs("\r\n",stdout);break;}
-  if(c==3){fputs("^C\r\n",stdout);free(b);b=strdup("\x03");break;}
-  if(c==4){if(!len){fputs("\r\n",stdout);free(b);b=0;break;}if(pos<len){size_t k=1;while(pos+k<len&&((u8)b[pos+k]&0xC0)==0x80)k++;memmove(b+pos,b+pos+k,len-pos-k+1);len-=k;}continue;}
+  if(c==13||c==10){RL_BELOW();fputs("\r\n",stdout);break;}
+  if(c==3){RL_BELOW();fputs("^C\r\n",stdout);free(b);b=strdup("\x03");break;}
+  if(c==4){if(!len){RL_BELOW();fputs("\r\n",stdout);free(b);b=0;break;}if(pos<len){size_t k=1;while(pos+k<len&&((u8)b[pos+k]&0xC0)==0x80)k++;memmove(b+pos,b+pos+k,len-pos-k+1);len-=k;}continue;}
   if(c==127||c==8){if(pos){size_t k=1;while(pos-k>0&&((u8)b[pos-k]&0xC0)==0x80)k++;memmove(b+pos-k,b+pos,len-pos+1);pos-=k;len-=k;}continue;}
   if(c==1){pos=0;continue;}if(c==5){pos=len;continue;}if(c==11){len=pos;b[len]=0;continue;}if(c==21){memmove(b,b+pos,len-pos+1);len-=pos;pos=0;continue;}
   if(c==23){size_t p=pos;while(p&&b[p-1]==' ')p--;while(p&&!rl_delim(b[p-1]))p--;if(p==pos&&p)p--;memmove(b+p,b+pos,len-pos+1);len-=pos-p;pos=p;continue;}
-  if(c==12){fputs("\x1b[H\x1b[2J",stdout);fflush(stdout);continue;}
+  if(c==12){fputs("\x1b[H\x1b[2J",stdout);fflush(stdout);lrow=lend=0;continue;}
   if(c==2){while(pos&&((u8)b[--pos]&0xC0)==0x80){}continue;}if(c==6){if(pos<len){pos++;while(pos<len&&((u8)b[pos]&0xC0)==0x80)pos++;}continue;}
-  if(c==9){fflush(stdout);rl_complete(&b,&len,&cap,&pos,prompt);fflush(stdout);continue;}
+  if(c==9){size_t lr=lrow,le=lend;RL_BELOW();fflush(stdout);if(rl_complete(&b,&len,&cap,&pos,prompt))lrow=lend=0;else{/* nothing printed: back where it was */if(le>lr){printf("\x1b[%zuA",le-lr);}lrow=lr;lend=le;}fflush(stdout);continue;}
   int hmove=0;if(c==16)hmove=-1;if(c==14)hmove=1;
   if(c==27){u8 s[3];if(read(0,s,1)<=0)continue;if(s[0]=='['||s[0]=='O'){if(read(0,s+1,1)<=0)continue;
     if(s[1]>='0'&&s[1]<='9'){if(read(0,s+2,1)<=0)continue;if(s[2]=='~'){if(s[1]=='1'||s[1]=='7')pos=0;else if(s[1]=='4'||s[1]=='8')pos=len;else if(s[1]=='3'&&pos<len){size_t k=1;while(pos+k<len&&((u8)b[pos+k]&0xC0)==0x80)k++;memmove(b+pos,b+pos+k,len-pos-k+1);len-=k;}}continue;}
@@ -3106,7 +3125,9 @@ static char*rl_read(const char*prompt){if(!rl_on()){fputs(prompt,stdout);fflush(
   if(hmove){int nh=hi+hmove;if(nh<0||nh>nrh)continue;if(hi==nrh){free(saved);saved=strdup(b);}hi=nh;const char*t=hi==nrh?(saved?saved:""):rh[hi];len=strlen(t);if(len+1>cap){cap=len*2+16;b=realloc(b,cap);}memcpy(b,t,len+1);pos=len;continue;}
   if(c<32)continue;
   if(len+2>cap){cap*=2;b=realloc(b,cap);}memmove(b+pos+1,b+pos,len-pos+1);b[pos++]=(char)c;len++;}
- free(saved);free(o.s);rl_off();fflush(stdout);return b;}
+ (void)done;free(saved);free(o.s);rl_off();fflush(stdout);return b;}
+#undef RL_DRAW
+#undef RL_BELOW
 /* whether s needs more lines: a bracket or a string still open */
 static bool rl_open(const char*s){int d=0;for(const char*p=s;*p;p++){char c=*p;
   if(c==';'){while(p[1]&&p[1]!='\n')p++;}
@@ -3115,8 +3136,10 @@ static bool rl_open(const char*s){int d=0;for(const char*p=s;*p;p++){char c=*p;
  return d>0;}
 static void rset(const char*name,V v){int g=gslot(SYM(name));V old=gl[g].v;gl[g].v=v;gl[g].declared=true;if(old!=HOLE)dec(old);}
 static V rget(const char*name){int g=gfind(SYM(name));return g<0?HOLE:gl[g].v;}
-static void rpush(const char*name,V x){int g=gslot(SYM(name));V w=gl[g].v;gl[g].v=NIL;w=vpush(w,x);gl[g].v=w;}
-static int rnum;static bool rtty;
+static int rnum;
+static void rpush(const char*name,V x){int g=gslot(SYM(name));V w=gl[g].v;gl[g].v=NIL; /* (def Out 5) at a prompt: start again, numbered as before */
+ if(!IS(w,T_VEC)||OBJ(w)->flag||OBJ(w)->n!=(u32)rnum){if(w!=HOLE)dec(w);w=PTR(mkvec(0));for(int i=0;i<rnum;i++)w=vpush(w,NIL);}w=vpush(w,x);gl[g].v=w;}
+static bool rtty;
 static double rnow(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1e3+t.tv_nsec/1e6;}
 /* evaluate one input: it becomes (In n), its value (Out n) and *1 */
 static void reval(const char*src,bool timed){size_t n=strlen(src);while(n&&(src[n-1]=='\n'||src[n-1]==' '))n--;if(rtty&&!timed)rh_add(src);

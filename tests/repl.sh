@@ -1,0 +1,97 @@
+#!/bin/sh
+# The REPL and the subcommands: numbered inputs (In, Out, *1, *e) and ,commands through a pipe; the old flags and
+# what replaced them; and, on a terminal 40 columns wide (a pty, with a small terminal emulator to read the screen),
+# line editing, long lines that wrap, completion, history recalled with comments in it, ctrl-c and ,edit.
+cd "$(dirname "$0")/.."; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; bad=0
+want() { case "$2" in *"$3"*) ;; *) echo "repl: $1: want [$3] in [$2]"; bad=1;; esac; }
+out=$(printf '(def x 41)\n(+ x\n 1)\n*1\n(In 2)\n(Out 2)\n(/ 1 :a)\n(:error *e)\n,rerun 2\n,who\n,save %s/s.lun\n(def Out 5)\n(+ 1 1)\n(Out 10)\n' "$d" | ./lunula 2>&1)
+want "results" "$out" '42
+42
+"(+ x\n 1)"
+42'
+want "*e" "$out" ':type'
+want ",rerun" "$out" '8> (+ x'
+want ",who" "$out" 'x'
+want ",save" "$(cat "$d/s.lun")" '(def x 41)'
+want "Out rebuilt after (def Out 5)" "$out" '2
+2'
+for f in --test --fmt --notebook --nrepl --sha256 -c; do o=$(./lunula $f x 2>&1); [ $? = 2 ] || { echo "repl: $f should exit 2"; bad=1; }; want "$f points to its subcommand" "$o" "is now a subcommand"; done
+printf '(defn main [] (*println* *args*))\n' > "$d/a.lun"
+want "a file" "$(./lunula "$d/a.lun" p q)" '["p" "q"]'
+want "run -O" "$(./lunula run -O "$d/a.lun" r)" '["r"]'
+want "eval" "$(./lunula eval '(+ 1 2)')$(./lunula -e '(+ 2 2)')" '34'
+want "hash" "$(./lunula hash "$d/a.lun")" "$d/a.lun"
+./lunula build "$d/a.lun" "$d/a" >/dev/null 2>&1 && want "build" "$("$d/a" z)" '["z"]' || { echo "repl: build failed"; bad=1; }
+want "help" "$(./lunula help)" 'lunula notebook'
+command -v python3 >/dev/null || { [ $bad = 0 ] && echo "repl: ok (no python3: the terminal part was skipped)"; exit $bad; }
+printf '#!/bin/sh\nprintf "(defn sq [x]\\n  (* x x x))\\n" > "$1"\n' > "$d/ed.sh"; chmod +x "$d/ed.sh"
+python3 - "$d" <<'E' || bad=1
+import os, pty, sys, time, select, fcntl, termios, struct, re
+d = sys.argv[1]; COLS = 40
+env = dict(os.environ, XDG_STATE_HOME=d + '/st', EDITOR=d + '/ed.sh', VISUAL='', TERM='xterm')
+pid, fd = pty.fork()
+if pid == 0:
+    os.execve('./lunula', ['lunula'], env)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 50, COLS, 0, 0))
+scr = [[' '] * COLS for _ in range(200)]; row = col = 0; wrap = False
+def feed(s):
+    global row, col, wrap
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if c == '\x1b':
+            m = re.match(r'\x1b\[(\d*)([A-Za-z])', s[i:])
+            if not m: i += 1; continue
+            n = int(m.group(1) or 1); k = m.group(2); wrap = False
+            if k == 'A': row = max(0, row - n)
+            elif k == 'B': row += n
+            elif k == 'C': col = min(COLS - 1, col + n)
+            elif k == 'J':
+                scr[row][col:] = [' '] * (COLS - col)
+                for r in range(row + 1, len(scr)): scr[r] = [' '] * COLS
+            elif k == 'K': scr[row][col:] = [' '] * (COLS - col)
+            elif k == 'H': row = col = 0
+            i += len(m.group(0)); continue
+        if c == '\r': col = 0; wrap = False
+        elif c == '\n': row += 1; wrap = False
+        elif c >= ' ':
+            if wrap: row += 1; col = 0; wrap = False
+            scr[row][col] = c
+            if col == COLS - 1: wrap = True
+            else: col += 1
+        i += 1
+def rd(t=0.5):
+    end = time.time() + t
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.05)
+        if r:
+            try: feed(os.read(fd, 65536).decode('utf8', 'replace'))
+            except OSError: return
+def send(s, t=0.5): os.write(fd, s.encode()); rd(t)
+def screen(): return '\n'.join(''.join(r).rstrip() for r in scr).strip()
+rd(1)
+long = '(+ 1000000 2000000 3000000 4000000 5000000)'
+send(long[:-1] + '\x1b[D\x1b[C)\r')                 # wraps at 40 columns; the cursor moves over the wrap
+send('(count "aλ\x7fb")\r')                    # a two-byte character, then backspace
+send('(str/jo\t "-" [1 2])\r')                       # completion
+send('(+ 1 ; one\r 2)\r')                            # a comment inside a form
+send('\x1b[A\r')                                     # recalled: one line, the comment gone, the same value
+send('(+ 1\x03')                                     # ctrl-c
+send(',edit sq\r', 1.5)
+send('(sq 3)\r')
+send('\x04', 0.5)
+os.waitpid(pid, 0)
+s = screen(); ok = True
+def need(what, cond):
+    global ok
+    if not cond: print('repl (terminal): ' + what); ok = False
+need('the long line drawn once', s.count('1000000 2000000') == 1)
+need('its value', '15000000' in s)
+need('backspace over a two-byte character', '\n2\n' in s)
+need('completion', '"1-2"' in s)
+need('a form with a comment, typed and recalled', s.count('\n3\n') == 2)
+need(',edit ran the edited definition', '\n27' in s)
+if not ok: print(s)
+sys.exit(0 if ok else 1)
+E
+[ $bad = 0 ] && echo "repl: ok"; exit $bad

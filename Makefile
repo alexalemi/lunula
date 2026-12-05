@@ -4,7 +4,7 @@ STD = $(wildcard lib/std/*.lun)
 std.h: tools/stdgen.c $(STD)
 	$(CC) -O1 -o stdgen tools/stdgen.c && ./stdgen $(STD) > $@.tmp && mv $@.tmp $@ && rm -f stdgen
 lunula: lunula.c lunula.h lunula_rt.h std.h
-	$(CC) $(CFLAGS) -s -o $@ lunula.c -lm
+	$(CC) $(CFLAGS) -DLN_CCDEF='"$(CC)"' -s -o $@ lunula.c -lm
 lunula-asan: lunula.c lunula.h lunula_rt.h std.h
 	clang -std=gnu11 -DLN_VERIFY -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -o $@ lunula.c -lm
 embed-test: lunula.c lunula.h tests/embed.c std.h
