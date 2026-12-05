@@ -12,14 +12,14 @@
           ;; + on [m-1, 2m-1), - on [3m-1, 4m-1), period 4m
           (aset out i
                 (loop [s (dec m) acc 0]
-                  (if (>= s n) (mod (abs acc) 10)
+                  (if (>= s n) (rem (Math/abs acc) 10)
                     (recur (+ s (* 4 m)) (- (+ acc (block (+ s m) s)) (block (+ s (* 3 m)) (+ s (* 2 m)))))))))))
     out))
 
 (defn suffix-phase! [^longs v]
   (loop [i (dec (alength v)) s 0]
     (when (>= i 0)
-      (let [s (mod (+ s (aget v i)) 10)]
+      (let [s (rem (+ s (aget v i)) 10)]
         (aset v i s)
         (recur (dec i) s)))))
 

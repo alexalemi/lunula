@@ -13,7 +13,7 @@ Inputs are read from `$AOC_INPUTS/YEAR/input/DD.txt` (default `~/projects/advent
 
 ## Results
 
-Measured 2026-12-04, a 16-core x86-64 Linux machine, load around 1.3, 3 runs each. Times include start-up (the JVM's
+Measured 2026-12-04, a 16-core x86-64 Linux machine, load around 1.3, 3 runs each (hyperfine means). Times include start-up (the JVM's
 is ~0.5 s of each Clojure figure). The last row is the geometric mean of each language's time over Lunula's.
 
 | ms | lunula | lunula build | C (gcc -O2) | OCaml | Clojure (JVM, arrays) | babashka | CPython | PyPy | Node |
@@ -28,17 +28,19 @@ is ~0.5 s of each Clojure figure). The last row is the geometric mean of each la
 | 2017d22 | 1884 | 1857 | 128 | 1046 | 2292 | 6041 | 2078 | 1003 | 459 |
 | 2018d14 | 2575 | 1493 | 134 | 313 | 992 | 16838 | 8461 | 575 | 324 |
 | 2018d18 | 1709 | 1103 | 23 | 36 | 2372 | 10566 | 1674 | 264 | 96 |
-| 2019d16 | 1148 | 592 | 119 | 187 | 267251 | 7808 | 2099 | 214 | 157 |
+| 2019d16 | 1148 | 592 | 119 | 187 | 1469 | 6349 | 2099 | 214 | 157 |
 | 2020d15 | 1339 | 1092 | 501 | 596 | 983 | 5388 | 3139 | 787 | 472 |
 | 2020d23 | 954 | 619 | 160 | 185 | 1120 | 4520 | 3001 | 245 | 189 |
 | 2022d20 | 3877 | 2397 | 35 | 236 | 1429 | 6615 | 814 | 156 | 61 |
 | 2023d17 | 726 | 644 | 10 | 21 | 996 | 1035 | 344 | 122 | 56 |
 | 2024d06 | 1470 | 1098 | 22 | 38 | 944 | 6056 | 1517 | 238 | 137 |
-| **geomean vs lunula** | 1.00x | 0.67x | 0.04x | 0.09x | 0.66x | 3.93x | 1.43x | 0.23x | 0.11x |
+| **geomean vs lunula** | 1.00x | 0.67x | 0.04x | 0.09x | 0.69x | 3.88x | 1.43x | 0.23x | 0.11x |
 
-- **Clojure, 2019d16** (267 s) is left out of its mean: the port's inner loop is slow in a way not looked into.
+- The two Lunula columns were timed in a second run the same day, after `lunula build` changed to use `zig cc` (the
+  first run used clang 18, slower by up to 1.5x); Clojure and babashka on 2019d16 were timed again after a fix to
+  that port (reflection in its inner loop had made it take 267 s).
 - **lunula build** compiles each function to C (`lunula build`, clang 22 via `zig cc`). It is faster on 14 puzzles and
-  about the same on 2015d10 and 2017d22, whose time goes to sequence functions in the runtime, not to the code compiled.
+  about the same on 2015d10 and 2017d22 (not profiled yet).
 
 ## The ports
 

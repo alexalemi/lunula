@@ -115,7 +115,7 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
-## Revision 23 (2026-12-05, branch kernel): subcommands; a REPL like IPython's
+## Revision 23 (2026-12-04, branch kernel): subcommands; a REPL like IPython's
 
 1. **Subcommands instead of flags** (the user: "rather than flags, having subcommands for lunula is more
    ergonomic"). `lunula` is the REPL and `lunula FILE` runs a file, as before; the tools are `lunula test`, `fmt`,
@@ -135,6 +135,14 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
    `,edit [N|NAME]` (the input, the def of NAME as typed, else its form, else a new defn, in `$VISUAL`/`$EDITOR`; it
    runs when the editor exits 0), `,time`, `,hist`, `,rerun`, `,load`, `,save`, `,who`, `,help`, `,quit`. A
    definition prints nothing. Not done: ctrl-c stopping running code (it needs a check in the VM's loops).
+5. **History is one line per input**, so an input of several lines is kept as a form that reads the same: comments
+   dropped, line breaks made spaces, and inside a string written `\n`. A raw string (`#"..."`) has no escapes, so a
+   line break in one becomes a space when recalled (written down, not worked around).
+6. **`In` and `Out` belong to the REPL.** `(def Out 5)` is allowed (names are global definitions like any other), and
+   the REPL rebuilds the vector at the next prompt, numbered as before, rather than refusing the definition.
+7. **`lunula build` uses the C compiler lunula was built with** (`LN_CCDEF`, from the Makefile's `CC`), then clang, then
+   cc; `LN_CC` overrides. The runtime in a compiled program ran up to 1.5x slower built by clang 18 than by zig cc
+   (clang 22), which made compiled code slower than the interpreter on some AoC puzzles.
 
 ## Revision 22 (2026-12-04, branch kernel): strings by character; `for` over sequences
 

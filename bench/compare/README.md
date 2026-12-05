@@ -44,7 +44,7 @@ Persistent variants (`*-persistent.clj`, the same shape as the Lunula programs):
 | Clojure, warm | 1534 | 3705 |
 
 Versions:
-- gcc 13.3.0. `lunula build` compiles with clang 18.1.3, its default (`LN_CC`).
+- gcc 13.3.0. `lunula build` compiled with clang 18.1.3, then its default (it now uses the compiler `lunula` was built with, `zig cc`; `LN_CC` sets it).
 - Chez Scheme 9.5.8 (`scheme --script`), Racket 8.10 CS (`raco make` first), Guile 3.0.9 (compile cache warm).
 - Janet 1.41.3-dev, CPython 3.12.3, PyPy 7.3.15 (Python 3.9).
 - babashka 1.13.230, Clojure 1.12.3 on OpenJDK 21.
