@@ -115,6 +115,60 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 26 (2026-12-05, branch kernel): more speed
+
+- **Small vectors, their hashes, and three prelude functions (targets: 2015 day 10, 2017 day 22, 2023 day 17).**
+  gprof and a build that counts instructions and native calls showed three different things. 2017d22 runs 393M
+  instructions in 1.7 s, 4.3 ns each, so its time is under the instructions: five calls of `vhash_` per step (the key
+  `[x y]` hashed three times, by `get`, by `assoc`'s check that a key can be hashed, and by the write; two keyword
+  lookups that hashed the keyword's name byte by byte each time), `mfind`, and `=` on two key vectors going through
+  the general comparison. 2015d10 ran 662M instructions of which about 420M were `partition-by`'s loop (25 an item:
+  a call of `identity`, `empty?`, `=`, `conj`), the rest `mapcat` (a call of `into` per item, which asks `entries`
+  first). 2023d17 by hand: `(update b k (fnil conj []) x)` written as `assoc`/`conj`/`get` is slower (it copies the
+  bucket), but `(sum (map f (range 1 (inc k))))` as a loop took 665 -> 485 ms, and most of that was `range` itself:
+  a variadic function, some 40 instructions and a `conj` per item for a vector of three ints.
+  - **A name keeps the hash of its bytes** (`Nm.h`, filled by `intern`): the hash of a keyword or symbol is one
+    `mix`. **A flat vector under 64 items is hashed at the top of `vhash_`** and two strings or two flat vectors are
+    compared at the top of `veq_`, before the checks the rarer kinds need; `veq` answers at once when either side is
+    an int, a keyword, nil or a boolean. `kchk` skips a vector of up to 8 immediates (its hash cannot raise). Every
+    hash value is what it was: maps and sets print in the same order (checked by md5 on a spread of keys).
+  - **A vector is freed where its count reaches zero** (`freeobj`): its items are dropped in place and only those
+    that reach zero themselves wait in `dead`, so a vector of immediates, or of items something else holds, never
+    goes through the queue or `osize`. Still iterative: an item that reaches zero is queued, never freed by a nested call.
+  - **`partition-by` is `(%runs items keys)`**: bytecode computes the keys with `map` (so `f` is called as before,
+    in order, once an item, and may ask or raise), and skips that when `f` is `identity`; the native splits where two
+    keys next to each other differ, by `veq` as `=` does. `%mapcat1` hands a vector result straight to `%into`
+    (which now takes an overlay too). **`range` of small ints with a step that is not 0 is one native** (`%range`);
+    anything else (floats, big ints, a wrong type, step 0) gets nil from it and takes the loop, so values and errors
+    are the loop's.
+
+  Measured (ms, best of 5, the build before and after run alternately on a machine other work was loading, so the
+  columns compare and the absolute numbers are high; every output the same by md5), interpreted and built:
+
+  | | interpreted | built |
+  |---|---|---|
+  | 2015d10 | 1560 -> 865 | 1066 -> 719 |
+  | 2017d22 | 2078 -> 1657 | 1376 -> 1177 |
+  | 2023d17 | 780 -> 639 | 583 -> 466 |
+  | 2022d20 | 1372 -> 1255 | 879 -> 781 |
+  | 2018d18 | 1872 -> 1777 | 538 -> 497 |
+  | 2020d15 | 1351 -> 1377 | 934 -> 865 |
+  | 2019d16 | 1026 -> 965 | 191 -> 190 |
+  | 2024d06 | 1298 -> 1248 | 477 -> 478 |
+
+  The other eight (2015d18, 2015d20, 2016d12, 2016d16, 2017d05, 2017d15, 2018d14, 2020d23) are within 4% either way
+  in both columns over repeated runs. Instructions: 2015d10 662M -> 263M, 2023d17 264M -> 203M. `bench/compare`:
+  fib 259/258, loop 299/297, trees 212/194, map 180/184 interpreted, and built the same within noise; sieve 366 ->
+  383 interpreted, which is where the code landed (the same source with one unused function added runs it in 372,
+  360 ms of CPU against 360 before). Start-up 2.2 ms both.
+  Not done, with what was measured: 2017d22 still spends its time in the map (a 90,000-entry map of `[x y]` keys
+  is 6 MB of slots plus the keys, and a `get` of it costs 55-75 ns against 10 for a small one: cache misses on the
+  slot and on the stored key, which a hash kept in the vector would not remove) and in 39 instructions a step;
+  2015d10 is now 22 instructions and two small vectors per run in `%mapcat1` (44 ns a run; `partition-by` is 17),
+  five of them the call of `first`, which inlining small global functions would remove; `(m :k)` and `(:k m)` still
+  go through `CALL` (`QGET` and the `NATIVE` shortcuts for `get`/`assoc` take int keys only: a loop of four
+  keyword lookups a step runs 64 ns a step, 10% better than before from the hash alone).
+
 ## Revision 25 (2026-12-05, branch kernel): speed
 
 1. **Five slow interpreter rows, profiled; four general changes.** gprof says only "the VM" for most of them (`exec`
