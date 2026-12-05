@@ -65,10 +65,13 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - An instruction with a second word (`JNEQI`, `JNVEC`: an `OP_HALT` after it holds the constant) sits between `JNLTI` and
   `JNEQI` in `OPS`, which the code walkers test as a range. When that word is a keyword, `kwword()` says so: freeze, thaw
   and the digest then write its name, not its number.
-- `let` binding a fn literal that is only called makes no closure (`anlet`, `lfcall`, `Sc.lf`; PLAN Revision 25): the
-  body is analysed at each call, and the whole `let` again, plainly, if that fails. Analysis can therefore run twice:
-  anything it marks for good must be taken back (`copied()` keeps a list). `an_`'s frame is paid at every level of
-  nesting and the WebAssembly engine has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
+- `let` binding a fn literal copies it into its calls (`anlet`, `lfapply`, `lfval`, `Sc.lf`; PLAN Revision 25): the
+  name is bound to the form, a call gets the body, any other use gets a local that the `let` fills with the closure
+  afterwards. The `let` body is analysed once; keep it so (a second pass doubles at every level of nesting and expands
+  macros again). Only the prelude's assignments force a redo, so what analysis marks for good must still be taken back
+  (`copied()` keeps a list). While a copied body is analysed the outermost `Fc` has `copying` set: `top()` is false
+  and macro expansions are kept by form. `an_`'s frame is paid at every level of nesting and the WebAssembly engine
+  has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
 - Compiled code has a **fast tier** (`fastshape`, `efast`, `efastok` in lunula.c, PLAN Revision 14): functions whose
   every value is an int are also plain C, and give up by rerunning the usual way. An op whose meaning changes must
   change there too. `LN_NOFAST=1` turns it off; `tests/fast.lun` and `tests/fast.py` compare it with the interpreter.

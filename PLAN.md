@@ -182,15 +182,21 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
      tests only the length. Before, each sub-pattern was a native call, a `get`, an `=` and `and`'s plumbing.
    - **`(if (if a b false) x y)`**, which `and` expands to, jumps straight to `y` when `a` is false; the inner value
      is never made. (On its own 2.70 -> 2.65 s: it pays once the tests are single instructions.)
-   - **A fn literal that `let` binds and that is only called is not a closure** (`anlet`, `lfcall`): each call is the
-     literal's body, as `((fn [params] body) args)` already was. Tried first; the `let` is analysed again the plain
-     way when the name is used as a value, from another fn or inside `try`, is called with the wrong count (still an
-     error of the call that runs), is never called (its body is still checked), is over 80 nodes or would be copied
-     more than 240 nodes' worth. What can show: an error inside it has no "in a fn" line in its trace (the message
-     and the line are the same); given to `map`/`filter`/`reduce` it is fused as a literal is (which failing stage
-     reports is open in the spec); of two compile errors the other may be reported; the collection it would have
-     captured is not held (spec/holds.md row 19); and one copy whose body alone adds some 150 locals would reach "too
-     many locals" where the closure compiled.
+   - **A fn literal that `let` binds is copied into its calls** (`anlet`, `lfapply`, `lfval`): each call is the
+     literal's body, as `((fn [params] body) args)` already was, and when every use is such a call no closure is made.
+     The name is bound to the form and the `let` body is analysed once: a use that cannot be a copy (the name as a
+     value, a call from another fn or inside `try`, a call with the wrong count, a body over 80 nodes or more than 240
+     nodes' worth of copies) takes a local, and the `let` fills that local with the closure only if something took it
+     or nothing used the name. So a macro in the body expands once however the lets nest (sixty deep compiles at
+     once), and one inside the fn expands once however many calls copy it (the expansion is kept by form, `mx_find`).
+     The copied body is still a fn's: `def`, `defn`, `defmacro` and `defmethod` in it are refused as in any fn
+     (`Fc.copying`, read by `top()`). Only the prelude, which assigns, can make a copy wrong; that `let` is done again
+     without copies. What can show: a copied fn leaves no frame, so an error inside it has no "in a fn" line in its
+     trace (the message and the line are the same), and since `-O` copies global functions as well, the trace of one
+     program differs between plain and `-O`; given to `map`/`filter`/`reduce` the fn is fused as a literal is (which
+     failing stage reports is open in the spec); of two compile errors the other may be reported; the collection it
+     would have captured is not held when no closure is made (spec/holds.md row 19); and one copy whose body alone
+     adds some 150 locals would reach "too many locals" where the closure compiled.
    - **`GETI`**: `(get v 3)` with the index in the instruction. **`JNEQI` takes a keyword**: `(= x :k)` as a test
      compares words in one instruction; frozen code names the keyword (`kwword`), checked from one process to another.
    - **`(update m k inc)`**, and `dec`: the item is taken out, added to and put back, with no call.
@@ -202,6 +208,10 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
    and fib, loop, map, trees and sieve, run exactly the instructions they did, and time within 6% either way (2016d16
    0.94x, 2019d16 and 2022d20 0.96x, 2020d23 1.19x): where the code landed. One unused function added to the build
    before moved 2019d16 by 15%.
+   Two things met on the way. `nth` given a default and something that is no collection drops the default once (the
+   unwind after the error drops what is still in the arguments; ASan caught the second drop). `(hash v)` of a
+   collection of 64 items or more keeps the value beside its hash, in 256 slots, so `%live` rises over the first
+   calls and then stays: bounded and tested, not a leak, left as it is.
    Not done: `(prog pc)` and `(r x)` are three instructions each (two copies and a call that finds a vector); a nested
    pattern costs a jump and a nil (a failed outer test is carried as nil); a name a pattern binds and nothing uses is
    still fetched (`get` can raise).
