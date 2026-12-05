@@ -1305,7 +1305,7 @@ NI static void perform(V*q,int n,bool tail){if(sp_n){n=sp_n;sp_n=0;}V f=sp_f;Fra
   q[N]=v;fs--;cur=(struct Cur){fs->ip,fs->r,fs,(V*)fs->p};
   return;}
  Frame*t=&frs[sp_h];V cl=MR(t)[t->ip->a+sp_j];int kind=((int*)(uintptr_t)((V*)t->p)[t->ip->k])[sp_j+1]>>24;
- bool ipst=false;if(UN(isip(cl))){if(t<=run_base)err("%s: cannot pause across a call from the host%s",qn((Ques*)OBJ(f)),seq_reading?seq_reading:"");V*sl=ipuniq(&MR(t)[t->ip->a+sp_j]);Vec*w=VEC(CACHE(*sl)->v);
+ bool ipst=false;if(UN(isip(cl))){V*sl=ipuniq(&MR(t)[t->ip->a+sp_j]);Vec*w=VEC(CACHE(*sl)->v);
   if(w->o.n==1){static int ipg=-1;if(ipg<0)ipg=gslot(SYM("%ip-each"));cl=gl[ipg].v;if(!IS(cl,T_FN))err("%%ip-each is missing");dec(q[1]);q[1]=w->d[0];inc(q[1]);}
   else{cl=w->d[0];dec(q[1]);q[1]=w->d[1];w->d[1]=NIL;ipst=true;}kind=C_PLAIN;}
  Proto*p=FN(cl)->p;
@@ -1384,7 +1384,7 @@ O(CALLG){V*q=r+ip->a;V f=gl[ip->k].v;int n=ip->c;Proto*p;
  CHECK(p,q);q[0]=p->ncap?f:0;fs->ip=ip+1;fs->r=r;fs->p=(Proto*)K;fs++;r=q;K=p->k;ip=p->code;}NEXT;END
 O(ASK){V*q=r+ip->a;V f=gl[ip->k].v;int n=ip->c;
  if(UN(n==2&&IS(f,T_OP)&&((Ques*)OBJ(f))->sym==s_question&&ISLBL(q[1])&&findrun((i64)(q[1]>>3)))){Frame*t=&frs[sp_h];V*sl=&MR(t)[t->ip->a+sp_j];static int ipg=-1; /* a question answered in place */
-  if(isip(*sl)&&t>run_base){Vec*w=VEC(CACHE(*sl)->v);V cl;bool st=w->o.n==2;if(st){ipuniq(sl);w=VEC(CACHE(*sl)->v);cl=w->d[0];q[1]=w->d[1];w->d[1]=NIL;}else{if(ipg<0)ipg=gslot(SYM("%ip-each"));cl=gl[ipg].v;q[1]=w->d[0];inc(q[1]);}
+  if(isip(*sl)){Vec*w=VEC(CACHE(*sl)->v);V cl;bool st=w->o.n==2;if(st){ipuniq(sl);w=VEC(CACHE(*sl)->v);cl=w->d[0];q[1]=w->d[1];w->d[1]=NIL;}else{if(ipg<0)ipg=gslot(SYM("%ip-each"));cl=gl[ipg].v;q[1]=w->d[0];inc(q[1]);}
    if(LIKELY(IS(cl,T_FN)&&FN(cl)->p->sig==2)){Proto*p=FN(cl)->p;CHECK(p,q);fs->ip=ip+1;fs->r=r;fs->p=(Proto*)K;fs++;fs->ip=(st?ipu_code:unm_code)+1;fs->r=(V*)((uintptr_t)q|1);fs->p=(Proto*)((st?ipu_k:unm_k)+1);fs->prev=mtop;fs->aux=(u32)sp_h;mtop=(u32)(fs-frs)+1;fs++;
     if(p->ncap){inc(cl);q[0]=cl;}else q[0]=0;r=q;K=p->k;ip=p->code;NEXT;}
    SV;err("answering in place: %%ip-each is missing");}}
@@ -1533,7 +1533,7 @@ static V s_seq_;static bool isseq(V v){if(!s_seq_)s_seq_=SYM(" seq"); /* a tag n
 static V gen_safe(V f,V*a,int n);
 static V seqp(V s){return flat(CACHE(s)->v);}
 static bool seqinf(V s){V p=seqp(s);return OBJ(p)->n>2&&vat(p,2)==TRUE;}
-static V seqnext(V s){V f=vat(seqp(s),1);const char*o=seq_reading;seq_reading=" (a native was reading a sequence whose items ask the code around: read it with first, rest, take or doseq, which work its items out where the question can reach)";jmp_buf jb,*old=err_jb;if(setjmp(jb)){err_jb=old;seq_reading=o;longjmp(*err_jb,1);}err_jb=&jb;V r=gen_safe(f,0,0);err_jb=old;seq_reading=o;return r;} /* borrows s: the rest, owned */
+static V seqnext(V s){V f=vat(seqp(s),1);const char*o=seq_reading;seq_reading=" (a native was reading a sequence whose items ask for the rest of the program, as escape and all-results do: read it with first, rest, take or doseq, which work its items out where the question can reach)";jmp_buf jb,*old=err_jb;if(setjmp(jb)){err_jb=old;seq_reading=o;longjmp(*err_jb,1);}err_jb=&jb;V r=gen_safe(f,0,0);err_jb=old;seq_reading=o;return r;} /* borrows s: the rest, owned */
 static V seqvec(V s,i64 n,const char*who){ /* borrows s: its first n items (all when n<0) as a vector, owned */
  if(n<0&&seqinf(s))err("%s%sthis sequence never ends (it is made from iterate, (range), cycle or repeat), so reading all of it would never finish: take what you need first, as in (take 10 s), (take-while p s) or (first (filter p s))",who?who:"",who?": ":"");
  V out=PTR(mkvec(0));inc(s);V c=s;

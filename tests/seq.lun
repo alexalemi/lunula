@@ -49,7 +49,13 @@
 (is (with-out-str (take 3 (map (fn [x] (*println* x) x) (range)))) "0\n1\n2\n")
 (is (with-out-str (doseq [x (take 2 (map (fn [x] (*println* "m" x) x) (range)))] (*println* x))) "m 0\nm 1\n0\n1\n")
 (is (hold 0 (fn [*n*] (take 4 (map (fn [x] (swap! *n* inc) x) (range))) @*n*)) 4)
-(is (kind (fn [] (escape (fn [*return*] (nth (map (fn [x] (if (> x 2) (*return* x) x)) (range)) 5))))) :pause)
+(is (kind (fn [] (escape (fn [*return*] (nth (map (fn [x] (if (> x 2) (*return* x) x)) (range)) 5))))) :pause) ; escape needs the rest of the program, which a native's C frame cuts
+; answers in place (hold, with-out-str) reach items that natives read: nth, count, sort, =
+(is (hold 0 (fn [*n*] (let [s (map (fn [x] (swap! *n* inc) x) (range))] [(nth s 3) (count (take 5 s)) @*n*]))) [3 5 8])
+(is (with-out-str (*print* (= (map (fn [x] (*print* x) x) (take 3 (range))) [0 1 2]) (sort (map (fn [x] (*print* x) (- x)) (take 2 (range)))))) "01201true [-1 0]")
+(is (hold 0 (fn [*n*] (try (nth (map (fn [x] (swap! *n* inc) (if (= x 2) (raise {:error :boom}) x)) (range)) 5) (catch e [(e :error) @*n*])))) [:boom 3])
+(noleak (hold 0 (fn [*n*] (nth (map (fn [x] (swap! *n* inc) x) (range)) 4))))
+(noleak (with-out-str (count (map (fn [x] (*print* x) x) (take 3 (range))))))
 ; a tag no reader writes: #seq is ordinary tagged data
 (is [(pr-str #seq 5) (pr-str #seq [:a :b]) (kind (fn [] (count #seq [1 2]))) (tag (range)) (kind (fn [] (untag (range))))] ["#seq 5" "#seq [:a :b]" :type nil :type])
 ; hints

@@ -146,6 +146,17 @@ The user (2026-12-04), after a list of distinctions Lunula still made them keep 
    loses a buffer). Neovim: `:LunulaFmt`, `<localleader>tf`, `vim.g.lunula_fmt_on_save`. The repository's own sources are
    not reformatted in bulk (90 files would change, mostly alignment under first arguments); `tests/fmt.sh` checks that
    formatting each of them twice changes nothing the second time.
+6. **Natives that read a sequence let answers in place through.** `nth`, `count`, `sort`, `=` and the rest read a
+   sequence in C (a nested call). An answer in place (`hold`'s state, `with-out-str`'s printing, `yields`) needs no
+   continuation: its clause runs on top of the stack and returns. The check that refused it below a nested call
+   (`t<=run_base` in `perform` and the ASK fast path) is gone, so `(hold 0 (fn [*n*] (nth (map (fn [x] (swap! *n* inc)
+   x) (range)) 3)))` works. A question that needs the rest of the program (`escape`'s `*return*`, `all-results`'
+   `*choose*`) still cannot cross the native's C frame and raises :pause with a hint to read with first, rest, take or
+   doseq. Making those cross would mean compiling `=`, `count` and `nth` with a Lunula slow path behind every one
+   (a branch the ownership, liveness, fast-tier and C emitter passes would all have to learn); not done.
+7. **Fusion of chains: not done, on purpose.** Over collections, `(map f (filter p xs))` runs p on every item and then
+   f; fused, they would interleave, which changes the order effects happen in ("nothing changes"). Over sequences the
+   stages already interleave item by item, and fusing would save only a wrapper per stage.
 
 ## Revision 21 (2026-12-04, branch kernel): integers of any size
 
