@@ -28,10 +28,11 @@ want "eval" "$(./lunula eval '(+ 1 2)')$(./lunula -e '(+ 2 2)')" '34'
 want "hash" "$(./lunula hash "$d/a.lun")" "$d/a.lun"
 ./lunula build "$d/a.lun" "$d/a" >/dev/null 2>&1 && want "build" "$("$d/a" z)" '["z"]' || { echo "repl: build failed"; bad=1; }
 want "help" "$(./lunula help)" 'lunula notebook'
+want "(def In 5) then ,hist" "$(printf '(def In 5)\n,hist\n' | ./lunula 2>&1; echo rc=$?)" 'rc=0'
 command -v python3 >/dev/null || { [ $bad = 0 ] && echo "repl: ok (no python3: the terminal part was skipped)"; exit $bad; }
 printf '#!/bin/sh\nprintf "(defn sq [x]\\n  (* x x x))\\n" > "$1"\n' > "$d/ed.sh"; chmod +x "$d/ed.sh"
 python3 - "$d" <<'E' || bad=1
-import os, pty, sys, time, select, fcntl, termios, struct, re
+import os, pty, sys, time, select, fcntl, termios, struct, re, unicodedata
 d = sys.argv[1]; COLS = 40
 env = dict(os.environ, XDG_STATE_HOME=d + '/st', EDITOR=d + '/ed.sh', VISUAL='', TERM='xterm')
 pid, fd = pty.fork()
@@ -61,10 +62,12 @@ def feed(s):
         if c == '\r': col = 0; wrap = False
         elif c == '\n': row += 1; wrap = False
         elif c >= ' ':
-            if wrap: row += 1; col = 0; wrap = False
+            w = 2 if unicodedata.east_asian_width(c) in 'WF' else 1
+            if wrap or col + w > COLS: row += 1; col = 0; wrap = False
             scr[row][col] = c
-            if col == COLS - 1: wrap = True
-            else: col += 1
+            if w == 2: scr[row][col + 1] = ''
+            if col + w >= COLS: col = COLS - 1; wrap = True
+            else: col += w
         i += 1
 def rd(t=0.5):
     end = time.time() + t
@@ -89,6 +92,9 @@ send('(defn cube [x]\r(* x x x))\r')                 # Enter in an open form: a 
 send('(cube 5)\r')
 send('(+ 100 (* 2 3\x1b\r')                         # Alt-Enter adds the closers
 send('\x1b[200~(+ 10\r20)\x1b[201~\r')               # a paste keeps its line breaks; Enter runs it
+send('(count "日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日")\r')   # wide characters: two columns each
+send('(def s2 "a  \rb")\r(count s2)\r')                 # Enter in a string keeps the spaces before it
+send('\x1b[200~"x\x1b[31mR\x1by"\x1b[201~\x03')         # a paste cannot send escapes to the terminal
 send('[:k "s" 12]\x1b[D\x03')                       # the bracket at the cursor is matched; ctrl-c drops it
 send('\x04', 0.5)
 for _ in range(100):
@@ -108,6 +114,9 @@ need(',edit ran the edited definition', '\n27' in s)
 need('the new line indented under defn', '  (* x x x))' in s and '\n125' in s)
 need('Alt-Enter closed the form', '\n106' in s)
 need('a paste with a line break', '\n30' in s)
+need('wide characters drawn once', s.count('(count "日日') == 1 and '\n30\n' in s)
+need('spaces kept in a string', '\n5\n' in s)
+need('no escape from a paste', '"x[31mRy"' in s)
 r = ''.join(raw)
 need('colours: keyword, string, number', '\x1b[36m:k' in r and '\x1b[32m"s"' in r and '\x1b[33m12' in r)
 need('the matched brackets reversed', r.count('\x1b[1;7m') >= 2)

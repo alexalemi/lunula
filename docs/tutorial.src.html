@@ -187,7 +187,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(let [c (%copies) v [1 2 3] w v
       v (assoc v 0 9)]
   [:shared-copies (- (%copies) c) v w])</lun>
-<h3>Values that change over time: a function that calls itself</h3>
+<h3>Values that change over time: <code>loop</code> and <code>recur</code></h3>
 <p>A loop is how a value changes over time. <code>loop</code> binds names to starting values, as <code>let</code> does, and <code>recur</code> starts the loop again with new values for them. <code>recur</code> must be the last thing the loop does: it is a jump back to the start, so a loop takes no stack and can run forever in constant space. Each <code>assoc</code> below changes the vector in place, because the loop holds the only reference to it:</p>
 <lun>(let [c (%copies)
       v (loop [i 0 v (into [] (range 1000))]
@@ -345,7 +345,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 
 <section id="pegs" tabindex="-1">
 <h2>8. Parsing with PEGs</h2>
-<p class="lead">A parsing expression grammar is a pattern made of data. It is more readable than a regular expression, and more powerful.</p>
+<p class="lead">A parsing expression grammar is a pattern made of data. It reads more easily than a regular expression, and it can match nested structure, which a regular expression cannot.</p>
 <div class="idea"><strong>The idea</strong>
 <p>A PEG matches text from left to right. Each pattern either matches and moves forward, or fails. <code>(* a b)</code> means a then b. <code>(+ a b)</code> means a, or else b (the first choice that works wins, so a PEG is never ambiguous). <code>(any a)</code> means zero or more and <code>(some a)</code> one or more. <code>:d</code>, <code>:a</code>, <code>:w</code> and <code>:s</code> match one digit, letter, word character or space. <code>:d+</code> means one or more digits. <code>(&lt;- p)</code> captures the text that <code>p</code> matched. A grammar is a map of named rules, starting at <code>:main</code>. The vocabulary follows Janet's.</p></div>
 <lun>[(peg-match '(&lt;- :d+) "123abc")
@@ -532,7 +532,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>A function that prints is not cached, because a cached call would not print. So it prints each time, and nothing is quietly lost:</p>
 <lun>(def noisy-square (memoize (fn [x] (*println* "computing" x) (* x x))))
 [(noisy-square 4) (noisy-square 4)]</lun>
-<p>A memoized function of no arguments is a delayed value: <code>(memoize (fn [] e))</code> computes <code>e</code> the first time it is called, then remembers it. The sequences of section 5 are made of these. <code>(lazy-cons x more)</code> makes your own: <code>more</code> is worked out when it is first read, once. Here are all the Fibonacci numbers and all the primes, of which we take ten each:</p>
+<p>A memoized function of no arguments is a delayed value: <code>(memoize (fn [] e))</code> computes <code>e</code> the first time it is called, then remembers it. The sequences of chapter 5 are made of these. <code>(lazy-cons x more)</code> makes your own: <code>more</code> is worked out when it is first read, once. Here are all the Fibonacci numbers and all the primes, of which we take ten each:</p>
 <lun>(defn fibs [a b] (lazy-cons a (fibs b (+ a b))))
 (defn sieve [s]
   (lazy-cons (first s) (sieve (filter #(&gt; (mod % (first s)) 0) (rest s)))))
@@ -634,7 +634,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 
 <section id="tools" tabindex="-1">
 <h2>16. Tools: errors, tests, editors, notebooks</h2>
-<p class="lead">A language is only as pleasant as what happens when you get something wrong.</p>
+<p class="lead">What an error shows, how tests are written, and editor support.</p>
 <h3>Errors that help</h3>
 <p>Every error prints its message, its kind in brackets (the <code>:error</code> value you can <code>catch</code> on), the source line, and a hint when there is a likely fix, such as a near-miss name:</p>
 <lun error>(fliter odd? [1 2 3])</lun>
@@ -731,8 +731,8 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 
 <section id="forms" tabindex="-1">
 <h2>19. Reference: the six special forms</h2>
-<p class="lead">A special form is one the compiler handles itself, because it cannot be written as a function: it controls whether and when its parts run, or it creates names. Lunula has exactly six. Everything else is a function or a macro written in Lunula.</p>
-<div class="idea"><strong>Why <code>let</code> is still special, and <code>loop</code> costs nothing</strong>
+<p class="lead">A special form is one the compiler handles itself, because it cannot be written as a function: it controls whether and when its parts run, or it creates names. Lunula has eight. Everything else is a function or a macro written in Lunula.</p>
+<div class="idea"><strong>Why <code>let</code> is special, and <code>loop</code> costs nothing</strong>
 <p>Since names never change, <code>(let [x v] body)</code> means exactly <code>((fn [x] body) v)</code>. It is built in so that the compiler can give its names registers directly, and so that an error in one points at the <code>let</code> you wrote. A <code>loop</code> is a <code>let</code> whose names <code>recur</code> may give new values, and the compiler turns <code>recur</code> into a jump. A named function calling itself in tail position compiles to the same jump: when an immediately applied <code>fn</code> calls its name only in tail position, as in <code>((fn again [i] …) 0)</code>, no closure is made at all.</p></div>
 <dl class="ref">
 <dt>(quote x) &nbsp;·&nbsp; 'x</dt>
@@ -751,9 +751,14 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="gotcha">A map pattern is written <code>{:key name}</code>, with the key first. <code>(let [] …)</code> makes no scope at all, which is why <code>do</code> can be a macro for it: a <code>def</code> inside a top-level <code>do</code> is still at top level.</p></dd>
 
 <dt>(fn name? [params…] body…)</dt>
-<dd><p>Makes a function. <code>&amp; rest</code> collects extra arguments into a vector. An optional name lets the function call itself; a call to itself in tail position is a jump and uses no stack, which is how Lunula repeats. Several arities are written <code>(fn ([x] …) ([x y] …))</code>; a call to its own name then picks the arity again.</p>
+<dd><p>Makes a function. <code>&amp; rest</code> collects extra arguments into a vector. An optional name lets the function call itself; a call to itself in tail position is a jump and uses no stack, as <code>recur</code> is. Several arities are written <code>(fn ([x] …) ([x y] …))</code>; a call to its own name then picks the arity again.</p>
 <p><code>((fn [a &amp; more] more) 1 2 3)</code> ⇒ <code>[2 3]</code>. <code>((fn again [i s] (if (&lt; i 4) (again (+ i 1) (+ s i)) s)) 0 0)</code> ⇒ 6.</p>
-<p class="gotcha">A function keeps the values of the outer names it uses. Use <code>hold</code> (chapter 11) for a value that changes as a computation goes, and an earmuffed name (chapter 9) for one its callers give it. <code>defn</code> is a macro for <code>(def name (fn …))</code>; inside its body, the name is the global. There is no <code>loop</code> or <code>recur</code>: both are <code>:syntax</code> errors.</p></dd>
+<p class="gotcha">A function keeps the values of the outer names it uses. Use <code>hold</code> (chapter 11) for a value that changes as a computation goes, and an earmuffed name (chapter 9) for one its callers give it. <code>defn</code> is a macro for <code>(def name (fn …))</code>; inside its body, the name is the global.</p></dd>
+
+<dt>(loop [name value …] body…) &nbsp;·&nbsp; (recur value …)</dt>
+<dd><p><code>loop</code> binds names as <code>let</code> does; <code>recur</code> gives them new values and runs the body again. <code>recur</code> must be in tail position, and is a jump, so a loop uses no stack. Outside a <code>loop</code>, <code>recur</code> goes back to the top of the <code>fn</code> it is in.</p>
+<p><code>(loop [i 0 s 0] (if (&lt; i 4) (recur (+ i 1) (+ s i)) s))</code> ⇒ 6.</p>
+<p class="gotcha"><code>recur</code> anywhere but last is a <code>:syntax</code> error.</p></dd>
 
 <dt>(def name value)</dt>
 <dd><p>Defines or redefines a global. Gives <code>nil</code>.</p>
@@ -807,14 +812,14 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td><code>lunula build file.lun out</code></td><td>Build a standalone executable</td></tr>
 <tr><td><code>lunula test [--accept] [path …]</code></td><td>Run the <code>(test …)</code> forms of test files; <code>--accept</code> fills in missing expected values, <code>--accept-all</code> also replaces wrong ones</td></tr>
 <tr><td><code>lunula nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
-<tr><td><code>lunula test [path …]</code></td><td>Run the <code>*_test.lun</code> files under <code>tests/</code> (or the paths given)</td></tr>
+<tr><td><code>lunula test [path …]</code></td><td>Run the <code>*_test.lun</code>, <code>*-test.lun</code> and <code>test_*.lun</code> files under <code>tests/</code> (or the paths given)</td></tr>
 <tr><td><code>lunula hash file.lun</code></td><td>Print the hash to pin an import with</td></tr>
 <tr><td><code>lunula notebook notes.lun -o notes.html</code></td><td>Make a notebook page; <code>--serve</code> keeps it live</td></tr>
 <tr><td><code>make install</code></td><td>Install the binary, its C sources and the Neovim syntax files under <code>~/.local</code> (or <code>PREFIX</code>)</td></tr>
 <tr><td><code>LN_CC</code>, <code>LN_CFLAGS</code></td><td>Compiler and flags for <code>native</code>, <code>defc</code> and <code>lunula build</code></td></tr>
 <tr><td><code>LN_CACHE</code></td><td>Where built libraries are kept, keyed by the SHA-256 of their source (default <code>~/.cache/lunula</code>)</td></tr>
 </tbody></table></div>
-<p>The interpreter is one C file of about 2,400 lines plus a small header for embedding.</p>
+<p>The interpreter is one C file of about 3,300 lines plus a small header for embedding.</p>
 </section>
 </main>
 <footer><div class="wrap">Lunula tour. This page runs the interpreter in a Web Worker; a cell that runs longer than eight seconds is stopped and the session restarted.</div></footer>

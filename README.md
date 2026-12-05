@@ -2,16 +2,16 @@
 
 A small, embeddable, fast Lisp where every value is immutable. It is one C file.
 
-- **Values never change, and neither do names.** `let` binds, a function calling itself with new arguments carries a value through time (a self call in tail position is a jump and uses no stack), and `(conj v 1)` updates `v` in place when nothing else holds it, through reference counting and uniqueness. There is no assignment.
+- **Values never change, and neither do names.** `let` binds, `loop`/`recur` (or a function calling itself in tail position) carries a value through time without using stack, and `(conj v 1)` updates `v` in place when nothing else holds it, through reference counting and uniqueness. There is no assignment.
 - **Runs.** Generators, early exit and search are one feature: `(run f)` gives `f` a way to ask, and its caller the rest of `f` as a continuation it can resume once, twice or never. Over it, each common use is a name in earmuffs and the function that answers it: `*return*`/`escape`, `*yield*`/`yields`, `*choose*`/`all-results` and `first-result`, and `hold` for state. A paused program is a value. The outside world is names the host gives, such as `*println*`, `*slurp*` and `*getenv*`: the host is the outermost answer, and a function that uses one is passed it for you, so `doc` shows which of them a function uses.
 - **State is kept by the code around it.** `(hold v (fn [*st*] body))` keeps a value that body reads with `@*st*` and replaces with `swap!`; a name in earmuffs is passed for you to the functions that use it. There are no refs and no global state: `hold` is a piece like `escape`, and the state lasts as long as its function runs.
 - **PEGs** instead of regular expressions, **tagged data** with optional structural contracts, **generic functions** (`defmethod`: methods chosen by the kinds of all the arguments, the built-in arithmetic included), and **identity by content** (`digest`).
 - **Native code and C:**
   - `native` compiles a function, and those it calls, in process.
-  - Compiled functions of ints also become plain C with no frames (the fast tier): `fib` runs 2.5× C.
+  - Compiled functions of ints also become plain C with no frames (the fast tier): `fib` takes under 3× C's time.
   - `lunula build` builds a program.
   - `defc` calls C from a prototype.
-- **Six special forms:** `quote if let fn def defmacro`. Everything else is a macro or a function.
+- **Eight special forms:** `quote if let fn def defmacro loop recur`. Everything else is a macro or a function.
 
 ## Build and run
 
@@ -49,7 +49,7 @@ Commands start with a comma, as in Racket and Guile:
 | | |
 |---|---|
 | `lunula nrepl [port]` | An nREPL server for Conjure, CIDER or Calva. It writes `.nrepl-port`. |
-| `lunula test [--accept\|--accept-all] [PATH ...]` | The tests: every `*_test.lun` under `tests/` (or the files and folders given), each in its own process, with `file:line`, expected and got for every failure. `--accept` fills in tests that have no expected value; `--accept-all` also replaces wrong ones. |
+| `lunula test [--accept\|--accept-all] [PATH ...]` | The tests: every `*_test.lun`, `*-test.lun` and `test_*.lun` under `tests/` (or the files and folders given), each in its own process, with `file:line`, expected and got for every failure. `--accept` fills in tests that have no expected value; `--accept-all` also replaces wrong ones. |
 | `(test expr expected)` | A test (the only kind): checks a value against its printed form; `(test expr)` has its answer filled in by `lunula test --accept`; an expected error is `(raises :kind)`. |
 | `lunula notebook file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page with a REPL in the notebook's environment. `lunula notebook file.lun --serve [port]` serves it live and rebuilds it on save (see [docs/notebook.md](docs/notebook.md)). |
 | `lunula fmt [--check] [FILE ...]` | Lays out source: indentation by the Clojure style guide's rules, spacing inside brackets, closing brackets on the line before, blank lines. It never changes what the code reads as (it checks), never moves strings or comments, and never breaks long lines. With no file it filters stdin to stdout; `--check` only names the files it would change. |

@@ -9,8 +9,8 @@ arrays or buffers. In their place:
 
 - Maps, vectors and sets are immutable, and an update to one that nothing else holds
   happens **in place**, so they serve where you would reach for `@{}` and `@[]`.
-- **Names never change.** There is no `var` and no `set`: `let` binds, a function
-  calling itself passes new values as arguments, and state kept as code runs lives in a
+- **Names never change.** There is no `var` and no `set`: `let` binds, `loop`/`recur`
+  (or a function calling itself) passes new values on, and state kept as code runs lives in a
   `hold`: `(hold 0 (fn [*n*] ...))`.
 - **Runs** replace fibers: one mechanism for generators, early exit and backtracking,
   with continuations that can be resumed more than once.
@@ -32,7 +32,7 @@ Lunula's reader follows Clojure rather than Janet, which matters most for quasiq
 | `(fn [x &opt y] ...)` | `(fn [x & [y]] ...)` | `&opt` is a :syntax error |
 | `(fn [& args] ...)` | `(fn [& args] ...)` | `args` is a vector |
 | `(defn f "doc" [x] ...)` | the same | `(doc f)` shows it |
-| `(var x 1)`, `(set x 2)` | `(let [x 1 x (+ x 1)] ...)`, a function calling itself, or `hold` | No assignment |
+| `(var x 1)`, `(set x 2)` | `(let [x 1 x (+ x 1)] ...)`, `loop`/`recur`, or `hold` | No assignment |
 | `(++ x)`, `(+= x 2)` | `(inc x)`, `(+ x 2)` as a new binding; `(swap! *st* + 2)` on state | |
 | `#` comment | `;` comment | `#` starts tags, sets and `#(...)` short functions |
 
@@ -125,8 +125,8 @@ closure captures the variable itself, so it sees later `set`s and can make its o
 
 In Lunula, `def` is for globals only, at top level; a second `def` of a name replaces
 it. Locals are made by `let`, and no name is ever assigned: there is no `set!`. A value
-that changes as a loop runs is an argument of a function calling itself, or is carried
-by `reduce`; a closure sees the values its names had when it was made, which never
+that changes as a loop runs is a `loop` name that `recur` rebinds, an argument of a
+function calling itself, or is carried by `reduce`; a closure sees the values its names had when it was made, which never
 change.
 
 ```lunula
@@ -163,7 +163,7 @@ stack. The everyday forms:
 | `(each x xs ...)` | `(doseq [x xs] ...)` |
 | `(for i 0 n ...)` | `(dotimes [i n] ...)` |
 | `(loop [x :in xs :when (odd? x)] ...)` | `(doseq [x xs :when (odd? x)] ...)` |
-| `(while (< i n) ... (++ i))` | `((fn again [i] (when (< i n) ... (again (inc i)))) 0)`; there is no `while` |
+| `(while (< i n) ... (++ i))` | `(loop [i 0] (when (< i n) ... (recur (inc i))))`; there is no `while` |
 | `(seq [x :in xs :when (odd? x)] (* x x))` | `(for [x xs :when (odd? x)] (* x x))` |
 | `(map f xs ys)` | the same; it stops at the shortest |
 | `(reduce f init xs)` | `(reduce f init xs)` |
@@ -386,7 +386,7 @@ one function to C in process (tour §18).
 
 ## Speed
 
-From `bench/compare/README.md` (measured 2026-12-02, the Lunula rows again 2026-12-03; whole-process wall time in ms,
+From `bench/compare/README.md` (measured 2026-12-03; whole-process wall time in ms,
 startup included; Janet 1.41.3 using mutable tables and arrays):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
@@ -405,5 +405,4 @@ the sieve. Compiled with `lunula build`, the loop is about 5× faster than Janet
   caches, paused programs), §15 (freezing), §17 (libraries), §18 (C and native code).
 - `spec/holds.md` for when updates are in place; `PLAN.md` for the design, newest
   revision first.
-- `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,
-  test, csv, time and more), each imported as `(import "std/NAME" :as x)`.
+- `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http, csv, time and more), each imported as `(import "std/NAME" :as x)`.

@@ -142,6 +142,31 @@ paired as typed, whole forms in one buffer).
    `%recur`: a named fn calling itself compiles to them), so they cost nothing over a self call. A function calling
    itself by name stays, for recursion that is not a loop and for mutual recursion. This undoes "one way to repeat"
    (Revision 2's phase 2).
+6. **Calling a collection costs no call.** `(v i)`, `(m k)` and `(:k m)` (a vector, map or set, or a keyword on a
+   map) are answered inside the VM's `CALL` and `TCALL` (`COLLCALL`), not through `enter_slow`. A loop that searches
+   a vector by `(v i)` went 527 -> 347 ms; on the AoC programs (interpreter, same output by md5): 2022d20 4.17 ->
+   3.52 s, 2019d16 1.34 -> 1.13, 2020d15 1.37 -> 1.24, the rest within noise. This is the first step of the speed
+   work asked for on 2026-12-04, chosen because the idiom is in every hot loop read and helps the default way of
+   running, not only `lunula build`. Compiled code still calls through `R.call` for it. Not done yet, and where the
+   remaining gap to OCaml (7-40x on these programs) lies: per-call-site kinds in the C emitter (a register known to
+   hold a vector, a map or a keyword), inlining small closures such as `val` in 2016d12, compiling `match` on tagged
+   vectors to tag and length tests, and vectors of unboxed ints.
+7. **Fixed after a review** (a second model read the changes and ran each case):
+   - `recur` in a function that takes implicit `*names*` counted them (`recurimp` passes them on).
+   - A `fn` literal with `recur` given to `map`, `filter`, `reduce` or a small function was inlined without its loop
+     (`isfn` now refuses it).
+   - `(def In 5)` then `,hist` crashed (`rin`).
+   - A paste could carry ESC to the terminal.
+   - Enter inside a string dropped the spaces before the cursor.
+   - `,edit` of a name with `/` took it for a file, and of a built-in opened an empty `defn` (it now points to `doc`).
+   - The editor's exit status was the raw wait status.
+   - Wide characters were one column (`rl_width` now counts East Asian wide characters and most emoji as two,
+     combining marks as none).
+   - A raw string over several lines changed when recalled from history (it is kept as an escaped string).
+   - SIGTERM left bracketed paste on.
+   - A read interrupted by a signal ended the REPL.
+   - Not done: a `recur` that a macro writes inside a `fn` with no `loop` is not seen (the `fn`'s loop is decided
+     before expansion); inside a `loop` it works.
 
 ## Revision 23 (2026-12-04, branch kernel): subcommands; a REPL like IPython's
 

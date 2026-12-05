@@ -108,7 +108,7 @@
 (is (%handle (raise :x) (raise [e] [:e e])) [:e :x]) (is (%handle (nth [] 1) (raise [{:error k}] k)) :range)
 (is (%handle (if (%flipop) (raise :boom) :fine) (raise [e] [:err e]) (%flipop [] k [(k true) (k false)])) [[:err :boom] :fine])
 (is (try (%handle (raise :in) (%flipop [] k (k 1))) (catch e [:out e])) [:out :in]) (is (%handle 5) 5) (is (try 7) 7)
-(is (try (eval '(%handle (raise :x) (raise [e] k (k 1)))) (catch {:message m} (subs m 0 30))) "a raise clause cannot resume k")
+(is (try (eval '(%handle (raise :x) (raise [e] k (k 1)))) (catch {:message m} (subs m 0 30))) "catch: (catch pattern body...)")
 (do (def %t1 1) (def %t2 2)) (is [%t1 %t2] [1 2]) (is `(a ~(+ 1 2) ~@[4 5]) '(a 3 4 5))
 ;; resuming twice: each resumption has its own bindings
 (is (%handle (let [n (+ 0 (ask)) n (inc n)] n) (ask [] k [(k 10) (k 20)])) [11 21])

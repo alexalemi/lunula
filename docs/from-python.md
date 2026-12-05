@@ -1,6 +1,6 @@
 # Lunula for Python programmers
 
-Lunula is a small Lisp: one C file, a 3 ms start, and a standard library built into the
+Lunula is a small Lisp: one C file, a start under 2 ms, and a standard library built into the
 binary. It is a good fit for the jobs you might give a Python script (glue, data
 munging, parsing, small tools), and its interpreter is faster than CPython on most of
 the benchmarks below. The differences you will feel are:
@@ -10,8 +10,8 @@ the benchmarks below. The differences you will feel are:
   everyone holding it. You make a new value, and when nothing else holds the old one,
   Lunula does the update in place, so it costs the same as `append`.
 - **Names never change.** There is no assignment: no `x = x + 1`, `nonlocal` or
-  `global`. `let` binds a name, a loop is a function that calls itself with the
-  changing values as arguments, and state kept as code runs is held by `hold`: `(hold 0 (fn [*n*] ...))`.
+  `global`. `let` binds a name, a loop is `loop`/`recur`, which rebinds the loop's names for the
+  next step, and state kept as code runs is held by `hold`: `(hold 0 (fn [*n*] ...))`.
 - **One mechanism, `run`,** covers generators, early exit and search.
 
 This guide is for someone who writes Python every day. It shows the Lunula way to do
@@ -88,7 +88,7 @@ are true, so test emptiness with `empty?`:
 `def` makes a global; `let` makes local names. There is no assignment: a name keeps
 the value it was bound to. Instead of `x = x + 1`, bind a new name (it can be the same
 name, shadowing the old one), and instead of a loop that updates variables, use
-`reduce`, or a function that calls itself with the new values as its arguments:
+`reduce`, or `loop`/`recur`:
 
 ```lunula
 (def limit 10)
@@ -98,22 +98,20 @@ name, shadowing the old one), and instead of a loop that updates variables, use
 ```
 
 Values themselves never change. `conj` returns a new vector with one more item, and
-`assoc` a new map with one more key. So "append to a list in a loop" is: a function
-that takes the vector as an argument and calls itself with the longer one. Write it as
-a named `fn` applied at once to the starting values; `again` is just its name:
+`assoc` a new map with one more key. So "append to a list in a loop" is a `loop`
+whose vector `recur` passes on, one longer each time:
 
 ```lunula
-((fn again [items x]
-   (if (< x 5)
-     (again (conj items (* x x)) (inc x))
-     items))
- [] 0)                                 ;; => [0 1 4 9 16]
+(loop [items [] x 0]
+  (if (< x 5)
+    (recur (conj items (* x x)) (inc x))
+    items))                            ;; => [0 1 4 9 16]
 (for [x (range 5)] (* x x))            ;; => [0 1 4 9 16]
 ```
 
-A call to itself in tail position (the last thing the function does) is a jump, not a
-call, so this uses no stack however many times it repeats. A self call that is not in
-tail position, as in `fib`, is ordinary recursion.
+`recur` must be the last thing the loop does; it is a jump, so this uses no stack however
+many times it repeats. A function can also call itself by name; a call to itself in tail
+position is the same jump, and one that is not, as in `fib`, is ordinary recursion.
 
 This is the idiom, and it is **O(1) amortised**, like `list.append`. Values are reference
 counted: when the loop's `items` is the only thing holding the vector, `conj` adds to it
@@ -162,7 +160,8 @@ The state lasts as long as the function runs. A function that would change its c
 list returns the new list instead.
 
 Default and keyword arguments come from destructuring the rest arguments; there are no
-`*args`/`**kwargs` beyond that, and a function has one parameter list.
+`*args`/`**kwargs` beyond that, and several parameter lists are
+written as arities: `(defn area ([w] (area w w)) ([w h] (* w h)))`.
 
 ```lunula
 (defn greet [name & [greeting]] (str (or greeting "Hello") ", " name))
@@ -179,7 +178,7 @@ Default and keyword arguments come from destructuring the rest arguments; there 
 | `xs[0]`, `xs[-1]` | `(xs 0)` or `(nth xs 0)`, `(last xs)` |
 | `xs[1:3]`, `xs[1:]` | `(slice xs 1 3)`, `(slice xs 1)` (no negative indexes) |
 | `xs + ys` | `(concat xs ys)` or `(into xs ys)` |
-| `xs.append(x)` | `(conj xs x)`, carried as an argument of a function calling itself |
+| `xs.append(x)` | `(conj xs x)`, carried through `loop`/`recur` |
 | `xs.pop()` | `(peek xs)` and `(pop xs)` |
 | `xs[i] = v` | `(assoc xs i v)` |
 | `x in xs` | `(some #{x} xs)` (not `contains?`, which tests an index) |
@@ -188,7 +187,7 @@ Default and keyword arguments come from destructuring the rest arguments; there 
 | `sum(xs)`, `max(xs)`, `max(xs, key=f)` | `(sum xs)`, `(apply max xs)`, `(apply max-key f xs)` |
 | `any(...)`, `all(...)` | `(some f xs)`, `(every? f xs)` |
 | `list(enumerate(xs))` | `(map-indexed vector xs)` |
-| `list(zip(xs, ys))` | `(map-indexed (fn [i x] [x (ys i)]) xs)` |
+| `list(zip(xs, ys))` | `(map vector xs ys)` |
 | `list(range(a, b, step))` | `(range a b step)`, a vector |
 | `d[k]`, `d.get(k, default)` | `(d k)`, `(get d k default)`; a missing key gives `nil`, not `KeyError` |
 | `d[k] = v`, `del d[k]` | `(assoc d k v)`, `(dissoc d k)` |
@@ -250,7 +249,7 @@ condition and `:let` for a local:
 | `[(x, y) for x in a for y in b]` | `(for [x a y b] [x y])` |
 | `{k: f(v) for k, v in d.items()}` | `(into {} (for [[k v] d] [k (f v)]))` |
 | `{f(x) for x in xs}` | `(set (map f xs))` |
-| `while i < n: ...; i += 1` | `((fn again [i] (when (< i n) ... (again (inc i)))) 0)` |
+| `while i < n: ...; i += 1` | `(loop [i 0] (when (< i n) ... (recur (inc i))))` |
 | `for i in range(n): ...` (for effect) | `(dotimes [i n] ...)` or `(doseq [x xs] ...)` |
 | `functools.reduce(f, xs, init)` | `(reduce f init xs)` (the initial value is required) |
 
@@ -344,7 +343,7 @@ so it is **not** `//` for negative numbers; `mod` matches Python's `%`.
 ```
 
 Also note `(= 1 1.0)` is false (an int and a float are different values, though `<`
-compares them), `pow` returns a float, and `round` rounds halves away from zero where
+compares them), `pow` of integers gives an integer (a negative or float power gives a float), and `round` rounds halves away from zero where
 Python rounds to even.
 
 ## Exceptions: `raise` and `try`
@@ -551,7 +550,7 @@ touch.
 
 ## Performance
 
-From `bench/compare/README.md` (measured 2026-12-02, the Lunula rows again 2026-12-03, whole-process wall time in ms,
+From `bench/compare/README.md` (measured 2026-12-03, whole-process wall time in ms,
 startup included):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
@@ -561,7 +560,7 @@ startup included):
 | CPython 3.12 | 17 | 1150 | 2052 | 652 | 527 | 527 |
 | PyPy | 46 | 130 | 131 | 170 | 220 | 275 |
 
-In `bench/compare`, the interpreter is 2.8–8× faster than CPython on function calls,
+In `bench/compare`, the interpreter is 3–8× faster than CPython on function calls,
 integer loops, allocation and hash-map updates, and 1.5× faster on the sieve, a tight loop
 over one big vector (362 against 527 ms). PyPy's JIT is faster than the interpreter except
 on `map` (220 against 169 ms). `lunula build`, which compiles a program to a native
@@ -595,5 +594,4 @@ What makes Lunula code fast or slow:
 The tour, `docs/tutorial.html`, has a live REPL in every example: §1–5 cover the basics
 in order, §9 implicit names, §10 runs, §11 state, §16 tools, §17 libraries.
 
-- `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,
-  test, csv, time and more), each imported as `(import "std/NAME" :as x)`.
+- `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http, csv, time and more), each imported as `(import "std/NAME" :as x)`.

@@ -6,8 +6,8 @@ the surface, which is Clojure's, and three decisions underneath it:
 
 1. **Values never change.** There are no pairs to `set-car!`, no `vector-set!`, no
    hash tables to mutate.
-2. **Names never change.** There is no `set!`: `let` binds a name, a procedure
-   calling itself passes new values as arguments, and state kept as code runs is held by `hold`.
+2. **Names never change.** There is no `set!`: `let` binds a name, `loop`/`recur` or a
+   procedure calling itself passes new values on, and state kept as code runs is held by `hold`.
 3. **`run` replaces `call/cc`.** Continuations are delimited by `run`, and
    you can resume them once, many times or never.
 
@@ -131,10 +131,10 @@ Values cannot form cycles, which is what lets reference counting replace a traci
 collector (and lets the runtime update in place, below). There is no circular list to
 build and no `eq?` question to ask.
 
-## No assignment: `let`, arguments, `hold`
+## No assignment: `let`, `loop`/`recur`, `hold`
 
 There is no `set!`. A name keeps the value it was bound to; for a new value, bind a
-new name with `let`, or pass it to a procedure calling itself:
+new name with `let`, or pass it on with `recur` or to a procedure calling itself:
 
 ```lunula
 (let [x 1] (set! x 2))                 ;; raises :syntax
@@ -440,7 +440,7 @@ Lisps: `lambda`, `begin`, `progn`, `setq` and `defun` all point at the Lunula na
 
 ## Speed
 
-From `bench/compare/README.md` (measured 2026-12-02, the Lunula rows again 2026-12-03; whole-process wall time in ms,
+From `bench/compare/README.md` (measured 2026-12-03; whole-process wall time in ms,
 startup included, best of several runs):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
@@ -462,5 +462,4 @@ scripts.
   (paused programs), §19 (the six special forms, and why `let` is among them).
 - `spec/holds.md`: when an update is in place.
 - `PLAN.md`: the design decisions, newest revision first.
-- `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,
-  test, csv, time and more), each imported as `(import "std/NAME" :as x)`.
+- `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http, csv, time and more), each imported as `(import "std/NAME" :as x)`.

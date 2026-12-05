@@ -64,7 +64,7 @@
   [`lunula -O f.lun`], [the same, with the optimizer],
   [`lunula eval '(+ 1 2)'`], [print a value (also `-e`); `lunula -` reads stdin],
   [`lunula build f.lun out`], [a native program, through C],
-  [`lunula test [--accept]`], [run `*_test.lun` files; fill in answers],
+  [`lunula test [--accept]`], [run `*_test.lun`, `test_*.lun` files; fill in answers],
   [`lunula fmt [--check]`], [lay out source (whitespace only)],
   [`lunula notebook f.lun`], [`;;` prose + cells as a page (`--serve`)],
   [`lunula nrepl`], [nREPL for Conjure, CIDER, Calva],
@@ -93,7 +93,7 @@ Tab completes names; ↑ recalls history (kept between sessions); Ctrl-A/E/K/U/W
 [#point {:x 1} (type 1.5) (type "s")]      ;; => [#point {:x 1} :float :string]
 ```
 - Integers never overflow; `/` gives a float. Strings count characters (UTF-8); a character is a 1-char string.
-- Six special forms: `quote if let fn def defmacro`; the rest are macros and functions. Only `nil` and `false` are false.
+- Eight special forms: `quote if let fn def defmacro loop recur`; the rest are macros and functions. Only `nil` and `false` are false.
 - Maps print in hash order. Commas are whitespace; `;` starts a comment.
 
 #block(breakable: false)[

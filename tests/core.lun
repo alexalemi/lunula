@@ -90,4 +90,10 @@
 (is (try (eval '(loop [i 0] (+ 1 (recur (inc i))))) (catch e (e :error))) :syntax)
 (is (try (eval '(recur 1)) (catch e (e :error))) :syntax)
 (is (try (eval '(loop [i 0] (recur 1 2))) (catch e (e :error))) :invalid)
+(defn rimp [n] (if (> n 0) (recur (- n *step*)) n))   ; takes *step* as a hidden parameter
+(is (let [*step* 2] (rimp 7)) -1)
+(is (map (fn [x] (if (< x 3) (recur (+ x 1)) x)) [0 5]) [3 5])
+(is (reduce (fn [a x] (if (< x 3) (recur a (+ x 1)) (+ a x))) 0 [0 5]) 8)
+(defn rap [f x] (f x))
+(is (rap (fn [x] (if (< x 3) (recur (+ x 1)) x)) 0) 3)
 (defn main [] (*println* "core: ok"))

@@ -4,10 +4,10 @@ Lunula reads like Clojure: vectors, maps, sets and keywords, `defn`, `let` with 
 binding vector, destructuring, threading macros, `->>` pipelines over `map`, `filter` and
 `reduce`. Most core names mean what you expect. Underneath it is a different machine:
 
-- One C file, no JVM. It starts in about 3 ms and embeds like Lua.
+- One C file, no JVM. It starts in under 2 ms and embeds like Lua.
 - Values are immutable, and an update to a value nothing else holds happens **in place**.
   There are no transients because there is nothing for them to do.
-- **Everything is eager.** There are no lazy sequences; `map` and `filter` return vectors.
+- **Collections are eager.** `map` and `filter` over a collection return vectors; over an endless source such as `(range)` they return a sequence made as it is read.
 - **Names never change.** There is no `set!` on locals or globals, and no `volatile!`.
   State kept as code runs is `(hold v (fn [*st*] ...))`, passed for you as an earmuffed name.
 - **Runs** are the one mechanism for generators, early exit and search: `(run f)` gives f
@@ -56,8 +56,8 @@ you use most are built in under the `str/` prefix, with no `require`:
 
 Every sequence function takes any sequence: a vector, a list, a map (as its `[k v]`
 entries), a set, a string, or a sequence that is made as it is read, such as `(range)`,
-`(iterate f x)`, `(cycle xs)`, `(repeat x)` or a generator. There is no `l` version of
-anything and no `seq` to call first.
+`(iterate f x)`, `(cycle xs)`, `(repeat x)` or a generator. There is no separate lazy
+`map` or `filter`, and no `seq` to call first.
 
 What comes back follows one rule. From collections you get a vector, so results can be
 counted, compared, printed and indexed without forcing anything. From a sequence made as
@@ -97,7 +97,7 @@ what you need from it, as in Clojure:
   (`*return*`, `*choose*`) raises `:pause` (read with `take` or `doseq` instead).
 - `reduce` with an early exit uses a run instead of `reduced`.
 - `rest` and `drop` share the vector they come from, so walking a vector with `first` and
-  `rest` costs what a list would. `(cons x v)` copies.
+  `rest` costs what a list would. `(into [x] v)` copies.
 - A built-in that other built-ins use cannot be redefined: `(defn map ...)` is an error,
   since they would change with it. One nothing else uses, such as `gcd` or `sum`, a
   program may define for itself.
@@ -146,7 +146,7 @@ entries. There is no `sorted-map` or `sorted-set`.
 (sort {:b 1 :a 2})                           ;; => [[:a 2] [:b 1]]
 ```
 
-## Functions: arities, eager `reduce`
+## Functions: arities, `reduce` with an initial value
 
 `fn` and `defn` take one parameter vector or several arities, as in Clojure. A call to a
 multi-arity function picks the arity by count, which costs a few nanoseconds; an arity that
@@ -213,8 +213,6 @@ name is the global, as in Clojure, so `(def f (memoize f))` caches the recursive
 a tail call to it is still a tail call and uses no stack. A call to itself that is not in tail position, as in
 `fib`, is ordinary recursion and uses the stack.
 
-This matters more than in Clojure: with no assignment, `recur` or a function calling itself
-with new arguments (or `reduce`) is how a value changes as a loop runs.
 
 ## Destructuring is smaller
 
@@ -239,8 +237,7 @@ which is the opposite of Clojure's `{name :key}`; `{n :name}` is refused.
 
 A name keeps the value it was bound to; there is no `set!`. A value that changes as a
 loop runs is a `loop` name that `recur` rebinds, an argument of a function calling itself,
-or is carried by `reduce`, and a
-nested change is `assoc-in` or `update-in`:
+or is carried by `reduce`. A nested change is `assoc-in` or `update-in`:
 
 ```lunula
 (let [x 1] (set! x 2))                       ;; raises :syntax
@@ -469,9 +466,8 @@ everything, `(catch {:error :range} ...)` only range errors. The map you raise i
 (try 1 (finally 2))                                        ;; raises :syntax
 ```
 
-Writing `(catch Exception e ...)` out of habit does not do what it looks like: the
-symbol `Exception` is the pattern, it matches anything and binds it to the name
-`Exception`. With a body it then fails with a confusing error about resuming `k`.
+`(catch Exception e ...)` works: a capitalised class name before the name is ignored, and
+`e` is bound to whatever was raised.
 
 ## In-place updates when unique
 
@@ -510,7 +506,7 @@ one again, so `=` and hashing never see the difference). Bit operations take int
 - `(freeze v)` turns any value into bytes, closures and paused continuations included;
   `(thaw b)` brings it back (tour §15).
 - `lunula build prog.lun out` compiles a program to a native executable through C, with no
-  JVM and a 3 ms start. `(native f)` compiles one function in process; `defc` declares C
+  JVM and a start under 2 ms. `(native f)` compiles one function in process; `defc` declares C
   functions from their prototypes (tour §18).
 
 ```lunula
@@ -529,7 +525,6 @@ one again, so `=` and hashing never see the difference). Bit operations take int
 
 ## Clojure functions that are missing or differ
 
-Each row was checked against the binary.
 
 | Clojure | In Lunula |
 |---|---|
@@ -543,7 +538,7 @@ Each row was checked against the binary.
 | `subvec` | `(slice v start end?)` |
 | `take-last`, `drop-last`, `split-at`, `split-with`, `reductions` | missing |
 | `atom`, `add-watch`, `agent`, `dosync`, `alter`, `volatile!` | `(hold v (fn [*st*] ...))`, with `swap!`, `reset!`, `@` on it |
-| `set!`, `vswap!` | no assignment: `let`, a function calling itself, or `hold` |
+| `set!`, `vswap!` | no assignment: `let`, `loop`/`recur`, or `hold` |
 | `transient`, `persistent!`, `conj!` | not needed: unique values update in place |
 | `ns`, `require`, `namespace`, `defn-` | `import` with `:as` prefix |
 | `defrecord`, `deftype`, `defprotocol`, `defmulti`, `reify` | tagged values, `defmethod` (dispatch on the kinds of all the arguments), `match`, maps of functions |
@@ -675,7 +670,7 @@ Each row was checked against the binary.
 
 ## Speed
 
-From `bench/compare/README.md` (measured 2026-12-02, the Lunula rows again 2026-12-03; whole-process wall time in ms,
+From `bench/compare/README.md` (measured 2026-12-03; whole-process wall time in ms,
 startup included; "warm" times `(run)` inside one JVM after warmup):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
@@ -696,5 +691,4 @@ transients (map, sieve). For scripts and short processes, startup dominates.
   `memoize`, paused programs), §15 (freezing), §17 (libraries), §19 (the six
   special forms).
 - `spec/holds.md` for in-place updates, and `PLAN.md` for the decisions behind them.
-- `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http,
-  test, csv, time and more), each imported as `(import "std/NAME" :as x)`.
+- `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http, csv, time and more), each imported as `(import "std/NAME" :as x)`.

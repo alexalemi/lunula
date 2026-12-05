@@ -61,7 +61,7 @@ Modelled on `babashka.fs`. Paths are strings.
   - `list-dir` gives full paths, sorted.
   - `walk` gives everything under a directory, depth first; `file-seq` also includes the root.
   - `glob` and `match?` take patterns with `*`, `?`, `**`, `{a,b}` and `[abc]`.
-- Changes: `create-dir`, `create-dirs` (*mkdir* -p), `delete`, `delete-if-exists`, `delete-tree`, `copy` (pass `{:replace true}` to overwrite), `copy-tree`, `move`.
+- Changes: `create-dir`, `create-dirs` (like `mkdir -p`), `delete`, `delete-if-exists`, `delete-tree`, `copy` (pass `{:replace true}` to overwrite), `copy-tree`, `move`.
 - Contents: `read-lines`, `write-lines`, `read-all`, `write-all`, `append`.
 - Temporary files: `temp-dir`, `create-temp-dir`, `create-temp-file`, and `(with-temp-dir [d] body...)`, which deletes the directory when the body ends.
 - `which` finds a program on `PATH`.
@@ -129,7 +129,7 @@ The spec maps each option to a map of:
 ## std/http
 
 The server:
-- `(serve handler {:port 8080})` serves `127.0.0.1` on the built-in `%http-serve`.
+- `(serve handler {:port 8080})` serves on `127.0.0.1`.
 - `(router [[:get "/users/:id" h] [:any "/files/*path" h2]])` matches routes. A matching route adds `:params` to the request. No match answers 404, and a wrong method 405.
 - A request is `{:method :uri :path :query-string :query :headers :body}`.
 - A handler answers a response map or a string. Response helpers: `response`, `html`, `text`, `json`, `redirect`, `not-found`, `bad-request`.
@@ -143,7 +143,7 @@ The client is `get`, `post`, `put`, `patch`, `delete`, `head` and `send`. It tak
 (http/get "http://127.0.0.1:8080/hello/moon")   ; {:status 200 :headers {...} :body "hello moon"}
 ```
 
-A request carries its method, headers (lower-case names) and body, and a response sends all of its headers, so `redirect` and cookies work. The server answers one request at a time, on 127.0.0.1 only.
+A response sends all of its headers, so `redirect` and cookies work. The server answers one request at a time.
 
 ## std/csv
 
