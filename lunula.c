@@ -298,7 +298,7 @@ static Map*mdel(Map*m,V k){u64 h=vhash(k);Ent*e=mfind(m,h,k);if(!e)return m;V a=
 
 // ───── Overlays. A big flat value written while shared becomes a flat base plus a persistent tree of
 // changes, so no write to a shared value costs O(n). Sole ownership of the base folds the changes
-// back in; n writes to one overlay also pay for a fresh flat copy.
+// back in; n writes to one overlay (n/16 to a vector) also pay for a fresh flat copy.
 #define IX(h,sh) ((u32)(((h)<<(sh))>>59))
 static V ndnew(u32 dm,u32 nm){return PTR(mk(sizeof(Nd)+8ull*(3*PC(dm)+PC(nm)),T_NODE,dm,nm));}
 #define ND_(v) ((Nd*)OBJ(v))
@@ -450,7 +450,7 @@ OPS(X)
 NOPS};
 static bool retarget(int op){switch(op){case OP_LOADK:case OP_LOADV:case OP_MOV:case OP_COPY:case OP_ADD:case OP_SUB:case OP_MUL:case OP_ADDI:case OP_LT:case OP_LE:case OP_EQ:case OP_NTH:case OP_NTHI:case OP_GET:case OP_COUNT:case OP_NATIVE:case OP_MKVEC:case OP_CLOS:case OP_GET_G:return true;}return false;}
 static bool touches(Ins q,int T){ // conservative: may the instruction read or write register T?
- switch(q.op){case OP_PUSHT:case OP_PUSHH:case OP_POPH:case OP_UNM:case OP_WITH:case OP_ENTER:return true;
+ switch(q.op){case OP_PUSHT:case OP_PUSHH:case OP_POPH:case OP_UNM:case OP_WITH:return true;case OP_ENTER:return false;
   case OP_CALL:case OP_CALLG:case OP_TCALL:case OP_TCALLG:case OP_APPLY:case OP_ASK:if(T>=q.a)return true;break;
   case OP_NATIVE:case OP_MKVEC:case OP_CLOS:if(T>=q.b&&T<=q.b+q.c)return true;break;case OP_QSET:case OP_QGET:if((q.k&255)==T)return true;break;}
  return q.a==T||q.b==T||q.c==T;}
@@ -1035,9 +1035,14 @@ static bool vcanon(Buf*b,V v,Proto*self){DEEP();bool ok=true;v=flat(v);if(!ISPTR
   case T_NATIVE:bs(b,"#nat ");bs(b,((Native*)o)->name);bs(b," ");return true;case T_OP:bs(b,"#op ");bs(b,nm(((Ques*)o)->sym));bs(b," ");return true;
   case T_TAGD:bs(b,"#tag ");vcanon(b,CACHE(v)->f,self);return vcanon(b,CACHE(v)->v,self);case T_CACHE:bs(b,"#memo ");return vcanon(b,CACHE(v)->f,self);case T_EXPR:bs(b,"#later ");return vcanon(b,((Expr*)o)->form,self);}
  bs(b,"#at");bnum(b,(i64)v);return false;}
+/* A loop's test written again at its end (jump back when it holds, else the JMP to the head): code with ENTER at the
+   head has no such copy, and is the same function. Gives how many instructions the copy takes, 0 when i is none. */
+static int looptest(Proto*p,int i){const Ins*q=p->code+i;if(q->op<OP_JNLT||q->op>OP_JNEQI||q->k>=0)return 0;bool two=q->op>=OP_JNLTI;if(!((two?q->b:q->c)&4))return 0;
+ int j=i+1+two;if(j>=p->ncode||p->code[j].op!=OP_JMP||p->code[j].k>=0)return 0;int t=j+p->code[j].k;if(t<0)return 0;if(p->code[t].op==OP_ENTER)t++;const Ins*h=p->code+t;
+ if(h->op!=q->op||h->a!=q->a||(two?(h->b|4)!=q->b||h->c!=q->c||h[1].k!=q[1].k:h->b!=q->b||(h->c|4)!=q->c)||i+q->k!=t+1+two)return 0;return 1+two;}
 static const u8*digest(Proto*p){if(p->dig)return p->dig;Buf b={0};bput(&b,"lunula1",7);bnum(&b,p->npar);bnum(&b,p->rest);bnum(&b,p->ncap);bnum(&b,p->sig);
- int*at=malloc(sizeof(int)*(size_t)(p->ncode+1));at[0]=0;for(int i=0;i<p->ncode;i++)at[i+1]=at[i]+(p->code[i].op!=OP_ENTER); // ENTER is not part of it
- for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;if(q->op==OP_ENTER)continue;bnum(&b,q->op);bnum(&b,q->a);bnum(&b,q->b);bnum(&b,q->c);bs(&b,":");switch(q->op){
+ int*at=malloc(sizeof(int)*(size_t)(p->ncode+1));at[0]=0;for(int i=0;i<p->ncode;i++){int w=looptest(p,i);at[i+1]=at[i]+(p->code[i].op!=OP_ENTER&&!w);if(w==2){at[i+2]=at[i+1];i++;}} // ENTER is not part of it, nor a loop's second test
+ for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;if(q->op==OP_ENTER)continue;{int w=looptest(p,i);if(w){i+=w-1;continue;}}bnum(&b,q->op);bnum(&b,q->a);bnum(&b,q->b);bnum(&b,q->c);bs(&b,":");switch(q->op){
   case OP_LOADK:case OP_NATIVE:case OP_CELL:case OP_RCELL:case OP_RPUT:vcanon(&b,p->k[q->k],p);break;case OP_LOADV:vcanon(&b,(V)(i64)q->k,p);break;
   case OP_CLOS:bput(&b,(const char*)digest((Proto*)(uintptr_t)p->k[q->k]),32);break;case OP_GET_G:case OP_DEF_G:case OP_CALLG:case OP_TCALLG:case OP_ASK:bs(&b,nm(gl[q->k].sym));bs(&b," ");break;
   case OP_PUSHH:{int*t=(int*)(uintptr_t)p->k[q->k];for(int j=0;j<=t[0];j++){if(j){bnum(&b,t[j]>>24);bs(&b,nm(gl[t[j]&0xffffff].sym));}else bnum(&b,t[0]);}break;}
