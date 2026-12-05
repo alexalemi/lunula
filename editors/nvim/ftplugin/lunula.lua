@@ -45,3 +45,5 @@ end
 
 -- Tests: <localleader>tj checks, ta fills in, tA writes all, tr reviews, tc clears (lua/lunulatest.lua)
 require("lunulatest").attach(0)
+-- Layout: <localleader>tf formats the buffer (lua/lunulafmt.lua); vim.g.lunula_fmt_on_save = true formats on write
+require("lunulafmt").attach(0)

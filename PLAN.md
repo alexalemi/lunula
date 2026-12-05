@@ -131,6 +131,21 @@ The user (2026-12-04), after a list of distinctions Lunula still made them keep 
 3. **`for` over a sequence is a sequence.** At each level, when the collection (or what earlier levels built) is a
    sequence made as it is read, the rest is joined lazily (`%for-lazy`); otherwise it is the eager loop it was. So
    `(take 5 (for [x (range) :when (even? x)] x))` works, and so does an infinite inner binding.
+4. **Bit operations on integers of any size**, as Python's: as if in two's complement with the sign bit repeated
+   forever (`bbit`, `bshr` in lunula.c). `(bit-and -1 x)` is x, `(bit-shift-right x n)` is the floor of x / 2^n, `bit-test`,
+   `bit-set` and `bit-clear` take any bit number. 61-bit operands keep their one-instruction paths (`bit-set` of bit 60 on a
+   small int used to wrap; it now gives the big). `tests/bigint.py` checks them against Python.
+5. **`lunula --fmt [--check] [FILE ...]`** (`tools/fmt.lun`, in Lunula; the user asked "can we get a --fmt tool").
+   It changes whitespace only: indentation by the rules cljfmt applies (a collection: one past the bracket; a body form
+   such as defn, let, fn, when, cond: two past the paren, or under the first argument once the body began on the head's
+   line, `%fmt-forms`; a call: under its first argument when that shares the head's line, else one past the paren; `if`
+   always two, for `(if test then` / `  else)`), no space inside brackets, closing brackets on the line before, one
+   blank line at most, no trailing spaces. Strings (and the lines inside them), comments and line breaks stay; long
+   lines are not broken, so a file the author laid out by hand keeps its shape. It reads the input and the output and
+   refuses to write when they differ. From stdin, an error gives the text back unchanged (so an editor's filter never
+   loses a buffer). Neovim: `:LunulaFmt`, `<localleader>tf`, `vim.g.lunula_fmt_on_save`. The repository's own sources are
+   not reformatted in bulk (90 files would change, mostly alignment under first arguments); `tests/fmt.sh` checks that
+   formatting each of them twice changes nothing the second time.
 
 ## Revision 21 (2026-12-04, branch kernel): integers of any size
 
@@ -149,9 +164,8 @@ The user (2026-12-04): "we should have invisible big integers". Integers no long
    (decimal and 0x literals of any length), `parse-int` (any base), `freeze`/`thaw` (`'B'`: flag, count,
    limbs; thaw normalizes), `int`/`floor`/`ceil`/`round` (a whole float past 61 bits gives its exact integer: `(int 1e30)`
    is 1000000000000000019884624838656; infinity and NaN still raise :type), `bit-shift-left` (past 61 bits gives a big).
-5. **What does not.** The other bit operations (`bit-and`, `bit-or`, `bit-xor`, `bit-not`, `bit-test`,
-   `bit-shift-right`), indices and counts take 61-bit ints and raise otherwise (`range` works with bigs, through `+`).
-   Two's-complement semantics on unbounded integers are a design of their own; nobody has asked for them.
+5. **What does not.** Indices and counts take 61-bit ints and raise otherwise (`range` works with bigs, through `+`).
+   The bit operations first did too; Revision 22 item 4 gave them any size.
 6. **The :overflow error is gone** (the errmap entry and its hint too). Guides, `std/ratio` (whose terms may now be big)
    and the tests say so. `tests/bigint.py` checks `+ - * quot rem mod pow < = compare parse-int hash` against Python's
    integers, around the 2^31/2^32/2^60/2^61/2^64 edges, with limbs that reach the division's correction steps, and

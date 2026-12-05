@@ -21,7 +21,7 @@ def rem(a, b): return a - b * quot(a, b)
 def lit(x): return str(x)
 cases = []
 for _ in range(N):
-    a, b = num(), num(); op = R.randrange(9)
+    a, b = num(), num(); op = R.randrange(11)
     if op == 0: cases.append((f"(+ {lit(a)} {lit(b)})", a + b))
     elif op == 1: cases.append((f"(- {lit(a)} {lit(b)})", a - b))
     elif op == 2: cases.append((f"(* {lit(a)} {lit(b)})", a * b))
@@ -32,6 +32,11 @@ for _ in range(N):
     elif op == 6:
         e = R.randint(0, 40); base = R.choice([2, 3, -3, 10, 2**31 + 1, a]); cases.append((f"(pow {lit(base)} {e})", base ** e))
     elif op == 7: cases.append((f"[(< {lit(a)} {lit(b)}) (= {lit(a)} {lit(b)}) (compare {lit(a)} {lit(b)})]", f"[{'true' if a < b else 'false'} {'true' if a == b else 'false'} {(a > b) - (a < b)}]"))
+    elif op == 9:
+        cases.append((f"[(bit-and {a} {b}) (bit-or {a} {b}) (bit-xor {a} {b}) (bit-not {a})]", f"[{a & b} {a | b} {a ^ b} {~a}]"))
+    elif op == 10:
+        k = R.randint(0, 140); cases.append((f"[(bit-shift-right {a} {k}) (bit-shift-left {a} {k}) (bit-test {a} {k}) (bit-set {a} {k}) (bit-clear {a} {k})]",
+            f"[{a >> k} {a << k} {'true' if (a >> k) & 1 else 'false'} {a | (1 << k)} {a & ~(1 << k)}]"))
     else:
         x = a * b; cases.append((f"[(parse-int (str {lit(x)})) (= (- (+ {lit(x)} 1) 1) {lit(x)}) (= (hash (- (+ {lit(x)} 1) 1)) (hash {lit(x)}))]", f"[{x} true true]"))
 FN = {"+": lambda a, b: a + b, "-": lambda a, b: a - b, "*": lambda a, b: a * b, "quot": quot, "rem": rem, "mod": lambda a, b: a % b}

@@ -45,7 +45,8 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - `lunula.h` (embedding API), `lunula_rt.h` (runtime for compiled C), `std.h` (generated from `lib/std/*.lun`; never
   edit it).
 - `lib/std/`: the standard library in Lunula (`(import "std/json" :as json)`), documented in `docs/std.md`.
-- `tools/notebook.lun` + `tools/notebook-page.html`: `lunula --notebook`, written in Lunula.
+- `tools/notebook.lun` + `tools/notebook-page.html`: `lunula --notebook`, written in Lunula. `tools/fmt.lun`: `lunula --fmt`
+  (whitespace only; it checks that the result reads the same). Both are found next to the binary or in `share/lunula`.
 - `editors/nvim/`: syntax, filetype plugin, Conjure and parinfer hookup.
 - `tests/`: `.lun` suites use `(is actual expected)`; `*.py` are random-program fuzzers; `tests/std/*_test.lun`.
 
@@ -123,7 +124,7 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   The contract checker is `ensure`.
 - Maps print in hash order, not insertion order.
 - Integers have no size limit (PLAN Revision 21): past 61 bits they are `T_BIG` (`ISBIG`; `bnorm` makes any that fits
-  61 bits an immediate again, so `=`/hash need no conversion), still `:int`. Bit operations take 61 bits. Arithmetic on
+  61 bits an immediate again, so `=`/hash need no conversion), still `:int`. Bit operations work on any size, as Python's (two's complement, `bbit`). Arithmetic on
   what is not a number raises a `:type` error.
 
 ## House rules

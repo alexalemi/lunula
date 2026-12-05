@@ -480,7 +480,7 @@ appends to a vector should carry it as an argument and `def` the result once.
 
 Integers have no size limit: past 61 bits they become big integers on their own, with no
 `N` suffix, no `*'` and no separate BigInt type (`(type x)` is `:int` either way, and a big that shrinks back is a small
-one again, so `=` and hashing never see the difference). Bit operations take integers of 61 bits. `/` of numbers always returns a float; exact fractions are a library,
+one again, so `=` and hashing never see the difference). Bit operations take integers of any size, as if in two's complement (as Python's). `/` of numbers always returns a float; exact fractions are a library,
 `std/ratio` (`(q/ratio 1 2)`, no `1/2` literal), whose ratios `+`, `<` and the rest take through their methods. `quot`,
 `rem` and `mod` behave as in Clojure.
 

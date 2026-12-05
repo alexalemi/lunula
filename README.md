@@ -35,6 +35,7 @@ lunula --help        # every command and environment variable
 | `lunula --test [--accept\|--accept-all] [PATH ...]` | The tests: every `*_test.lun` under `tests/` (or the files and folders given), each in its own process, with `file:line`, expected and got for every failure. `--accept` fills in tests that have no expected value; `--accept-all` also replaces wrong ones. |
 | `(test expr expected)` | A test (the only kind): checks a value against its printed form; `(test expr)` has its answer filled in by `lunula --test --accept`; an expected error is `(raises :kind)`. |
 | `lunula --notebook file.lun -o out.html` | A notebook: `;;` prose and code cells, in a page with a REPL in the notebook's environment. `lunula --notebook file.lun --serve [port]` serves it live and rebuilds it on save (see [docs/notebook.md](docs/notebook.md)). |
+| `lunula --fmt [--check] [FILE ...]` | Lays out source: indentation by the Clojure style guide's rules, spacing inside brackets, closing brackets on the line before, blank lines. It never changes what the code reads as (it checks), never moves strings or comments, and never breaks long lines. With no file it filters stdin to stdout; `--check` only names the files it would change. |
 | `(import "lib.lun" :as m :sha256 "...")` | A library under the prefix `m/`, pinned to its content. `lunula --sha256 lib.lun` prints the hash. |
 | `(freeze v)` / `(thaw b)` | Any value as bytes, including functions and paused programs. |
 | `(*slurp* path)`, `(*spit* path x)`, `(*spit* path x :append true)` | Read and write a whole file. They ask the host, so an embedding app decides what a program may touch. |
@@ -45,6 +46,7 @@ lunula --help        # every command and environment variable
 **Neovim:**
 - `make install` puts syntax highlighting, filetype settings and the Conjure hookup in `~/.local/share/nvim/site`.
 - With [Conjure](https://github.com/Olical/conjure) installed, `.lun` buffers evaluate through `lunula --nrepl`. Conjure starts the server when there is no `.nrepl-port`.
+- Layout: `:LunulaFmt` (`<localleader>tf` in a Lunula buffer) formats the buffer with `lunula --fmt`; `vim.g.lunula_fmt_on_save = true` does it on each write.
 - With [nvim-parinfer](https://github.com/gpanders/nvim-parinfer) installed, parinfer is on in `.lun` buffers (`vim.g.lunula_parinfer = false` turns that off; `:ParinferToggle` per buffer).
 - Tests, in a Lunula buffer: `<localleader>tj` (`:LunulaTest`) marks each `(test ...)` ✓, ✗ or ○ and shows what a failing one got; `ta` fills in missing expected values, `tA` also replaces wrong ones, `tr` goes through them one by one (y/n/q), `tc` clears the marks. `require("lunulatest").setup({ map = {...}, on_save = true })` changes them.
 

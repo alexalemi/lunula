@@ -23,3 +23,6 @@ vim.api.nvim_create_user_command("LunulaTestAccept", t("accept"), { desc = "Fill
 vim.api.nvim_create_user_command("LunulaTestAcceptAll", t("accept_all"), { desc = "Write what every test got, replacing wrong values too" })
 vim.api.nvim_create_user_command("LunulaTestReview", t("review"), { desc = "Go through the changed tests one by one" })
 vim.api.nvim_create_user_command("LunulaTestClear", t("clear"), { desc = "Remove the test marks" })
+
+-- Layout (lua/lunulafmt.lua): :LunulaFmt formats the buffer with `lunula --fmt`; <localleader>tf in Lunula buffers.
+vim.api.nvim_create_user_command("LunulaFmt", function() require("lunulafmt").format(0) end, { desc = "Format this Lunula buffer" })

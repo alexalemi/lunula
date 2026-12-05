@@ -1,0 +1,172 @@
+;; lunula --fmt [--check] [FILE ...]: lays out Lunula source. It changes only whitespace, never what the code reads as
+;; (it checks that by reading both), and it never breaks or joins lines except to put closing brackets on the line
+;; before them. With no FILE (or -) it reads stdin and writes stdout. --check changes nothing: it names the files that
+;; would change and exits 1 if there are any.
+;;
+;; The rules (those of the Clojure style guide, as cljfmt applies them):
+;; - A line is indented by where it starts. In a vector, map or set: one column past the bracket.
+;;   In a list whose head is a body form (defn, let, fn, when, cond, do, hold and the rest, %fmt-forms; any name
+;;   starting def or with-): two columns past the paren, unless the body already began on the head's line (cond with
+;;   its first clause there): then under the first argument. In another call: under the first argument when that is
+;;   on the head's line, else one column past the paren. A list of data (a number first) lines up under its first item.
+;; - No space after an opening bracket or before a closing one; closing brackets go at the end of the line before them
+;;   (unless that line ends in a comment). One space between forms that touch, as in (a)(b).
+;; - No trailing spaces, at most one blank line in a row, one newline at the end.
+;; - Strings and comments are kept as they are, and the lines inside a string too.
+
+;; How a list whose head is one of these is indented: :inner, always two columns past the paren (defn, fn); or the
+;; number of special arguments before the body (let has one, its bindings): when more than that many arguments are on
+;; the head's line, the rest line up under the first, else they are two columns past the paren. if is :inner, for
+;; the idiom (if test then
+;;   else).
+(def %fmt-forms
+  {"fn" :inner "defn" :inner "defmacro" :inner "defmethod" :inner "defc" :inner "native" :inner "def" :inner
+   "if" :inner "if-not" :inner "if-let" :inner "let" 1 "when" 1 "when-not" 1 "when-let" 1 "when-some" 1 "doseq" 1 "for" 1
+   "case" 1 "match" 1 "catch" 1 "hold" 1 "ensure" 1 "%handle" 1 "%loop" 1 "%defop" 1
+   "do" 0 "cond" 0 "try" 0 "escape" 0 "yields" 0 "all-results" 0 "first-result" 0 "answer" 0 "run" 0 "generate" 0
+   "comment" 0})
+(defn %fmt-rule [h] (when (string? h) (or (%fmt-forms h) (cond (str/starts-with? h "def") :inner (str/starts-with? h "with-") 0 :else nil))))
+(defn %fmt-symbol? [t] (not (or (str/starts-with? t ":") (peg-match '(* (? (set "+-")) :d) t))))
+
+(def %fmt-ws #{" " "\t" "," "\r"})
+(def %fmt-delim #{" " "\t" "," "\r" "\n" "(" ")" "[" "]" "{" "}" "\"" ";" "`" "~"})
+
+;; The tokens of s: [kind text], kind one of :ws :nl :comment :str :open :close :prefix :atom.
+(defn %fmt-tokens [s]
+  (let [n (count s)
+        at (fn [i] (if (< i n) (nth s i) ""))
+        run-to (fn [i stop?] ((fn go [j] (if (and (< j n) (not (stop? (nth s j)))) (go (+ j 1)) j)) i))
+        str-end (fn [i raw] ((fn go [j] (cond (>= j n) (raise {:error :syntax :message "fmt: a string does not end"})
+                                              (and (not raw) (= (nth s j) "\\")) (go (+ j 2))
+                                              (= (nth s j) "\"") (+ j 1)
+                                              :else (go (+ j 1)))) i))]
+    ((fn go [i out]
+       (if (>= i n) out
+         (let [c (nth s i) d (at (+ i 1))
+               tok (fn [kind j] (go j (conj out [kind (subs s i j)])))]
+           (cond
+             (= c "\n") (tok :nl (+ i 1))
+             (contains? %fmt-ws c) (tok :ws (run-to i (fn [x] (not (contains? %fmt-ws x)))))
+             (= c ";") (tok :comment (run-to i (fn [x] (= x "\n"))))
+             (= c "\"") (tok :str (str-end (+ i 1) false))
+             (and (= c "#") (= d "\"")) (tok :str (str-end (+ i 2) true))
+             (and (= c "#") (or (= d "(") (= d "{"))) (tok :open (+ i 2))
+             (contains? #{"(" "[" "{"} c) (tok :open (+ i 1))
+             (contains? #{")" "]" "}"} c) (tok :close (+ i 1))
+             (and (= c "~") (= d "@")) (tok :prefix (+ i 2))
+             (contains? #{"'" "`" "~" "@"} c) (tok :prefix (+ i 1))
+             (and (= c "#") (not= d "#") (not= d "")) (tok :prefix (run-to (+ i 1) (fn [x] (contains? %fmt-delim x))))
+             :else (tok :atom (run-to (+ i 1) (fn [x] (contains? %fmt-delim x))))))))
+     0 [])))
+
+(defn %fmt-rtrim [l] (str/trimr l))
+
+;; Lays out the tokens. State: lines done (each [text ends-in-comment raw]), the current line, the open brackets (each
+;; {:kind :list|:coll :col c :inner c :n elements :head h :line l :arg col}), what came last, and space waiting.
+(defn %fmt-layout [toks]
+  (let [indent
+        (fn [st] (let [f (peek (st :stack))]
+                   (cond (nil? f) 0
+                         (= (f :kind) :coll) (f :inner)
+                         (= 0 (f :n)) (f :inner)
+                         (= :inner (%fmt-rule (f :head))) (+ (f :col) 2)
+                         (%fmt-rule (f :head)) (if (and (f :arg) (> (f :on-head) (%fmt-rule (f :head)))) (f :arg) (+ (f :col) 2))
+                         (and (f :sym) (f :arg)) (f :arg)
+                         :else (f :inner))))
+        ;; one more element in the innermost bracket, starting at column col
+        elem (fn [st col text kind]
+               (let [stack (st :stack) f (peek stack)]
+                 (if (nil? f) st
+                   (let [n (+ 1 (f :n))
+                         f (assoc f :n n)
+                         f (if (= n 1) (assoc f :head (if (and (= kind :atom) (%fmt-symbol? text)) text nil) :sym (and (= kind :atom) (not (peg-match '(* (? (set "+-")) :d) text))) :line (count (st :lines))) f)
+                         f (if (and (= n 2) (= (f :line) (count (st :lines)))) (assoc f :arg col) f)
+                         f (if (and (> n 1) (= (f :line) (count (st :lines)))) (assoc f :on-head (- n 1)) f)]
+                     (assoc st :stack (conj (pop stack) f))))))
+        ;; start a line if we are at the start of one; put pending space if any
+        place (fn [st kind]
+                (if (st :bol)
+                  (assoc st :cur (str/join (repeat (indent st) " ")) :bol false :ws nil)
+                  (let [w (st :ws) prev (st :prev)
+                        sp (cond (and (= prev :prefix) (str/starts-with? (st :ptext) "#")) " " ; #tag x needs its space
+                                 (contains? #{:open :prefix} prev) ""
+                                 w w
+                                 (and (contains? #{:atom :str :close} prev) (not= kind :close)) " "
+                                 :else "")]
+                    (assoc st :cur (str (st :cur) sp) :ws nil))))
+        emit (fn [st text] (assoc st :cur (str (st :cur) text)))
+        endline (fn [st cmt raw]
+                  (let [l (if raw (st :cur) (%fmt-rtrim (st :cur))) lines (st :lines)
+                        blank (= l "") lastblank (and (> (count lines) 0) (= "" (nth (peek lines) 0)))]
+                    (assoc st :lines (if (and blank (or lastblank (= 0 (count lines)))) lines (conj lines [l cmt raw]))
+                           :cur "" :bol true :ws nil :cmt false)))
+        step
+        (fn [st [kind text]]
+          (cond
+            (= kind :nl) (assoc (endline st (st :cmt) false) :prev :nl)
+            (= kind :ws) (if (st :bol) st (assoc st :ws text))
+            (= kind :comment) (let [st (place st kind)] (assoc (emit st text) :cmt true :prev :comment))
+            (= kind :close)
+            (let [st (if (st :bol)
+                       ;; back onto the last line with something on it, unless that ends in a comment
+                       (let [lines ((fn drop-blank [ls] (if (and (> (count ls) 0) (= "" (nth (peek ls) 0))) (drop-blank (pop ls)) ls)) (st :lines))
+                             last (when (> (count lines) 0) (peek lines))]
+                         (if (and last (not (nth last 1)))
+                           (assoc st :lines (pop lines) :cur (nth last 0) :bol false :ws nil)
+                           (place st kind)))
+                       (assoc st :ws nil))
+                  st (emit st text)
+                  stack (st :stack)]
+              (assoc st :stack (if (empty? stack) stack (pop stack)) :prev :close))
+            :else
+            (let [after-prefix (= (st :prev) :prefix)
+                  st (place st kind)
+                  col (count (st :cur))
+                  st (if after-prefix st (elem st col text kind))
+                  st (emit st text)]
+              (cond
+                (= kind :open)
+                (assoc st :stack (conj (st :stack) {:kind (if (str/ends-with? text "(") :list :coll) :col col :inner (+ col (count text)) :n 0 :on-head 0})
+                       :prev :open)
+                (and (= kind :str) (str/includes? text "\n"))
+                ;; the lines inside a string stay as they are
+                (let [parts (str/split text "\n")
+                      st (assoc st :cur (str (subs (st :cur) 0 col) (first parts)))
+                      st (reduce (fn [st p] (assoc (endline st false true) :cur p :bol false)) st (rest parts))]
+                  (assoc st :prev :str))
+                :else (assoc st :prev kind :ptext text)))))
+        st (reduce step {:lines [] :cur "" :bol true :stack [] :prev :nl :ws nil :cmt false} toks)
+        st (if (or (st :bol) (= "" (st :cur))) st (endline st (st :cmt) false))
+        lines ((fn trim-end [ls] (if (and (> (count ls) 0) (= "" (nth (peek ls) 0))) (trim-end (pop ls)) ls)) (st :lines))]
+    (str (str/join "\n" (map first lines)) (if (empty? lines) "" "\n"))))
+
+;; The formatted text of s; raises when s does not read, or (a bug here) when the result reads differently.
+(defn format-source [s]
+  (let [shebang (if (str/starts-with? s "#!") (let [i (str/index-of s "\n")] (if i (subs s 0 (+ i 1)) s)) "")
+        body (subs s (count shebang))
+        out (str shebang (%fmt-layout (%fmt-tokens body)))
+        before (map :form (read-forms body)) after (map :form (read-forms (subs out (count shebang))))]
+    (if (= before after) out
+      (raise {:error :fmt :message "fmt: the formatted text reads differently; the file was left as it is (please report this)"}))))
+
+(defn %fmt-main [args]
+  (let [check (some (fn [a] (= a "--check")) args)
+        files (vec (remove (fn [a] (contains? #{"--fmt" "--check"} a)) args))]
+    (if (or (empty? files) (= files ["-"]))
+      ;; from stdin (an editor's filter): on an error, the text comes back as it was, and the error goes to stderr
+      (let [src (*read-stdin*)
+            out (try (format-source src) (catch e (do (*eprintln* (str "lunula --fmt: " (or (e :message) (pr-str e)))) nil)))]
+        (*print* (or out src))
+        (if out nil (*exit* 1)))
+      (let [changed
+            (reduce (fn [acc f]
+                      (let [src (*slurp* f)
+                            out (try (format-source src) (catch e (do (*eprintln* (str f ": " (or (e :message) (pr-str e)))) nil)))]
+                        (cond (nil? out) (conj acc f)
+                              (= out src) acc
+                              check (do (*println* f) (conj acc f))
+                              :else (do (*spit* f out) (*println* (str "formatted " f)) acc))))
+                    [] files)]
+        (if (empty? changed) nil (*exit* 1))))))
+
+(defn main [] (%fmt-main %argv))

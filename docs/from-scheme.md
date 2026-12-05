@@ -329,7 +329,7 @@ top-level form than its first use.
 
 | | Scheme | Lunula |
 |---|---|---|
-| Integers | exact, unbounded | exact, unbounded (61-bit immediates, big past that, both `:int`); bit operations take 61 bits |
+| Integers | exact, unbounded | exact, unbounded (61-bit immediates, big past that, both `:int`); bit operations on any size, as if in two's complement |
 | Rationals | `(/ 1 3)` is exact `1/3` | a library: `std/ratio`'s `(q/ratio 1 3)` is `#ratio [1 3]`, which `+`, `<`... take; `/` of numbers gives a float |
 | Floats | inexact reals | 64-bit doubles |
 | `(= 1 1.0)` | `#t` | `false`: an int and a float are different values |
