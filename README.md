@@ -30,7 +30,10 @@ lunula help          # every subcommand and environment variable
 **The REPL** numbers its prompts (`3>`). `*1 *2 *3` are the last three results and `*e` the last error, as in
 Clojure; `(In 3)` is what you typed at `3>` and `(Out 3)` its value, as in IPython. Nothing changes: each prompt is a
 new top-level form, and the REPL gives it these names as they are then. Up and down go through earlier inputs (kept
-between sessions in `~/.local/state/lunula/history`), tab completes a name, and a form can run over several lines.
+between sessions in `~/.local/state/lunula/history`), tab completes a name. The editor colours code as you type and
+shows the partner of the bracket at the cursor (in red when the kinds differ). A form can run over several lines: Enter
+runs a complete form and otherwise opens a new line indented to the bracket it is in, with the closers still needed shown
+dimly after the text; Alt-Enter runs the form with them added. `NO_COLOR` turns colours off.
 Commands start with a comma, as in Racket and Guile:
 
 | | |

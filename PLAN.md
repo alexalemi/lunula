@@ -115,6 +115,26 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 24 (2026-12-04, branch kernel): the REPL's editor
+
+Asked for colours, bracket matching and maybe parinfer, after clove's REPL (colours, the matched pair reversed, brackets
+paired as typed, whole forms in one buffer).
+
+1. **One buffer per form.** The editor holds the whole form and draws it again on every key, every line with its
+   prompt; up and down move between its lines and reach the history at the first and last. A paste arrives as it is
+   (bracketed paste), line breaks included.
+2. **Colours**: comments dim, strings green, keywords cyan, numbers yellow, earmuffed names magenta, the forms that
+   shape code (`defn`, `let`, `fn`, `if`, `match`...) bold blue, brackets dim. `NO_COLOR` or `TERM=dumb` turns them off.
+3. **Matching.** The bracket before or under the cursor and its partner are drawn reversed; red when the kinds differ
+   or it has none. Every closer that does not match is red wherever it is.
+4. **Closers are inferred, not typed for you** (the half of parinfer that fits a prompt). Brackets are not paired as
+   they are typed: pairing puts a closer after the cursor, where a `;` comment then swallows it, and makes every form
+   look complete, so Enter cannot tell running from going on. Instead the closers a form still needs are drawn dimly
+   after its text. Enter runs a complete form and otherwise opens a new line indented to the bracket it is in (two
+   past a `(`, one past a `[` or `{`); Alt-Enter runs the form with the dim closers added; Ctrl-J always opens a line.
+   Indentation does not close brackets (parinfer's indent mode): at a prompt the form is typed once, top to bottom,
+   and a dedent that silently closes is a surprise there.
+
 ## Revision 23 (2026-12-04, branch kernel): subcommands; a REPL like IPython's
 
 1. **Subcommands instead of flags** (the user: "rather than flags, having subcommands for lunula is more

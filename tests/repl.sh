@@ -32,16 +32,17 @@ pid, fd = pty.fork()
 if pid == 0:
     os.execve('./lunula', ['lunula'], env)
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 50, COLS, 0, 0))
-scr = [[' '] * COLS for _ in range(200)]; row = col = 0; wrap = False
+scr = [[' '] * COLS for _ in range(200)]; row = col = 0; wrap = False; raw = []
 def feed(s):
     global row, col, wrap
     i = 0
     while i < len(s):
         c = s[i]
         if c == '\x1b':
-            m = re.match(r'\x1b\[(\d*)([A-Za-z])', s[i:])
+            m = re.match(r'\x1b\[([\d;?]*)([A-Za-z~])', s[i:])
             if not m: i += 1; continue
-            n = int(m.group(1) or 1); k = m.group(2); wrap = False
+            if m.group(2) == 'm': i += len(m.group(0)); continue      # colours
+            n = int((m.group(1).lstrip('?').split(';')[0]) or 1); k = m.group(2); wrap = False
             if k == 'A': row = max(0, row - n)
             elif k == 'B': row += n
             elif k == 'C': col = min(COLS - 1, col + n)
@@ -64,7 +65,7 @@ def rd(t=0.5):
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], 0.05)
         if r:
-            try: feed(os.read(fd, 65536).decode('utf8', 'replace'))
+            try: t = os.read(fd, 65536).decode('utf8', 'replace'); raw.append(t); feed(t)
             except OSError: return
 def send(s, t=0.5): os.write(fd, s.encode()); rd(t)
 def screen(): return '\n'.join(''.join(r).rstrip() for r in scr).strip()
@@ -78,8 +79,16 @@ send('\x1b[A\r')                                     # recalled: one line, the c
 send('(+ 1\x03')                                     # ctrl-c
 send(',edit sq\r', 1.5)
 send('(sq 3)\r')
+send('(defn cube [x]\r(* x x x))\r')                 # Enter in an open form: a new line, indented
+send('(cube 5)\r')
+send('(+ 100 (* 2 3\x1b\r')                         # Alt-Enter adds the closers
+send('\x1b[200~(+ 10\r20)\x1b[201~\r')               # a paste keeps its line breaks; Enter runs it
+send('[:k "s" 12]\x1b[D\x03')                       # the bracket at the cursor is matched; ctrl-c drops it
 send('\x04', 0.5)
-os.waitpid(pid, 0)
+for _ in range(100):
+    if os.waitpid(pid, os.WNOHANG)[0]: break
+    time.sleep(0.1)
+else: os.kill(pid, 9); print('repl (terminal): did not exit'); sys.exit(1)
 s = screen(); ok = True
 def need(what, cond):
     global ok
@@ -90,6 +99,12 @@ need('backspace over a two-byte character', '\n2\n' in s)
 need('completion', '"1-2"' in s)
 need('a form with a comment, typed and recalled', s.count('\n3\n') == 2)
 need(',edit ran the edited definition', '\n27' in s)
+need('the new line indented under defn', '  (* x x x))' in s and '\n125' in s)
+need('Alt-Enter closed the form', '\n106' in s)
+need('a paste with a line break', '\n30' in s)
+r = ''.join(raw)
+need('colours: keyword, string, number', '\x1b[36m:k' in r and '\x1b[32m"s"' in r and '\x1b[33m12' in r)
+need('the matched brackets reversed', r.count('\x1b[1;7m') >= 2)
 if not ok: print(s)
 sys.exit(0 if ok else 1)
 E
