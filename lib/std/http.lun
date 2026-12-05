@@ -30,7 +30,7 @@
 (def %unreserved '(+ (range "az") (range "AZ") (range "09") (set "-_.~")))
 ;; percent-encodes everything but letters, digits and -_.~
 (defn url-encode [s]
-  (peg-replace-all `(if-not ~%unreserved 1) (fn [c] (format "%%%02X" (ord c))) (str s)))
+  (peg-replace-all `(if-not ~%unreserved 1) (fn [c] (str/join (map (fn [b] (format "%%%02X" b)) (str/bytes c)))) (str s)))
 (defn %hex [h] (first (peg-match '(number :h+ 16) h)))
 ;; a string of one byte, 0-255
 (defn %byte [n] (byte n))

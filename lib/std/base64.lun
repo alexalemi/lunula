@@ -16,12 +16,12 @@
 (defn %byte [n] (byte n))
 
 (defn encode [s & [opts]]
-  (let [s (str s) url (when opts (opts :url)) abc (if url %url %std) n (count s)]
+  (let [s (str s) url (when opts (opts :url)) abc (if url %url %std) bs (str/bytes s) n (count bs)]
     ((fn again [i out]
       (if (>= i n) (str/join out)
-        (let [b0 (ord (nth s i))
-              b1 (if (< (+ i 1) n) (ord (nth s (+ i 1))) 0)
-              b2 (if (< (+ i 2) n) (ord (nth s (+ i 2))) 0)
+        (let [b0 (bs i)
+              b1 (if (< (+ i 1) n) (bs (+ i 1)) 0)
+              b2 (if (< (+ i 2) n) (bs (+ i 2)) 0)
               left (- n i)]
           (again (+ i 3)
                  (conj out

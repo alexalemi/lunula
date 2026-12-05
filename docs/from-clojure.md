@@ -73,6 +73,7 @@ what you need from it, as in Clojure:
 (take 4 (map #(* % %) (filter odd? (range))))  ;; => [1 9 25 49]
 (first (filter #(> (* % %) 50) (range)))       ;; => 8
 (map vector (range) [:a :b])                   ;; => [[0 :a] [1 :b]]
+(take 3 (for [x (range) :when (odd? x)] (* x x))) ;; => [1 9 25]
 (take 5 (cycle [1 2]))                         ;; => [1 2 1 2 1]
 (defn fibs [a b] (lazy-cons a (fibs b (+ a b))))
 (nth (fibs 0 1) 50)                            ;; => 12586269025
@@ -117,14 +118,16 @@ parentheses, so `(vector? '(1 2))` is true and `conj` adds to the **end** of a l
 [(vector? '(1 2)) (conj '(1 2) 3) (= '(1 2) [1 2])]   ;; => [true (1 2 3) true]
 ```
 
-`count` and `subs` work on a string in bytes, and there is no character type. The
+`count`, `nth`, `get` and `subs` work on a string in characters (UTF-8; `(str/bytes s)` gives the
+bytes), and there is no character type. The
 sequence functions (`map`, `filter`, `vec`, `frequencies`, ...) see a string as its
 characters, each a one-character string:
 
 ```lunula
 (str/split "abc" "")              ;; => ["a" "b" "c"]
 (frequencies (str/split "aab" "")) ;; => {"a" 2 "b" 1}
-(count "λ")                   ;; => 2
+(count "λ")                   ;; => 1
+(subs "aλb" 1 2)              ;; => "λ"
 (reverse "abc")               ;; => ["c" "b" "a"]
 (frequencies "aab")           ;; => {"a" 2 "b" 1}
 ```
@@ -543,8 +546,7 @@ Each row was checked against the binary.
 | `conj` on a list | appends at the end |
 | `(name :a/b)` | `"a/b"`: no namespaces in keywords |
 | `(char 97)` | `"a"`: no character type |
-| `(first "abc")`, `(seq "abc")`, `(vec "abc")` | `first`, `get` and `nth` work by byte; `(vec s)` gives whole characters |
-| `(count "λ")` | 2: bytes |
+| `(first "abc")`, `(seq "abc")`, `(vec "abc")` | the same, with one-character strings for characters |
 | `(keys m)` order | hash order, the same for equal maps |
 | `{:keys [a]}`, `{a :a}`, `:as`, `:or` | all but `{a :a}`, which is written `{:a a}` |
 | `for` with `:while` | `:let` and `:when` only |
@@ -637,7 +639,7 @@ Each row was checked against the binary.
 (char 97)                       ;; => "a"
 (first "abc")                   ;; => "a"
 (vec "abc")                     ;; => ["a" "b" "c"]
-(count "λ")                     ;; => 2
+(count "λ")                     ;; => 1
 (let [{:keys [a]} {:a 1}] a)    ;; => 1
 (let [{:a a} {:a 1}] a)         ;; => 1
 (take 2 (iterate inc 5))        ;; => [5 6]

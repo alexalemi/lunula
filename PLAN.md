@@ -115,6 +115,23 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 22 (2026-12-04, branch kernel): strings by character; `for` over sequences
+
+The user (2026-12-04), after a list of distinctions Lunula still made them keep track of: "Do these improvements."
+
+1. **Strings count and index by character.** `count`, `nth`, `get`, `subs`, `ord`'s index, `str/index-of`,
+   `str/last-index-of` and every peg position (`$`, `col`, `peg-find`, the start argument, an integer pattern, `set` and
+   `range`) are in UTF-8 characters, the same characters `(vec s)` gives (a byte that starts no character is one).
+   `(count "λ")` is 1; `(nth s i)` never gives half a character. `(str/bytes s)` is the new way to the bytes (the URL
+   and base64 encoders use it). Reverses the byte-indexed strings of the first design.
+2. **What it costs.** A string's flag caches "all ASCII" (computed on first need, eight bytes at a time), and for
+   such a string every operation is what it was. Another string has an entry in `scache` (64 slots, by address): its
+   character count and the byte offset of every 64th character, so `nth` walks at most 63 characters; the entry goes
+   when the string is freed (`freeobj`) or appended to in place (`str` on a string only it holds).
+3. **`for` over a sequence is a sequence.** At each level, when the collection (or what earlier levels built) is a
+   sequence made as it is read, the rest is joined lazily (`%for-lazy`); otherwise it is the eager loop it was. So
+   `(take 5 (for [x (range) :when (even? x)] x))` works, and so does an infinite inner binding.
+
 ## Revision 21 (2026-12-04, branch kernel): integers of any size
 
 The user (2026-12-04): "we should have invisible big integers". Integers no longer raise on overflow.

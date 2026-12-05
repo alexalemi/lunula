@@ -84,7 +84,9 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - `reduce` always takes an initial value. Multi-arity `fn`/`defn` work: the compiler rewrites them (`%fn-arities` in
   the prelude) into one variadic fn that dispatches on the count; a call to its own name goes through the dispatch.
   `def` takes a symbol only (no destructuring).
-- Strings are bytes: `count`, `nth`, `get`, `subs` index bytes; `(vec s)` splits into UTF-8 characters.
+- Strings are indexed by character (UTF-8): `count`, `nth`, `get`, `subs`, `str/index-of` and peg positions count
+  characters (`scount`, `sbyte`, `schar` in lunula.c; a string's flag caches "all ASCII", and `scache` the offsets of
+  others). `(str/bytes s)` gives the bytes.
   String functions are `str/...`.
 - There is no `loop`/`recur` (a :syntax error with a hint). Repeat with a named fn calling itself:
   `((fn again [i acc] (if (< i n) (again (+ i 1) (conj acc i)) acc)) 0 [])`. A self call in tail position is a jump

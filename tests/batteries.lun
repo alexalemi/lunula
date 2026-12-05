@@ -36,7 +36,15 @@
 (is [(sq 4) (%doc-of 'sq)] [16 "sq: Squares a number."])
 (is (str/starts-with? (%doc-of 'let) "let: special form") true)
 (is [(try (raise 1) (catch Exception e [:got e])) (try (raise {:error :x}) (catch :default {:error k} k)) (try (raise 2) (catch E E))] [[:got 1] :x 2])
-(is [(map identity "aλb") (vec "ab") (frequencies "aba") (count "λ")] [["a" "λ" "b"] ["a" "b"] {"a" 2 "b" 1} 2])
+(is [(map identity "aλb") (vec "ab") (frequencies "aba") (count "λ")] [["a" "λ" "b"] ["a" "b"] {"a" 2 "b" 1} 1])
+; strings count, index and slice by character
+(def u "aλb€c😀d")
+(is [(count u) (nth u 1) (get u 5) (get u 3) (subs u 1 4) (subs u 5) (str/index-of u "€") (str/index-of u "c" 3) (str/last-index-of u "c") (first u) (last u) (nth u 9 :no) (ord u 5) (count (str u u)) (str/bytes "aλ")]
+    [7 "λ" "😀" "€" "λb€" "😀d" 3 4 4 "a" "d" :no 128512 14 [97 206 187]])
+(is [(peg-match '(* (<- (some (set "λa"))) ($)) "aλλb") (peg-match '(* 2 ($) (<- 1)) "λλλ") (peg-find "€" "aλ€b") (peg-find-all "λ" "aλbλλ") (peg-match '(<- (some (range "αω"))) "αβγx")]
+    [["aλλ" 3] [2 "λ"] 2 [1 3 4] ["αβγ"]])
+(is ((fn again [i acc] (if (< i (count u)) (again (+ i 1) (conj acc (nth u i))) acc)) 0 []) (vec u))
+(is [(count (str/join (repeat 200 "é"))) (nth (str/join (repeat 200 "é")) 150) (subs (str "x" (str/join (repeat 200 "é")) "y") 200)] [200 "é" "éy"])
 (is ["λ\x41😀" (count "\r\0") (pr-str "a\rb\u0001") (read-string (pr-str "\r\t\x01"))] ["λA😀" 2 "\"a\\rb\\x01\"" "\r\t\x01"])
 (is [(count (byte 200)) (count (byte 0))] [1 1])
 (is [(map + [1 2 3] [10 20]) (map vector [1 2] "ab" [:x :y :z]) (mapv + [1] [2] [3]) (mapcat (fn [a b] [a b]) [1 2] [3 4]) (map + [] [1])] [[11 22] [[1 "a" :x] [2 "b" :y]] [6] [1 3 2 4] []])

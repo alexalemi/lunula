@@ -363,8 +363,8 @@ when they are the same code with equal captured values (tour §14).
 
 ## Strings and symbols
 
-Strings are immutable byte strings; `count` and `subs` work in bytes, not characters.
-There is no character type: `(nth s i)` gives a one-byte string. `str` concatenates
+Strings are immutable; `count`, `nth` and `subs` work in characters (UTF-8; `(str/bytes s)`
+gives the bytes). There is no character type: `(nth s i)` gives a one-character string. `str` concatenates
 anything, `format` is `printf`-style, and the `str/` functions cover the rest
 (`str/split`, `str/join`, `str/trim`, `str/upper-case`, `str/index-of`, `str/replace`, …).
 For parsing, use PEGs instead of regular expressions (tour §8).
@@ -387,7 +387,7 @@ For parsing, use PEGs instead of regular expressions (tour §8).
 [(name 'a) (symbol "a")]                  ;; => ["a" a]
 [(ord "a") (char 97)]                     ;; => [97 "a"]
 (with-out-str (*print* "x" 1) (*println*) (*print* (pr-str "x")) (prn 1)) ;; => "x 1\n\"x\"1\n"
-(count "λ")                               ;; => 2
+(count "λ")                               ;; => 1
 (format "%s has %d moons" "Mars" 2)       ;; => "Mars has 2 moons"
 (str/split "a,b,c" ",")                   ;; => ["a" "b" "c"]
 -->

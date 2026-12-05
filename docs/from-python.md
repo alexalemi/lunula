@@ -305,13 +305,13 @@ condition and `:let` for a local:
 (peg-replace-all '(some :d) "#" "a1b22") ;; => "a#b#"
 -->
 
-Strings are immutable and **byte-indexed**: `count` and `subs` count UTF-8 bytes, so
-`(count "λ")` is 2 and `subs` can cut a character in half. The sequence functions
+Strings are immutable and indexed by character, as in Python 3: `count`, `nth` and `subs`
+count characters, so `(count "λ")` is 1 (`(str/bytes s)` gives the UTF-8 bytes). The sequence functions
 see a string as its characters: `(map f "abc")` calls `f` on `"a"`, `"b"` and `"c"`. There is no character type: one
 character is a one-character string.
 
 ```lunula
-(count "λ")                     ;; => 2
+(count "λ")                     ;; => 1
 (map str/upper-case (str/split "ab" ""))  ;; => ["A" "B"]
 (map identity "ab")             ;; => ["a" "b"]
 ```

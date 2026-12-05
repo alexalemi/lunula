@@ -114,7 +114,8 @@ which is true in Janet, is false here. `/` always gives a float, as in Janet.
 (* 1152921504606846975 2)                             ;; => 2305843009213693950
 ```
 
-Strings are immutable and byte-indexed, as Janet's are. The sequence
+Strings are immutable, and unlike Janet's they are indexed by character: `count`, `nth`,
+`get` and `subs` count UTF-8 characters (`(str/bytes s)` gives the bytes). The sequence
 functions (`map`, `filter`, `vec`) see a string as its characters, each a one-character string.
 
 ## `def`, `var` and assignment
@@ -225,9 +226,9 @@ What differs, each checked against Janet 1.41:
   Functions in `/` cannot fail the match; check afterwards, or write the condition as a
   pattern.
 - **No `peg/compile`.** Patterns are plain data, passed as they are.
-- **Results** are vectors, not arrays. Positions are byte offsets, as in Janet.
+- **Results** are vectors, not arrays. Positions are character offsets, so they work with `subs`; an integer pattern, `set` and `range` match characters.
 - **`(error p)`** raises the value `p` captured; with no capture it raises an
-  `:invalid` error whose message gives the byte position. `try` catches either.
+  `:invalid` error whose message gives the position. `try` catches either.
 - **Actions are ordinary code** that runs once the match has succeeded, so a function
   in `/` may ask its run a question, and `all-results` can even resume the match twice.
 - `str/replace` also accepts a PEG as the pattern, and so does `str/split`.
