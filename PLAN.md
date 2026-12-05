@@ -134,6 +134,14 @@ paired as typed, whole forms in one buffer).
    past a `(`, one past a `[` or `{`); Alt-Enter runs the form with the dim closers added; Ctrl-J always opens a line.
    Indentation does not close brackets (parinfer's indent mode): at a prompt the form is typed once, top to bottom,
    and a dedent that silently closes is a surprise there.
+5. **`loop` and `recur` are back, as Clojure has them.** The user found them easier to read than a named `fn`
+   applied at once. `(loop [a ea b eb] body)` is `(let [a ea b eb] (%loop [a a b b] body))`, so each init sees the
+   names before it, and a pattern is bound from a fresh name; `recur` jumps to the innermost `loop`, or, outside one,
+   to the top of its `fn` (one with fixed parameters: not `&` and not several arities). It must be in tail position
+   (a :syntax error otherwise), and takes as many values as there are names. The compiler already had both (`%loop`,
+   `%recur`: a named fn calling itself compiles to them), so they cost nothing over a self call. A function calling
+   itself by name stays, for recursion that is not a loop and for mutual recursion. This undoes "one way to repeat"
+   (Revision 2's phase 2).
 
 ## Revision 23 (2026-12-04, branch kernel): subcommands; a REPL like IPython's
 

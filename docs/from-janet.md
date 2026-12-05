@@ -153,10 +153,10 @@ everything they need (tour §4, §14, §15). A function that would update a call
 
 ## Loops and sequence functions
 
-There is no `loop` (using it raises `:syntax`), no `each` and no `seq` macro. To repeat,
-a function calls itself by name; a call to itself in tail position is a jump and uses no
-stack. In place of a bare `loop`, apply a named `fn` to the starting values at once, as in
-`((fn again [i n] ...) 0 0)` above. The everyday forms:
+Janet's `loop` with its verbs, `each` and `seq` are not here. To repeat, use Clojure's
+`loop`/`recur`, `(loop [i 0 acc []] (if (< i 3) (recur (inc i) (conj acc i)) acc))`, or a
+function that calls itself by name; a call to itself in tail position is a jump and uses no
+stack. The everyday forms:
 
 | Janet | Lunula |
 |---|---|

@@ -76,7 +76,7 @@ Prompts are numbered. Nothing is reassigned: each prompt is a new top-level form
 #tbl(
   [`*1 *2 *3`, `*e`], [the last three values; the last error],
   [`(In 3)`, `(Out 3)`], [what you typed at `3>`, and its value],
-  [`,edit [N|name]`], [edit an input or a definition in `$EDITOR`; runs when you quit],
+  [`,edit [N|name|file]`], [edit an input, a definition or a file in `$EDITOR`; runs when you quit],
   [`,time code`], [run it and say how long it took],
   [`,hist`, `,rerun 3 5`], [earlier inputs; run some again],
   [`,load f`, `,save f`], [load a file here; save this session's inputs],
@@ -123,10 +123,11 @@ Tab completes names; ↑ recalls history (kept between sessions); Ctrl-A/E/K/U/W
 ```
 Also #names("if when when-not if-let when-let and or not").
 
-= Repeating, without `loop`/`recur`
-A function that calls itself in tail position is a jump:
+= Repeating
+`recur` and a function calling itself in tail position are jumps:
 ```lunula
-((fn again [i acc] (if (< i 4) (again (+ i 1) (conj acc i)) acc)) 0 []) ;; => [0 1 2 3]
+(loop [i 0 acc []] (if (< i 4) (recur (inc i) (conj acc i)) acc)) ;; => [0 1 2 3]
+((fn again [n] (if (> n 9) n (again (* n 2)))) 1) ;; => 16
 (reduce + 0 (range 101))                      ;; => 5050
 (for [x (range 4) :when (odd? x) y [:a :b]] [x y]) ;; => [[1 :a] [1 :b] [3 :a] [3 :b]]
 (with-out-str (doseq [x [1 2]] (*print* x)))  ;; => "12"
@@ -215,8 +216,8 @@ Definitions run first, then `main`; `(*exit* 1)` ends early with a status.
 #header[Nothing changes · names in earmuffs · asking the caller · *cheat sheet* 2/2]
 
 = Nothing changes
-Values never change, and neither do names: no `set!`, no atoms, no `loop`/`recur`.
-- *Rebind* with `let`; *carry* values as the arguments of a function calling itself; *update* with `assoc`/`update` (in place when nothing else holds the value, so no transients).
+Values never change, and neither do names: no `set!`, no atoms. `recur` rebinds a `loop`'s names for its next step.
+- *Rebind* with `let`; *carry* values through `loop`/`recur`; *update* with `assoc`/`update` (in place when nothing else holds the value, so no transients).
 - *State while code runs* is `hold`: its body gets a name to `swap!`, `reset!` and read with `@`.
 ```lunula
 (hold 0 (fn [*n*] (swap! *n* inc) (swap! *n* + 10) @*n*)) ;; => 11
@@ -316,7 +317,6 @@ A tag marks a value: `#point {:x 1}`. `defmethod` chooses by the kinds of *all* 
 
 = Coming from Clojure
 #tbl(
-  [`loop`/`recur`], [a named `fn` that calls itself],
   [`atom`, `set!`, `binding`], [`hold`; `let`; names in earmuffs],
   [`println`, `slurp`], [`*println*`, `*slurp*`],
   [`throw`, `ex-info`], [`raise` anything; `catch` a pattern],

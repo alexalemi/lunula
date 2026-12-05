@@ -181,31 +181,40 @@ so neither is `declare`.
 (ev? 1000001)                               ;; => false
 ```
 
-## No `loop`/`recur`: a function that calls itself
+## `loop`/`recur`, and functions that call themselves
 
-There is no `loop` and no `recur`; both raise `:syntax`, with a hint. A function that
-calls itself by name is the one way to repeat. A call to itself in tail position is
-compiled to a jump, so it uses no stack, as `recur` does. In place of `loop`, apply a
-named `fn` to the initial values at once:
+`loop` and `recur` are Clojure's: a `loop`'s bindings see the ones before them, may be
+patterns, and `recur` rebinds them and jumps. `recur` must be in tail position, and
+without a `loop` it goes back to the top of the `fn` it is in.
+
+```lunula
+(loop [i 0 acc 0] (if (< i 10) (recur (inc i) (+ acc i)) acc))   ;; => 45
+(loop [n 3 xs (range n)] (if (empty? xs) n (recur (inc n) (rest xs))))   ;; => 6
+(loop [[x & more] [1 2 3] acc []] (if x (recur more (conj acc (* x x))) acc))   ;; => [1 4 9]
+((fn [n acc] (if (= n 0) acc (recur (dec n) (* acc n)))) 5 1)   ;; => 120
+(loop [i 0] (+ 1 (recur (inc i))))          ;; raises :syntax
+```
+
+A function may also call itself by name. A call to itself in tail position is compiled to
+a jump, so it uses no stack, as `recur` does:
 
 ```lunula
 ((fn again [i acc] (if (< i 10) (again (+ i 1) (+ acc i)) acc)) 0 0)   ;; => 45
 (defn count-down [n] (if (= n 0) :done (count-down (- n 1))))
 (count-down 3000000)                        ;; => :done
 (let [i 5] ((fn again [i j] [i j]) 1 i))    ;; => [1 5]
-(loop [i 0] (if (< i 3) (recur (inc i)) i)) ;; raises :syntax
 ```
 
 When the name is called only in tail position, as here, the compiler makes no closure: the
-form compiles to a plain jump, as Clojure's `loop` does. Unlike `loop`'s bindings, the arguments are evaluated in the
+form compiles to the same jump as a `loop`. Unlike `loop`'s bindings, the arguments are evaluated in the
 outer scope, like any call, so a later one cannot use an earlier one. Inside a `defn`, its
 name is the global, as in Clojure, so `(def f (memoize f))` caches the recursive calls too
 (and a local `(memoize (fn fib [n] ...))` does: its calls to `fib` go through the cache);
 a tail call to it is still a tail call and uses no stack. A call to itself that is not in tail position, as in
 `fib`, is ordinary recursion and uses the stack.
 
-This matters more than in Clojure: with no assignment, a function calling itself with new
-arguments (or `reduce`) is how a value changes as a loop runs.
+This matters more than in Clojure: with no assignment, `recur` or a function calling itself
+with new arguments (or `reduce`) is how a value changes as a loop runs.
 
 ## Destructuring is smaller
 
@@ -229,7 +238,8 @@ which is the opposite of Clojure's `{name :key}`; `{n :name}` is refused.
 ## No atoms: names, self calls and state
 
 A name keeps the value it was bound to; there is no `set!`. A value that changes as a
-loop runs is an argument of a function calling itself, or is carried by `reduce`, and a
+loop runs is a `loop` name that `recur` rebinds, an argument of a function calling itself,
+or is carried by `reduce`, and a
 nested change is `assoc-in` or `update-in`:
 
 ```lunula
@@ -526,7 +536,6 @@ Each row was checked against the binary.
 | `seq`, `next`, `cons`, `lazy-seq`, `doall`, `dorun`, `realized?`, `repeatedly` | collections are their own sequences: `(into [x] xs)` for `cons`, `(lazy-cons x more)` for `lazy-seq`, `(generate (fn [*yield*] ...))` for `repeatedly` |
 | `(range)`, `(range a b)`, `(range a b step)` | the same: `(range)` never ends, the others are vectors |
 | `(reduce f coll)` | init required: `(reduce f init coll)` |
-| `loop`, `recur` | raise `:syntax`: `((fn again [i acc] ... (again (inc i) acc2)) 0 [])`, a jump when in tail position |
 | `reduced`, `trampoline`, `letfn`, `declare`, `defonce`, `comment` | missing; early exit via a run, tail calls are proper, globals can be named before definition |
 | `(partition n step pad coll)` | missing; `(partition n coll)` and `(partition n step coll)` drop a short tail, `partition-all` keeps it |
 | `(nth coll i not-found)` | the same |
@@ -553,11 +562,11 @@ Each row was checked against the binary.
 | `(keys m)` order | hash order, the same for equal maps |
 | `{:keys [a]}`, `{a :a}`, `:as`, `:or` | all but `{a :a}`, which is written `{:a a}` |
 | `for` with `:while` | `:let` and `:when` only |
-| `delay`/`force`, `condp`, `cond->`, `cond->>`, `some->>`, `while`, `pr`, `printf` | missing: `(memoize (fn [] e))` is a delayed value, called to get it; `match` or `cond`; `let` steps; a function calling itself; `(*print* (pr-str x))`, `(*print* (format ...))` |
+| `delay`/`force`, `condp`, `cond->`, `cond->>`, `some->>`, `while`, `pr`, `printf` | missing: `(memoize (fn [] e))` is a delayed value, called to get it; `match` or `cond`; `let` steps; `loop`/`recur`; `(*print* (pr-str x))`, `(*print* (format ...))` |
 | `not-any?`, `not-every?`, `when-some`, `if-some`, `key`, `val`, `update-keys`, `update-vals`, `doto`, `run!`, `binding`, `with-redefs` | missing; `doseq` for `run!`, `(not (some f xs))`, `(into {} (map ...))` over entries, earmuffed names bound with `let` for `binding`/`with-redefs` |
 
 <!-- check
-(loop [i 0] i)                  ;; raises :syntax
+(loop [i 0] i)                  ;; => 0
 (recur 1)                       ;; raises :syntax
 ((fn again [i acc] (if (< i 3) (again (inc i) (conj acc i)) acc)) 0 [])  ;; => [0 1 2]
 (seq [1])                       ;; raises :undefined

@@ -196,8 +196,8 @@ needed:
 Non-tail recursion is fine to a depth of about a hundred thousand frames; past that it
 raises `:depth` rather than crashing.
 
-As in Scheme, a procedure calling itself is the way to repeat; there is no `loop` or
-`recur` (both raise `:syntax`). A named `let` is a named `fn` applied at once to the
+As in Scheme, a procedure calling itself is a way to repeat; Clojure's `loop`/`recur` is
+the other (`recur` rebinds the `loop`'s names and jumps; it must be in tail position). A named `let` is a named `fn` applied at once to the
 starting values. A call to its own name in tail position compiles to a jump, and when the
 name is used only that way, no closure is made: the whole form is a plain jump. The
 arguments are evaluated outside the `fn`, as in a named `let`. Inside a `defn`, the name

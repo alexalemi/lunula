@@ -188,25 +188,24 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
       v (assoc v 0 9)]
   [:shared-copies (- (%copies) c) v w])</lun>
 <h3>Values that change over time: a function that calls itself</h3>
-<p>A loop is how a value changes over time, and Lunula has one way to write it: a function that calls itself with the new values as its arguments. <code>(fn again [i v] …)</code> is a function named <code>again</code> (chapter 4), and writing it first in a call, followed by the starting values, runs it at once. When the call to itself is the last thing the function does, it is a jump back to the start, not a call, so it takes no stack and a loop can run forever in constant space. Each <code>assoc</code> below changes the vector in place, because the loop holds the only reference to it:</p>
+<p>A loop is how a value changes over time. <code>loop</code> binds names to starting values, as <code>let</code> does, and <code>recur</code> starts the loop again with new values for them. <code>recur</code> must be the last thing the loop does: it is a jump back to the start, so a loop takes no stack and can run forever in constant space. Each <code>assoc</code> below changes the vector in place, because the loop holds the only reference to it:</p>
 <lun>(let [c (%copies)
-      v ((fn again [i v]
-           (if (&lt; i 1000) (again (+ i 1) (assoc v i (* i i))) v))
-         0 (into [] (range 1000)))]
+      v (loop [i 0 v (into [] (range 1000))]
+          (if (&lt; i 1000) (recur (+ i 1) (assoc v i (* i i))) v))]
   [:copies (- (%copies) c) (v 999)])</lun>
-<p>A <code>defn</code> can call itself the same way:</p>
+<p>A function can also call itself by name with the new values; a call to itself as the last thing it does is the same jump. <code>(fn again [x] …)</code> is a function named <code>again</code> (chapter 4), and writing it first in a call, followed by the starting values, runs it at once. A <code>defn</code> can call itself the same way:</p>
 <lun>(defn fib-iter [n a b]
   (if (> n 0) (fib-iter (- n 1) b (+ a b)) a))
 (fib-iter 50 0 1)</lun>
-<p>There is no <code>loop</code> or <code>recur</code>, as Clojure has. Using them is an error that shows what to write instead:</p>
-<lun error>(loop [i 0] (if (&lt; i 3) (recur (+ i 1)) i))</lun>
+<lun>((fn again [x] (if (&gt; x 10) x (again (* x 3)))) 1)</lun>
+<p><code>recur</code> anywhere but last is an error, since it could not be a jump:</p>
+<lun error>(loop [i 0] (if (&lt; i 3) (+ 1 (recur (+ i 1))) i))</lun>
 <p>Most loops over a collection are better written with <code>reduce</code>, <code>map</code> or <code>filter</code>, which say what the loop is for:</p>
 <lun>[(reduce + 0 (map (fn [x] (* x x)) (range 4))) (filter odd? (range 10))]</lun>
 <h3 class="try">Try it</h3>
 <p>Write a loop that doubles <code>x</code>, starting at 1, until it is over 1000.</p>
-<lun>((fn again [x]
-   x)
- 1)</lun>
+<lun>(loop [x 1]
+  x)</lun>
 </section>
 
 <section id="functions" tabindex="-1">
@@ -733,8 +732,8 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <section id="forms" tabindex="-1">
 <h2>19. Reference: the six special forms</h2>
 <p class="lead">A special form is one the compiler handles itself, because it cannot be written as a function: it controls whether and when its parts run, or it creates names. Lunula has exactly six. Everything else is a function or a macro written in Lunula.</p>
-<div class="idea"><strong>Why <code>let</code> is still special, and there is no loop</strong>
-<p>Since names never change, <code>(let [x v] body)</code> means exactly <code>((fn [x] body) v)</code>. It is built in so that the compiler can give its names registers directly, and so that an error in one points at the <code>let</code> you wrote. A loop needs no form of its own: it is a named function calling itself in tail position, and the compiler turns that call into a jump. When an immediately applied <code>fn</code> calls its name only in tail position, as in <code>((fn again [i] …) 0)</code>, no closure is made at all, so it runs as fast as a built-in loop would.</p></div>
+<div class="idea"><strong>Why <code>let</code> is still special, and <code>loop</code> costs nothing</strong>
+<p>Since names never change, <code>(let [x v] body)</code> means exactly <code>((fn [x] body) v)</code>. It is built in so that the compiler can give its names registers directly, and so that an error in one points at the <code>let</code> you wrote. A <code>loop</code> is a <code>let</code> whose names <code>recur</code> may give new values, and the compiler turns <code>recur</code> into a jump. A named function calling itself in tail position compiles to the same jump: when an immediately applied <code>fn</code> calls its name only in tail position, as in <code>((fn again [i] …) 0)</code>, no closure is made at all.</p></div>
 <dl class="ref">
 <dt>(quote x) &nbsp;·&nbsp; 'x</dt>
 <dd><p>Gives <code>x</code> itself, unevaluated: a symbol stays a symbol and a list stays a list.</p>

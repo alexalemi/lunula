@@ -38,7 +38,7 @@ Commands start with a comma, as in Racket and Guile:
 
 | | |
 |---|---|
-| `,edit [N\|NAME]` | Edit input N, the definition of NAME, or the last input in `$VISUAL`/`$EDITOR`; it runs when the editor quits. |
+| `,edit [N\|NAME\|FILE]` | Edit in `$VISUAL`/`$EDITOR`, as IPython's `%edit`: input N, the last input, a file (made if missing), or the definition of NAME (typed here, or in the file it came from, opened at its line). It runs when the editor quits. |
 | `,time CODE` | Run CODE and say how long it took. |
 | `,hist [N]`, `,rerun N ...` | The last inputs, numbered; run some again. |
 | `,load FILE`, `,save FILE` | Run a file's definitions here; write the session's inputs to a file. |

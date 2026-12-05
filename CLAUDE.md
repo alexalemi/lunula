@@ -90,12 +90,13 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   characters (`scount`, `sbyte`, `schar` in lunula.c; a string's flag caches "all ASCII", and `scache` the offsets of
   others). `(str/bytes s)` gives the bytes.
   String functions are `str/...`.
-- There is no `loop`/`recur` (a :syntax error with a hint). Repeat with a named fn calling itself:
+- `loop`/`recur` are Clojure's (PLAN Revision 24): `loop` is `(let [bindings] (%loop [names names] body))`, `recur`
+  targets the innermost loop or the fn's own parameters, in tail position only. A named fn calling itself works too:
   `((fn again [i acc] (if (< i n) (again (+ i 1) (conj acc i)) acc)) 0 [])`. A self call in tail position is a jump
   (no closure when the name is only tail-called). Inside a `defn` the name is the global (so `(def f (memoize f))` caches
   the recursion); its tail calls go through the global (a tail call, no stack, but not a jump).
 - Values never change, and names never change: no `set!` (a :syntax error with a hint).
-  Rebind with `let`, carry values as arguments of a function calling itself, update with `assoc`/`update` (in place
+  Rebind with `let`, carry values through `loop`/`recur` or a function calling itself, update with `assoc`/`update` (in place
   when unshared). State kept while code runs is `(hold v (fn [*st*] body))`, with `swap!`/`reset!`/`@` on `*st*`;
   there are no refs, no world and no `alone`. `memoize` keeps a value only when computing it asked nothing
   of the code around (`%quiet-begin`/`%quiet-end`: no host op and no handler below the call); a delayed value is

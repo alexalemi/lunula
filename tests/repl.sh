@@ -14,6 +14,12 @@ want ",who" "$out" 'x'
 want ",save" "$(cat "$d/s.lun")" '(def x 41)'
 want "Out rebuilt after (def Out 5)" "$out" '2
 2'
+mkdir "$d/bin"; printf '#!/bin/sh\necho "$@" >> "%s/log"\nfor f; do :; done\nprintf "(def zz 7)\\n" >> "$f"\n' "$d" > "$d/bin/vi"; chmod +x "$d/bin/vi"
+printf ';; h\n\n(defn hh []\n  1)\n' > "$d/f.lun"
+out=$(printf ',edit %s/new.lun\nzz\n,load %s/f.lun\n,edit hh\n(hh)\n' "$d" "$d" | EDITOR="$d/bin/vi" VISUAL= ./lunula 2>&1)
+want ",edit FILE made and ran it" "$out" "loaded $d/new.lun
+7"
+want ",edit NAME opened its file at its line" "$(cat "$d/log")" "+3 $d/f.lun"
 o=$(./lunula --bogus 2>&1); [ $? = 2 ] || { echo "repl: an unknown option should exit 2"; bad=1; }; want "an unknown option" "$o" "lunula help"
 printf '(defn main [] (*println* *args*))\n' > "$d/a.lun"
 want "a file" "$(./lunula "$d/a.lun" p q)" '["p" "q"]'
