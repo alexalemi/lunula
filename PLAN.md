@@ -115,6 +115,28 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 27 (2026-12-05, branch kernel): rulings on two outside reviews
+
+The user passed on two reviews of `lunula.c` (one proposing a redesign, one critiquing it). Rulings, in the order of
+the work:
+
+1. **Every copy of a function is guarded, and redefinition is never an error.** Global functions copied into their
+   callers already sit behind `JNG` (Revision 26); the older inliners (prelude higher-order functions, `reduce`
+   fusion, user functions) instead mark the global and refuse a later `def`. They take the same guard.
+2. **VM state goes into one struct** (`LnVM`), passed to what needs it, with no change in behaviour; measured, since
+   every hot access moves. It is what embedding several VMs, and later running them on threads, needs.
+3. **One core form and one inliner**, replacing the four inlining paths in `an()`; ownership/liveness and what
+   continuations capture belong to that form, or the complexity only moves. Done in stages, each green on `make test`
+   and with the benchmarks; digests of frozen code stay as they are or change on purpose and are recorded.
+4. **Sequences stay values** (Revision 20): a sequence read as it goes compares, hashes and prints as a collection. No
+   separate stream type; transducer-style fusion may come later as an optimization users cannot see.
+5. **Implicit `*names*` and handlers stay two mechanisms.** The first is lexical (what a function needs travels with
+   its calls), the second dynamic (delimited, captures continuations); merging them by evidence passing would be a
+   new effect runtime, not a removal.
+6. Natives keep owning their arguments: writers update in place because of it, and the read-only natives that are
+   hot already skip the call in the VM. Small cleanups: the test runner's markers out of the reader, and the
+   deferred-action marker `77` named.
+
 ## Revision 26 (2026-12-05, branch kernel): more speed
 
 - **A PEG capture that tags** (asked for by the user): `(tagged sym patt)` captures `(tagged 'sym x)`, so a grammar's
