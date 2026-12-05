@@ -68,17 +68,31 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 - `let` binding a fn literal copies it into its calls (`anlet`, `lfapply`, `lfval`, `Sc.lf`; PLAN Revision 25): the
   name is bound to the form, a call gets the body, any other use gets a local that the `let` fills with the closure
   afterwards. The `let` body is analysed once; keep it so (a second pass doubles at every level of nesting and expands
-  macros again). Only the prelude's assignments force a redo, so what analysis marks for good must still be taken back
-  (`copied()` keeps a list). While a copied body is analysed the outermost `Fc` has `copying` set: `top()` is false
+  macros again). Only the prelude's assignments force a redo, so analysis must mark nothing for good that a redo
+  would have to take back. While a copied body is analysed the outermost `Fc` has `copying` set: `top()` is false
   and macro expansions are kept by form (`cx_find`). The local's id is taken when the `let` binds: trial analyses wind `nid` back. `an_`'s frame is paid at every level of nesting and the WebAssembly engine
   has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
 - `mod`, `quot`, `rem` and the bit operations are instructions (`MOD`..`SHR`, with an immediate `MODI`..`SHRI`,
   `MULI`; the case lists `ARI3`, `ARI3I`). They compute two small ints in place and give everything else to the native
   of that name through `ari_slow`, so a change of meaning is made in the native.
-- A call of a small `defn` of the program is compiled as the function's body behind `JNG` (jump when the global no
-  longer holds that function; `gcopy`, PLAN Revision 26), with the call as the other branch. `JNG` has a second word
-  holding the global (`gword()`, like `kwword()`) and its `a`/`c` hold a constant's number (`JNGK`), not registers.
-  `LN_NOINLINE=1` turns the copies off: `tests/inline.lun`, `tests/traces.sh` and the fuzzers compare with it. A line
+- **Every copy of a global function is guarded** (PLAN Revision 27): a small `defn` of the program copied into its
+  caller (`gcopy`, Revision 26), a built-in's body (`inlinecall`, `inreduce`, `updby`), a function given fn literals
+  under `-O` (`inlineuser`). The guard is no instruction. The copy is the `N_IF` of an `N_GUARD` (`guard()`), `gen`
+  writes a `Gsite` for it in `Proto.gs` (where the copy starts, where the call behind it is, the globals and what each
+  must hold: a constant of the proto, or the built-in the prelude gave it, `pristine()`), and when `DEF_G` changes a
+  global that has sites (`Glob.inlined`, `gs_def`) the copy's first instruction is overwritten with a jump to the
+  call, and put back if the global holds the old value again. So: whatever *reads* code (the owned verifier,
+  `need0`, `digest`, freeze, the C emitter, the fast tier) must see it unpatched (`gs_apply(p,true)`, `gs_all`) and
+  must know that a site's `pc` also leads to its `fb`; nothing in a copy may jump back to its first instruction
+  (`hasloop` puts a no-op there); the call is laid out past the function's end (`Fc.pend`) unless the copy ends in a
+  move, which later peepholes look back at. The call is analysed with `cold` set, where nothing is copied, or the
+  calls would double at every level. Compiled C checks `*R.gsbad` and then the globals where a copy starts
+  (`echeck`), before the branch when a copy is one arm of an `if` (`Ctx.ck`), and leaves to the VM; the fast tier
+  checks on entry. A new way of copying a function must call `copied(g)` (or `used(name)`) for every global whose
+  body or identity it relied on, inside the call-site wrapper in `an_` that turns the marks into the guard
+  (`gwrap`); a built-in the prelude itself names needs none (`fixedg`, it can never be redefined), nor does the
+  prelude's own text (`booting`, `inpre`, which `Sc.pre` carries to forms bound elsewhere, like `Sc.own`).
+  `LN_NOINLINE=1` turns the program's copies off: `tests/inline.lun`, `tests/traces.sh` and the fuzzers compare with it. A line
   in `Proto.lines` has the number of the copy it belongs to above bit `LNB` (mask with `LNM` to print one); `an_line`
   carries it during analysis, and whatever analyses a form bound elsewhere (`Sc.own`) must switch it (`OWN`).
   Anything that makes a function's analysis depend on more than its text and the globals must be added to what

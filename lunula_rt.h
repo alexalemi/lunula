@@ -1,7 +1,7 @@
 // What compiled code shares with the runtime. rt_preamble is the same declarations as C text, put in front of that code.
-#define LN_ABI 812468779u
+#define LN_ABI 812468781u
 struct LnAotE{char dig[33];V(*f)(V*,Frame*,V*,int);};
-typedef struct Rt{V(*flo)(double);void(*free)(void*);V(*arith_d)(int,V,V,int);bool(*lt_d)(V,V,int);bool(*le_d)(V,V,int);bool(*eq_d)(V,V,int);V(*nthv)(V,V);V(*getv)(V,V,V);i64(*countv)(V);V(*ncall)(void*,V*,int);V(*clos)(void*,V*,int);V(*vec)(V*,int);void(*take)(V*,const void*);bool(*callnat)(V*,int);void*cur;void*gl;V*stk_end;Frame*fr_end;char**cstack;V(*mkstr)(const char*,size_t);V(*mkint)(i64);void(*err)(const char*,...);void(*impure)(const char*);V(*massoc)(V,V,V);V**top;void**topf;i64(*countve)(V);}Rt;
+typedef struct Rt{V(*flo)(double);void(*free)(void*);V(*arith_d)(int,V,V,int);bool(*lt_d)(V,V,int);bool(*le_d)(V,V,int);bool(*eq_d)(V,V,int);V(*nthv)(V,V);V(*getv)(V,V,V);i64(*countv)(V);V(*ncall)(void*,V*,int);V(*clos)(void*,V*,int);V(*vec)(V*,int);void(*take)(V*,const void*);bool(*callnat)(V*,int);void*cur;void*gl;V*stk_end;Frame*fr_end;char**cstack;V(*mkstr)(const char*,size_t);V(*mkint)(i64);void(*err)(const char*,...);void(*impure)(const char*);V(*massoc)(V,V,V);V**top;void**topf;i64(*countve)(V);V**bootv;int*gsbad;}Rt;
 struct LnFn{const char*s;V(*f)(V*,int);int n;};struct LnC{char dig[33];const struct LnFn*fns;Rt**rt;};struct LnAot{u32 abi;int n;const struct LnAotE*e;Rt*rt;const char*src;size_t nsrc;int optimised,nc;const struct LnC*c;};
 static const char rt_preamble[]=
 "#include <stdint.h>\n"
@@ -13,7 +13,7 @@ static const char rt_preamble[]=
 "typedef struct Frame{const Ins*ip;V*r;void*p;u32 prev,aux;}Fr;\n"
 "typedef struct Pr{Ins*code;V*k;int nreg,npar,rest,ncap,ncode,nk;V self,name;void*own;int sig;u32 id;void*need0,*dig;V(*nat)(V*,struct Frame*,V*,int);}Pr;\n"
 "struct Cur{const Ins*ip;V*r;Fr*fs;V*K;};\n"
-"typedef struct Rt{V(*flo)(double);void(*free)(void*);V(*arith_d)(int,V,V,int);bool(*lt_d)(V,V,int);bool(*le_d)(V,V,int);bool(*eq_d)(V,V,int);V(*nthv)(V,V);V(*getv)(V,V,V);i64(*countv)(V);V(*ncall)(void*,V*,int);V(*clos)(void*,V*,int);V(*vec)(V*,int);void(*take)(V*,const void*);bool(*callnat)(V*,int);struct Cur*cur;char**gl;V*stk_end;Fr*fr_end;char**cstack;V(*mkstr)(const char*,size_t);V(*mkint)(i64);void(*err)(const char*,...);void(*impure)(const char*);V(*massoc)(V,V,V);V**top;void**topf;i64(*countve)(V);}Rt;\n"
+"typedef struct Rt{V(*flo)(double);void(*free)(void*);V(*arith_d)(int,V,V,int);bool(*lt_d)(V,V,int);bool(*le_d)(V,V,int);bool(*eq_d)(V,V,int);V(*nthv)(V,V);V(*getv)(V,V,V);i64(*countv)(V);V(*ncall)(void*,V*,int);V(*clos)(void*,V*,int);V(*vec)(V*,int);void(*take)(V*,const void*);bool(*callnat)(V*,int);struct Cur*cur;char**gl;V*stk_end;Fr*fr_end;char**cstack;V(*mkstr)(const char*,size_t);V(*mkint)(i64);void(*err)(const char*,...);void(*impure)(const char*);V(*massoc)(V,V,V);V**top;void**topf;i64(*countve)(V);V**bootv;int*gsbad;}Rt;\n"
 "struct LnAotE{char dig[33];V(*f)(V*,Fr*,V*,int);};struct LnFn{const char*s;V(*f)(V*,int);int n;};struct LnC{char dig[33];const struct LnFn*fns;Rt**rt;};struct LnAot{u32 abi;int n;const struct LnAotE*e;Rt*rt;const char*src;size_t nsrc;int optimised,nc;const struct LnC*c;};\n"
 "__attribute__((unused)) static Rt R;\n"
 "#define UN(x) __builtin_expect(!!(x),0)\n"
@@ -37,6 +37,7 @@ static const char rt_preamble[]=
 "#define FNP(v) (*(Pr**)(OB(v)+1))\n"
 "#define FALSY(v) (((v)&~8ull)==6)\n"
 "#define GLOB(k) (*(V*)(*R.gl+(size_t)(k)*GLOBSZ+GLOBV))\n"
+"#define BOOTV(k) ((*R.bootv)[k])\n"
 "__attribute__((unused)) static inline void inc(V v){if(ISPTR(v))OB(v)->rc++;}\n"
 "__attribute__((unused)) static inline void dec(V v){if(ISPTR(v)&&UN(--OB(v)->rc==0))R.free(OB(v));}\n"
 "__attribute__((unused)) static inline double unflo(V v){if(LIKELY(ISSF(v))){u64 u=(v-1)<<60|(v-1)>>4;double d;memcpy(&d,&u,8);return d;}double d=*(double*)(OB(v)+1);dec(v);return d;}\n"

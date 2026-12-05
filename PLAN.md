@@ -120,9 +120,54 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
 The user passed on two reviews of `lunula.c` (one proposing a redesign, one critiquing it). Rulings, in the order of
 the work:
 
-1. **Every copy of a function is guarded, and redefinition is never an error.** Global functions copied into their
-   callers already sit behind `JNG` (Revision 26); the older inliners (prelude higher-order functions, `reduce`
-   fusion, user functions) instead mark the global and refuse a later `def`. They take the same guard.
+1. **Every copy of a function is guarded, and redefinition is never an error.** Done. Global functions copied into
+   their callers sat behind `JNG` (Revision 26); the older inliners (a built-in's body, `reduce` fusion,
+   `(update m k inc)`, with `-O` a function given fn literals) marked the global and refused a later `def` ("X has been
+   copied into earlier code: define it before its first use"). That error is gone: all of them are guarded the same
+   way, and a name defined again after code that copied it is what that code calls from then on, a loop that is
+   running included (`tests/inline.lun`, in every mode the file runs in and built).
+   - **The guard is not an instruction.** A `JNG` per copy would have put a dispatched instruction in front of every
+     `(dec i)` in a hot loop. Instead a function carries a table of its copies (`Gsite`: where the copy starts, where
+     the call it stands for is, which globals it took and what each must hold), and when `def` changes a global that
+     has copies, the first instruction of each is overwritten with a jump to the call; it is put back if the global
+     holds the old value again. Unchanged, a copy costs the VM nothing: `JNG` is deleted, and the copies of Revision
+     26 lost theirs (2017d15 interpreted 1.99 s -> 1.77 s).
+   - The call behind a copy is laid out past the function's last instruction with a jump back, so the copy does not
+     jump over it (unless the copy ends in a move, which later peepholes look back at, or returns by itself). It is
+     analysed as a plain call: nothing is copied into it (`cold`), or code would double at every level of nesting.
+   - What a copy must hold: for a function of the program, that very function (a constant); for a built-in, the value
+     the prelude gave the name (`bootv`). A built-in that the prelude itself names can never be redefined
+     (`prelude_uses`, unchanged), so its copies need no guard and get none: the names are marked as the prelude is
+     read (`pumark`; 69 of them, `inc`, `map`, `filter`, `reduce`, `range`... among them). Guarded in practice: `dec`,
+     `sum`, the few built-ins only the std library names, `%` names, and the program's own functions. The prelude's own
+     code is not guarded either (nothing in it can change).
+   - Compiled C cannot be patched, so there a copy starts with a check: one flag (`*R.gsbad`: is any copy anywhere
+     off), then the globals; if off, the function goes on in the VM at the call. A check in one arm of a small `if`
+     kept the C compiler from making the `if` a select (2017d05 built 86 -> 116 ms, all of it mispredicted branches),
+     so before a branch that leads straight to a copy the check is made early (`Ctx.ck`): 86 -> 92 ms, the cost of
+     the flag test once an iteration, and what remains of this change in the built column. The fast tier checks on
+     entry, as before.
+   - Freeze writes the table (globals by name) after the code, thaw checks and registers it; a function's digest
+     takes the table in place of the `JNG` instructions. **Digests change on purpose** for functions that hold a
+     guarded copy: those with copies of program functions (the `JNG` words are gone) and those that copy `dec`,
+     `sum` and the like (now guarded). Functions with no guarded copy keep their digest. `LN_ABI` went up (the
+     runtime table gained `bootv` and `gsbad`).
+   - Known difference from a plain call, as for Revision 26's copies: a copy that is already running when its
+     function is redefined (by something the copy itself calls) runs to its end; the new definition is seen at the
+     next entry. For a built-in's copy that includes the evaluation of its arguments.
+   - Measured against 9f7a066, alternating, best of 3 (best of 5 for the six marked *), ms (interpreted before/after,
+     built before/after): 2015d10 847/851 701/711, 2015d18 1261/1259 290/282, 2015d20 1090/1075 350/361, 2016d12*
+     1108/1118 410/410, 2016d16* 1176/1199 699/697, 2017d05* 675/669 86/92, 2017d15 1992/1770 533/530, 2017d22
+     1329/1325 959/953, 2018d14 1770/1816 651/642, 2018d18 1537/1500 432/429, 2019d16* 736/694 164/163, 2020d15*
+     1138/1134 718/710, 2020d23 594/585 258/262, 2022d20* 1185/1182 682/707, 2023d17 557/542 407/398, 2024d06
+     1112/1112 462/458; fib 245/245 44/44, loop 227/226 103/104, map 165/164 144/139, sieve 379/364 179/175, trees
+     181/181 113/115. Two built numbers are worse and stay so on reruns: 2017d05 (+6 ms, the flag test above) and
+     2022d20 (+25 ms of 682, not tracked down: its hot loop is the same C text as before, around a copy whose check
+     now leaves for the VM where `JNG` jumped to a call compiled in place; with clang or gcc as the C compiler the
+     same program is faster after than before). The interpreter runs the same instructions as before in these
+     loops (checked for 2018d14 and 2022d20), and its differences of a few percent either way follow the C compiler
+     that built it: 2018d14 is 3% slower built with zig cc or gcc, 7% faster with clang. Compile time is unchanged
+     (`tests/core.lun` 137 -> 136 ms, `lunula test tests/std` 239 -> 245 ms; `lunula -e 1` 2.45 -> 2.46 ms and with `LN_EAGER=1` 12.4 -> 12.2 ms, best of 40 alternating).
 2. **VM state goes into one struct** (`LnVM`), passed to what needs it, with no change in behaviour; measured, since
    every hot access moves. It is what embedding several VMs, and later running them on threads, needs.
 3. **One core form and one inliner**, replacing the four inlining paths in `an()`; ownership/liveness and what
