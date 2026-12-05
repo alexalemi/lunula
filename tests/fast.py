@@ -1,7 +1,8 @@
 # The fast tier against the interpreter: sets of int functions that call each other, overflow, divide by 0 and -1,
 # recurse deep, take a tail call to another function, and meet floats, nil and vectors where they expected ints.
 # Three runs must print the same: the interpreter (ASan), the compiled program, and the compiled program without the
-# fast tier (LN_NOFAST). The compiled program must also have fast functions, or the test tests nothing.
+# fast tier (LN_NOFAST). The compiled program must also have fast functions, or the test tests nothing: the C names each
+# function that has a fast tier (`// fast: f0`), and the program's own are counted, not the prelude's built with it.
 import os, random, re, subprocess, sys, tempfile
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 seed, N = int(sys.argv[1]), int(sys.argv[2])
@@ -59,7 +60,9 @@ with tempfile.TemporaryDirectory() as d:
     open(f, 'w').write(text)
     env = {**os.environ, 'ASAN_OPTIONS': 'detect_leaks=0'}
     c = subprocess.run([root + '/lunula', 'build', f], capture_output=True, text=True, timeout=200, env=env).stdout
-    nf = len(re.findall(r'static i64 fz\d+\(i64 d,', c))
+    mine = {f'f{i}' for i, _ in fns} | {'deep', 'lp'}
+    named = re.findall(r'^// fast: (\S+)$', c, re.M)
+    nf, npre = len(mine & set(named)), len(set(named) - mine)
     a = subprocess.run([root + '/lunula-asan', f], capture_output=True, text=True, timeout=300, env=env)
     b = subprocess.run([root + '/tests/native', f], capture_output=True, text=True, timeout=300, env=env)
     s = subprocess.run([root + '/tests/native', f], capture_output=True, text=True, timeout=300, env={**env, 'LN_NOFAST': '1'})
@@ -73,6 +76,6 @@ with tempfile.TemporaryDirectory() as d:
                 print(f'fast seed {seed} ({name}) exit {a.returncode} vs {x.returncode}\n{x.stderr[-800:]}')
             print(text)
             sys.exit(1)
-    if nf == 0:
-        print(f'fast seed {seed}: no function has a fast tier\n{text}'); sys.exit(1)
-    print(f'fast seed {seed}: {len(calls)} calls agree; {nf} of {len(fns) + 2} functions fast; {a.stdout.count("raised")} raised')
+    if nf == 0 or sum(n in mine for n in named) != nf:
+        print(f'fast seed {seed}: no function of the program has a fast tier, or one is listed twice: {named}\n{text}'); sys.exit(1)
+    print(f'fast seed {seed}: {len(calls)} calls agree; {nf} of {len(mine)} functions fast (and {npre} of the prelude); {a.stdout.count("raised")} raised')

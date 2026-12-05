@@ -1912,7 +1912,7 @@ NAT(f_judged){ND;i64 i=ISINT(a[0])?IVAL(a[0]):-1;if(i<0||i>=njt||!IS(a[1],T_STR)
 // doing the importing. :sha256 pins its content: the import fails if the file is not exactly what was pinned.
 static char ldir[1024]=".";static V imported=0;static struct{char*p,*s;size_t n;}recimp[64];static int nrecimp; /* lunula build: the files imported, put in the program */
 #ifdef LN_AOT
-extern const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[];extern const char*const ln_names[];
+extern const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[];extern const char*const ln_names[];extern const unsigned ln_globs[],ln_nglobs;
 #endif
 static V renm(V x,V names){DEEP();if(ISSYM(x)){V y=mget(names,vhash(x),x);if(y!=TOMB)return y;if(!strncmp(nm(x),"core/",5)&&nm(x)[5])return SYM(nm(x)+5);return x;} // core/NAME: the built-in, even where the library defines NAME
  if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}x=flat(x);Vec*v=VEC(x);if(v->o.flag==1&&v->o.n&&v->d[0]==s_quote){inc(x);return x;}
@@ -2164,14 +2164,14 @@ NAT(f_thaw){ND;if(!IS(a[0],T_STR))err("thaw: takes a string that freeze made");V
 // else its type) fit the arguments most specifically; with none, a promotion converts one argument to the other's kind
 // and the call is made again. Ints and floats never get here: only what would have raised :type does.
 static V gen_m,gen_par,gen_pro; /* op -> [[kinds f] ...]; kind -> parent kind; [from to] -> f */
-static V*rt_top;static void*rt_topf; /* compiled code: the end of its registers, and its frame, as it calls a native */
+static V*rt_top;static void*rt_topf; /* compiled code: the end of its registers, and its frame, as it calls a native (the frame is cur.fs too: at() comes before every such call) */
 static struct Gc{V op,k[4],f;int n;}gcache[1024];
 static V kwc(const char*w){return (V)((u64)intern(w,strlen(w))<<3|3);}
 static V kindkey(V x){if(IS(x,T_TAGD))return isseq(x)?SYM("seq"):CACHE(x)->f;inc(x);V t[1]={x};return f_type(t,1);}
 static void gen_clear(void){for(int i=0;i<1024;i++)if(gcache[i].op){dec(gcache[i].f);gcache[i].op=0;}}
 static V gen_safe(V f,V*a,int n){ // call(), above whatever is running, compiled code included
  struct Cur s=cur;V*st=rt_top;void*sf=rt_topf;V*rb=cur.fs?cur.r+520:stk;Frame*fb=cur.fs?cur.fs:frs;
- if(rt_top&&rt_top+8>rb)rb=rt_top+8;if(rt_topf&&(Frame*)rt_topf+1>fb)fb=(Frame*)rt_topf+1;
+ if(rt_top&&rt_top+8>rb)rb=rt_top+8; /* the frame is cur.fs whoever called: one taken from rt_topf (kept from an earlier call, or this one's +1) left frames nothing wrote under call()'s, and the trace read them */
  jmp_buf jb,*old=err_jb;if(setjmp(jb)){err_jb=old;cur=s;rt_top=st;rt_topf=sf;longjmp(*err_jb,1);}err_jb=&jb;
  cur.r=rb-520;cur.fs=fb;V v=call(f,a,n);err_jb=old;cur=s;rt_top=st;rt_topf=sf;return v;}
 static V gen_find(V op,V*a,int n){ // the method for these arguments (borrowed), owned, or NIL
@@ -2824,19 +2824,22 @@ static V cpart(int i,int k){return VEC(VEC(VEC(cmods[i])->d[1])->d[2])->d[1+k];}
 static Buf ctext(int i){Buf b={0};bput(&b,"",0);bs(&b,rt_preamble);bs(&b,ffi_preamble);V t=cpart(i,0);bput(&b,STR(t)->s,OBJ(t)->n);return b;}
 // C for every proto in nps, with the program's source when it is a program.
 static Buf emitc(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Written by lunula.\n");bs(&b,rt_preamble);bfmt(&b,"#define LN_ABI %uu\n#define GLOBSZ %zu\n#define GLOBV %zu\n",LN_ABI,sizeof(Glob),offsetof(Glob,v));Proto**ps=malloc(sizeof*ps*(size_t)(nnp+1));int m=0;for(int i=0;i<nnp;i++)if(compilable(nps[i]))ps[m++]=nps[i];
- qsort(ps,(size_t)m,sizeof*ps,digcmp);int k=0;for(int i=0;i<m;i++)if(!k||memcmp(digest(ps[k-1]),digest(ps[i]),32))ps[k++]=ps[i];m=k;
+ qsort(ps,(size_t)m,sizeof*ps,digcmp);int m0=m;Proto**ps0=malloc(sizeof*ps*(size_t)(m+1));memcpy(ps0,ps,sizeof*ps*(size_t)m); /* ps0: with the functions that are the same as another, for the list of names below */
+ int k=0;for(int i=0;i<m;i++)if(!k||memcmp(digest(ps[k-1]),digest(ps[i]),32))ps[k++]=ps[i];m=k;
  for(int i=0;i<m;i++)bfmt(&b,"static V fn%d(V*,Fr*,V*,int);",i);bs(&b,"\n");
  bool*fast=calloc((size_t)m+1,1);if(!getenv("LN_NOFAST")){for(int i=0;i<m;i++)fast[i]=true;for(bool ch=true;ch;){ch=false;for(int i=0;i<m;i++)if(fast[i]&&!fastshape(ps[i],fast,ps,m)){fast[i]=false;ch=true;}}} /* assume all, drop what fails, until nothing changes */
  for(int i=0;i<m;i++)if(fast[i]){bfmt(&b,"static i64 fz%d(i64",i);for(int j=1;j<=ps[i]->npar;j++)bfmt(&b,",i64");bfmt(&b,");static int fzok%d(void);static unsigned fzmiss%d,fzskip%d;",i,i,i);}int nrm=1;for(int i=0;i<m;i++)if(fast[i]&&ps[i]->nreg>nrm)nrm=ps[i]->nreg;
  /* No deeper than the usual way could go from here (each of its levels takes a frame and fewer than nrm registers),
     counted in an argument d, so a recursion too deep for it fails the same way; and no deeper than 4 MB of C stack. */
  bfmt(&b,"static char*fzlim;static __attribute__((unused)) inline i64 fzat(V*r,Fr*fs){long nf=(long)(R.fr_end-fs)-8,nr=((long)(R.stk_end-r)-%d)/%d,d=nf<nr?nf:nr;fzlim=*R.cstack-4000000;return d;}\n",nrm+700,nrm);
+ for(int j=0,i=0;j<m0;j++){while(i<m-1&&memcmp(digest(ps[i]),digest(ps0[j]),32))i++;V nmv=ps0[j]->name;if(fast[i]&&nmv!=NIL&&!strchr(nm(nmv),'\n'))bfmt(&b,"// fast: %s\n",nm(nmv));}free(ps0); /* every function that has a fast tier, by name: tests/fast.py counts the program's own */
  for(int i=0;i<m;i++)if(fast[i]){efast(&b,ps[i],i,ps,m);efastok(&b,ps[i],i,fast,ps,m);}
  efastset=fast;for(int i=0;i<m;i++)eproto(&b,ps[i],i,ps,m);efastset=0;free(fast);
  bs(&b,"static const struct LnAotE es[]={");for(int i=0;i<m;i++){bs(&b,"{\"");const u8*d=digest(ps[i]);for(int j=0;j<32;j++)bfmt(&b,"\\%03o",d[j]);bfmt(&b,"\",fn%d},",i);}bs(&b,"{\"\",0}};\n");
  if(src&&ncmods){for(int i=0;i<ncmods;i++)bfmt(&b,"extern const struct LnFn ln_fns_%d[];extern Rt*ln_rt_%d;",i,i);bs(&b,"static const struct LnC cs[]={");for(int i=0;i<ncmods;i++){Buf t=ctext(i);u8 d[32];sha256((u8*)t.s,t.n,d);free(t.s);bs(&b,"{\"");for(int j=0;j<32;j++)bfmt(&b,"\\%03o",d[j]);bfmt(&b,"\",ln_fns_%d,&ln_rt_%d},",i,i);}bs(&b,"};\n");}
  if(src){bs(&b,"static const char src[]=");bcstr(&b,src,n);bs(&b,";\n");bs(&b,"const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[]={");for(int i=0;i<nrecimp;i++){bs(&b,"{");bcstr(&b,recimp[i].p,strlen(recimp[i].p));bs(&b,",");bcstr(&b,recimp[i].s,recimp[i].n);bfmt(&b,",%zuul},",recimp[i].n);}bs(&b,"{0,0,0}};\n");
-  bs(&b,"const char*const ln_names[]={");for(u32 i=0;i<nnames;i++){bcstr(&b,names[i].s,names[i].n);bs(&b,",");}bs(&b,"0};\n");} /* every name in the order it was made: a symbol in compiled code is its number */
+  bs(&b,"const char*const ln_names[]={");for(u32 i=0;i<nnames;i++){bcstr(&b,names[i].s,names[i].n);bs(&b,",");}bs(&b,"0};\n"); /* every name in the order it was made: a symbol in compiled code is its number */
+  bs(&b,"const unsigned ln_globs[]={");for(u32 i=0;i<ngl;i++)bfmt(&b,"%u,",(u32)(gl[i].sym>>3));bfmt(&b,"0};const unsigned ln_nglobs=%u;\n",ngl);} /* and every global's name in the order of the slots: a global in compiled code is its slot */
  bfmt(&b,"const struct LnAot ln_aot={LN_ABI,%d,es,&R,%s,%zu,%d,%d,%s};\n",m,src?"src":"0",n,optimise,src?ncmods:0,src&&ncmods?"cs":"0");free(ps);return b;}
 
 static void need_ok(int rc,const char*log){if(!rc){if(log)remove(log);return;}char t[420]="";if(log){FILE*f=fopen(log,"rb");if(f){size_t n=fread(t,1,sizeof t-1,f);t[n]=0;fclose(f);}remove(log);}char*e=strstr(t,"error:");err("C: %.300s",e?e:*t?t:"the compiler failed");}
@@ -2969,6 +2972,12 @@ static int natflags(const char*s){static const char*aware[]={"%seq?","%seq-any?"
  static const char*fast[]={"assoc","conj","mod","quot","rem","get","%nth0","bit-and","bit-or","bit-xor",0};for(int i=0;fast[i];i++)if(!strcmp(s,fast[i]))f|=(i+1)<<8;
  for(int i=0;aware[i];i++)if(!strcmp(s,aware[i]))f|=1;for(int i=0;reads[i];i++)if(!strcmp(s,reads[i]))f|=2;for(int i=0;eff[i];i++)if(!strcmp(s,eff[i]))f|=4;return f;}
 static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;ipu_k[0]=(V)(uintptr_t)&ipu_proto;stk=malloc(8ull*NSTK);frs=malloc(sizeof(Frame)*NFRM);fr_ip=calloc(NFRM,sizeof*fr_ip);fr_K=calloc(NFRM,sizeof*fr_K);tcs=calloc(NFRM,sizeof*tcs);stk_end=stk+NSTK;fr_end=frs+NFRM;
+#ifdef LN_AOT
+ /* A built program's C holds names and globals by number. Each takes the number it had in the build before anything else
+    can: the prelude read whole (LN_EAGER), or a name the program makes as it runs, would otherwise take one first. */
+ for(u32 i=0;ln_names[i];i++)if(intern(ln_names[i],strlen(ln_names[i]))!=i){fprintf(stderr,"error: the names of this compiled program do not match this runtime (%s): compile it again\n",ln_names[i]);exit(1);}
+ for(u32 i=0;i<ln_nglobs;i++){V s=(V)((u64)ln_globs[i]<<3|7);if(gslot(s)!=(int)i){fprintf(stderr,"error: the names of this compiled program do not match this runtime (%s): compile it again\n",nm(s));exit(1);}}
+#endif
  gen_m=gen_par=gen_pro=NIL;gsy[0]=SYM("+");gsy[1]=SYM("-");gsy[2]=SYM("*");gsy[3]=SYM("<");s_question=SYM("%question");s_inplace=SYM("%in place");s_ipdone=SYM("%in place done");s_fn=SYM("fn");s_let=SYM("let");s_if=SYM("if");s_do=SYM("do");s_def=SYM("def");s_quote=SYM("quote");s_loop=SYM("%loop");s_recur=SYM("%recur");s_amp=SYM("&");s_qq=SYM("quasiquote");s_uq=SYM("unquote");s_uqs=SYM("unquote-splicing");s_defmacro=SYM("defmacro");s_update=SYM("update");s_hm=SYM("hash-map");s_set=SYM("%set!");s_mark=SYM("%mark");s_handle=SYM("%handle");s_try=SYM("%try");s_catch=SYM("catch");s_finally=SYM("finally");s_defop=SYM("%defop");s_apply=SYM("apply");
  for(int i=0;nats[i].s;i++){Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=nats[i].f;t->name=nats[i].s;t->lo=nats[i].lo;t->hi=nats[i].hi;t->fl=natflags(nats[i].s);int g=gslot(SYM(nats[i].s));gl[g].v=immortal(PTR(t));gl[g].closed=true;}
  for(u32 i=0;i<sizeof pegname/sizeof*pegname;i++)pegop[SYM(pegname[i].s)>>3]=pegname[i].op;
@@ -3452,8 +3461,7 @@ static int repl(void){rtty=isatty(0)&&isatty(1);if(rtty)rh_load();rnum=1;
 int main(int c,char**v){cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT
  {V ca=PTR(mkvec(0));for(int i=1;i<c;i++)ca=vpush(ca,mkstr(v[i],strlen(v[i])));cmd_args=immortal(ca);} /* a native program's arguments are all its own */
- for(u32 i=0;ln_names[i];i++)if(intern(ln_names[i],strlen(ln_names[i]))!=i){fprintf(stderr,"error: the names of this compiled program do not match this runtime (%s): compile it again\n",ln_names[i]);return 1;}
- natmode=natboot=true;optimise=ln_aot.optimised;natload(&ln_aot);io_vis=true;if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fprintf(stderr,"error: %s\n",err_msg);return 1;}return run_main();
+ natmode=natboot=true;optimise=ln_aot.optimised;natload(&ln_aot);io_vis=true;if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main(); /* an error at the top level is shown as the interpreter shows it: kind, line, trace, hint */
 #else
  {V av=PTR(mkvec(0));for(int i=1;i<c;i++)av=vpush(av,mkstr(v[i],strlen(v[i])));int g=gslot(SYM("%argv"));gl[g].v=immortal(av);}
  /* lunula [-O] [FILE|SUBCOMMAND] ...: a file runs; a subcommand names a tool (a file of that name runs as ./NAME or with run) */

@@ -19,7 +19,7 @@ for s in ${SEEDS:-1 2 3 4}; do python3 tests/inline.py $s 400; done
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/table.py $s 300; done
 export LN_CACHE=${LN_CACHE:-$(mktemp -d)}
 for b in ./lunula ./lunula-asan; do $b tests/c.lun; done
-for t in effects ideas native state freeze fast core data batteries seq; do tests/native tests/$t.lun & pids="$pids $!"; done; LN_NOFAST=1 tests/native tests/fast.lun & pids="$pids $!"; waitall
+for t in effects ideas native state freeze fast core data batteries seq generic; do tests/native tests/$t.lun & pids="$pids $!"; done; LN_NOFAST=1 tests/native tests/fast.lun & pids="$pids $!"; waitall
 ./lunula build tests/c.lun "$LN_CACHE/c" && LN_CACHE=$LN_CACHE/none "$LN_CACHE/c"
 ./lunula build tests/cimport/main.lun "$LN_CACHE/ci" && (cd / && "$LN_CACHE/ci") | tr '\n' ' ' | grep -q "c-import top c-import: 2 {:status 3} {:dir 1} 4" && ./lunula tests/cimport/err.lun 2>&1 | grep -q "line 4 of lib.lun" && echo "c-import: ok" || { echo "c-import FAILED"; exit 1; }
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/native.py $s 25 & pids="$pids $!"; done; waitall

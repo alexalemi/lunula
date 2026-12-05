@@ -50,4 +50,14 @@
 (is [(mt [:a 1]) (mt [1 2 3]) (mt (rest [0 1 2 3])) (mt (rest [0 :a 5])) (mt (assoc (vec (range 3)) 0 :z)) (mt []) (mt "abc") (mt nil) (mt 5) (mt :a) (mt {:a 1}) (mt [1 2]) (mt (range 3))] [1 [1 2 3] [1 2 3] 5 [:z 1 2] :none :no :no :no :no :no :no [0 1 2]])
 (defn heldd [] [(d2 pairs) (d2 (pairs 3)) (d3 pairs) (mt (pairs 0)) (mt pairs) (vq pairs) (er #(d2 5)) (map d2 pairs) (map (fn [[a b]] (+ a b)) pairs)])
 (is (let [a (do (heldd) (heldd) (%live))] (heldd) (heldd) (- (%live) a)) 0)
+; A name eval defines while the program runs takes no built name's place: a def in a let, one a macro writes, a method.
+(eval '(def late-a 5))
+(let [k 1] (def in-let-x (+ k 1)) (def in-let-y (+ in-let-x 14)))
+(defmacro defsq [n v] `(def ~n (* ~v ~v)))
+(eval '(def late-b 6))
+(defsq sq-nine 3)
+(eval '(def late-c 7))
+(defmethod + [#npt [a] #npt [b]] #npt [(+ a b)])
+(defn late-read [] [in-let-x in-let-y sq-nine late-a late-b late-c (+ #npt [1] #npt [2])]) ; built: it names them by number
+(is (late-read) [2 16 9 5 6 7 #npt [3]])
 (defn main [] (*println* "native: ok"))
