@@ -187,14 +187,14 @@ the work:
      so the compiler's side of it is deleted: `anset` and its places, `N_SET`, `target`, `redo`/`dont`/`crossed`,
      `conflict`/`clash`/`asg`/`strict` and the strict branch of every argument order, `box`/`unbox`/`put`/`conv`,
      the `%mark` scopes, `Lf.bad` and `anlet`'s retry, and with them all of `Cell` (every field led only to `cap`
-     or `set`), `Fc.par/capcell/bx/nbx`, `noval`, and the hint for "cannot assign". 77 lines of `lunula.c`
-     (3709 -> 3632). `%set!` raises what `set!` raises (`:syntax`, "names do not change"). The VM, the verifier,
+     or `set`), `Fc.par/capcell/bx/nbx`, `noval`, and the hint for "cannot assign". 76 lines of `lunula.c`
+     (3709 -> 3633). `%set!` raises what `set!` raises (`:syntax`, "names do not change"). The VM, the verifier,
      the C emitter and thaw keep `WITH CELL CPUT RCELL RPUT` as ruled.
      Checked before deleting, on a build of the start commit that wrote a line to a file at every such place
      (entry of each function named above, each `strict`/`clash`/`boxed` that would answer true, each `->cap` test
      that would pass, each `conflict=true` and `bad=true`, the second trip of `anlet`'s loop, `asg` adding a
-     variable): all of `tests/run.sh` (both builds, `-O`, ASan, the fuzzers, built code, `LN_EAGER=1`,
-     `tests/web.sh`), then every suite, `aoc/`, `bench/` and `tests/std` under `LN_NOINLINE=1`, `LN_EAGER=1 -O` and
+     variable): all of `tests/run.sh` (both builds, `-O`, ASan, the fuzzers, built code, `LN_EAGER=1`; not
+     `tests/web.sh`, whose engine has no file to write to), then every suite, `aoc/`, `bench/` and `tests/std` under `LN_NOINLINE=1`, `LN_EAGER=1 -O` and
      `lunula build`, and the 255 programs of `experiments/aoc`. No place was reached (a mark put in `newid` was).
      **Digests unchanged**: name and digest of every function compiled by the start commit and by this one, over
      `tests/*.lun`, `tests/std`, `aoc/`, `bench/`, `bench/compare`, `tools/`, `experiments/aoc` (with their inputs)
@@ -208,6 +208,50 @@ the work:
      interpreted, ms: 2017d15 1774/1719/1732, 2016d12 1077/1064/1080, 2023d17 526/529/535, 2018d14
      1749/1751/1780, 2020d15 1129/1119/1126: the bytecode is the same, and the three builds lie within 3% of each
      other in no fixed order.
+   - **Stage 1, oracles.** Done. `LN_NOINLINE=2` copies nothing: no built-in's body (`copycall`: `map`, `inc`,
+     the fused `reduce`, `-O`'s copies), no `(update m k inc)` in place (`updby`), no program function (`gcopy`),
+     and a fn that `let` binds is a closure that its calls call (`anlet`); four tests of `nocopy`, checked one by
+     one with `LN_DIS`. It holds while the prelude is compiled too, and in `lunula build` (a built
+     program run in the other mode than it was built in still works: a function whose digest has no C runs as
+     bytecode). Not turned off, because they are not
+     copies: `((fn name [..] ..) args)` and a named fn's own tail calls as loops, `N_PRIM`/`N_NAT`, the lifted
+     `try`/`handle`. `LN_NOINLINE=1` is what it was.
+     `LN_DIGESTS=FILE` appends `name digest` for every function compiled to FILE when the process ends (`1`:
+     stderr; `lunula test` writes each file's from its own process). The line is made when the function is
+     compiled, not at the end: a form run at top level frees its constants, so its function cannot be hashed
+     later. Both are in `--help`.
+     **What mode 2 changes that a program can see.** No suite, guide, fuzzer or program tells; three
+     differences are known, none of them new and none a bug to fix here:
+     1. *When a wrong count is reported.* `(map (fn [a b] a) xs)` and `(map nth xs)` are refused when compiled
+        in plain mode (`beta_`'s "fn: expected 2 arguments, got 1", and the native's count checked in the copied
+        body); in mode 2 the `defn` compiles and the call raises the same `:arity` when run. Stage 3 moves plain
+        mode to what mode 2 does (spec/ir.md, "known targets").
+     2. *A built-in redefined while its copy runs* (item 1 above, "known difference from a plain call"):
+        `(defn f [x] (dec (do (eval '(def dec (fn [y] (+ y 100)))) x)))`, `(f 1)` gives 0 plain and under
+        `LN_NOINLINE=1` (the copy had started, its argument is evaluated inside it), 101 under mode 2 (the call
+        finds the new `dec`); the second call gives 101 everywhere.
+     3. *Traces*, as ruled: `tests/traces.sh` under mode 2 shows the frames of `sum` and of fn literals that
+        plain mode's copies leave out.
+     Run under it with no assertion changed:
+     the 17 suites (both builds; `%live` and the copy counts included), `lunula test tests/std`, the guides'
+     examples, `tests/test.sh`, `host.sh`, `notebook.sh`, `repl.sh`, `nrepl.sh`, `fmt.sh`, `aoc.sh`, the embed
+     test, core, seq, inline and fast built, the prelude eagerly, and one seed of every fuzzer; `inline.py`,
+     `fast.py` and `native.py` now also compare a mode 2 run in every seed. The 255 programs of `experiments/aoc`
+     on their inputs and those of `aoc/`, `bench/` and `bench/compare` print the same under mode 2 as plain (by
+     md5; the five that differ print timings). `tests/run.sh` now runs the suites, the std tests, the guides,
+     three built suites and three fuzzers this way.
+     Digests in the old modes are unchanged by this stage (same dump as stage 0, 254,980 lines equal). Under
+     mode 2 the same programs give 60,934 lines; 5,546 of plain mode's 9,601 distinct functions keep their digest
+     there, which is the size of what stages 3 to 6 will move.
+     **A bug the dump found, fixed**: `digest` of a function holding a handler's label inside a constant (a
+     closure given to `eval` in a form, as the notebook tool does) crashed, since `vcanon` printed the label with
+     `pr`, which has no case for one. It now writes the label's number (a number of that run; `vcanon` already
+     answered that such a value is not canonical). Seen only through the dump; `tests/run.sh` builds a notebook
+     with `LN_DIGESTS` set, which crashed before the fix.
+     Speed after both stages, start commit against this one, alternating, best of 5, interpreted, ms: 2017d15
+     1682/1672, 2016d12 1049/1068, 2023d17 516/524, 2018d14 1707/1701, 2020d15 1112/1116. (An earlier pass with
+     `bench/aoc/run.sh time`, best of 3, two pairs each, had this build 1 to 3% slower in seven of ten pairs
+     and faster in three; the bytecode is the same, and a start build with only the dump added moved as much.)
 4. **Sequences stay values** (Revision 20): a sequence read as it goes compares, hashes and prints as a collection. No
    separate stream type; transducer-style fusion may come later as an optimization users cannot see.
 5. **Implicit `*names*` and handlers stay two mechanisms.** The first is lexical (what a function needs travels with

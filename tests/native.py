@@ -63,6 +63,8 @@ with tempfile.TemporaryDirectory() as d:
     b=subprocess.run([root+'/tests/native',f],capture_output=True,text=True,timeout=200,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
     c=subprocess.run([root+'/lunula',f],capture_output=True,text=True,timeout=200,env={**os.environ,'LN_NOINLINE':'1'}) # every call a call: copying a function into its callers changes nothing
     if c.stdout!=a.stdout or c.returncode!=a.returncode:print('seed',seed,'copied functions change the output');b=c
+    c=subprocess.run([root+'/lunula',f],capture_output=True,text=True,timeout=200,env={**os.environ,'LN_NOINLINE':'2'}) # nothing copied at all: no built-in's body, no fn that let binds
+    if c.stdout!=a.stdout or c.returncode!=a.returncode:print('seed',seed,'copies of any kind change the output');b=c
     if a.stdout!=b.stdout or a.returncode!=b.returncode or not a.stdout.endswith('0\n'):
         for x,y in zip(a.stdout.split('\n'),b.stdout.split('\n')):
             if x!=y:

@@ -73,7 +73,8 @@ with tempfile.TemporaryDirectory() as d:
     b = subprocess.run([root + '/tests/native', f], capture_output=True, text=True, timeout=300, env=env)
     s = subprocess.run([root + '/tests/native', f], capture_output=True, text=True, timeout=300, env={**env, 'LN_NOFAST': '1'})
     c = subprocess.run([root + '/lunula', f], capture_output=True, text=True, timeout=300, env={**env, 'LN_NOINLINE': '1'})  # every call a call
-    for name, x in (('fast', b), ('no fast', s), ('no copies', c)):
+    c2 = subprocess.run([root + '/lunula', f], capture_output=True, text=True, timeout=300, env={**env, 'LN_NOINLINE': '2'})  # nothing copied at all
+    for name, x in (('fast', b), ('no fast', s), ('no copies', c), ('no copies of any kind', c2)):
         if x.stdout != a.stdout or x.returncode != a.returncode:
             for i, (p, q) in enumerate(zip(a.stdout.split('\n'), x.stdout.split('\n'))):
                 if p != q:

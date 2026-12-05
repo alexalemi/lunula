@@ -23,6 +23,8 @@ make test                # everything: ASan build, embed test, fuzzers, native c
 ./tests/notebook.sh      # the notebook tool
 LN_EAGER=1 ./lunula -e 1 # load the whole prelude now: shows prelude errors the lazy loader hides
 LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
+LN_NOINLINE=2 ./lunula f.lun      # nothing is copied: every call is a call, a fn that let binds is a closure
+LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compiled to out (1: stderr)
 ```
 
 - Run `make test` before committing a change to `lunula.c`. A failure in `lunula-asan` is a real memory bug, even when
@@ -91,7 +93,12 @@ LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
   body or identity it relied on, inside the call-site wrapper in `an_` that turns the marks into the guard
   (`gwrap`); a built-in the prelude itself names needs none (`fixedg`, it can never be redefined), nor does the
   prelude's own text (`booting`, `inpre`, which `Sc.pre` carries to forms bound elsewhere, like `Sc.own`).
-  `LN_NOINLINE=1` turns the program's copies off: `tests/inline.lun`, `tests/traces.sh` and the fuzzers compare with it. A line
+  `LN_NOINLINE=1` turns the program's copies off: `tests/inline.lun`, `tests/traces.sh` and the fuzzers compare with it.
+  `LN_NOINLINE=2` turns every copy off, the prelude's own included (`nocopy` is tested where each path starts: `gcopy`,
+  the call of `copycall`, `anupdate`, `anlet`), and `tests/run.sh` runs the suites, the std tests, the guides and
+  three built suites that way: values and errors must be the same with and without copies, traces need not. A new
+  copying path must test `nocopy` too. To show that a change to the compiler leaves code alone, compare `LN_DIGESTS`
+  dumps of the two builds (PLAN Revision 27, item 3). A line
   in `Proto.lines` has the number of the copy it belongs to above bit `LNB` (mask with `LNM` to print one); `an_line`
   carries it during analysis, and whatever analyses a form bound elsewhere (`Sc.own`) must switch it (`OWN`).
   Anything that makes a function's analysis depend on more than its text and the globals must be added to what

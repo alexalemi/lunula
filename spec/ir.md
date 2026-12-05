@@ -4,7 +4,7 @@ Read from `lunula.c` at bb6d60d (branch `kernel`), before item 1 landed. Item 1 
 global is the `N_IF` of an `N_GUARD`, which is no instruction but an entry in the function's table of copies
 (`Gsite`, `Proto.gs`; a `def` that changes the global patches the copy's first instruction into a jump to the call);
 `copied()` and `used()` are how a copying path names the globals it relied on; the "copied into earlier code" error
-is gone. Stage 0 of section 4 is implemented; the rest is not. Line counts are of the dense C.
+is gone. Stages 0 and 1 of section 4 are implemented; the rest is not. Line counts are of the dense C.
 
 ## 1. What exists now
 
@@ -40,7 +40,9 @@ units (`depth`, `gbud`, `Lf.left`).
 **Overlaps.** `inlineuser` is `gcopy` without the guard and with a narrower condition. `inlinecall` is `gcopy` for the
 prelude with one more binding rule (pipe). `lfapply` and the literal arguments of all three end in `beta_`. Two
 purity analyses: `pureform`/`purefn` on forms (for fusion) and `pure()`/`ordr`/`wrnat` on nodes (for the order
-siblings are evaluated in). `LN_NOINLINE` turns off `gcopy` only.
+siblings are evaluated in). `LN_NOINLINE=1` turns off `gcopy` only; `=2` turns off every row of the table, at four
+tests of `nocopy` (`gcopy`, the call of `copycall`, `anupdate` for `updby`, `anlet`; `beta_` has nothing left to
+apply to).
 
 **Assignment is gone (stage 0).** Nothing used `%set!`, and what served it was unreachable: `anset`, `N_SET`,
 `target`, `redo/dont/crossed`, `conflict/clash/asg`, `strict` and its branches in `chain`, `livea`, `operands`,
@@ -62,7 +64,7 @@ is. The compiler never emits `WITH`, `CELL`, `CPUT`, `RCELL`, `RPUT`; the VM kee
   `d0/d1`.
 
 What it lacks as a thing to copy: ids are per `Fc`; `N_CAP` is relative to one fn; nodes live in an arena freed
-after each top-level form (`afree`); `live()` and `gen()` write into the tree (`last`, `as/rs`, a loop's `Lp` in
+after each top-level form (`afree`); `live()` and `gen()` write into the tree (`last`, `dropv`, `d0/d1`, a loop's `Lp` in
 `n->p`); nothing says how many locals a subtree needs.
 
 ## 2. The core form
@@ -112,7 +114,7 @@ entry points while still re-analysing forms would keep everything in "what the r
    - *Implicit names*: none in the core form. `impn(g)` stays a reason not to copy (item 5 of Revision 27 keeps the
      mechanism as it is).
    - *Lines*: `Node.line` and `Fc.oinl`, as now; `OWN`, `Sc.own`, `Sc.gc` go, since the copier sets them.
-5. **`Node` gets smaller.** It is about 180 bytes; `d0/d1` (64) are used by three kinds and the `N_FN` fields by
+5. **`Node` gets smaller.** It is about 150 bytes (180 before stage 0); `d0/d1` (64) are used by three kinds and the `N_FN` fields by
    one. Both move behind pointers, which is what makes templates cheap to keep (size to be measured).
 
 ## 3. The single inliner
@@ -191,12 +193,13 @@ dump). A stage is labelled "digests unchanged" or its changes are listed in PLAN
 timing is needed; elsewhere compare instruction counts (the counting build of Revision 25) first and wall time
 second, builds alternating, since layout alone moves timings 10%.
 
-0. **Remove assignment.** *Done* (PLAN Revision 27, item 3): 77 lines, digests unchanged in every mode. Delete what section 1 lists as dead, on the compiler's side only: `anset`, `target`,
+0. **Remove assignment.** *Done* (PLAN Revision 27, item 3): 76 lines, digests unchanged in every mode. Delete what section 1 lists as dead, on the compiler's side only: `anset`, `target`,
    `redo` and friends, `conflict`/`clash`/`asg`/`strict`, `N_SET`, `Cell.cap/set`, `box`/`put`/`conv`, `%mark`,
    `Lf.bad` and the retry in `anlet`. `%set!` keeps its `:syntax` error. The five opcodes keep their numbers and VM
    handlers (question 1). About 60 lines go. *Risk*: a path the abort build did not reach. *Check*: digests
    unchanged everywhere; `LN_EAGER=1`; `tests/web.sh`; the fuzzers.
-1. **Oracles.** `LN_NOINLINE=2` makes every call a call and every let-bound fn a closure (one test at each entry
+1. **Oracles.** *Done* (PLAN Revision 27, item 3): no suite, guide, fuzzer or program tells mode 2 from plain; the three
+   differences known are listed there. `LN_NOINLINE=2` makes every call a call and every let-bound fn a closure (one test at each entry
    point). `LN_DIGESTS=1` prints `name digest` per proto. `tests/run.sh` runs the suites and the three fuzzers under
    `=2` as it does under `-O`. *Risk*: none to behaviour; the new mode may expose order or `%live` differences that
    exist today, which are recorded or fixed before anything moves. Digests unchanged in the old modes.

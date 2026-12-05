@@ -6,6 +6,8 @@ export ASAN_OPTIONS=detect_leaks=0
 waitall() { st=0; for p in $pids; do wait $p || st=1; done; pids=; [ $st = 0 ] || { echo "a background test failed"; exit 1; }; }
 for b in ./lunula ./lunula-asan; do $b tests/core.lun; $b tests/notes.lun; $b tests/effects.lun; for t in ideas peg data state freeze import batteries kernel implicit fast generic seq bigint; do $b tests/$t.lun; $b -O tests/$t.lun; done; $b -O tests/core.lun; $b -O tests/effects.lun; done
 for b in ./lunula './lunula -O' ./lunula-asan './lunula-asan -O' 'env LN_NOINLINE=1 ./lunula'; do $b tests/inline.lun; done; ./tests/traces.sh
+# LN_NOINLINE=2 copies nothing (every call is a call, a fn that let binds is a closure): no suite may be able to tell. Values and errors only: traces differ (tests/traces.sh is not run this way)
+for b in ./lunula ./lunula-asan; do for t in core notes effects ideas peg data state freeze import batteries kernel implicit fast generic seq bigint inline; do LN_NOINLINE=2 $b tests/$t.lun >/dev/null; done; done; LN_NOINLINE=2 ./tests/std.sh >/dev/null; LN_NOINLINE=2 ./tests/guides.sh >/dev/null; LN_NOINLINE=2 LN_EAGER=1 ./lunula -e 1 >/dev/null; echo "noinline 2: ok"
 LN_NOINPLACE=1 ./lunula tests/kernel.lun; LN_NOINPLACE=1 ./lunula tests/state.lun; LN_EAGER=1 ./lunula -e 1 >/dev/null
 ./embed-test
 ./tests/nrepl.sh; ./tests/test.sh; ./tests/host.sh; ./tests/notebook.sh; ./tests/std.sh; ./tests/guides.sh; ./tests/fmt.sh; ./tests/repl.sh; ./tests/web.sh
@@ -17,10 +19,13 @@ for s in 1 2 3; do python3 tests/versions.py $s; done
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/effects.py $s 400; done
 for s in ${SEEDS:-1 2}; do python3 tests/kernel_fuzz.py $s 200 & pids="$pids $!"; done; LN=lunula-asan python3 tests/kernel_fuzz.py 3 60 & pids="$pids $!"; waitall
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/inline.py $s 400; done
+LN_NOINLINE=2 python3 tests/fuzz.py 7 200; LN_NOINLINE=2 python3 tests/effects.py 7 200; LN_NOINLINE=2 python3 tests/thaw.py 7 150
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/table.py $s 300; done
 export LN_CACHE=${LN_CACHE:-$(mktemp -d)}
 for b in ./lunula ./lunula-asan; do $b tests/c.lun; done
-for t in effects ideas native state freeze fast core data batteries seq generic inline; do tests/native tests/$t.lun & pids="$pids $!"; done; LN_NOFAST=1 tests/native tests/fast.lun & pids="$pids $!"; LN_EAGER=1 tests/native tests/native.lun & pids="$pids $!"; waitall
+for t in effects ideas native state freeze fast core data batteries seq generic inline; do tests/native tests/$t.lun & pids="$pids $!"; done; LN_NOFAST=1 tests/native tests/fast.lun & pids="$pids $!"; LN_EAGER=1 tests/native tests/native.lun & pids="$pids $!"; for t in core seq inline; do LN_NOINLINE=2 tests/native tests/$t.lun >/dev/null & pids="$pids $!"; done; waitall
+# LN_DIGESTS: the same program gives the same lines twice, and a function that holds a handler's label as a constant has a digest (the notebook tool makes such)
+LN_DIGESTS="$LN_CACHE/d1" ./lunula tests/data.lun >/dev/null; LN_DIGESTS="$LN_CACHE/d2" ./lunula tests/data.lun >/dev/null; [ -s "$LN_CACHE/d1" ] && cmp -s "$LN_CACHE/d1" "$LN_CACHE/d2" && LN_DIGESTS="$LN_CACHE/d3" ./lunula notebook notebooks/example.lun -o "$LN_CACHE/nb.html" >/dev/null && echo "digests: ok" || { echo "digests: FAIL"; exit 1; }
 ./lunula build tests/c.lun "$LN_CACHE/c" && LN_CACHE=$LN_CACHE/none "$LN_CACHE/c"
 ./lunula build tests/cimport/main.lun "$LN_CACHE/ci" && (cd / && "$LN_CACHE/ci") | tr '\n' ' ' | grep -q "c-import top c-import: 2 {:status 3} {:dir 1} 4" && ./lunula tests/cimport/err.lun 2>&1 | grep -q "line 4 of lib.lun" && echo "c-import: ok" || { echo "c-import FAILED"; exit 1; }
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/native.py $s 25 & pids="$pids $!"; done; waitall
