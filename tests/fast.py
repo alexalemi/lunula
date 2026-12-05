@@ -17,7 +17,13 @@ def expr(d, vs, fns, me):
     if d <= 0 or c < .2:
         return R.choice(vs) if R.random() < .7 else R.choice(BIG[4:] if R.random() < .8 else BIG)
     if c < .45: return f'({R.choice("+-*")} {expr(d-1, vs, fns, me)} {expr(d-1, vs, fns, me)})'
-    if c < .55: return f'({R.choice(["quot", "rem", "mod", "min", "max"])} {expr(d-1, vs, fns, me)} {expr(d-1, vs, fns, me)})'
+    if c < .55:
+        o = R.choice(["quot", "rem", "mod", "min", "max", "quot", "rem", "mod", "bit-and", "bit-or", "bit-xor", "shl", "shr", "k"])
+        if o in ("shl", "shr"):  # a count that is a constant, or kept small: 2^1000003 is a long print
+            return f'(bit-shift-{"left" if o == "shl" else "right"} {expr(d-1, vs, fns, me)} {R.choice(["0", "1", "3", "7", "58", "60", "61", "70"]) if R.random() < .6 else "(bit-and " + expr(d-1, vs, fns, me) + " 63)"})'
+        if o == "k":  # the right operand in the instruction
+            return f'({R.choice(["quot", "rem", "mod", "bit-and", "bit-or", "bit-xor", "*", "*"])} {expr(d-1, vs, fns, me)} {R.choice(["0", "1", "-1", "2", "7", "-7", "255", "65535", "2147483647", "-2147483648", "1000003"])})'
+        return f'({o} {expr(d-1, vs, fns, me)} {expr(d-1, vs, fns, me)})'
     if c < .68: return f'(if ({R.choice(["<", "<=", ">", ">=", "=", "not="])} {expr(d-1, vs, fns, me)} {expr(d-1, vs, fns, me)}) {expr(d-1, vs, fns, me)} {expr(d-1, vs, fns, me)})'
     if c < .76:
         v = fresh()
