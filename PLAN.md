@@ -277,6 +277,34 @@ the work:
    `gen_safe` and `:pause` stay either way. Two speedups that change nothing a program can see are open, neither
    urgent: a cell of its own under `%lazy` in place of `memoize` (it must keep the quiet check), and fusing
    `take`-ended chains (Revision 20.12), which `spec/ir.md` stage 4 does not cover: it rewrites `reduce` only.
+8. **The third review as a whole** (a sketch of a "v2": Perceus with a thread-shared bit, row types, second-class
+   capabilities, transducers and streams, hashed IR with hygienic macros). Its five parts are one decision: static
+   types. Capabilities that cannot escape, fusion a program can rely on and unboxed code that never hands back all
+   need them. Rulings:
+   - **Stays dynamic.** Types collide with what is promised here. Integers have no size limit (Revision 21), so
+     unboxed arithmetic still needs a way out on overflow, which is what `GONE` is. Redefinition is never an error
+     (item 1), against callers compiled for one type. `run` gives `k` to its caller and a paused program freezes and
+     thaws elsewhere: the escape that second-class capabilities forbid is the feature. One C file with a WebAssembly
+     build, against Cranelift. The review's own `fetch-all` returns what it spawned out of the block that made the
+     scope.
+   - **Already so:** last-use moves, in place at `rc==1`, overlays for shared writes, no identity, no `set!`,
+     content digests (a renamed local leaves one unchanged: it is of bytecode), freeze/thaw, the pieces over `run`
+     as library code, `match` guards (`(n :when test)`).
+   - **Taken, not yet done: hygiene.** `(defmacro m [x] (list 'let ['t 1] (list '+ x 't)))` then `(let [t 10] (m t))`
+     gives 2, not 11, and the copies of prelude functions are safe only because the prelude names its parameters
+     `%x`. The cheapest real fix in the review.
+   - **Taken as a tool, not a type system:** a `lunula check` that warns of undefined names, wrong arities and
+     `match` forms that miss a tag, which the compiler never depends on. Not designed.
+   - **Later, as an experiment:** a shared bit on objects handed to another thread, so graphs are shared without
+     copying, against one heap per VM with values moved or copied (section 1). It puts a test on every count, and E4
+     has counting at 4-13% already. After `LnVM` (item 2), when threads are being built.
+   - **Not taken.** A `:using [log fail]` clause in place of inferring `*names*`: it would delete `imp_def`'s fixed
+     point, but the names are implicit so that they need not be written (Revision 13), and a compiler would have to
+     check a declared set against the callees anyway. Dependencies pinned by hash: needs a function's digest to
+     take in what it calls, and globals enter by name (Revision 6) so that redefining is cheap. Streams apart from
+     collections: item 7.
+   - What is said here of Lean's shared bit, Effekt, Roc and Scala's capture checking is from memory, not checked
+     (as in Caveats).
 
 ## Revision 26 (2026-12-05, branch kernel): more speed
 
