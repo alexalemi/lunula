@@ -115,6 +115,24 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 28 (2026-12-05, branch kernel): where built programs spend their time in collections
+
+WORK IN PROGRESS (notes kept as the work goes; rewritten at the end).
+
+Profile of the start commit 74282ca, built (`bench/prof/gprof.sh`, clang -O2 -march=native -pg; wall/user/sys from
+/usr/bin/time on the shipped build):
+- 2016d16 0.72 s wall = 0.28 user + 0.43 sys, 582 MB: page faults. With glibc.malloc.hugetlb=1: 0.33 s.
+  user: emitted loop 0.19, ovapply 0.16, freeobj 0.05 (scan of 35M ints), slice 0.03.
+- 2015d10 0.69 = 0.53 + 0.16 sys, 204 MB; hugetlb 0.54. freeobj 0.14 (11M small vectors), f_runs 0.14, emitted 0.17.
+- 2020d15 0.70 = 0.58 + 0.11 sys, 238 MB; hugetlb 0.59. All in the emitted loop (random reads of a 240 MB vector).
+- 2022d20 0.70 user: emitted index-of loop 0.31, freeobj 0.12, f_slice 0.12 (count tests item by item on ints).
+  Block scans (anyptr/incs): 713 -> 559 ms built, 1177 -> 1027 interpreted.
+- 2017d22 0.94: vhash_ 0.21 (4 a step: 2 of [x y], 2 keywords), mget+getv 0.23, veq_ 0.09, rt_vec+alloc 0.09, emitted 0.17.
+  By hand: one key built per step 0.85; an int key instead of [x y] 0.49.
+- 2023d17 0.39: emitted fn42 0.14, the rest spread (8.3M frees, 5.7M rt_vec, exec 0.03, enter_slow 3.2M calls).
+- map 137 ms: the same loop calling getv+rt_massoc from C 100 ms, one hash and one probe in place 61 ms, 23 ms when
+  the table fits the cache (1009 keys).
+
 ## Revision 27 (2026-12-05, branch kernel): rulings on two outside reviews
 
 The user passed on two reviews of `lunula.c` (one proposing a redesign, one critiquing it). Rulings, in the order of
