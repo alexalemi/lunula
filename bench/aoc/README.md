@@ -18,28 +18,30 @@ is ~0.5 s of each Clojure figure). The last row is the geometric mean of each la
 
 | ms | lunula | lunula build | C (gcc -O2) | OCaml | Clojure (JVM, arrays) | babashka | CPython | PyPy | Node |
 |---|---|---|---|---|---|---|---|---|---|
-| 2015d10 | 1599 | 1064 | 24 | 294 | 870 | 4542 | 2745 | 1609 | 69 |
-| 2015d18 | 1364 | 303 | 21 | 47 | 1005 | 6007 | 1527 | 191 | 103 |
-| 2015d20 | 1141 | 478 | 265 | 424 | 906 | 8452 | 10277 | 480 | 357 |
-| 2016d12 | 1136 | 421 | 31 | 73 | 2167 | 10576 | 2523 | 307 | 498 |
-| 2016d16 | 1227 | 747 | 40 | 105 | 950 | 10442 | 1500 | 1377 | 111 |
-| 2017d05 | 937 | 306 | 69 | 93 | 643 | 5929 | 2867 | 312 | 214 |
-| 2017d15 | 3851 | 1052 | 368 | 542 | 1520 | 18351 | 19234 | 651 | 1798 |
-| 2017d22 | 1684 | 1161 | 128 | 1046 | 2292 | 6041 | 2078 | 1003 | 459 |
-| 2018d14 | 2020 | 728 | 134 | 313 | 992 | 16838 | 8461 | 575 | 324 |
-| 2018d18 | 1677 | 480 | 23 | 36 | 2372 | 10566 | 1674 | 264 | 96 |
-| 2019d16 | 896 | 179 | 119 | 187 | 1469 | 6349 | 2099 | 214 | 157 |
-| 2020d15 | 1138 | 720 | 501 | 596 | 983 | 5388 | 3139 | 787 | 472 |
-| 2020d23 | 600 | 235 | 160 | 185 | 1120 | 4520 | 3001 | 245 | 189 |
-| 2022d20 | 1295 | 830 | 35 | 236 | 1429 | 6615 | 814 | 156 | 61 |
-| 2023d17 | 679 | 495 | 10 | 21 | 996 | 1035 | 344 | 122 | 56 |
-| 2024d06 | 1212 | 450 | 22 | 38 | 944 | 6056 | 1517 | 238 | 137 |
-| **geomean vs lunula** | 1.00x | 0.41x | 0.05x | 0.12x | 0.94x | 5.32x | 1.96x | 0.31x | 0.15x |
+| 2015d10 | 852 | 662 | 24 | 294 | 870 | 4542 | 2745 | 1609 | 69 |
+| 2015d18 | 1371 | 298 | 21 | 47 | 1005 | 6007 | 1527 | 191 | 103 |
+| 2015d20 | 1149 | 331 | 265 | 424 | 906 | 8452 | 10277 | 480 | 357 |
+| 2016d12 | 1169 | 428 | 31 | 73 | 2167 | 10576 | 2523 | 307 | 498 |
+| 2016d16 | 882 | 363 | 40 | 105 | 950 | 10442 | 1500 | 1377 | 111 |
+| 2017d05 | 706 | 94 | 69 | 93 | 643 | 5929 | 2867 | 312 | 214 |
+| 2017d15 | 1937 | 556 | 368 | 542 | 1520 | 18351 | 19234 | 651 | 1798 |
+| 2017d22 | 1504 | 1030 | 128 | 1046 | 2292 | 6041 | 2078 | 1003 | 459 |
+| 2018d14 | 1843 | 614 | 134 | 313 | 992 | 16838 | 8461 | 575 | 324 |
+| 2018d18 | 1644 | 479 | 23 | 36 | 2372 | 10566 | 1674 | 264 | 96 |
+| 2019d16 | 746 | 171 | 119 | 187 | 1469 | 6349 | 2099 | 214 | 157 |
+| 2020d15 | 1059 | 571 | 501 | 596 | 983 | 5388 | 3139 | 787 | 472 |
+| 2020d23 | 572 | 276 | 160 | 185 | 1120 | 4520 | 3001 | 245 | 189 |
+| 2022d20 | 1020 | 566 | 35 | 236 | 1429 | 6615 | 814 | 156 | 61 |
+| 2023d17 | 571 | 428 | 10 | 21 | 996 | 1035 | 344 | 122 | 56 |
+| 2024d06 | 1146 | 472 | 22 | 38 | 944 | 6056 | 1517 | 238 | 137 |
+| **geomean vs lunula** | 1.00x | 0.38x | 0.06x | 0.15x | 1.13x | 6.37x | 2.35x | 0.37x | 0.19x |
 
-- The two Lunula columns were timed again on 2026-12-05 (best of 3, `run.sh time`), after the work in PLAN.md
-  Revision 25; the other columns are from 2026-12-04. Clojure and babashka on 2019d16 were timed again after a fix to
-  that port (reflection in its inner loop had made it take 267 s).
-- **lunula build** compiles each function, and the parts of the prelude the program uses, to C (clang 22 via `zig cc`). It is faster on every puzzle, by 1.4x (2017d22, 2023d17) to 5x (2019d16).
+- The two Lunula columns were timed again on 2026-12-05 (best of 5 to 7 runs, `bench/prof/cmp.py`), after the work in
+  PLAN.md Revision 28; the other columns are from 2026-12-04. Clojure and babashka on 2019d16 were timed again after a
+  fix to that port (reflection in its inner loop had made it take 267 s).
+- **lunula build** compiles each function, and the parts of the prelude the program uses, to C (clang 22 via `zig cc`).
+  It is faster on every puzzle, by 1.3x (2015d10) to 7.5x (2017d05). Where it gains least the time is in the
+  runtime both ways (small vectors made and dropped, vectors as map keys): PLAN.md Revision 28 has the profile.
 
 ## The ports
 

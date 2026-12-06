@@ -147,6 +147,158 @@ suite is `tests/hygiene.lun`.
 - **Open:** `macroexpand-1` shows no marks, so two `t`s that differ print alike. `renm` could stop renaming
   inside backquotes if `core/NAME` got another home. The prelude's `(gensym)` temporaries could be plain names.
 
+## Revision 28 (2026-12-05, branch kernel): where built programs spend their time in collections
+
+The complaint: `lunula build` makes integer code 4-8x faster than the interpreter, but 2015d10, 2017d22, 2023d17,
+2020d15, 2016d16, 2022d20 and the `map` benchmark only 1.1-1.7x. This revision profiles those seven as built, tests
+four guesses about what would pay, builds what measured best for its risk, and says what is left.
+
+**How it was measured.** `bench/prof/`: `mk.sh` makes a build of any commit with every benchmark built by it,
+`cmp.py` runs two such builds alternately and prints the best time of each program both ways (outputs compared by
+md5), `gprof.sh` profiles a built program (the emitted C and the runtime under clang -O2 -march=native -pg; gcc -O2
+does not vectorize and put half of 2022d20 in `f_slice`, where the shipped build spends a sixth). gprof's seconds
+leave out the kernel, which is where the first finding was: `/usr/bin/time` gives user, system and page faults.
+Hand-overs were counted by rewriting `leave` in the emitted C to count per site; upper bounds were written by hand
+(the benchmark's source changed, the emitted C edited, or a C loop over the runtime's own functions).
+
+### The profile (start commit 74282ca, built)
+
+| program | wall = user + sys, memory | where the time is |
+|---|---|---|
+| 2016d16 | 0.72 = 0.28 + **0.43**, 582 MB | page faults (221K): the kernel maps two 285 MB vectors 4 KB at a time. User: the emitted loop 0.19, `ovapply` 0.16 (the flat copy of a shared vector), `freeobj` 0.05 (35M ints tested one by one), `slice` 0.03 |
+| 2015d10 | 0.69 = 0.53 + 0.16, 204 MB | 80K faults; `freeobj` 0.14 (11M two-item vectors), `f_runs` 0.14, emitted 0.17, calls of the closure 0.10 |
+| 2020d15 | 0.70 = 0.58 + 0.11, 238 MB | 59K faults; the rest is the emitted loop reading and writing a 240 MB vector at random (the C port takes 0.50) |
+| 2022d20 | 0.70 user | the emitted `index-of` loop 0.31 (275M steps of 4.6 cycles), `freeobj` 0.12 and `slice` 0.12: 220K slices of 2500 ints, each int tested for a pointer when copied and again when freed |
+| 2017d22 | 0.94 user | per step of 10M: `[x y]` built twice and freed twice, hashed twice (`vhash_` 0.21 with two keyword hashes), `mget`/`getv` 0.23, `veq_` 0.09 (the stored key is behind a pointer), `mput`, emitted 0.17 |
+| 2023d17 | 0.39 user | spread: emitted `moves` 0.14, 8.3M frees, 5.7M small vectors made, 2.45M hand-overs (below) |
+| map | 0.137 | `mfind` twice an iteration through `R.getv` and `R.massoc`. The same loop in C over the runtime's functions: 100 ms calling `getv` and `rt_massoc`, 61 ms with one hash and one probe, 23 ms when the table fits the cache (1009 keys): 40 ms is the table (6.3 MB, a cache miss a probe) |
+
+Reference counts on reads are a tag test where the item is an int and showed nowhere. Hand-overs to the interpreter:
+under 1300 a run in every program but 2023d17, which has 2.45M: `(range a b)` (a variadic prelude function: compiled
+code calls only a function whose `sig` is the argument count, 923K calls) and the closure `(fnil conj [])` gives
+`update` (764K, at two sites: the caller leaves to call the closure, and the closure's C leaves at its tail call
+of the `conj` it captured; `bench/prof/leaves.sh` counts them per site). Calling `%range` instead by hand: 0.45 ->
+0.42 s.
+
+### The four guesses
+
+- **(a) vectors of small ints stored raw (no count per item, copied and freed as blocks): the gain is real, the
+  representation is not needed for most of it.** 2022d20 built 713 ms; with every count test skipped (valid there:
+  all ints) 449; with the items tested in blocks of 64, same representation, 551-559. So the representation is worth
+  a further 1.23x on one program (and would let its `index-of` loop compare raw words), for a change to every
+  native that reads a vector, freeze/thaw, the emitter and `lunula_rt.h`. Rejected; the block test is built (below).
+  A flag "this vector holds no pointers" would give the 449 without the representation, but every in-place writer
+  would have to clear it, and one that forgot would free live values. Narrower items (2016d16 holds 0s and 1s in
+  8 bytes each, 2020d15's C port uses 4-byte ints) are the part of (a) nothing here replaces.
+- **(b) `[x y]` cheap as a map key: confirmed as the cost, not built.** 2017d22 with the key built once a step (by
+  hand): 0.94 -> 0.85 s; with an int key `(+ (* x 100000) y)`: 0.49 (interpreted 1.40 -> 0.76). The 1.9x needs the
+  key inside the map's entry (no pointer to follow, no allocation), which means a new kind of immediate value: all
+  eight tags are taken, and every reader of vectors would meet it. A hash kept in the vector has no room in the
+  16-byte header and saves one of two hashes of two *different* vectors only if the compiler also shares the key.
+  What was cheap is built: the two keyword lookups a step in 4-key maps no longer hash (below). Left: sharing
+  `[x y]` between the `get` and the `assoc` in the compiler (10%).
+- **(c) runtime fast paths visible to the C compiler: confirmed for maps, built.** Vector reads were inline already.
+  `map` built: 148 -> 102 ms with the int-key probe of `get` and the in-place replace of `assoc` in the emitted C
+  at every site, 107 as one copy a program, which is what was built (item 3 below).
+- **(d) no count on reads the compiler can see are borrowed: rejected.** On an int the pair is two tag tests. In
+  2022d20's `index-of` the loop's registers were spilled at its back edge (the emitter's limit of 4 versions a
+  join); with the limit at 16 they stay in C locals and the program gains 5% (631 -> 597 ms, a noisy pair), for
+  12% more C. The loop's 4.6 cycles are the vector test, the bounds test, `same` on two words and the overflow test.
+  The count pair itself was not timed alone (that needs the emitted C edited by hand at each read): the 5% is for
+  everything the spills cost, the pair included, so it is the bound this rejection rests on.
+
+### Built
+
+1. **2 MB pages for memory by the megabyte** (not one of the guesses: the profile's first line). Linux gives
+   transparent huge pages only to memory that asks when `transparent_hugepage/enabled` is `madvise`, the usual
+   setting; with `always` nothing changes, with `never` nothing can. A block of 4 MB or more (`HUGE_AT`) is asked
+   for at `malloc` and `realloc` (`huge`), sized so that malloc's mapping is a whole number of 2 MB, which the
+   kernel then aligns (`HUGESZ`); the small objects' arena, once it has passed 32 MB (`ARENA_AT`), grows by aligned
+   4 MB mappings of its own. glibc's own threshold for mapping a block moves up to 32 MB as blocks are freed;
+   `mallopt` pins it at 4 MB so that such a block is always a mapping (and keeps up to 32 MB of freed smaller
+   blocks instead of returning them page by page). An embedding build leaves `mallopt` alone.
+   - Found on the way: advice on *part* of malloc's mapping (the first version skipped the header's page, the second
+     advised the size asked, not the size mapped) splits it in two, `mremap` then fails with EFAULT, and `realloc`
+     copies: 180 ms to grow a vector to 256 MB against 135 with no advice and 30 with it right.
+   - The arena starts at 32 MB, not 4, to be safe: a small program (`trees`: 9 MB of small objects, recycled) has
+     nothing to gain and would hold 2 MB more. With it at 4 MB `trees` measured 2% slower, which is less than the
+     same binary differs by between runs here, so that number decides nothing. 2015d10 keeps 34K of its 80K
+     faults (medium blocks and the `dead` stack): left.
+   - Page faults, interpreted: 2016d16 221K -> 19K, 2015d10 80K -> 34K, 2018d14 44K -> 3K, 2020d15 59K -> 2K
+     (system time 0.43 -> 0.11 s, 0.16 -> 0.09, 0.11 -> 0.01, 0.11 -> 0.02). Peak memory: 582 -> 588 MB, 203 ->
+     174, 169 -> 165, 238 -> 241; `trees` 7.3 MB both.
+   - Cost in memory: a big block is rounded up to 2 MB, so each can hold up to 2 MB it does not use, and up to
+     32 MB of freed blocks under 4 MB stay with the process.
+2. **Items counted and dropped in blocks** (`anyptr`, `incs`): `freeobj`, `slice`, `vown`'s copy, `into` from a
+   shared vector and `ovapply`'s flat copy test 64 items for a pointer in one pass (clang makes it wide compares)
+   and walk only a block that has one; a short vector and the last few items are walked as before. `ovapply` and
+   `into` copy with `memcpy` first.
+3. **Maps with int keys in compiled C** (`ln_getv`, `ln_massoc`, `ln_mfi` in the preamble of `lunula_rt.h`): `get`, `(m k)`
+   and the other reads find an int key of a hashed map with a probe that is in the program's own C; `assoc`
+   replaces the value in place when the map is hashed, not a set, held once and has the key. Everything else is
+   the runtime's as before. `Rt` is unchanged, so cached native code still loads. The two functions are one copy
+   a program (`noinline`), not one a site: copied into each of 2017d22's 101 sites they made `lunula build` 8%
+   slower (2.73 -> 2.97 s; 2023d17, 222 sites, 10.0 -> 10.25) for 4% on `map` (102 -> 107 ms); as one copy the
+   build takes what it took (2.92 and 2.93 s in one alternated run). The names carry `ln_`/`Ln` because `defc`
+   code is compiled after the same preamble.
+4. **A packed map is searched by key** (`getv` in lunula.c): 16 entries or fewer and a key equal only to itself (int, keyword,
+   nil, boolean): no hash is computed. The interpreter gains it too (`(turns s)` in 2017d22).
+
+Programs cannot tell: no value, hash, print order, digest, error or copy count moves (`%copies` and `%live` count
+what they did; the suites that pin them pass). Tests: `tests/data.lun` (a pointer at every position of vectors of
+1 to 200 items through slice, into, conj, a view and an overlay, with `%live` back to where it was; a 9.6 MB vector
+grown by `conj` and 300K small vectors), `tests/native.lun` and `hmap` in `tests/native.py` (hashed and packed maps,
+sets, a map held twice, keys absent, float and past 61 bits, built against interpreted under ASan).
+
+### Results
+
+Start commit against this one, run alternately (`bench/prof/cmp.py`), wall time; the seven programs of the complaint
+in bold. The machine was shared while this was measured: the same binary under two paths differed by up to 3%
+built and 6% interpreted (2024d06: 1149 and 1083 ms), so a ratio within a few percent of 1.00 says nothing.
+
+| ms, best of 5-7 | interpreted before | after | | built before | after | | built against interpreted, before | after |
+|---|---|---|---|---|---|---|---|---|
+| **2015d10** | 960 | 852 | 0.89 | 786 | 662 | 0.84 | 1.2x | 1.3x |
+| 2015d18 | 1448 | 1371 | 0.95 | 299 | 298 | 1.00 | 4.8x | 4.6x |
+| 2015d20 | 1172 | 1149 | 0.98 | 373 | 331 | 0.89 | 3.1x | 3.5x |
+| 2016d12 | 1186 | 1169 | 0.99 | 433 | 428 | 0.99 | 2.7x | 2.7x |
+| **2016d16** | 1295 | 882 | 0.68 | 780 | 363 | 0.47 | 1.7x | 2.4x |
+| 2017d05 | 718 | 706 | 0.98 | 93 | 94 | 1.00 | 7.7x | 7.5x |
+| 2017d15 | 1903 | 1937 | 1.02 | 556 | 556 | 1.00 | 3.4x | 3.5x |
+| **2017d22** | 1482 | 1504 | 1.01 | 1116 | 1030 | 0.92 | 1.3x | 1.5x |
+| 2018d14 | 1886 | 1843 | 0.98 | 695 | 614 | 0.88 | 2.7x | 3.0x |
+| 2018d18 | 1713 | 1644 | 0.96 | 480 | 479 | 1.00 | 3.6x | 3.4x |
+| 2019d16 | 738 | 746 | 1.01 | 170 | 171 | 1.01 | 4.3x | 4.4x |
+| **2020d15** | 1223 | 1059 | 0.87 | 745 | 571 | 0.77 | 1.6x | 1.9x |
+| 2020d23 | 580 | 572 | 0.99 | 339 | 276 | 0.81 | 1.7x | 2.1x |
+| **2022d20** | 1235 | 1020 | 0.83 | 752 | 566 | 0.75 | 1.6x | 1.8x |
+| **2023d17** | 567 | 571 | 1.01 | 429 | 428 | 1.00 | 1.3x | 1.3x |
+| 2024d06 | 1132 | 1146 | 1.01 | 479 | 472 | 0.99 | 2.4x | 2.4x |
+| empty | 3.0 | 2.2 | 0.74 | 2.9 | 2.5 | 0.86 | 1.0x | 0.9x |
+| fib | 239 | 240 | 1.01 | 42 | 41 | 0.98 | 5.8x | 5.9x |
+| loop | 222 | 219 | 0.99 | 104 | 104 | 1.01 | 2.1x | 2.1x |
+| trees | 254 | 256 | 1.01 | 156 | 156 | 1.00 | 1.6x | 1.6x |
+| **map** | 198 | 190 | 0.96 | 152 | 117 | 0.77 | 1.3x | 1.6x |
+| sieve | 472 | 340 | 0.72 | 208 | 155 | 0.75 | 2.3x | 2.2x |
+
+2018d18 built was 5% slower until the big-block path of `alloc` was moved out of line (`bigalloc`): `alloc` is
+copied into its callers, and the extra code cost there without ever running (found by turning the changes off one
+at a time). `trees` built read 1-3% slower in some runs and equal in others, with and without that change: layout.
+Start-up (`empty`) is unchanged. The time `lunula build` takes is unchanged (2017d22: 2.92 and 2.93 s, best of 7, alternated).
+
+### Left, and why
+
+- 2017d22 and 2023d17: vector keys (guess b) and small vectors made and dropped by the million. The next step
+  that pays is in the compiler, not the runtime: share `[x y]` between a `get` and the `assoc` that follows.
+- Calls of variadic functions from compiled C leave to the interpreter (2023d17: 7%). The fix is a runtime entry
+  that packs the rest arguments as `enter_slow` does and calls the callee's C.
+- 2022d20: the `index-of` loop (half of what remains) and the second pass over each slice.
+- 2015d10: 11M two-item vectors, each allocated, passed to a closure and freed; fusing `mapcat` over
+  `partition-by` would remove them.
+- `map`: 40 of its 100 ms are cache misses in a 6.3 MB table of 24-byte entries; one probe instead of two (a fused
+  `(assoc m k (f (get m k d)))`) would save about 25 more.
+- 2020d15 is within 20% of the C port (501 ms on 2026-12-04); what remains is 8-byte items where C has 4.
+
 ## Revision 27 (2026-12-05, branch kernel): rulings on two outside reviews
 
 The user passed on two reviews of `lunula.c` (one proposing a redesign, one critiquing it). Rulings, in the order of

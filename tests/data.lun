@@ -21,4 +21,13 @@
 (is [(sort (map inc #{1 2})) (sort #{3 1 2}) (into #{} [1 1 2]) (read-string (pr-str #{1 [2] "x"})) (thaw (freeze big2))] [[2 3] [1 2 3] #{1 2} #{1 [2] "x"} big2])
 (is (try (assoc #{} 1 1) (catch {:message m} m)) "assoc: a set takes conj, not assoc")
 (is (not= (hash #{1}) (hash {1 1})) true)
+; vectors are copied and freed in blocks of 64 items: a pointer anywhere in a block is counted
+(defn mixed [n at] (mapv (fn [i] (if (= i at) [i] i)) (range n)))
+(defn roundtrip [n at] (let [v (mixed n at) s (slice v 0 n) t (into [0] v) u (conj v 1) w (slice v (quot n 2)) o (assoc v 0 :x)] [(= s v) (count t) (count u) (get s at) (= (rest t) v) (count w) (= (rest o) (rest v)) (= (get o at) (if (= at 0) :x [at]))]))
+(is (every? identity (for [n [1 2 63 64 65 127 128 129 200] at (range n)] (= (roundtrip n at) [true (+ n 1) (+ n 1) [at] true (- n (quot n 2)) true true]))) true)
+(is (let [a (do (roundtrip 130 64) (%live))] (roundtrip 200 77) (roundtrip 64 63) (roundtrip 129 128) (- (%live) a)) 0)
+; big blocks and many small objects, past 4 MB of each (memory the runtime asks the system's large pages for)
+(defn grow [n] ((fn again [i v] (if (< i n) (again (+ i 1) (conj v i)) v)) 0 []))
+(is (let [v (grow 1200000) w (slice v 600000) s (mapv (fn [i] [i]) (range 300000))] [(count v) (v 1199999) (w 0) (count w) (first (s 299999)) (sum (map first s))]) [1200000 1199999 600000 600000 299999 44999850000])
+(is (let [a (do (grow 10) (%live))] (count (grow 1200000)) (- (%live) a)) 0)
 (defn main [] (*println* "data: ok"))
