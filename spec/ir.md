@@ -4,7 +4,8 @@ Read from `lunula.c` at bb6d60d (branch `kernel`), before item 1 landed. Item 1 
 global is the `N_IF` of an `N_GUARD`, which is no instruction but an entry in the function's table of copies
 (`Gsite`, `Proto.gs`; a `def` that changes the global patches the copy's first instruction into a jump to the call);
 `copied()` and `used()` are how a copying path names the globals it relied on; the "copied into earlier code" error
-is gone. Stages 0, 1 and 2 of section 4 are implemented; the rest is not. Line counts are of the dense C.
+is gone. Stages 0, 1, 2 and 3 of section 4 are implemented (3 without the slimmer `Node` and the fn record); the
+rest is not. Line counts are of the dense C.
 
 ## 1. What exists now
 
@@ -211,7 +212,12 @@ second, builds alternating, since layout alone moves timings 10%.
    compiler, near line 3600, uses `user` to print a function's form: it reads `Glob.std`, not set for the program's functions); `-O` copies what
    plain does (question 2). *Risk*: `-O` timings of programs that leaned on unguarded copies in straight-line
    code. *Check*: `bench/compare` and the 16 AoC programs with `-O` before and after; plain digests unchanged.
-3. **The pass, for prelude functions.** `Node` slimmed, the fn record, `ncopy`, `inl` with `env` and rules 1-6,
+3. **The pass, for prelude functions.** *Done* (PLAN Revision 27, item 3), in part: `pass`, `ncopy`, the templates
+   (`Tm`, `tmsave`) and the copying of fn literals from their own analysis are in, and the generic half of
+   `inlinecall` is deleted; `Node` is not slimmed and a literal is an `Fc` kept alive, not a record. Instruction
+   counts are equal on `bench/compare` and the 16 AoC programs; the digests that changed are characterised in
+   PLAN. While analysis-time copies (`inreduce`, `gcopy`, `Lf`) and the pass share a function's locals, `Fc.est`
+   and `Glob.gnl` estimate what the other will take: that goes with stage 6. As designed: `Node` slimmed, the fn record, `ncopy`, `inl` with `env` and rules 1-6,
    templates for the marked prelude functions; `an_` stops calling `inlinecall` for anything but `reduce`, and its
    generic half is deleted. `gcopy`, `Lf` and `inreduce` stay on forms for now; they still work, because a
    form-bound name used as a value is analysed to an `N_FN` node and a let-bound fn given to `map` is an `N_LET`
