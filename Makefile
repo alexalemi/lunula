@@ -4,7 +4,7 @@ CFLAGS = -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -falign-functions
 STD = $(wildcard lib/std/*.lun)
 std.h: tools/stdgen.c $(STD)
 	$(CC) -O1 -o stdgen tools/stdgen.c && ./stdgen $(STD) > $@.tmp && mv $@.tmp $@ && rm -f stdgen
-# prelude.h: the prelude's functions compiled (the image, see lunula.c), written by a first build of lunula that has none.
+# prelude.h: the prelude's functions compiled and the index of its text (the image, see lunula.c), written by a first build of lunula that has neither.
 # Only a build given -DLN_IMG includes it: lunula.c builds as before without (the embedding API, lunula build, the browser).
 prelude.h: lunula.c lunula.h lunula_rt.h std.h
 	$(CC) -std=gnu11 -O0 -fno-sanitize=all -w -o lunula0 lunula.c -lm && ./lunula0 %image > $@.tmp && mv $@.tmp $@ && rm -f lunula0

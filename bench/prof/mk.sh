@@ -5,7 +5,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd); D=$(mkdir -p "$1" && cd "$1" && pwd); C=${2:--}; shift; [ $# -gt 0 ] && shift
 if [ "$C" = - ]; then cp "$ROOT"/{lunula.c,lunula.h,lunula_rt.h,std.h} "$D"/
 else for f in lunula.c lunula.h lunula_rt.h; do git -C "$ROOT" show "$C:$f" > "$D/$f"; done; cp "$ROOT/std.h" "$D"/; fi
-(cd "$D" && zig cc -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -falign-functions=64 -w -DLN_CCDEF='"zig cc"' -s -o lunula lunula.c -lm)
+I=; rm -f "$D/prelude.h"; if grep -q '"%image"' "$D/lunula.c"; then I=-DLN_IMG; (cd "$D" && zig cc -std=gnu11 -O0 -fno-sanitize=all -w -o lunula0 lunula.c -lm && ./lunula0 %image > prelude.h && rm lunula0); fi # as make does
+(cd "$D" && zig cc -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -falign-functions=64 -w $I -DLN_CCDEF='"zig cc"' -s -o lunula lunula.c -lm)
 export LN_HOME=$D LN_CACHE=$D/cache; mkdir -p "$D/bin" "$D/cache"; chmod 700 "$D/cache"
 [ $# = 0 ] && set -- $(cd "$ROOT/bench/aoc" && ls -d 20??d??) empty fib loop trees map sieve
 for p in "$@"; do if [ -d "$ROOT/bench/compare/$p" ]; then src=$ROOT/bench/compare/$p/$p.lun; else src=$ROOT/experiments/aoc/${p:0:4}/d${p:5:2}.lun; fi
