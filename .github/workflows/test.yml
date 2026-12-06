@@ -1,0 +1,33 @@
+# Run the whole test suite (make test) on every push to main and every pull request.
+#
+# What it needs beyond Ubuntu's clang: zig (the compiler lunula is built with; the version used locally) and
+# babashka (the fuzzers compare with it). tests/web.sh skips itself: there is no emscripten here, and the
+# Pages workflow builds that engine and runs every example in it.
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: DeLaGuardo/setup-clojure@13.4
+        with:
+          bb: latest
+      - run: make test
