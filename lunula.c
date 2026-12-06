@@ -923,7 +923,7 @@ NI static Node*fuse(Ps*s,Node*h,Node*c){if(c->n!=4||!gl[h->id].std||strcmp(nm(gl
   if(C->k!=N_CALL||C->a[0]->k!=N_GLOBAL||(C->fl&(NF_COLD|NF_NOC))||!gl[C->a[0]->id].std)break;const char*z=nm(gl[C->a[0]->id].sym);if(C->n==2&&!strcmp(z,"range")){rng=true;break;}
   int kk=!strcmp(z,"map")?1:!strcmp(z,"filter")?2:!strcmp(z,"remove")?3:0;if(!kk||C->n!=3||ns==8||!pf||!gl[C->a[0]->id].tm)break;Node*g=known(s,C->a[1]);
   if(!((g->k==N_FN&&(g->fl&NF_SIMPLE))||(g->k==N_GLOBAL&&!gl[g->id].macro&&!impn(g->id))||(g->k==N_LOCAL&&s->lfn&&s->lfn[g->id]))||!quietf(s,0,g,0))break;k[ns]=kk;st[ns++]=g;C=C->a[2];}
- if(!ns&&!rng)return 0;
+ if(!ns&&!rng){s->force=true;return tcall(s,h,c);} /* the collection goes where reduce reads it, first of all: no local for it */
  if(ns){int in[8],out[8],cur=1,nid=2;for(int j=ns-1;j>=0;j--){in[j]=cur;if(k[j]==1)cur=nid++;out[j]=cur;} /* locals of the fn: 0 the sum so far, 1 the item, then what each map gives */
   Node*b=nd(N_CALL,3,ln);b->op=c->op;b->a[0]=ndi(N_CAP,0,ln);b->a[1]=ndi(N_LOCAL,0,ln);b->a[2]=ndi(N_LOCAL,out[0],ln);
   for(int j=0;j<ns;j++){Node*q=nd(N_CALL,2,ln);q->op=c->op;q->a[0]=ndi(N_CAP,j+1,ln);q->a[1]=ndi(N_LOCAL,in[j],ln);
