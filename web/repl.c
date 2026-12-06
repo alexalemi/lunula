@@ -7,7 +7,7 @@
 #include "../lunula.c"
 #include <emscripten.h>
 static Buf out;
-EMSCRIPTEN_KEEPALIVE const char*lunula_eval(const char*src){cstack=(char*)__builtin_frame_address(0);if(!stk){setenv("LN_EAGER","1",1);boot();} /* eager: forcing one lazy definition after another nests too deep for a browser's stack */
+EMSCRIPTEN_KEEPALIVE const char*lunula_eval(const char*src){if(!vm)vm=vmnew();vm->cstack=(char*)__builtin_frame_address(0);if(!vm->stk){setenv("LN_EAGER","1",1);boot();} /* eager: forcing one lazy definition after another nests too deep for a browser's stack */
  out.n=0;bput(&out,"",0);V o=NIL;
- io_vis=true; /* a page is a REPL: it is inside the host */
+ vm->io_vis=true; /* a page is a REPL: it is inside the host */
  if(eval_src(src,strlen(src),&o)){bs(&out,"!");bs(&out,errshow());}else{pr(&out,o,true);dec(o);}fflush(stdout);return out.s;}

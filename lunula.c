@@ -105,6 +105,7 @@ struct Cur{const struct Ins*ip;V*r;Frame*fs;V*K;};
 struct LnVM{
  /* memory: the free list of each size class, the arena they are cut from, objects waiting to be freed, the immortals; counters the tests read */
  void*cls[NCLS];char*bump,*bump_end;size_t bumptot;i64 n_live,n_copies,n_shares;Obj**dead;size_t ndead,cdead;bool draining;V*keep;u32 nkeep,ckeep;
+ struct Bh{size_t i,pad;}**big;size_t nbig,cbig;char**chunk;u32 nchunk,cchunk;void**kmem;u32 nkmem,ckmem; /* big: every block that is malloc's own (a Bh in front of each: its place here); chunk: the pieces of the arena (low bit: mapped); kmem: what else is kept for good (source text, templates). ln_close frees by these */
  /* names: a keyword or a symbol is its number here; hynext: the next mark of a macro expansion */
  struct Nm*names;u32 nnames,cnames;u32*ntab;u32 ntabcap;u64 hynext;
  /* globals (code names a slot by number); bootv: what the prelude gave each; epoch counts changes of globals: a cache filled before the last one is empty;
@@ -162,6 +163,7 @@ struct LnVM{
 #endif
 static _Thread_local LnVM*vm VMTLS;
 static LnVM*vmnew(void){LnVM*m=calloc(1,sizeof*m);if(!m)return 0;m->hynext=2;m->hostnames=m->cur_env=m->cmd_args=m->err_val=m->err_last=NIL;m->ldir[0]='.';m->op_question=m->prt=m->ipg=m->disflag=-1;m->aalt[0]=-2;m->qlow=UINT32_MAX;m->gnid=60;m->nl=&m->nl0;return m;}
+static void*vkeep(void*p){if(vm->nkmem==vm->ckmem){vm->ckmem=vm->ckmem?vm->ckmem*2:64;vm->kmem=realloc(vm->kmem,vm->ckmem*sizeof*vm->kmem);}return vm->kmem[vm->nkmem++]=p;} /* p is the VM's for good */
 
 #define NOFLOOR INT64_MAX
 static void trace_take(void);static void trace_again(void);static void trc_keep(V v);NI static void throwx(V v,i64 floor,bool abort_){vm->eloc_set=false;if(v==vm->trc_of&&ISPTR(v))trace_again();else trace_take();trc_keep(v); /* the same error raised again (a run passing it on) keeps where it began */vm->err_val=v;vm->err_floor=floor;vm->err_abort=abort_;if(vm->err_jb)longjmp(*vm->err_jb,1);fprintf(stderr,"fatal: %s\n",vm->err_msg);exit(1);}
@@ -210,15 +212,18 @@ NI static void*bumpmore(size_t b){size_t n=1<<18;void*p=0;
  if(vm->bumptot>=ARENA_AT){size_t A=(size_t)2<<20;char*m=mmap(0,HUGE_AT+A,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
   if(m!=MAP_FAILED){char*q=(char*)(((uintptr_t)m+A-1)&~(uintptr_t)(A-1));if(q>m)munmap(m,(size_t)(q-m));if(q<m+A)munmap(q+HUGE_AT,(size_t)(m+A-q));madvise(q,HUGE_AT,MADV_HUGEPAGE);p=q;n=HUGE_AT;}}
 #endif
- if(!p)p=malloc(n);if(!p)err("out of memory");vm->bumptot+=n;vm->bump=p;vm->bump_end=vm->bump+n;vm->bump+=b;return p;}
-NI static void*bigalloc(size_t sz){void*p=malloc(HUGESZ(sz));if(!p)err("out of memory");HUGE(p,HUGESZ(sz));return p;} /* out of line: alloc is copied into its callers, and must stay small */
-static void*alloc(size_t sz){vm->n_live++;if(NOPOOL)return malloc(sz);size_t c=(sz+15)/16;
+ bool mapped=p!=0;if(!p)p=malloc(n);if(!p)err("out of memory");if(vm->nchunk==vm->cchunk){vm->cchunk=vm->cchunk?vm->cchunk*2:16;vm->chunk=realloc(vm->chunk,vm->cchunk*sizeof*vm->chunk);}vm->chunk[vm->nchunk++]=(char*)p+mapped;
+ vm->bumptot+=n;vm->bump=p;vm->bump_end=vm->bump+n;vm->bump+=b;return p;}
+typedef struct Bh Bh;
+NI static void*bigalloc(size_t sz){sz=HUGESZ(sz+sizeof(Bh));Bh*h=malloc(sz);if(!h)err("out of memory");HUGE(h,sz);if(UN(vm->nbig==vm->cbig)){vm->cbig=vm->cbig?vm->cbig*2:256;vm->big=realloc(vm->big,vm->cbig*sizeof*vm->big);}h->i=vm->nbig;vm->big[vm->nbig++]=h;return h+1;} /* out of line: alloc is copied into its callers, and must stay small */
+NI static void bigfree(void*p){Bh*h=(Bh*)p-1,*l=vm->big[--vm->nbig];vm->big[l->i=h->i]=l;free(h);}
+static void*alloc(size_t sz){vm->n_live++;if(NOPOOL)return bigalloc(sz);size_t c=(sz+15)/16;
  if(c<NCLS){void*p=vm->cls[c];if(p){vm->cls[c]=*(void**)p;return p;}
   size_t b=c*16;if(UN((size_t)(vm->bump_end-vm->bump)<b))return bumpmore(b);p=vm->bump;vm->bump+=b;return p;}
  return bigalloc(sz);}
-static void dealloc(void*p,size_t sz){vm->n_live--;if(NOPOOL){free(p);return;}size_t c=(sz+15)/16;if(c<NCLS){*(void**)p=vm->cls[c];vm->cls[c]=p;}else free(p);}
-NI static void*bigregrow(void*p,size_t n){p=realloc(p,HUGESZ(n));if(!p)err("out of memory");HUGE(p,HUGESZ(n));return p;}
-static void*regrow(void*p,size_t o,size_t n){if(NOPOOL){p=realloc(p,n);if(!p)err("out of memory");return p;}if((o+15)/16==(n+15)/16&&(o+15)/16<NCLS)return p; /* a block past the classes was malloc'd at its exact size */if((o+15)/16>=NCLS&&(n+15)/16>=NCLS)return bigregrow(p,n);
+static void dealloc(void*p,size_t sz){vm->n_live--;if(NOPOOL){bigfree(p);return;}size_t c=(sz+15)/16;if(c<NCLS){*(void**)p=vm->cls[c];vm->cls[c]=p;}else bigfree(p);}
+NI static void*bigregrow(void*p,size_t n){n=HUGESZ(n+sizeof(Bh));Bh*h=realloc((Bh*)p-1,n);if(!h)err("out of memory");HUGE(h,n);vm->big[h->i]=h;return h+1;}
+static void*regrow(void*p,size_t o,size_t n){if(NOPOOL)return bigregrow(p,n);if((o+15)/16==(n+15)/16&&(o+15)/16<NCLS)return p; /* a block past the classes was malloc'd at its exact size */if((o+15)/16>=NCLS&&(n+15)/16>=NCLS)return bigregrow(p,n);
  void*q=alloc(n);memcpy(q,p,o<n?o:n);dealloc(p,o);return q;}
 static Obj*mk(size_t sz,int type,u32 n,u32 cap){Obj*o=alloc(sz);*o=(Obj){1,(u8)type,0,0,n,cap};return o;}
 static u64 mslots(u64 lg,u32 cap){return lg?(1ull<<lg)+32+(1ull<<lg)/8:cap;}
@@ -898,7 +903,7 @@ typedef struct Tm{Node*body;int*ids;int npar,rest,nid;bool any;bool once[8];}Tm;
    gets (a template has none of its own); else from: the fn the lines were numbered in, own: the number its code has in f, cmap: those of the copies in it.
    dep: an N_CALL is that much deeper in copies. perm: kept for good (a template) */
 typedef struct Cp{Fc*f,*from;Node**caps;int*cmap;int by,own,line,dep;bool perm,bad;}Cp;
-static void*cnew(Cp*c,size_t n){return c->perm?calloc(1,n):anew(n);}
+static void*cnew(Cp*c,size_t n){return c->perm?vkeep(calloc(1,n)):anew(n);}
 static int cpline(Cp*c,int l){if(c->line)return c->line;if(!c->from)return l;int o=l>>LNB;if(!o)return c->own<<LNB|(l&LNM);if(o>c->from->noinl)return l;
  if(!c->cmap[o]){struct Inl q=c->from->oinl[o-1];int at=cpline(c,q.at),x=ctxnew(c->f,q.p,q.tail&&(q.at>>LNB),at);c->cmap[o]=x?x:-1;} /* a call that was last in the literal is not last where the literal's body now is */
  return (c->cmap[o]<0?c->own:c->cmap[o])<<LNB|(l&LNM);}
@@ -915,8 +920,8 @@ static Node*ncopy(Cp*c,Node*n){if(!n)return 0;if(n->k==N_CAP&&n->id>=0&&c->caps)
 static int nrefs(Node*n,int id){int c=n->k==N_LOCAL&&n->id==id;for(int i=0;i<n->n;i++)c+=nrefs(n->a[i],id);return c;}
 static bool lead(Node*n,int id){for(;;){int i=0;switch(n->k){case N_LOCAL:return n->id==id;case N_LET:case N_IF:case N_DO:break;case N_CALL:if(n->a[0]->k==N_GLOBAL)i=1; /* fallthrough */
    case N_PRIM:case N_NAT:case N_VEC:while(i<n->n&&n->a[i]->k==N_CONST)i++;break;default:return false;}if(i>=n->n)return false;n=n->a[i];}}
-NI static Tm*tmsave(Node*q,const char*name){Cp c={.perm=true};int np=q->npar-q->rest;if(np>8)return 0;Node*b=ncopy(&c,q->body);if(c.bad)return 0;Tm*t=calloc(1,sizeof*t);t->body=b;t->npar=np;t->rest=q->rest;t->nid=q->fc->nid;
- t->ids=malloc(sizeof(int)*(size_t)(q->npar+1));memcpy(t->ids,q->ids,sizeof(int)*(size_t)q->npar);t->any=np==1||!strcmp(name,"into");for(int i=0;i<np;i++)t->once[i]=nrefs(b,t->ids[i])==1&&lead(b,t->ids[i]);return t;}
+NI static Tm*tmsave(Node*q,const char*name){Cp c={.perm=true};int np=q->npar-q->rest;if(np>8)return 0;Node*b=ncopy(&c,q->body);if(c.bad)return 0;Tm*t=vkeep(calloc(1,sizeof*t));t->body=b;t->npar=np;t->rest=q->rest;t->nid=q->fc->nid;
+ t->ids=vkeep(malloc(sizeof(int)*(size_t)(q->npar+1)));memcpy(t->ids,q->ids,sizeof(int)*(size_t)q->npar);t->any=np==1||!strcmp(name,"into");for(int i=0;i<np;i++)t->once[i]=nrefs(b,t->ids[i])==1&&lead(b,t->ids[i]);return t;}
 /* sub: what a parameter of a copied function is, by local id (mv: the argument itself, for the one place that reads it; else a node to copy
    there: a fn literal, a global, the local of a fn that let binds). lfn: the fn literal a let bound to a local. */
 typedef struct Ps{Fc*f;Node**sub,**lfn;Set mv;struct Tm*tm;bool force;}Ps; /* tm, force: for the next tcall only: the template to copy in place of the global's, and its last argument goes where the parameter is read */
@@ -1307,7 +1312,7 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_FN:{code(n);if(!n->p->ncap){emit(f,OP_LOADK,dst,0,0,kadd(f,n->p->self));break;}int b=f->top;gargs(f,n->a,n->n);emit(f,OP_CLOS,dst,b,n->n,kadd(f,(V)n->p));break;}
  case N_DEF:{int r=push(f);gen(f,n->a[0],r,false);if(n->a[0]->k==N_FN&&n->a[0]->p&&!n->a[0]->p->ncap){Glob*G=&vm->gl[n->id];G->srcp=n->a[0]->p;if(n->v){G->gsrc=n->v;G->seq=(u32)n->argc;}} /* calls compiled from here on may copy it, while the name holds this function */emit(f,OP_DEF_G,r,n->op,0,n->id);emit(f,OP_LOADV,dst,0,0,NIL);break;}
  case N_HANDLE:{int nc=n->n-1,b=f->top;for(int i=0;i<nc;i++)push(f);for(int i=0;i<nc;i++)gen(f,n->a[i],b+i,false);int q=push(f);emit(f,OP_PUSHH,b,0,nc,kadd(f,(V)(uintptr_t)n->p));gen(f,n->a[nc],q,false);emit(f,OP_POPH,0,0,0,0);for(int i=0;i<nc;i++)emit(f,OP_DROP,b+i,0,0,0);emit(f,OP_MOV,dst,q,0,0);break;}
- case N_TRY:{int e=push(f);push(f);int q=push(f);f->reg[n->id]=e;Set*H=calloc(1,sizeof(Set));for(int i=0;i<256;i++)if(has(&n->d1,i))add(H,f->reg[i]);
+ case N_TRY:{int e=push(f);push(f);int q=push(f);f->reg[n->id]=e;Set*H=vkeep(calloc(1,sizeof(Set)));for(int i=0;i<256;i++)if(has(&n->d1,i))add(H,f->reg[i]);
   int at=emit(f,OP_PUSHT,e,0,0,0);emit(f,OP_HALT,0,0,0,kadd(f,(V)(uintptr_t)H));gen(f,n->a[0],q,false);emit(f,OP_POPH,0,0,0,0);drops(f,&n->d0);
   if(tail)emit(f,OP_RET,q,0,0,0);else emit(f,OP_MOV,dst,q,0,0);int j=tail?-1:emit(f,OP_JMP,0,0,0,0);patch(f,at);
   if(n->dropv)emit(f,OP_DROP,e,0,0,0);gen(f,n->a[1],dst,tail);
@@ -2846,7 +2851,8 @@ static const char prelude[]=
 static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static void*rt_vprep(V f,V*q,int n);static bool rt_apply(V*q,int n);static V rt_clos(void*p,V*a,int n);static V rt_vec(V*a,int n);
 static V rt_call(void*t,V*a,int n){return ncall(t,a,n);}static i64 rt_count(V v){return countv(v);}static i64 countve(V v);static i64 rt_counte(V v){return countve(v);}static void rt_free(void*o){freeobj(o);}
 static V rt_massoc(V m,V k,V v){if(ISSET(m))err("assoc: a set takes conj, not assoc");if(IS(m,T_MAP)&&OBJ(m)->rc==1)return PTR(mput(MAP(m),k,v));return mset(m,k,v);} /* m a map; all owned */
-static void rt_init(void){if(vm->rt.flo)return;vm->rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&vm->cur,(void*)&vm->gl,vm->stk_end,vm->fr_end,&vm->cstack,mkstr,mkint,err,impure,rt_massoc,&vm->rt_top,&vm->rt_topf,rt_counte,&vm->bootv,&vm->gsbad,rt_vprep,rt_apply};}
+static LnVM*natvm; /* a module of compiled code keeps the runtime's addresses in a static of its own (R): one VM of the process has native code at a time */
+static void rt_init(void){if(vm->rt.flo)return;{LnVM*o=0;if(!__atomic_compare_exchange_n(&natvm,&o,vm,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST)&&o!=vm)err("native code is in use by another VM of this process");}vm->rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&vm->cur,(void*)&vm->gl,vm->stk_end,vm->fr_end,&vm->cstack,mkstr,mkint,err,impure,rt_massoc,&vm->rt_top,&vm->rt_topf,rt_counte,&vm->bootv,&vm->gsbad,rt_vprep,rt_apply};}
 static V rt_clos(void*p,V*a,int n){Fn*f=(Fn*)mk(sizeof(Fn)+8ull*(u32)n,T_FN,(u32)n,0);f->p=p;for(int i=0;i<n;i++)f->cap[i]=a[i];return PTR(f);}
 static V rt_vec(V*a,int n){Vec*v=mkvec((u32)n);memcpy(v->d,a,8ull*(u32)n);return PTR(v);}
 static bool rt_callnat(V*q,int n){V f=q[0];if(ISV(f)||ISKW(f)||ISM(f)){enter_slow(q,n,f);return true;} /* a vector, keyword, map or set called: as the VM does it */
@@ -3298,7 +3304,7 @@ static void chk_end(void){int mg=gfind(SYM("main"));
   if(IS(v,T_NATIVE)){Native*t=(Native*)OBJ(v);if(c.n<t->lo||(t->hi>=0&&c.n>t->hi))chk_say(c.line,"%s: wrong number of arguments (%d)",nmg,c.n);}
   else if(IS(v,T_FN)){Proto*p=FN(v)->p;if(p->sig==-2){if(!k&&!p->rest&&c.n>p->npar-1)chk_say(c.line,"%s: no arity takes %d argument%s",nmg,c.n,c.n==1?"":"s");}
    else if((p->rest?c.n<p->npar-k:c.n!=p->npar-k)&&arity_alt(v,c.n)==HOLE)chk_say(c.line,"%s: expected %d%s arguments, got %d",nmg,p->npar-k,p->rest?"+":"",c.n);}}}
-static int eval_src(const char*src0,size_t n,V*out){char*src=malloc(n+1);memcpy(src,src0,n);src[n]=0; /* kept: the functions compiled from it point into it for their errors */
+static int eval_src(const char*src0,size_t n,V*out){char*src=vkeep(malloc(n+1));memcpy(src,src0,n);src[n]=0; /* kept: the functions compiled from it point into it for their errors */
  if(vm->jsrc==src0)vm->jsrc=src;
  jmp_buf jb,*old=vm->err_jb;V last=NIL;Rd r={src,src+n,1};vm->rd_nolines=0;vm->an_line=0;const char*osrc=vm->esrc,*osrc_e=vm->esrc_e;int oline=vm->eline;vm->edepth++;vm->esrc=src;vm->esrc_e=src+n;vm->eline=0;int*volatile lines=0;volatile u32 nlines=0,ci=0;V volatile fsv=NIL,lastv=NIL;Arena*sa=vm->arena;
  if(setjmp(jb)){int im=vm->in_macro;vm->err_jb=old;vm->draining=false;vm->in_macro=0;vm->nqst=0;vm->rd_pct=0;vm->arena=afree(sa);vm->curf=0;if(CHK&&ci&&vm->edepth==1){vm->nlbl=vm->lbl_moved=0;errtext();chk_err(im);vm->err_jb=&jb;goto more;} /* lunula check: the error ends its form, not the file */dec(fsv);dec(lastv);vm->nlbl=vm->lbl_moved=0;errtext();free(lines);if(--vm->edepth>0){vm->esrc=osrc;vm->esrc_e=osrc_e;vm->eline=oline;}return 1;}vm->err_jb=&jb;
@@ -3327,7 +3333,7 @@ static int natflags(const char*s){static const char*aware[]={"%plain?","%same?",
 
  static const char*fast[]={"assoc","conj","mod","quot","rem","get","%nth0","bit-and","bit-or","bit-xor",0};for(int i=0;fast[i];i++)if(!strcmp(s,fast[i]))f|=(i+1)<<8;
  for(int i=0;aware[i];i++)if(!strcmp(s,aware[i]))f|=1;for(int i=0;reads[i];i++)if(!strcmp(s,reads[i]))f|=2;for(int i=0;eff[i];i++)if(!strcmp(s,eff[i]))f|=4;return f;}
-static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;ipu_k[0]=(V)(uintptr_t)&ipu_proto;vm->stk=malloc(8ull*NSTK);vm->frs=malloc(sizeof(Frame)*NFRM);vm->fr_ip=calloc(NFRM,sizeof*vm->fr_ip);vm->fr_K=calloc(NFRM,sizeof*vm->fr_K);vm->tcs=calloc(NFRM,sizeof*vm->tcs);vm->stk_end=vm->stk+NSTK;vm->fr_end=vm->frs+NFRM;
+static void boot(void){__atomic_store_n(&unm_k[0],(V)(uintptr_t)&unm_proto,__ATOMIC_RELAXED);__atomic_store_n(&ipu_k[0],(V)(uintptr_t)&ipu_proto,__ATOMIC_RELAXED); /* the same in every VM */vm->stk=malloc(8ull*NSTK);vm->frs=malloc(sizeof(Frame)*NFRM);vm->fr_ip=calloc(NFRM,sizeof*vm->fr_ip);vm->fr_K=calloc(NFRM,sizeof*vm->fr_K);vm->tcs=calloc(NFRM,sizeof*vm->tcs);vm->stk_end=vm->stk+NSTK;vm->fr_end=vm->frs+NFRM;
 #ifdef LN_AOT
  /* A built program's C holds names and globals by number. Each takes the number it had in the build before anything else
     can: the prelude read whole (LN_EAGER), or a name the program makes as it runs, would otherwise take one first. */
@@ -3382,6 +3388,18 @@ static char*e_print(V v){Buf b={0};bput(&b,"",0);pr(&b,v,true);return b.s;}
 #define IN(L,T,e) {LnVM*w_=vm;vm=(L);T r_=(e);vm=w_;return r_;}
 #define INV(L,e) {LnVM*w_=vm;vm=(L);e;vm=w_;}
 LnVM*ln_open(void){LnVM*w=vm,*m=vmnew();if(!m)return 0;char b;vm=m;vm->cstack=&b;boot();vm=w;return m;}
+/* Its objects go wholesale, by the lists of what was allocated: no count is looked at, so a value the program still holds is gone too. Then the tables. */
+void ln_close(LnVM*L){if(!L)return;for(int i=0;i<64;i++)free(L->scache[i].ix);while(L->nbig)free(L->big[--L->nbig]);free(L->big);
+ for(u32 i=0;i<L->nchunk;i++){char*c=L->chunk[i];
+#ifdef HUGEMAP
+  if((uintptr_t)c&1){munmap(c-1,HUGE_AT);continue;}
+#endif
+  free(c);}
+ free(L->chunk);while(L->nkmem)free(L->kmem[--L->nkmem]);free(L->kmem);for(u32 i=0;i<L->nnames;i++)free(L->names[i].s);free(L->names);free(L->ntab);
+ for(u32 i=0;i<L->npkept;i++){Proto*p=L->pkept[i];free(p->code);if(p->k)free(p->k-1);free(p->lines);free(p->need0);free(p->dig);free(p->own);free(p->gs);free(p->inl);free(p);}free(L->pkept);free(L->allp);
+ for(u32 i=0;i<L->nhtabs;i++)free(L->htabs[i]);free(L->htabs);
+ free(L->stk);free(L->frs);free(L->fr_ip);free(L->fr_K);free(L->tcs);free(L->dead);free(L->keep);free(L->gl);free(L->symglob);free(L->bootv);free(L->qst);free(L->jt);free(L->mx);free(L->pusym);free(L->hmt);free(L->gsp);free(L->nl0.a);free(L->digbuf.s);free(L->chkb.s);free(L->chkc);free(L->preg);free(L->cpend);free(L->sortbuf);
+ {LnVM*o=L;__atomic_compare_exchange_n(&natvm,&o,0,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST);}if(vm==L)vm=0;free(L);}
 int ln_eval(LnVM*L,const char*s,size_t n,V*out)IN(L,int,e_eval(s,n,out))
 int ln_call(LnVM*L,V f,const V*a,int n,V*out)IN(L,int,e_call(f,a,n,out))
 int ln_call_global(LnVM*L,const char*s,const V*a,int n,V*out)IN(L,int,e_call_global(s,a,n,out))
