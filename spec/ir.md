@@ -4,8 +4,10 @@ Read from `lunula.c` at bb6d60d (branch `kernel`), before item 1 landed. Item 1 
 global is the `N_IF` of an `N_GUARD`, which is no instruction but an entry in the function's table of copies
 (`Gsite`, `Proto.gs`; a `def` that changes the global patches the copy's first instruction into a jump to the call);
 `copied()` and `used()` are how a copying path names the globals it relied on; the "copied into earlier code" error
-is gone. Stages 0, 1, 2 and 3 of section 4 are implemented (3 without the slimmer `Node` and the fn record); the
-rest is not. Line counts are of the dense C.
+is gone. Stages 0 to 4 of section 4 are implemented (3 without the slimmer `Node` and the fn record; 4 with one
+fn node built by the pass for all the stages and no `eff` table); 5 and 6 are not. `copied()`, `used()` and the
+wrapper that turned their marks into a guard went with stage 4: the two paths left that guard a built-in (`tcall`,
+`anupdate`) each make their own. Line counts are of the dense C.
 
 ## 1. What exists now
 
@@ -228,7 +230,12 @@ second, builds alternating, since layout alone moves timings 10%.
    instruction count; `tests/inline.py`; `tests/seq.lun`; `spec/holds.md` row 19 and the `%live` tests;
    `LN_EAGER=1`; the built suites under ASan (the prelude's C); `tests/web.sh` for stack. Digests of functions
    that call these may change; listed once. If the counts cannot be matched, stop: stages 0-2 stand alone.
-4. **Fusion as rewrites.** First a prototype of the `map` rule alone, compared by instruction count with
+4. **Fusion as rewrites.** *Done* (PLAN Revision 27, item 3, "Stage 4"): `reduce` has a template; `fuse` in the
+   pass peels the stages off the last argument and builds one `N_FN` for them (not a rewrite per stage: the result
+   is the same node), a `range` source takes a loop template made in C from text (`rngtm`) rather than a prelude
+   function, which would have interned a name at boot; purity is `quiet` on nodes with the list of names kept.
+   Deleted: `inreduce`, `inlinecall`, `copycall`, `form()`, `pureform`, `purefn`, `hides`, `gcall`, `intact`, and
+   `copied`/`used`/`gwrap` with their list. As designed: First a prototype of the `map` rule alone, compared by instruction count with
    `inreduce` on `bench/compare/map`; go on only if equal or better. Then `eff`, the rules, `%reduce-range`;
    `inreduce`, the rest of `inlinecall`, `form()`, `pureform`, `purefn`, `hides`, `gcall`, `intact` deleted.
    *Risk*: which pipelines fuse changes with the purity test (`eff` on nodes sees through copies that `pureform`
