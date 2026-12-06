@@ -1,0 +1,14 @@
+;; Generators from a question
+;; *yield* is not a keyword. It is a question, and `yields` and `generate` are two ways to answer it.
+(defn collatz [n]
+  (*yield* n)
+  (cond (= n 1) :done
+        (even? n) (collatz (quot n 2))
+        :else (collatz (+ 1 (* 3 n)))))
+
+;; all of them, as a vector
+(*println* (yields (fn [*yield*] (collatz 6))))
+
+;; or as a sequence that is read only as far as you ask
+(defn naturals [n] (*yield* n) (naturals (inc n)))
+(take 5 (filter odd? (generate (fn [*yield*] (naturals 1)))))

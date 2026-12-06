@@ -1,0 +1,18 @@
+;; State without assignment
+;; Nothing is assigned. `hold` keeps a value while a function runs,
+;; and the functions that use it take it as an implicit argument.
+(defn deposit [amount] (swap! *account* update :balance + amount))
+(defn withdraw [amount]
+  (when (> amount (@*account* :balance))
+    (raise {:error :funds :message "not enough money"}))
+  (swap! *account* update :balance - amount))
+
+(defn day []
+  (deposit 100)
+  (withdraw 30)
+  (try (withdraw 500) (catch e (*println* "refused:" (e :message))))
+  @*account*)
+
+;; two accounts, each with its own state; the function is the same
+[(hold {:balance 0} (fn [*account*] (day)))
+ (hold {:balance 1000} (fn [*account*] (day)))]

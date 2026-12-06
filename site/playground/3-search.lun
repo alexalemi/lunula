@@ -1,0 +1,21 @@
+;; Search by asking for a choice
+;; (*choose* xs) asks for one of xs. all-results answers with each in turn,
+;; running the rest of the program once for each. (*choose* []) gives up.
+(defn safe? [queens col]
+  (let [row (count queens)]
+    (every? (fn [[r c]] (and (not= c col) (not= (abs (- c col)) (- row r))))
+            (map-indexed vector queens))))
+
+(defn place [n]
+  (reduce (fn [queens _]
+            (let [col (*choose* (range n))]
+              (if (safe? queens col) (conj queens col) (*choose* []))))
+          [] (range n)))
+
+(defn board [queens]
+  (str/join "\n" (map (fn [c] (str/join " " (map (fn [i] (if (= i c) "Q" ".")) (range (count queens)))))
+                      queens)))
+
+(let [found (all-results (fn [*choose*] (place 6)))]
+  (*println* (board (first found)))
+  [(count found) :solutions (first-result (fn [*choose*] (place 8)))])

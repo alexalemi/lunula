@@ -15,7 +15,9 @@
 ;; inline text: one PEG whose captures are joined into the HTML
 (defn inline-peg [opts]
   (let [span (fn [t] (or (and (opts :code-span) ((opts :code-span) t)) (str "<code>" (esc t) "</code>")))
-        link (fn [t u] (str "<a href=\"" (esc (if (opts :link) ((opts :link) u) u)) "\">" t "</a>"))]
+        ;; a link's text may hold a code span that :code-span made a link of: one link is enough
+        bare (fn [t] (str/join (peg-match '(any (+ (* "<a " (to ">") ">") "</a>" (<- 1))) t)))
+        link (fn [t u] (str "<a href=\"" (esc (if (opts :link) ((opts :link) u) u)) "\">" (bare t) "</a>"))]
     `{:main   (% (any :item))
       :item   (+ :code2 :code :strong :em :link :entity :plain (/ (<- 1) ~esc))
       :plain  (<- (some (if-not (set "`*[&<>\"\\") 1)))

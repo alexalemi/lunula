@@ -111,7 +111,7 @@
     const lines = res.out.map(l => span('p', l));
     for (const n of res.notes || []) lines.push(n.text[0] === '!' ? span('e', 'raised: ' + n.text.slice(1)) : span('v', n.text));
     if (res.r[0] === '!') lines.push(span('e', res.r.slice(1)));
-    else if (!(res.notes && res.notes.length) || res.r !== 'nil') lines.push(span('v', res.r));
+    else if (!(res.notes && res.notes.length)) lines.push(span('v', res.r));
     return lines.join('\n');
   }
 

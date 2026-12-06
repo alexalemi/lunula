@@ -1,0 +1,19 @@
+;; Pause a program, keep it, carry on twice
+;; `run` gives a program a way to ask. When it asks, the caller gets the question
+;; and the rest of the program, which is a value like any other.
+(defn interview [ask]
+  (let [name (ask "Your name?")
+        moon (ask (str "Which moon do you like, " name "?"))]
+    (str name " likes " moon ".")))
+
+;; step: run until the next question, or the end
+(defn step [r] (r (fn [value] [:done value]) (fn [k question] [:asked question k])))
+
+(let [[_ q1 k1] (step (run interview))
+      bytes     (freeze k1)                    ;; the paused program, as bytes
+      [_ q2 k2] (step ((thaw bytes) "Ada"))]   ;; thawed, and answered
+  (*println* q1)
+  (*println* q2)
+  (*println* (count bytes) "bytes")
+  ;; one paused program, two futures
+  [(step (k2 "Titan")) (step (k2 "Europa"))])

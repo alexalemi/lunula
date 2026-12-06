@@ -8,7 +8,8 @@
 ;; and its output is written into the page; an example that fails in a way its page does not expect stops the build.
 ;; The site is served from a subpath (/lunula/), so the output is flat and every link is relative.
 ;;
-;; Environment: SITE_URL, where the site will be served (for the 404 page and the social tags);
+;; Environment: SITE_URL, where the site will be served (for the 404 page, llms.txt and the social tags;
+;;              https://alexalemi.com/lunula/ unless given);
 ;;              SITE_STATIC=1 builds without the engine (no node or emcc): outputs are not baked and nothing runs.
 
 (import "md.lun" :as md)
@@ -45,6 +46,11 @@
   {"docs/tutorial.html" "tutorial.html" "docs/tutorial.src.html" "tutorial.html" "docs/std.md" "libraries.html"
    "docs/notebook.md" "notebooks.html" "docs/from-clojure.md" "from-clojure.html" "docs/from-python.md" "from-python.html"
    "docs/from-scheme.md" "from-scheme.html" "docs/from-janet.md" "from-janet.html" "docs/cheatsheet.pdf" "cheatsheet.pdf"})
+
+(def mark-paths "<path class=\"mark-moon\" d=\"M17.5 2.5a13.5 13.5 0 1 0 0 27A17 17 0 0 1 17.5 2.5z\"/><path class=\"mark-paren\" d=\"M23 4.5a19 19 0 0 1 0 23\" fill=\"none\" stroke-width=\"3\" stroke-linecap=\"round\"/>")
+(def mark-text (str "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\">" mark-paths "</svg>"))
+(def mark-svg (h/raw mark-text))
+
 
 (defn fail [& xs] (raise {:error :site :message (str/join " " (map str xs))}))
 (defn say [& xs] (*println* (str "site: " (str/join " " (map str xs)))))
@@ -85,7 +91,7 @@
 (defn figure [run body] (str "<figure class=\"cell\" data-run=\"" run "\">" body "</figure>"))
 
 ;; a program for the lunula binary, run in the page's own directory
-(defn sh-env [dir] {"PATH" (str (*cwd*) ":" (*getenv* "PATH")) "LN_CACHE" (str dir "/.cache") "NO_COLOR" "1" "HOME" dir})
+(defn sh-env [dir] {"ROOT" (*cwd*) "PATH" (str (*cwd*) ":" (*getenv* "PATH")) "LN_CACHE" (str dir "/.cache") "NO_COLOR" "1" "HOME" dir})
 (defn scrub [dir s] (str/replace (str/replace s (str dir "/") "") dir "."))
 (defn out-html [lines value error]
   (str/join "\n" (concat (map (fn [l] (hl/span "p" l)) lines)
@@ -122,12 +128,14 @@
         flag? (fn [f] (some (fn [w] (= w f)) (rest words)))
         file (some (fn [w] (first (peg-match '(* "file=" (<- (any 1))) w))) words)
         lunula? (contains? #{"lunula" "lun"} lang)]
-    (when file (*spit* (str @*dir* "/" file) (str text "\n")))
+    (when file
+      (fs/create-dirs (fs/parent (str @*dir* "/" file)))
+      (*spit* (str @*dir* "/" file) (str text "\n")))
     (cond
       file (str "<figure class=\"file\"><figcaption>" (md/esc file) "</figcaption>"
                 (pre "src" (if (or lunula? (= lang "clojure")) (hl/code text) (md/esc text))) "</figure>")
       (= lang "console") (console page text)
-      (and lunula? (= (page :kind) :guide))
+      (and lunula? (contains? #{:guide :cheatsheet} (page :kind)))
       (if (and (browser? text) (not (starts? (str/triml text) ";; no-check"))) (cell-mark page :fresh text)
         (figure "binary" (pre "src" (hl/code text))))
       (and lunula? (flag? "native")) (native-cell page text)
@@ -135,6 +143,9 @@
       (and lunula? (not (flag? "static"))) (cell-mark page (if (flag? "error") :error :run) text)
       (or lunula? (= lang "clojure")) (pre "src" (hl/code text))
       :else (pre "plain" (md/esc text)))))
+
+;; a REPL transcript: its lines run one by one; a `;try` line is left in the input box for the reader
+(defn repl-lines [src] (filter (fn [l] (not (starts? l ";try "))) (str/split-lines src)))
 
 ;; the HTML of an example, once it has run
 (defn result-html [res]
@@ -150,10 +161,14 @@
       :error (do (when (and res (not (raised res))) (fail where "is marked as an error, and gave" (res "r")))
                  (str "<figure class=\"cell mistake\" data-run=\"session\">" (pre "src" (hl/code (c :src)))
                       (if res (pre "out" (result-html res)) "") "</figure>"))
-      :repl (str "<div class=\"repl\" id=\"repl\"><pre class=\"log\"><code>"
-                 (str/join "\n" (map (fn [l r] (str (hl/span "i" (str "> " l)) "\n" (result-html r)))
-                                     (str/split-lines (c :src)) (or res [])))
-                 "</code></pre></div>")
+      :repl (let [try (some (fn [l] (first (or (peg-match '(* ";try " (<- (any 1))) l) []))) (str/split-lines (c :src)))]
+              (str "<div class=\"repl\" id=\"repl\" data-try=\"" (md/esc (or try "")) "\"><pre class=\"log\"><code>"
+                   (str/join "\n" (map (fn [l r] (str "<span class=\"i\">&gt; " (hl/code l) "</span>\n" (result-html r)))
+                                       (repl-lines (c :src)) (or res [])))
+                   "</code></pre></div>"))
+      :pg (do (when (and res (raised res)) (fail where "raised" (res "r")))
+              (str "<figure class=\"cell\">" (pre "src" (hl/code (c :src))) (pre "out" (if res (result-html res) "")) "</figure>\n"))
+      :pg-check (do (when (and res (raised res)) (fail where "raised" (res "r"))) "")
       ;; a guide's block: each form's value is in its `;; =>` comment, so nothing is baked in under it
       :fresh (do (when (and res (raised res))
                    (fail where "raised in the browser engine:" (res "r")
@@ -162,9 +177,10 @@
 
 (defn run-cells [cells]
   (if (*getenv* "SITE_STATIC") (map (fn [c] nil) cells)
-    (let [groups (partition-by (fn [c] [(c :page) (= (c :kind) :fresh)]) cells)
-          jobs (map (fn [g] {:mode (if (= ((first g) :kind) :fresh) "fresh" "session")
-                             :cells (mapcat (fn [c] (if (= (c :kind) :repl) (str/split-lines (c :src)) [(c :src)])) g)}) groups)
+    (let [fresh? (fn [c] (contains? #{:fresh :pg :pg-check} (c :kind)))
+          groups (partition-by (fn [c] [(c :page) (fresh? c)]) cells)
+          jobs (map (fn [g] {:mode (if (fresh? (first g)) "fresh" "session")
+                             :cells (mapcat (fn [c] (if (= (c :kind) :repl) (repl-lines (c :src)) [(c :src)])) g)}) groups)
           r (*sh* ["node" "site/cells.js" "web/lunula.js"] {:in (json/write jobs)})]
       (when (not= (r :exit) 0) (fail "the examples could not be run (node site/cells.js):" (r :err)))
       ;; back to one result a cell: a REPL transcript took one a line
@@ -172,7 +188,7 @@
                 ((fn again [cs rs acc]
                    (if (empty? cs) acc
                      (let [c (first cs)
-                           k (if (= (c :kind) :repl) (count (str/split-lines (c :src))) 1)]
+                           k (if (= (c :kind) :repl) (count (repl-lines (c :src))) 1)]
                        (again (rest cs) (drop k rs) (conj acc (if (= (c :kind) :repl) (vec (take k rs)) (first rs)))))))
                  g rs []))
               groups (json/parse (r :out))))))
@@ -186,14 +202,21 @@
 
 (defn md-opts [page] {:code (fn [info text] (fence page info text)) :link link :code-span code-span})
 
-;; `@include path` in a site/*.md page brings in a file of docs/, without its title
+;; In a site/*.md page, `@include path` brings in a file of docs/ without its title, and `@table path` brings in
+;; the first table of a file: the text and the figures stay in one place.
 (defn includes [text]
-  (str/join "\n" (map (fn [l] (let [p (first (or (peg-match '(* "@include " (<- (any 1))) l) []))]
-                                (if p (str/join "\n" (rest (drop-while (fn [x] (not (starts? x "# "))) (str/split-lines (*slurp* p))))) l)))
-                      (str/split-lines text))))
+  (let [lines-of (fn [p] (str/split-lines (*slurp* p)))
+        row? (fn [l] (starts? l "|"))]
+    (str/join "\n"
+      (map (fn [l]
+             (match (peg-match '(* "@" (<- (+ "include" "table")) " " (<- (any 1))) l)
+               ["include" p] (str/join "\n" (rest (drop-while (fn [x] (not (starts? x "# "))) (lines-of p))))
+               ["table" p] (str/join "\n" (take-while row? (drop-while (fn [x] (not (row? x))) (lines-of p))))
+               _ l))
+           (str/split-lines text)))))
 
 (defn md-page [page]
-  (let [r (md/render (includes (*slurp* (page :src))) (md-opts page))]
+  (let [r (md/render (str/replace (includes (*slurp* (page :src))) "{{mark}}" mark-text) (md-opts page))]
     {:body (r :html) :toc (r :toc)}))
 
 ;; The tour is written as HTML with <lun> cells (docs/build.py makes the one-file docs/tutorial.html from it).
@@ -227,6 +250,237 @@
     {:body (tour-cells page body)
      :toc (into [[1 "top" title]] (map (fn [[id t]] [2 id (strip-tags t)]) (tour-sections main)))}))
 
+;; ───── The playground
+
+(defn pg-examples []
+  (map (fn [f] (let [text (str/trimr (*slurp* f))
+                     title (first (peg-match '(* ";; " (<- (to (+ "\n" -1)))) text))]
+                 [title (str/join "\n" (rest (str/split-lines text)))]))
+       (sort (filter (fn [f] (str/ends-with? f ".lun")) (fs/list-dir "site/playground")))))
+
+(defn playground-page [page]
+  (let [ex (pg-examples)
+        marks (map-indexed (fn [i [title src]] (cell-mark page (if (= i 0) :pg :pg-check) src)) ex)]
+    {:toc [[1 "top" "Playground"]]
+     :body (str "<h1>Playground</h1>\n"
+                "<p class=\"lead\">Write Lunula here and run it. The interpreter is the real one, compiled to WebAssembly: "
+                "it runs in this page, and nothing you type leaves your browser.</p>\n"
+                "<div id=\"pg\"><div class=\"pg-bar\"><select hidden aria-label=\"Load an example\"><option value=\"\">Load an example…</option>"
+                (str/join (map-indexed (fn [i [title _]] (str "<option value=\"" i "\">" (md/esc title) "</option>")) ex))
+                "</select><span class=\"msg\" role=\"status\"></span></div>\n"
+                (str/join marks)
+                "<div class=\"repl\" id=\"repl\" data-try=\"\"><pre class=\"log\"><code></code></pre></div>\n"
+                "<script type=\"application/json\" id=\"pg-examples\">"
+                (str/replace (json/write (vec ex)) "</" "<\\/") "</script>\n"
+                "<noscript><p>Running code needs JavaScript. The program above is shown with the output it gave when this site was built.</p></noscript></div>\n"
+                "<h2 id=\"how\">How it works</h2>\n"
+                "<ul><li><strong>Run</strong> (or Ctrl+Enter in the editor) starts a new interpreter and runs the whole program. What it prints is shown first, then the value of its last form.</li>"
+                "<li>The prompt under the output is a REPL in the same interpreter: the program's definitions are there to call.</li>"
+                "<li><strong>Stop</strong> ends a program that runs too long. <strong>Copy link</strong> makes an address that holds the code itself; nothing is uploaded.</li>"
+                "<li>The page keeps your last program in this browser's storage.</li></ul>\n"
+                "<h2 id=\"limits\">What is different in a browser</h2>\n"
+                "<p>There are no processes and no C compiler here, so <code>*sh*</code>, <code>defc</code>, <code>native</code> and <code>lunula build</code> need "
+                "<a href=\"install.html\">an installed Lunula</a>. Files are kept in memory: <code>*spit*</code> and <code>*slurp*</code> work, and what they write is gone when the page reloads. "
+                "The engine is about 1 MB and is fetched the first time you run something.</p>\n")}))
+
+;; ───── The reference: every built-in name, from its own doc text
+
+(def ref-groups
+  [["Special forms" "The eight forms the compiler knows. Everything else is a function or a macro."
+    "quote if let fn def defmacro loop recur"]
+   ["Defining and choosing" "Macros for definitions, conditions, loops and pipelines."
+    "defn defmethod defpromote derive isa? import do and or not cond case match when when-not when-let if-let if-not for doseq dotimes -> ->> as-> some-> quasiquote macroexpand macroexpand-1 gensym eval"]
+   ["Asking, state and errors" "Runs, the answerers built on them, state that lasts while a function runs, and errors."
+    "run answer escape yields generate all-results first-result capture hold deref swap! reset! raise try ensure memoize owned freeze thaw digest hash"]
+   ["Numbers" "Integers have no size limit; / gives a float."
+    "+ - * / < <= = == > >= not= compare inc dec abs mod quot rem pow sqrt exp log sin cos tan asin acos atan atan2 sinh cosh tanh floor ceil round gcd lcm max min sum mulmod powmod int double byte parse-int parse-long parse-double rand-int rand-nth shuffle bit-and bit-or bit-xor bit-not bit-shift-left bit-shift-right bit-set bit-clear bit-test even? odd? zero? pos? neg?"]
+   ["Strings and text" "A string is indexed by character. The str/ functions are built in."
+    "str subs format char ord name keyword symbol pr-str prn pprint with-out-str read-string read-forms index-of"]
+   ["Patterns" "Parsing expression grammars: see the tutorial's section on patterns."
+    "peg-match peg-find peg-find-all peg-replace peg-replace-all"]
+   ["Kinds of value" "Asking what a value is, and tagged values."
+    "type tag tagged untag nil? some? true? false? boolean? number? int? float? string? keyword? symbol? vector? map? set? fn?"]
+   ["Functions" "Making functions from functions."
+    "apply apply-map partial comp complement constantly identity juxt fnil every-pred some-fn"]
+   ["Tools" "For the REPL, tests and compiled code."
+    "doc apropos test time dbg native defc"]])
+(def ref-rest ["Collections and sequences" "Vectors, maps, sets, and sequences that are worked out as they are read."])
+
+(defn ref-docs [names]
+  (let [code (str "(prn (map (fn [n] [(str n) (%doc-of n)]) (concat (quote [" names "]) (apropos \"\"))))")
+        r (*sh* ["./lunula" "-e" code] nil)]
+    (when (not= (r :exit) 0) (fail "the reference: could not read the doc texts:" (r :err)))
+    (read-string (r :out))))
+
+(defn ref-entry [[n doc]]
+  (let [text (if (starts? doc (str n ": ")) (subs doc (+ 2 (count n))) doc)
+        text (if (starts? text "special form: ") (subs text 14) text)
+        ;; "(use ...) or (use ...): what it does"
+        cut (first (or (peg-match '(* "(" (to "): ") ")" (position)) text) [nil]))
+        use (if cut (subs text 0 cut) nil)
+        what (if cut (subs text (+ cut 2)) text)
+        id (str "f-" (str/join (map (fn [c] (if (peg-match '(+ :w "-") c) c (str "." (ord c)))) n)))]
+    (str "<div class=\"ref\" id=\"" id "\" data-k=\"" (md/esc (str/lower-case (str n " " text))) "\">"
+         "<h3><a href=\"#" id "\">" (md/esc n) "</a></h3>"
+         (if use (str "<pre class=\"use\"><code>" (hl/code use) "</code></pre>") "")
+         "<p>" (md/esc what) "</p></div>\n")))
+
+(defn reference-page [page]
+  (let [docs (ref-docs ((first ref-groups) 2))
+        by-name (into {} docs)
+        named (into #{} (mapcat (fn [[_ _ ns]] (str/split ns " ")) ref-groups))
+        groups (conj (mapv (fn [[title what ns]] [title what (filter (fn [n] (by-name n)) (str/split ns " "))]) ref-groups)
+                     [(ref-rest 0) (ref-rest 1) (sort (filter (fn [n] (not (named n))) (distinct (map first docs))))])
+        missing (filter (fn [n] (not (by-name n))) named)
+        weak (filter (fn [[n d]] (peg-find '(+ "a built-in function of" "a macro of" "is not defined") d)) docs)
+        slug (fn [t] (md/slug t))]
+    (when (not (empty? missing)) (fail "the reference names built-ins that are not there:" (str/join " " missing)))
+    (say "reference:" (count (distinct (map first docs))) "names;" (count weak) "have no description of their own:" (str/join " " (map first weak)))
+    {:toc (into [[1 "top" "Core functions"]] (map (fn [[t]] [2 (slug t) t]) groups))
+     :body (str "<h1>Core functions</h1>\n"
+                "<p class=\"lead\">Every name that is built into Lunula, with the text <code>(doc name)</code> prints for it. "
+                "This page is made from the interpreter itself when the site is built, so it cannot fall behind.</p>\n"
+                "<p>The functions for the outside world (<code>*println*</code>, <code>*slurp*</code>, <code>*sh*</code> and the rest) belong to the host, not to the language: "
+                "<a href=\"scripting.html#the-outside-world\">Scripts and the REPL</a> lists them. The libraries you import (<code>std/json</code>, <code>std/fs</code>, …) are on <a href=\"libraries.html\">their own page</a>, "
+                "and the <a href=\"cheatsheet.html\">cheat sheet</a> shows the common names in use.</p>\n"
+                "<input id=\"ref-filter\" type=\"search\" hidden placeholder=\"Filter by name or description\" aria-label=\"Filter the names\" autocomplete=\"off\" spellcheck=\"false\">\n"
+                "<p class=\"ref-count\" role=\"status\"></p>\n"
+                (str/join (map (fn [[title what ns]]
+                                 (str "<section class=\"ref-cat\"><h2 id=\"" (slug title) "\">" title "</h2><p>" (md/esc what) "</p>\n"
+                                      (str/join (map (fn [n] (ref-entry [n (by-name n)])) ns)) "</section>\n"))
+                               groups)))}))
+
+;; ───── The cheat sheet: docs/cheatsheet.typ (Typst, the source of the PDF) read as a page
+
+(defn typ-inline [s]
+  (let [names (fn [ns] (str/join " " (map (fn [n] (str "`" n "`")) (str/split ns " "))))]
+    (str/join (peg-match `(any (+ (<- (* "`" (to "`") "`"))
+                                  (/ (* "#names(\"" (<- (to "\"")) "\")") ~names)
+                                  (/ "*" "**")
+                                  (* "\\" (<- 1))
+                                  (<- 1)))
+                         s))))
+
+(defn typ->md [text opts]
+  (let [cell (fn [s] (str/trim (str/replace (str/replace ((md/render (typ-inline s) opts) :html) "<p>" "") "</p>" "")))
+        row (fn [l] (peg-match '(* (any " ") "[" (<- (to "], [")) "], [" (<- (to (* "]" (opt ",") -1)))) l))
+        lines (drop-while (fn [l] (not (starts? l "#header["))) (str/split-lines text))]
+    ((fn again [ls mode open acc]
+       (if (empty? ls) (str/join "\n" (conj acc (if open "\n</section>" "")))
+         (let [l (first ls) more (rest ls)]
+           (cond
+             (= mode :code) (again more (if (starts? l "```") :text :code) open (conj acc l))
+             (= mode :table) (let [r (row l)]
+                               (if r (again more :table open (conj acc (str "<tr><td>" (cell (r 0)) "</td><td>" (cell (r 1)) "</td></tr>")))
+                                 (again more :text open (conj acc "</table></div>" ""))))
+             (starts? l "```") (again more :code open (conj acc "" l))
+             (starts? l "#tbl(") (again more :table open (conj acc "" "<div class=\"tbl\"><table>"))
+             (or (starts? l "#header[") (starts? l "#pagebreak") (starts? l "#block(") (= (str/trim l) "]") (starts? l "//")) (again more :text open acc)
+             (starts? l "== ") (again more :text open (conj acc "" (str "### " (typ-inline (subs l 3))) ""))
+             (starts? l "= ") (again more :text true (conj acc (if open "\n</section>\n" "") "<section>" "" (str "## " (typ-inline (subs l 2))) ""))
+             :else (let [l (if (and (str/ends-with? l "]") (not (str/ends-with? l "`]")) (not (peg-find "[" l))) (subs l 0 (- (count l) 1)) l)
+                         l (if (str/ends-with? l ".]") (subs l 0 (- (count l) 1)) l)]
+                     (again more :text open (conj acc (typ-inline l))))))))
+     lines :text false [])))
+
+(defn cheatsheet-page [page]
+  (let [opts (md-opts page)
+        r (md/render (typ->md (*slurp* (page :src)) opts) opts)]
+    {:toc (into [[1 "top" "Cheat sheet"]] (r :toc))
+     :body (str "<h1>Cheat sheet</h1>\n"
+                "<p class=\"lead\">The language on two sides of paper: <a href=\"cheatsheet.pdf\">the PDF</a> is made to be printed. "
+                "This page is the same text. Each line of code is followed by the value it gives, and <code>make test</code> checks every one; here you can run and change them.</p>\n"
+                "<div class=\"sheet\">\n" (r :html) "\n</div>\n")}))
+
+;; ───── The other files: 404, llms.txt, the icon
+
+(def site-url (or (*getenv* "SITE_URL") "https://alexalemi.com/lunula/"))
+(def site-path (first (peg-match '(* (opt (* :a+ "://" (to "/"))) (<- (any 1))) site-url)))
+
+(def favicon
+  (str "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><style>.mark-moon{fill:#8a5a00}.mark-paren{stroke:#3b3899}"
+       "@media (prefers-color-scheme:dark){.mark-moon{fill:#f0c563}.mark-paren{stroke:#aeb3ff}}</style>" mark-paths "</svg>\n"))
+
+;; The 404 page is served for any missing address under the site, at any depth: its links start at the site's path.
+(defn not-found []
+  (str "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+       "<meta name=\"color-scheme\" content=\"light dark\"><meta name=\"robots\" content=\"noindex\"><title>Page not found · Lunula</title>"
+       "<link rel=\"icon\" href=\"" site-path "favicon.svg\" type=\"image/svg+xml\">"
+       "<style>body{font:1.05rem/1.6 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.25rem;background:light-dark(#f4f4f9,#11121b);color:light-dark(#1b1c2b,#e6e6f2)}"
+       "svg{width:4rem}.mark-moon{fill:light-dark(#8a5a00,#f0c563)}.mark-paren{stroke:light-dark(#3b3899,#aeb3ff)}a{color:light-dark(#3b3899,#aeb3ff)}h1{font-size:1.8rem;margin:1rem 0 .5rem}li{margin:.3rem 0}</style></head>\n"
+       "<body>" mark-text "<h1>There is no page here</h1><p>The address may be mistyped, or the page may have moved.</p><ul>"
+       (str/join (map (fn [[to t]] (str "<li><a href=\"" site-path to "\">" t "</a></li>"))
+                      [["" "Lunula's front page"] ["tutorial.html" "The tutorial"] ["reference.html" "Core functions"] ["playground.html" "The playground"]]))
+       "</ul></body></html>\n"))
+
+(def blurbs
+  {"index.html" "what Lunula is, with live examples of what is particular to it"
+   "install.html" "requirements, the one-line install, building from a checkout, updating"
+   "playground.html" "an editor and REPL that run the interpreter in the browser"
+   "tutorial.html" "the whole language from nothing, in order, with an example at every step"
+   "from-clojure.html" "what differs from Clojure" "from-python.html" "Lunula for Python programmers"
+   "from-scheme.html" "what differs from Scheme" "from-janet.html" "what differs from Janet"
+   "scripting.html" "scripts, arguments, the host's names for I/O, one-liners, the REPL's commands"
+   "testing.html" "(test expr expected), lunula test --accept, lunula check, lunula fmt"
+   "libraries.html" "import, pinning by hash, and the standard library: json, fs, process, cli, http, csv, time and more"
+   "notebooks.html" "a .lun file shown as a page of prose and cells"
+   "binaries.html" "lunula build: a program as one native executable"
+   "embedding.html" "the C API: lunula.h, host functions, ownership, errors"
+   "native.html" "defc (C functions from prototypes) and native (one function compiled while the program runs)"
+   "cheatsheet.html" "the language on two pages, every line with its value"
+   "reference.html" "every built-in name with its doc text"
+   "made.html" "who wrote it (an AI model), how it is tested, what to trust, benchmarks with caveats"})
+
+(defn llms-txt []
+  (str "# Lunula\n\n"
+       "> Lunula is a small, embeddable Lisp in one C file. Values are immutable and nothing is assigned; printing, state, errors, generators and search are questions a function asks and its caller answers (names in earmuffs, such as *println*, are implicit arguments); a paused program is a value that can be frozen to bytes and thawed. Its data is Clojure's (vectors, maps, sets, keywords), but it is not Clojure: read the guide for the language you know before writing any.\n\n"
+       "Source: " repo " (MIT license). Install: `curl -fsSL " site-url "install.sh | sh` (needs a C compiler and make).\n\n"
+       "Things that most often go wrong when writing Lunula from knowledge of Clojure:\n\n"
+       "- Print with `(*println* ...)`; there is no `println`. All I/O is names in earmuffs given by the host: `*slurp*`, `*spit*`, `*args*`, `*sh*`, `*getenv*`.\n"
+       "- No `atom`, `set!` or `def` inside functions. State is `(hold init (fn [*st*] ...))` with `swap!`, `reset!` and `@` on `*st*`.\n"
+       "- `map`, `filter` and `for` give vectors. `reduce` always takes a start value. Maps print in hash order.\n"
+       "- No regular expressions: `peg-match`, `peg-find`, `peg-replace-all` take PEGs written as quoted data.\n"
+       "- String functions are `str/...` and need no import. The standard library is imported by name: `(import \"std/json\" :as json)`.\n"
+       "- Errors are values: `(raise {:error :kind :message \"...\"})`, `(try ... (catch e ...))`. There is no `finally`.\n"
+       "- A script's entry point is `(defn main [] ...)`; arguments are in `*args*`.\n\n"
+       (str/join (map (fn [g] (str "## " ((first g) :group) "\n\n"
+                                   (str/join (map (fn [p] (str "- [" (if (= (p :group) "Coming from") (str "Coming from " (p :nav)) (p :nav)) "](" site-url (if (= (p :out) "index.html") "" (p :out)) "): " (blurbs (p :out)) "\n")) g))
+                                   "\n"))
+                      (partition-by :group pages)))
+       "## Files\n\n- [Cheat sheet (PDF)](" site-url "cheatsheet.pdf)\n- [install.sh](" site-url "install.sh): the installer\n"))
+
+;; ───── Checks on what was written
+
+(defn attr-values [attr html] (or (peg-match `(any (+ (* ~(str " " attr "=\"") (<- (to "\"")) "\"") 1)) html) []))
+
+;; every link inside the site leads to a file that is there, and every #part to an id on that page
+(defn check-links [htmls files]
+  (let [ids (into {} (map (fn [[f html]] [f (into #{} (attr-values "id" html))]) htmls))
+        bad (mapcat (fn [[f html]]
+                      (mapcat (fn [u]
+                                (let [u (unescape u)
+                                      [path frag] (str/split (first (str/split u "?")) "#")
+                                      path (if (= path "") f path)]
+                                  (cond (peg-match '(* :a+ ":") u) []
+                                        (starts? u "?") []
+                                        (not (files path)) [(str f ": " u " (no such file)")]
+                                        (and frag (not= frag "") (ids path) (not ((ids path) frag)) (not (starts? frag "code="))) [(str f ": " u " (no such part)")]
+                                        :else [])))
+                              (concat (attr-values "href" html) (attr-values "src" html))))
+                    htmls)]
+    (when (not (empty? bad)) (fail (count bad) "broken links:\n" (str/join "\n" bad)))))
+
+;; nothing of the machine that built the site, no address to write to, no request to another server, no history
+(defn check-text [htmls]
+  (let [never '(+ "/home/" "/tmp/" "/Users/" "googleapis" "gstatic" "cdn." "Revision " "used to be"
+                  (* (some (+ :w (set "._-"))) "@" (some (+ :w "-")) "." :a))
+        outside '(any (+ (* (+ "<a " "<link rel=\"canonical\"") (to ">")) (* (+ "src=\"" "href=\"" "url(") (<- (* "http" (to (set "\")"))))) 1))
+        bad (mapcat (fn [[f html]]
+                      (concat (if (peg-find never html) [(str f ": has text the site must not hold, at character " (peg-find never html) ": " (subs html (peg-find never html) (+ 60 (peg-find never html))))] [])
+                              (map (fn [u] (str f ": loads " u)) (or (peg-match outside html) []))))
+                    htmls)]
+    (when (not (empty? bad)) (fail "the site's text:\n" (str/join "\n" bad)))))
+
 ;; ───── The frame around a page
 
 (defn nav [current]
@@ -240,8 +494,6 @@
                       "</ul>"))
                (partition-by :group pages)))))
 
-(def mark-svg (h/raw "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><path class=\"mark-moon\" d=\"M19 3.2a13 13 0 1 0 0 25.6A15.5 15.5 0 0 1 19 3.2z\"/><path class=\"mark-paren\" d=\"M24.5 6.5a17 17 0 0 1 0 19\" fill=\"none\" stroke-width=\"2.6\" stroke-linecap=\"round\"/></svg>"))
-
 (defn frame [page assets]
   (let [i (first (filter (fn [i] (= ((pages i) :out) (page :out))) (range (count pages))))
         prev (if (and i (> i 0)) (pages (- i 1)) nil)
@@ -249,7 +501,7 @@
         home (= (page :out) "index.html")
         title (if home "Lunula: a small Lisp where nothing changes" (str (page :title) " · Lunula"))
         desc (or (page :desc) "Lunula is a small, embeddable Lisp in one C file. Values are immutable, effects are questions the caller answers, and a paused program is a value.")
-        url (*getenv* "SITE_URL")]
+        url site-url]
     (str "<!doctype html>\n"
       (h/html
         [:html {:lang "en"}
@@ -260,6 +512,7 @@
           [:script (h/raw "try{document.querySelector('meta[name=\"color-scheme\"]').content=localStorage.getItem('color-scheme')??'light dark'}catch(e){}")]
           [:title title]
           [:meta {:name "description" :content desc}]
+          (h/raw (str "<link rel=\"canonical\" href=\"" url (if home "" (page :out)) "\">"))
           [:meta {:property "og:title" :content title}]
           [:meta {:property "og:description" :content desc}]
           [:meta {:property "og:type" :content "website"}]
@@ -303,7 +556,9 @@
                 :md (md-page page)
                 :guide (md-page page)
                 :tour (tour-page page)
-                _ {:body (str "<h1>" (page :nav) "</h1><p>Not written yet.</p>") :toc []})
+                :playground (playground-page page)
+                :reference (reference-page page)
+                :cheatsheet (cheatsheet-page page))
             h1 (first (filter (fn [[l]] (= l 1)) (r :toc)))]
         (merge page r {:title (if h1 (h1 2) (page :nav))
                        :sections (filter (fn [[l]] (= l 2)) (r :toc))}))))))
@@ -324,7 +579,15 @@
       (doseq [f (fs/list-dir "site/assets")]
         (when (not (contains? #{"site.css" "site.js" "session.js" "worker.js"} (fs/file-name f)))
           (copy f (fs/file-name f))))
-      (doseq [p rendered]
-        (*spit* (str out-dir "/" (p :out)) (frame (assoc p :body (fill (p :body) cells results)) assets))
-        (say "wrote" (p :out)))
+      (*spit* (str out-dir "/404.html") (not-found))
+      (*spit* (str out-dir "/llms.txt") (llms-txt))
+      (*spit* (str out-dir "/favicon.svg") favicon)
+      (*spit* (str out-dir "/.nojekyll") "")
+      ;; the installer (the one-line install fetches it from the site) and the printed cheat sheet, as they are
+      (when (not= ((*sh* ["cp" "install.sh" "docs/cheatsheet.pdf" out-dir] nil) :exit) 0) (fail "install.sh and docs/cheatsheet.pdf could not be copied"))
+      (let [htmls (mapv (fn [p] [(p :out) (frame (assoc p :body (fill (p :body) cells results)) assets)]) rendered)]
+        (doseq [[f html] htmls] (*spit* (str out-dir "/" f) html))
+        (check-links htmls (into #{} (map fs/file-name (fs/list-dir out-dir))))
+        (check-text htmls)
+        (say "wrote" (count htmls) "pages to" out-dir "and checked their links"))
       (say (count cells) "examples ran in the browser engine"))))

@@ -1,0 +1,16 @@
+;; A calculator in one grammar
+;; A PEG is data: a map of rules. Captures become numbers as they match.
+(defn fold [x & more]
+  (reduce (fn [acc [op y]] (({"+" + "-" - "*" * "/" /} op) acc y)) x (partition 2 more)))
+
+(def grammar
+  `{:main  (* :sum -1)
+    :sum   (/ (* :term (any (* :ws (<- (set "+-")) :ws :term))) ~fold)
+    :term  (/ (* :atom (any (* :ws (<- (set "*/")) :ws :atom))) ~fold)
+    :atom  (+ (number (* (opt "-") :d+ (opt (* "." :d+))))
+              (* "(" :ws :sum :ws ")"))
+    :ws    (any " ")})
+
+(defn calc [s] (first (peg-match grammar s)))
+
+(map calc ["1 + 2 * 3" "(1 + 2) * 3" "2 * (3.5 - 1) / 4" "10 - 4 - 3"])
