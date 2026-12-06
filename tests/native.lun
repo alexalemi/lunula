@@ -107,4 +107,11 @@
 (is (fz {}) {:a [1 2] :b 1})
 (is (map errs (range 7)) [[:arity "conj: wrong number of arguments (0)"] [:range "nth: index 5 out of range (count 2)"] [:type "apply: the last argument is not a collection"] [:arity "inc: expected 1 arguments, got 2"] [:range "nth: index 9 out of range (count 2)"] [:type "not a function: 5"] [:type "not a function: nil"]])
 (is (let [a (do (held) (held) (%live))] (held) (held) (- (%live) a)) 0)
+; apply in tail position with a long last argument: the items go on the stack, which is checked before they are put there
+(defn big-sum [v] (apply + v))
+(defn big-max [a v] (apply max a v))
+(defn big-idx [v] (apply [1 2 3] v))
+(defn big-try [n] (try (big-sum (vec (range n))) (catch e (:error e))))
+(is [(big-sum (vec (range 1000))) (big-max 5 (vec (range 20000))) (big-try 100000) (big-try 1000000) (big-try 5000000) (try (big-idx [1 2]) (catch e (:error e))) (big-idx [2])] [499500 19999 4999950000 499999500000 :depth :arity 3])
+(is (let [a (do (big-try 1000000) (big-try 300) (%live))] (big-try 1000000) (big-try 300) (- (%live) a)) 0)
 (defn main [] (*println* "native: ok"))

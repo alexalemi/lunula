@@ -1364,8 +1364,9 @@ static void digdump(void){const char*e=getenv("LN_DIGESTS");if(!e||!digbuf.n)ret
 
 /* A key built once (PLAN Revision 31): a vector of names and constants that is the key of a read in a let's value or an
    if's test, and is written again as a key in what follows, is bound to a local there and both use it:
-   (let [s (get m [x y])] ... (assoc m [x y] v)) builds one [x y]. Names never change, so the two are equal; only places
-   that read or store the vector count (kpos), so no update in place is lost. */
+   (let [s (get m [x y])] ... (assoc m [x y] v)) builds one [x y]. Names never change, so the two are equal. Only places
+   that read with the vector or store it count (kpos); where one stores it as an item (conj) or gives it to a function,
+   there is now one vector where there were two, and a later update in place of either copies its few items first. */
 static bool kvec(Node*v){if(v->k!=N_VEC||!v->n||v->n>8)return false;bool l=false;for(int i=0;i<v->n;i++){Node*x=v->a[i];if(x->k==N_LOCAL)l=true;else if(x->k!=N_CONST||ISPTR(x->v))return false;}return l;}
 static bool ksame(Node*a,Node*b){if(b->k!=N_VEC||a->n!=b->n)return false;for(int i=0;i<a->n;i++){Node*x=a->a[i],*y=b->a[i];if(x->k!=y->k||(x->k==N_LOCAL?x->id!=y->id:x->v!=y->v))return false;}return true;}
 static int kpos(Node*n){if(n->k==N_UPDATE||(n->k==N_CALL&&n->argc==2&&n->n==2&&n->a[0]->k==N_LOCAL))return 1;if(n->k!=N_NAT||n->n<2)return -1;const char*z=((Native*)OBJ(n->v))->name;return !strcmp(z,"get")||!strcmp(z,"assoc")||!strcmp(z,"dissoc")||!strcmp(z,"contains?")||!strcmp(z,"conj")?1:-1;}
@@ -3040,7 +3041,7 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
    bool cf=cc==1&&(!g||({V f=gl[q->k].v;ISV(f)||ISM(f);})),aa=!g&&c.t[a]=='A';int sa=c.s[a]; /* a collection is likely here: tried first, the index still unboxed */
    if(aa)c.t[a]=0;for(int i=g?1:0;i<=cc;i++)if(!cf||i!=1)espill(e,a+i,&c);EM("{V f=");if(g)EM("GLOB(%d)",q->k);else EM(aa&&c.t[sa]=='U'?"u_%d":"r[%d]",aa?sa:a);EM(";Pr*p;");if(cf)ecoll(e,&c,a,aa?c.t[sa]=='U'?3:1:g);
    if(aa)EM("{r[%d]=f;inc(f);",a); /* not a collection after all (or an index that raises): the copy is made, and the usual way takes it */
-   EM("{");esee(e,pc,&c);EM("if(LIKELY(ISFN(f)&&((p=FNP(f))->sig==%d||(p=R.vprep(f,r+%d,%d)))&&p->nat)){",cc,a,cc);EM("fs->ip=code+%d;fs->r=r;fs->p=K;",pc+1); /* vprep: & rest or several arities, the arguments packed */
+   EM("{");esee(e,pc,&c);EM("if(LIKELY(ISFN(f)&&(LIKELY((p=FNP(f))->sig==%d)||(p=R.vprep(f,r+%d,%d)))&&p->nat)){",cc,a,cc);EM("fs->ip=code+%d;fs->r=r;fs->p=K;",pc+1); /* vprep: & rest or several arities, the arguments packed */
    if(g)EM("if(p->ncap){inc(f);r[%d]=f;}else r[%d]=0;",a,a);else EM("if(!p->ncap){((Obj*)(f-2))->rc--;r[%d]=0;}",a);
    EM("V v=");if(me>=0)EM("p->nat==fn%d?fn%d(r+%d,fs+1,p->k,0):",me,me,a);EM("p->nat(r+%d,fs+1,p->k,0);",a);eafter(e,pc,a,&c);EM("}else ");
    if(g){if(cc==1&&!cf)ecoll(e,&c,a,true);EM("{");Ctx x=c;eexit(e,pc,x);EM("}}}");if(cc==1)EM("}");}else{EM("{*R.top=r+%d;*R.topf=fs;if(!R.callnat(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);EM("}}}");if(cf)EM("}");if(aa)EM("}");}c.t[a]=0;break;}

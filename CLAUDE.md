@@ -166,7 +166,8 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   `ecoll` must be one statement or a block: it ends on a dangling `else`.
 - A key vector is built once (`share`, after the pass): a vector of names and immediate constants that is the key of
   a read in a `let`'s value or an `if`'s test and a key again in what follows. A native that takes a key in its
-  second argument and should take part is named in `kpos`. `getv` records the entry it found (`lastm`, `laste`:
+  second argument and should take part is named in `kpos`. Where a place stores the vector as an item or gives it to a function there is one vector
+  where there were two (a later in-place update copies it first). `getv` records the entry it found (`lastm`, `laste`:
   addresses only, nothing held) and `mput` tries it first; it is trusted only when it lies in the table, is in use
   and its key equals the new one, so whatever moves or clears entries needs no notice, but an entry in use must
   always have a nonzero `h` and a live key.

@@ -162,10 +162,10 @@ the runtime. Across the six flag sets the difference is +12, -4, +4, -5, -7, +2 
 edit in `boot` (unrelated, a `malloc`) moved the *older* build from 381 to 393. So: where the program's and the
 runtime's code land in memory, worth 3%, moved by any edit anywhere. Nothing was changed for it and nothing should
 be; a 3% step on one program is not evidence of a regression unless it survives a change of alignment flags.
-The 4% that never-run code behind a guard cost 2015d18 (Revision 27) was not looked at again in the time allowed;
-the 2022d20 case suggests the same reading (a hot loop moved into a larger C function is compiled a little worse,
-and what makes it worse there is one generic call), and the version budget and register typing were not found to
-play a part in either program.
+The 4% that never-run code behind a guard cost 2015d18 (Revision 27) was not looked at again in the time allowed.
+A conjecture only, from the 2022d20 case: a hot loop that ends up in a larger C function is compiled a little
+worse, and there the whole difference was one generic call. The version budget and register typing played no part
+in 2022d20 or 2023d17; for 2015d18 they are untested.
 
 ### 2. Calls of functions with `& rest` or several arities
 
@@ -179,7 +179,8 @@ Now (`rt_vprep`, `rt_apply`, `Rt` and `LN_ABI` changed with them):
   taken out of the VM's `APPLY` for both) and calls it;
 - a tail call of a native or a collection with any number of arguments calls it (`R.callnat`) and returns.
 
-2023d17: 2,451,295 hand-overs -> 61; 400 -> 350 ms. An `apply` with code after it stays the VM's: compiling it made
+2023d17: 2,451,295 hand-overs -> 61; 400 -> 350-362 ms when it was built (ms clock, medians; the table below has
+the final tree on the 10 ms clock). An `apply` with code after it stays the VM's: compiling it made
 the C of the programs 2% longer (what follows the call is then compiled too, in every typing) and saved no call in
 any benchmark.
 
@@ -193,15 +194,17 @@ any benchmark.
 |---|---|---|
 | the key built once (source edited) | 893 -> 786 | yes: `share` |
 | a put that starts at the entry the last get found (runtime) | 900 -> 820 | yes: `lastm`/`laste` |
-| the same in compiled C's int-key path (`ln_getv`/`ln_massoc`, on `map`) | 99 -> 89 with no check at all; 3-5% with one | no |
+| the same in compiled C's int-key path (`ln_getv`/`ln_massoc`, on `map`) | 99 -> 89 with no check at all (measured); with the check it needs, 3-5% is expected, not measured | no |
 | the hash kept in the vector | no room in the header without growing every vector | no |
 | a cheaper hash for short int vectors | hash values cannot change (maps print in hash order); the short path of Revision 28 is what the same values allow | no |
 
 - **`share`** (after the pass, before `live`; the interpreter gets it too): a vector written out from names and
   immediate constants that is the key of a read (`get`, `contains?`, `assoc`, `dissoc`, `conj`, `update`, a local
   called with it) in a `let`'s value or an `if`'s test, and is written again as a key in what follows, is bound once
-  and both places use it. Names do not change, so the two vectors were equal; only key positions are touched, so
-  no vector that would have been updated in place is now held twice.
+  and both places use it. Names do not change, so the two vectors were equal. What is given up: where one of the
+  places stores the vector as an item (`conj` onto a vector) or gives it to a function, there is one vector where
+  there were two, and a later update in place of either copies it first (8 items at most, against one vector not
+  made). No benchmark does that; it was not measured.
 - **The entry the last get found**: `getv` on a map records the map's address and the entry's; `mput` on a map at
   that address looks there first, and when the address is inside the table, the entry is in use and its key equals
   the new key, replaces the value with no hash and no search. Only addresses are kept, nothing is held: the map may

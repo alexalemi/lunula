@@ -31,8 +31,14 @@ def vary(d,vs): # & rest and several arities called from compiled code (any coun
         return f'(reduce + 0 (mapcat (fn [q] (if (< q {num(d-2,vs)}) [q (+ q {num(d-2,vs)})] (if (= q 2) [] [{num(d-2,vs)}]))) [{num(d-2,vs)} 2 {num(d-2,vs)}]))'
     if k<.24: # a key vector read then written: built once
         v,w=fresh(),fresh();return f'(let [{v} {num(d-2,vs)} {w} {num(d-2,vs)} m {{[1 2] 5 [{v} 2] 6}} s (get m [{v} {w}] 0)] (+ s (count (assoc m [{v} {w}] s)) (get (assoc m [{v} 2] 7) [{v} {w}] 3) (if (contains? m [{w} {v}]) (get (dissoc m [{w} {v}]) [{w} {v}] 9) 1)))'
-    if k<.4:return f'(hv {" ".join(xs)})'
-    if k<.55:return f'(hm {" ".join(xs)})'
+    if k<.3: # the same key in a loop (written in the recur), in one arm of an if, under update, in a function copied in twice
+        v,w,m,t=fresh(),fresh(),fresh(),fresh();x,y=num(d-2,vs),num(d-2,vs);c=R.random()
+        if c<.25:return f'(loop [{v} 0 {m} {{[1 2] 5 [{x} 2] 1}} {w} 0] (if (< {v} 4) (let [{t} (get {m} [{v} 2] {y})] (recur (+ {v} 1) (assoc {m} [{v} 2] (+ {t} 1)) (+ {w} {t}))) (+ {w} (count {m}) (get {m} [1 2] 0))))'
+        if c<.5:return f'(let [{v} {x} {m} {{[1 2] 5 [{v} 2] 3}} {t} (get {m} [{v} 2] 0)] (if (< {t} {y}) (count (assoc {m} [{v} 2] {y})) (+ {t} (count {m}))))'
+        if c<.75:return f'(let [{v} {x} {m} {{[1 2] 5}}] (if (contains? {m} [{v} 2]) (get (update {m} [{v} 2] inc) [{v} 2]) (+ (count (update {m} [{v} 2] (fnil inc 0))) (get (assoc {m} [{v} 2] 4) [{v} 2]))))'
+        return f'(let [{v} {x} {m} (hk (hk (hk {{[1 2] 5}} {v} 2) {v} 2) 1 {y})] (+ (count {m}) (get {m} [{v} 2] 0) (get {m} [1 2] 0)))'
+    if k<.45:return f'(hv {" ".join(xs)})'
+    if k<.6:return f'(hm {" ".join(xs)})'
     if k<.8:return f'(apply {R.choice(["+","max","hv","hm","[1 2 3]","*"])} {" ".join(xs)} {R.choice(["[]","[1]","[2 3]","nil","(range 3)",f"[{num(d-2,vs)} {num(d-2,vs)}]"])})'
     return f'(ht {R.choice(["+","max","hv","hm","-","quot"])} {num(d-2,vs)} {num(d-2,vs)})'
 def num(d,vs):
@@ -67,7 +73,7 @@ def test(d,vs):
     if c<.80:return f'(= ([1 1.0 2 :a nil "1" [1] 576460752303423488 0.5 7] {R.choice(["0","1","2","3","4","5","6","7","8","9"])}) {num(d-1,vs)})' # an element of any kind against a number the code may know is an int
     if c<.85:return f'(not {test(d-1,vs)})'
     return f'({R.choice(["and","or"])} {test(d-1,vs)} {test(d-1,vs)})'
-src=['(%defop ask [x])','(def gm (reduce (fn [m i] (assoc m (* i 3) i)) {} (range 40)))','(def gs (into #{} (range 40)))','(defn tl [n k] ((fn again [i m] (if (< i n) (let [j (mod (* i 7) k)] (again (+ i 1) (assoc m j (+ 1 (get m j 0))))) m)) 0 {}))','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (if (< x 901) (h0 (- x 7)) x))))','(defn h1 [x] ((fn again [i s] (if (< i 3) (again (+ i 1) (* s 0.5)) s)) 0 x))','(defn h2 [x] ((fn again [c x] (if (< c 4) (again (+ c 1) (+ x (+ c 1))) x)) 0 x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))','(defn hv [x & r] (if (< x 0) (+ x (count r)) (+ x (apply + r))))','(defn hm ([a] (* a 2)) ([a b] (- a b)) ([a b & c] (+ a b (count c))))','(defn ht [f a b] (f a b))']
+src=['(%defop ask [x])','(def gm (reduce (fn [m i] (assoc m (* i 3) i)) {} (range 40)))','(def gs (into #{} (range 40)))','(defn tl [n k] ((fn again [i m] (if (< i n) (let [j (mod (* i 7) k)] (again (+ i 1) (assoc m j (+ 1 (get m j 0))))) m)) 0 {}))','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (if (< x 901) (h0 (- x 7)) x))))','(defn h1 [x] ((fn again [i s] (if (< i 3) (again (+ i 1) (* s 0.5)) s)) 0 x))','(defn h2 [x] ((fn again [c x] (if (< c 4) (again (+ c 1) (+ x (+ c 1))) x)) 0 x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))','(defn hv [x & r] (if (< x 0) (+ x (count r)) (+ x (apply + r))))','(defn hm ([a] (* a 2)) ([a b] (- a b)) ([a b & c] (+ a b (count c))))','(defn ht [f a b] (f a b))','(defn hk [m x y] (let [s (get m [x y] 0)] (assoc m [x y] (+ s 1))))']
 for j in range(N):
     b=num(R.randint(3,6),['a','b'])
     if len(b)>900:b='(+ a b)'
