@@ -129,7 +129,7 @@ static void*cls[NCLS]; static char*bump,*bump_end;
 #if defined(__linux__)&&!defined(__EMSCRIPTEN__)&&defined(MADV_HUGEPAGE)&&!NOPOOL
 #define HUGE_AT ((size_t)4<<20)
 #ifndef ARENA_AT
-#define ARENA_AT ((size_t)32<<20) /* later than the big blocks: a program whose small objects fit a few megabytes (bench/compare/trees) ran 2% slower with them in 2 MB pages */
+#define ARENA_AT ((size_t)32<<20) /* a small program gains nothing from huge pages and would hold 2 MB more */
 #endif
 #if defined(__GLIBC__)
 #define HUGEMAP 1

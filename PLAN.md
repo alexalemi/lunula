@@ -144,8 +144,9 @@ Hand-overs were counted by rewriting `leave` in the emitted C to count per site;
 Reference counts on reads are a tag test where the item is an int and showed nowhere. Hand-overs to the interpreter:
 under 1300 a run in every program but 2023d17, which has 2.45M: `(range a b)` (a variadic prelude function: compiled
 code calls only a function whose `sig` is the argument count, 923K calls) and the closure `(fnil conj [])` gives
-`update` (variadic, 764K, counted twice: the caller leaves, and so does its own `apply`). Calling `%range` instead
-by hand: 0.45 -> 0.42 s.
+`update` (764K, at two sites: the caller leaves to call the closure, and the closure's C leaves at its tail call
+of the `conj` it captured; `bench/prof/leaves.sh` counts them per site). Calling `%range` instead by hand: 0.45 ->
+0.42 s.
 
 ### The four guesses
 
@@ -165,11 +166,14 @@ by hand: 0.45 -> 0.42 s.
   What was cheap is built: the two keyword lookups a step in 4-key maps no longer hash (below). Left: sharing
   `[x y]` between the `get` and the `assoc` in the compiler (10%).
 - **(c) runtime fast paths visible to the C compiler: confirmed for maps, built.** Vector reads were inline already.
-  `map` built: 148 -> 102 ms with the int-key probe of `get` and the in-place replace of `assoc` in the emitted C.
+  `map` built: 148 -> 102 ms with the int-key probe of `get` and the in-place replace of `assoc` in the emitted C
+  at every site, 107 as one copy a program, which is what was built (item 3 below).
 - **(d) no count on reads the compiler can see are borrowed: rejected.** On an int the pair is two tag tests. In
   2022d20's `index-of` the loop's registers were spilled at its back edge (the emitter's limit of 4 versions a
   join); with the limit at 16 they stay in C locals and the program gains 5% (631 -> 597 ms, a noisy pair), for
   12% more C. The loop's 4.6 cycles are the vector test, the bounds test, `same` on two words and the overflow test.
+  The count pair itself was not timed alone (that needs the emitted C edited by hand at each read): the 5% is for
+  everything the spills cost, the pair included, so it is the bound this rejection rests on.
 
 ### Built
 
@@ -184,17 +188,27 @@ by hand: 0.45 -> 0.42 s.
    - Found on the way: advice on *part* of malloc's mapping (the first version skipped the header's page, the second
      advised the size asked, not the size mapped) splits it in two, `mremap` then fails with EFAULT, and `realloc`
      copies: 180 ms to grow a vector to 256 MB against 135 with no advice and 30 with it right.
-   - The arena at 4 MB cost `trees` 2% (9 MB of small objects, recycled: nothing to gain) and 2 MB of memory;
-     at 32 MB it is as before. 2015d10 keeps 28K of its 80K faults (medium blocks and the `dead` stack): left.
-   - Page faults, interpreted: 2016d16 221K -> 18K, 2015d10 80K -> 28K, 2018d14 44K -> 3K, 2020d15 59K -> 2K.
+   - The arena starts at 32 MB, not 4, to be safe: a small program (`trees`: 9 MB of small objects, recycled) has
+     nothing to gain and would hold 2 MB more. With it at 4 MB `trees` measured 2% slower, which is less than the
+     same binary differs by between runs here, so that number decides nothing. 2015d10 keeps 34K of its 80K
+     faults (medium blocks and the `dead` stack): left.
+   - Page faults, interpreted: 2016d16 221K -> 19K, 2015d10 80K -> 34K, 2018d14 44K -> 3K, 2020d15 59K -> 2K
+     (system time 0.43 -> 0.11 s, 0.16 -> 0.09, 0.11 -> 0.01, 0.11 -> 0.02). Peak memory: 582 -> 588 MB, 203 ->
+     174, 169 -> 165, 238 -> 241; `trees` 7.3 MB both.
+   - Cost in memory: a big block is rounded up to 2 MB, so each can hold up to 2 MB it does not use, and up to
+     32 MB of freed blocks under 4 MB stay with the process.
 2. **Items counted and dropped in blocks** (`anyptr`, `incs`): `freeobj`, `slice`, `vown`'s copy, `into` from a
    shared vector and `ovapply`'s flat copy test 64 items for a pointer in one pass (clang makes it wide compares)
    and walk only a block that has one; a short vector and the last few items are walked as before. `ovapply` and
    `into` copy with `memcpy` first.
 3. **Maps with int keys in compiled C** (`ln_getv`, `ln_massoc`, `ln_mfi` in the preamble of `lunula_rt.h`): `get`, `(m k)`
-   and the other reads find an int key of a hashed map with the probe inline; `assoc` replaces the value in place
-   when the map is hashed, not a set, held once and has the key. Everything else is the runtime's as before.
-   `Rt` is unchanged, so cached native code still loads.
+   and the other reads find an int key of a hashed map with a probe that is in the program's own C; `assoc`
+   replaces the value in place when the map is hashed, not a set, held once and has the key. Everything else is
+   the runtime's as before. `Rt` is unchanged, so cached native code still loads. The two functions are one copy
+   a program (`noinline`), not one a site: copied into each of 2017d22's 101 sites they made `lunula build` 8%
+   slower (2.73 -> 2.97 s; 2023d17, 222 sites, 10.0 -> 10.25) for 4% on `map` (102 -> 107 ms); as one copy the
+   build takes what it took (2.92 and 2.93 s in one alternated run). The names carry `ln_`/`Ln` because `defc`
+   code is compiled after the same preamble.
 4. **A packed map is searched by key** (`getv` in lunula.c): 16 entries or fewer and a key equal only to itself (int, keyword,
    nil, boolean): no hash is computed. The interpreter gains it too (`(turns s)` in 2017d22).
 
@@ -235,9 +249,10 @@ built and 6% interpreted (2024d06: 1149 and 1083 ms), so a ratio within a few pe
 | **map** | 182 | 169 | 0.93 | 147 | 100 | 0.68 | 1.2x | 1.7x |
 | sieve | 383 | 360 | 0.94 | 177 | 141 | 0.80 | 2.2x | 2.6x |
 
-`trees` built looked 3% slower until the big-block path of `alloc` was moved out of line (`bigalloc`): `alloc` is
-copied into its callers, and the extra code changed that for 2018d18 built too (+5%, gone). Start-up (`empty`) and
-the time `lunula build` takes are unchanged.
+2018d18 built was 5% slower until the big-block path of `alloc` was moved out of line (`bigalloc`): `alloc` is
+copied into its callers, and the extra code cost there without ever running (found by turning the changes off one
+at a time). `trees` built read 1-3% slower in some runs and equal in others, with and without that change: layout.
+Start-up (`empty`) is unchanged. The time `lunula build` takes is unchanged (2017d22: 2.92 and 2.93 s, best of 7, alternated).
 
 ### Left, and why
 

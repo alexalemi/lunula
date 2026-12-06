@@ -39,7 +39,7 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   against C, Chez and others). Layout alone moves timings ~10%: compare builds alternately, several runs.
   `bench/prof/` does both: `mk.sh DIR [COMMIT]` makes a build with every benchmark built by it, `cmp.py DIRA DIRB`
   runs two such alternately (interpreted and built, outputs compared by md5; `-c` CPU time, `-q 1.5` waits for a
-  quiet machine), `gprof.sh DIR PROG` profiles a built program. Profile built programs with clang `-march=native`
+  quiet machine), `gprof.sh DIR PROG` profiles a built program, `leaves.sh DIR PROG` counts its hand-overs to the interpreter by site. Profile built programs with clang `-march=native`
   (what `zig cc` targets): gcc -O2 does not vectorize the block scans and puts the time in the wrong place. gprof's
   seconds leave out the kernel: check `/usr/bin/time` (`%S`, `%R` page faults) first when a program uses much memory.
 
@@ -148,7 +148,9 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   preamble, PLAN Revision 28): they mirror `Ent`, `Map`, the int case of `vhash` and the probe of `mfind`, and
   give everything else (other keys, packed maps, overlays, sets, a map held twice, a key not there yet) to `R.getv`
   and `R.massoc`. Change the map's layout, its probing or the hash of an int and these change with it;
-  `tests/native.lun` and `hmap` in `tests/native.py` compare them with the interpreter. In the runtime, `getv` on
+  `tests/native.lun` and `hmap` in `tests/native.py` compare them with the interpreter. They are `noinline` on
+  purpose: one copy a site made `lunula build` 8% slower. Anything new in the preamble takes an `ln_`/`Ln` name
+  (`defc` code sees it). In the runtime, `getv` on
   a packed map (16 keys or fewer) compares keys without hashing when the key is one equal only to itself (`IDEQ`).
 - `lunula build` and the program it builds also give the prelude functions they load `ENTER` and native code
   (`natboot`). A function must hash the same with and without `ENTER`: `digest` skips it and a loop's second test
