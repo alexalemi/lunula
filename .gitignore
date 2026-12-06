@@ -12,6 +12,8 @@ __pycache__/
 *.tested
 .nrepl-port
 /std.h
+/prelude.h
+/lunula0
 /stdgen
 .kfuzz*.lun
 /_site

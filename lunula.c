@@ -100,7 +100,7 @@ typedef struct{Obj o;V s[];}Nd;                                       // o.n dat
 // on the way in and puts back what was there (lunula.h); everything else reads it. A VM is used by one thread at a time.
 #include "lunula_rt.h"
 #define NCLS 33
-typedef struct{char*s;size_t n,c;}Buf;typedef struct{Obj*s;u32 nch,ni;u32*ix;}SC;typedef struct{bool probe,collect;int n;V need[64];V uses;}ImpSt;
+typedef struct{char*s;size_t n,c;}Buf;typedef V(*NatF)(V*,Frame*,V*,int);typedef struct{Obj*s;u32 nch,ni;u32*ix;}SC;typedef struct{bool probe,collect;int n;V need[64];V uses;}ImpSt;
 struct Cur{const struct Ins*ip;V*r;Frame*fs;V*K;};
 struct LnVM{
  /* memory: the free list of each size class, the arena they are cut from, objects waiting to be freed, the immortals; counters the tests read */
@@ -154,6 +154,9 @@ struct LnVM{
     nREPL, the notebook or with-out-str collect it; pegop: a peg operator by its symbol's number; preg: protos by id, for freeze; tzpend: a thaw cut short */
  bool gen_on;V gen_m,gen_par,gen_pro;Buf*outcap,*outstack[16];int nout;u8 pegop[4096];Proto**preg;u32 pregc,pregn;struct Tz*tzpend;
  /* compiled code: what it reaches the runtime through, the modules loaded, and lunula build's lists (the C a defc made, the files imported) */
+ /* the image (see The image): its bytes, where the entries begin, the C of its functions, where each name is and its symbol once asked for, each global's entry + 1;
+    imgent: its code has ENTER; imgchk: LN_IMGCHECK; nimgf, ntxtf: built-ins taken from it and compiled from text; nimgl: functions read; nimgok: entries checked */
+ const u8*img,*imgbody;NatF const*imgf;const u8**imgnm;V*imgsym;u32*imgat;u32 nimgat;bool imgent;int imgchk,imgst;u32 nimgf,ntxtf,nimgl,nimgok;
  Rt rt;const struct LnAot*aots[64];int naots,natn,nathit,natstat; /* natn, nathit: functions compiled while compiled code was loaded, and those that found theirs (LN_NATSTAT, natstat) */const bool*efastset;V cmods[64];int ncmods;char*cpend;struct{char*p,*s;size_t n;}recimp[64];int nrecimp;
 };
 #if defined(LN_LIB)||defined(__EMSCRIPTEN__)
@@ -2452,6 +2455,9 @@ NAT(f_isdefined){ND;int g=ISSYM(a[0])?gfind(a[0]):-1;return BOOL(g>=0&&vm->gl[g]
 static const struct{const char*s;Nat f;int lo,hi;}nats[]={{"%seq?",f_isseq,1,1},{"%seq2?",f_isseq2,2,2},{"%mkseq",f_mkseq,1,1},{"%seqp",f_seqp,1,1},{"%count-e",f_counte,1,1},{"%seq-any?",f_seqany,2,2},{"%seq-take",f_seqtake,2,2},{"%chunk",f_chunk,1,1},{"%method-add!",f_madd,3,3},{"%method-decl!",f_mdecl,1,1},{"%methods",f_methods,1,1},{"%generic?",f_isgeneric,1,1},{"%builtin-generic?",f_isbuiltgen,1,1},{"%derive!",f_mderive,2,2},{"%parent",f_mparent,1,1},{"%promote!",f_mpromote,3,3},{"%promotion",f_mpromotion,2,2},{"%mlookup",f_mlookup,2,2},{"%defined?",f_isdefined,1,1},{"%eval-with",f_evalio,2,2},{"%host",f_io,1,-1},{"%host-get",f_hostget,1,1},{"%quiet-begin",f_qbegin,0,0},{"%quiet-end",f_qend,1,1},{"%implicits",f_implicits,1,1},{"%global-raw",f_globalraw,1,1},{"conj",f_conj,1,-1},{"%into",f_intov,2,2},{"assoc",f_assoc,3,-1},{"dissoc",f_dissoc,2,-1},{"hash-map",f_hashmap,0,-1},{"hash-set",f_hashset,0,-1},{"set?",f_isset,1,1},{"get",f_get,2,3},{"nth",f_nth,2,3},{"count",f_count,1,1},{"contains?",f_contains,2,2},{"pop",f_pop,1,1},{"slice",f_slice,2,3},{"concat",f_concat,0,-1},{"%concat-list",f_concatl,0,-1},{"list",f_list,0,-1},{"vector",f_vector,0,-1},{"keys",f_keys,1,1},{"vals",f_vals,1,1},{"entries",f_entries,1,1},{"str",f_str,0,-1},{"pr-str",f_prstr,1,1},{"%line",f_line,1,1},{"+",f_add,0,-1},{"-",f_sub,1,-1},{"*",f_mul,0,-1},{"<",f_lt,1,-1},{"<=",f_le,1,-1},{">",f_gt,1,-1},{">=",f_ge,1,-1},{"=",f_eq,1,-1},{"/",f_div,1,-1},{"quot",f_quot,2,2},{"rem",f_rem,2,2},{"mod",f_mod,2,2},{"mulmod",f_mulmod,3,3},{"powmod",f_powmod,3,3},{"sqrt",f_sqrt,1,1},{"floor",f_floor,1,1},{"ceil",f_ceil,1,1},{"round",f_round,1,1},{"int",f_int,1,1},{"double",f_double,1,1},{"pow",f_pow,2,2},{"exp",f_exp,1,1},{"log",f_log,1,1},{"sin",f_sin,1,1},{"cos",f_cos,1,1},{"tan",f_tan,1,1},{"atan",f_atan,1,2},{"asin",f_asin,1,1},{"acos",f_acos,1,1},{"sinh",f_sinh,1,1},{"cosh",f_cosh,1,1},{"tanh",f_tanh,1,1},{"atan2",f_atan2,2,2},{"not",f_not,1,1},{"compare",f_cmp,2,2},{"hash",f_hash,1,1},{"gensym",f_gensym,0,0},{"symbol",f_symbol,1,1},{"keyword",f_keyword,1,1},{"name",f_name,1,1},{"type",f_type,1,1},{"raise",f_raise,1,1},{"%copies",f_copies,0,0},{"%live",f_live,0,0},{"%refs",f_refs,1,1},{"%clock",f_clock,0,0},{"peek",f_peek,1,1},{"%sort",f_sort,1,1},{"%split",f_split,2,2},{"subs",f_subs,2,3},{"ord",f_ord,1,2},{"apropos",f_apropos,1,1},{"str/sha256",f_ssha,1,1},{"str/md5",f_md5,1,1},{"str/bytes",f_sbytes,1,1},{"bit-set",f_bset,2,2},{"bit-clear",f_bclr,2,2},{"parse-int",f_pint,1,2},{"%sort-keys",f_sortkeys,2,2},{"%runs",f_runs,2,2},{"%plain?",f_plain,1,1},{"%same?",f_same,2,2},{"%range",f_range,3,3},{"vector?",f_isvec,1,1},{"%vis",f_vis,2,2},{"%vat",f_vat,2,2},{"%vtag",f_vtag,3,3},{"%vtag+",f_vtagp,3,3},{"map?",f_ismap,1,1},{"owned",f_owned,1,1},{"%native?",f_isnative,1,1},{"%here",f_here,0,1},{"%set-doc",f_setdoc,2,2},{"str/upper-case",f_upper,1,1},{"str/lower-case",f_lower,1,1},{"str/trim",f_trim,1,1},{"str/triml",f_triml,1,1},{"str/trimr",f_trimr,1,1},{"str/index-of",f_indexof,2,3},{"str/last-index-of",f_lastindexof,2,3},{"str/includes?",f_includes,2,2},{"str/starts-with?",f_startswith,2,2},{"str/ends-with?",f_endswith,2,2},{"%str-replace",f_sreplace,3,3},{"str/join",f_join,1,2},{"char",f_char,1,1},{"byte",f_byte,1,1},{"format",f_format,1,-1},{"%out-begin",f_outbegin,0,0},{"%out-end",f_outend,0,0},{"read-forms",f_readforms,1,1},{"read-string",f_readstr,1,1},{"%import",f_import,3,3},{"%judged",f_judged,3,3},{"%doc-of",f_docof,1,1},{"%macro-of",f_macroof,1,1},{"%qq",f_qq,1,1},{"%try-form",f_trym,1,1},{"freeze",f_freeze,1,1},{"thaw",f_thaw,1,1},{"min",f_min,1,-1},{"max",f_max,1,-1},{"bit-and",f_band,2,-1},{"bit-or",f_bor,2,-1},{"bit-xor",f_bxor,2,-1},{"bit-shift-left",f_shl,2,2},{"bit-not",f_bnot,1,1},{"bit-test",f_btest,2,2},{"%nth0",f_nth0,2,2},{"%drop",f_dropv,2,2},{"bit-shift-right",f_shr,2,2},{"%shares",f_shares,0,0},{"%peg",f_peg,2,3},{"%peg-find",f_pegfind,2,3},{"%later?",f_islater,1,1},{"%run-level",f_runlevel,0,0},{"%mark-run",f_markrun,1,1},{"%in-place",f_inplace,3,3},{"%in-place-each",f_inplace_each,2,2},{"%run-state",f_runstate,0,0},{"%done-with",f_ipdone,2,2},{"%done-in-place",f_ipdoneq,1,1},{"tagged",f_tagged,2,2},{"tag",f_tagof,1,1},{"digest",f_digest,1,1},{"native",f_native,1,1},{"%cload",f_cload,2,2},{"untag",f_untag,1,1},{"%later-form",f_exprform,1,1},{"%memo",f_memo,1,1},{"%cfn",f_cfn,1,1},{"%chas",f_chas,2,2},{"%cget",f_cget,2,2},{"%crefs",f_crefs,1,1},{"%cput",f_cput,4,4},{"eval",f_eval,1,1},{0,0,0,0}};
 
 // ───── Prelude
+#if defined(LN_IMG)&&!defined(LN_AOT)
+#include "prelude.h" /* ln_pimg: the image `make` wrote */
+#endif
 static const char prelude[]=
 "(defmacro quasiquote [x] (%qq x)) (defmacro do [& body] (%concat-list (quote (let [])) body)) (defmacro try [& forms] (%try-form forms))\n"
 "(defmacro defn [name & more] (let [d (get more 0) b (if (= (type d) :string) (slice more 1) more) f (if (= (type (get b 0)) :list) `(fn ~name ~@b) `(fn ~@b))] (if (= (type d) :string) `(do (def ~name ~f) (%set-doc (quote ~name) ~d)) `(def ~name ~f))))\n"
@@ -2791,6 +2797,119 @@ static const char prelude[]=
 "(defn %ldistinct [s seen] (%loop [s s] (if (%seq? s) (let [x (first s)] (if (contains? seen x) (%recur (rest s)) (%lazy x (fn [] (%ldistinct (rest s) (conj seen x))) (%inf? s)))) (distinct (remove (fn [x] (contains? seen x)) s)))))\n"
 "(defn frequencies [%coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc {}] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (assoc %acc %x (+ 1 (get %acc %x 0))))) %acc))))\n";
 
+// ───── The image: built-ins compiled ahead (PLAN Revision 33). The prelude's functions compile when first named (force),
+// and that was most of a small program's start. An image holds them compiled: `make` writes one into lunula (prelude.h,
+// made by a first build run as `lunula %image`), and lunula build writes one into each program, of the built-ins the
+// program loaded, with each function's C beside it. force takes a function from the image when there is one and
+// compiles its text when there is none, so an image may hold any part of the prelude. It is our own bytes in our own
+// binary: nothing is checked on the way in but a stamp (the instruction set, the prelude's text). What is checked is the
+// writing: an entry is kept only if reading it back gives the function it was written from (imgsame), and LN_IMGCHECK=1
+// compiles every function from text as well and compares. Not in an image, because the text path gives more than code:
+// a function the compiler copies into callers (inl[]: its template comes from analysing it).
+// Layout: "LNI1", stamp, flags (1: code has ENTER); the names (each name in the body is its index here); for each entry
+// its global's name and where it starts; the entries: flags (1 macro, 2 docstring, 4 *names*), those, the index of its
+// first C function, the proto (a nested fn is written where the constant is).
+typedef struct{Buf b;u32*ni,*nx;u32 nn,cn,cni;bool bad;Proto**pv;u32 npv,cpv;}Iw; /* ni: a name's number -> its index + 1; nx: the names in order; pv: the protos written, in order */
+typedef struct{const u8*p;Proto*self;u32 nat;}Ir;
+static void iwb(Iw*z,int c){char x=(char)c;bput(&z->b,&x,1);}
+static void iwu(Iw*z,u64 x){while(x>=128){iwb(z,(int)(x&127)|128);x>>=7;}iwb(z,(int)x);}
+static void iwi(Iw*z,i64 x){iwu(z,((u64)x<<1)^(u64)(x>>63));}
+static u32 iwn(Iw*z,V s){if(s>>HSH)z->bad=true; /* a mark: the reader would not give it back */u32 i=(u32)(HB(s)>>3);if(i>=z->cni){u32 c=vm->nnames+256;z->ni=realloc(z->ni,4ull*c);memset(z->ni+z->cni,0,4ull*(c-z->cni));z->cni=c;}
+ if(!z->ni[i]){if(z->nn==z->cn){z->cn=z->cn?z->cn*2:256;z->nx=realloc(z->nx,4ull*z->cn);}z->nx[z->nn]=i;z->ni[i]=++z->nn;}return z->ni[i]-1;}
+static void iwsym(Iw*z,V s){iwu(z,iwn(z,s));}
+static int gheld(V v,V s){u32 i=(u32)(HB(s)>>3);int g=i<vm->csymglob?vm->symglob[i]-1:-1;return g>=0&&vm->gl[g].v==v&&(u32)g<vm->nboot&&vm->bootv[g]==v?g:-1;} /* the built-in of that name is this very value */
+static bool compilable(Proto*p);static void bfmt(Buf*b,const char*f,...);static void iwp(Iw*z,Proto*p);static Proto*irp(Ir*z);static bool imgsame(Proto*a,Proto*b);
+static void iwv(Iw*z,V v,Proto*self){DEEP();
+ if(!ISPTR(v)){if(ISKW(v)||ISSYM(v)){iwb(z,ISKW(v)?'k':'y');iwsym(z,v);}else if(ISLBL(v))z->bad=true;else{iwb(z,'r');bput(&z->b,(const char*)&v,8);}return;}
+ Obj*o=OBJ(v);switch(o->type){
+  case T_FLO:iwb(z,'f');bput(&z->b,(const char*)&((Flo*)o)->d,8);break;
+  case T_BIG:iwb(z,'B');iwu(z,o->flag);iwu(z,o->n);for(u32 i=0;i<o->n;i++)iwu(z,((Big*)o)->d[i]);break;
+  case T_STR:iwb(z,'S');iwu(z,o->n);bput(&z->b,STR(v)->s,o->n);break;
+  case T_VEC:iwb(z,'V');iwu(z,o->flag);iwu(z,o->n);for(u32 i=0;i<o->n;i++)iwv(z,VEC(v)->d[i],self);break;
+  case T_MAP:{bool st=o->flag==1;iwb(z,st?'Z':'M');iwu(z,o->n);u64 j=0;for(u32 i=0;i<o->n;i++){Ent*e=&MAP(v)->e[vnth(v,&j)];iwv(z,e->k,self);if(!st)iwv(z,e->v,self);}break;}
+  case T_FN:{Proto*q=FN(v)->p;if(o->n||q->self!=v){z->bad=true;break;}if(q==self)iwb(z,'u');else if(q->name!=NIL&&gheld(v,q->name)>=0){iwb(z,'G');iwsym(z,q->name);}else{iwb(z,'F');iwp(z,q);}break;} /* a fn that holds nothing is one value: the function's own, a built-in's, or one written here (a fn literal that captures nothing) */
+  case T_NATIVE:{V s=SYM(((Native*)o)->name);if(gheld(v,s)<0){z->bad=true;break;}iwb(z,'G');iwsym(z,s);break;}
+  case T_OP:if(gheld(v,((Ques*)o)->sym)<0){z->bad=true;break;}iwb(z,'G');iwsym(z,((Ques*)o)->sym);break;
+  default:z->bad=true;}}
+static void iwp(Iw*z,Proto*p){if(p->ngs||p->ninl||p->src||(p->name!=NIL&&!ISSYM(p->name))){z->bad=true;return;}if(p->lines)for(int i=0;i<p->ncode;i++)if(p->lines[i]){z->bad=true;return;} /* the prelude's code has no lines and no guarded copies: an image keeps none */
+ if(z->npv==z->cpv){z->cpv=z->cpv?z->cpv*2:256;z->pv=realloc(z->pv,sizeof*z->pv*z->cpv);}z->pv[z->npv++]=p;
+ iwu(z,(u64)p->nreg);iwu(z,(u64)p->npar);iwu(z,(u64)p->rest);iwu(z,(u64)p->ncap);iwu(z,(u64)p->ncode);iwu(z,(u64)p->nk);iwi(z,p->sig);if(p->name==NIL)iwu(z,0);else{iwu(z,1);iwsym(z,p->name);}
+ char*kind=calloc((size_t)p->nk+1,1);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;if(q->op==OP_CLOS)kind[q->k]='p';else if(q->op==OP_PUSHH)kind[q->k]='h';else if(q->op==OP_HALT&&i&&q[-1].op==OP_PUSHT)kind[q->k]='s';}
+ for(int i=0;i<p->nk&&!z->bad;i++){V k=p->k[i];switch(kind[i]){case'p':iwb(z,'p');iwp(z,(Proto*)(uintptr_t)k);break;
+   case'h':{int*t=(int*)(uintptr_t)k;iwb(z,'h');iwu(z,(u64)t[0]);for(int j=1;j<=t[0];j++){iwu(z,(u64)(t[j]>>24)&255);iwsym(z,vm->gl[t[j]&0xffffff].sym);}break;}
+   case's':iwb(z,'s');bput(&z->b,(const char*)(uintptr_t)k,sizeof(Set));break;default:iwb(z,'v');iwv(z,k,p);}}
+ free(kind);
+ for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;bput(&z->b,(const char*)q,4);if(isglobop(q->op))iwsym(z,vm->gl[q->k].sym);else if(q->op==OP_LOADV||kwword(p->code,i)){V x=(V)(i64)q->k;if(ISKW(x)||ISSYM(x)){iwb(z,ISKW(x)?'k':'y');iwsym(z,x);}else{iwb(z,'r');iwi(z,q->k);}}else iwi(z,q->k);}}
+static u64 iru(Ir*z){u64 x=0;for(int s=0;;s+=7){u8 c=*z->p++;x|=(u64)(c&127)<<s;if(!(c&128))return x;}}
+static i64 iri(Ir*z){u64 x=iru(z);return (i64)(x>>1)^-(i64)(x&1);}
+static V irsym(Ir*z){u32 i=(u32)iru(z);V s=vm->imgsym[i];if(!s){Ir t={vm->imgnm[i],0,0};u64 n=iru(&t);s=vm->imgsym[i]=(V)((u64)intern((const char*)t.p,n)<<3|7);}return s;}
+static V irv(Ir*z){u8 c=*z->p++;switch(c){
+  case'r':{V x;memcpy(&x,z->p,8);z->p+=8;return x;}case'k':return irsym(z)^4;case'y':return irsym(z);case'u':inc(z->self->self);return z->self->self;case'F':{V f=irp(z)->self;inc(f);return f;}
+  case'G':{int g=gslot(irsym(z));V v=vm->gl[g].v;inc(v);return v;} /* gslot: a built-in not loaded yet is loaded now */
+  case'f':{Flo*f=(Flo*)mk(sizeof(Flo),T_FLO,0,0);memcpy(&f->d,z->p,8);z->p+=8;return PTR(f);}
+  case'B':{u8 fl=(u8)iru(z);u32 n=(u32)iru(z);Big*b=bnew(n);b->o.flag=fl;for(u32 i=0;i<n;i++)b->d[i]=(u32)iru(z);return PTR(b);}
+  case'S':{u64 n=iru(z);V v=mkstr((const char*)z->p,n);z->p+=n;return v;}
+  case'V':{u8 fl=(u8)iru(z);u32 n=(u32)iru(z);Vec*x=mkvec(n);x->o.flag=fl;for(u32 i=0;i<n;i++)x->d[i]=NIL;for(u32 i=0;i<n;i++)x->d[i]=irv(z);return PTR(x);}
+  case'Z':{u64 n=iru(z);V v=PTR(mknew(0,4));OBJ(v)->flag=1;for(u64 i=0;i<n;i++){V k=irv(z);inc(k);v=mset(v,k,k);}return v;}
+  default:{u64 n=iru(z);V v=PTR(mknew(0,4));for(u64 i=0;i<n;i++){V k=irv(z),x=irv(z);v=mset(v,k,x);}return v;}}}
+static Proto*irp(Ir*z){Proto*p=calloc(1,sizeof*p),*up=z->self;p->nreg=(int)iru(z);p->npar=(int)iru(z);p->rest=(int)iru(z);p->ncap=(int)iru(z);p->ncode=(int)iru(z);p->nk=(int)iru(z);p->sig=(int)iri(z);p->name=iru(z)?irsym(z):NIL;p->id=++vm->proto_id;
+ V*k=malloc(8ull*((size_t)p->nk+2));k[0]=(V)(uintptr_t)p;p->k=k+1;Ins*c=malloc(sizeof(Ins)*((size_t)p->ncode+1));p->code=c;p->lines=calloc((size_t)p->ncode+1,sizeof(int));
+ if(!p->ncap){Fn*fn=(Fn*)mk(sizeof(Fn),T_FN,0,0);fn->p=p;p->self=immortal(PTR(fn));}else p->self=NIL;
+ if(vm->imgf)p->nat=vm->imgf[z->nat];z->nat++;z->self=p;
+ for(int i=0;i<p->nk;i++)switch(*z->p++){case'p':k[i+1]=(V)(uintptr_t)irp(z);break;
+   case'h':{int n=(int)iru(z);int*t=malloc(sizeof(int)*((size_t)n+1));if(vm->nhtabs==vm->chtabs){vm->chtabs=vm->chtabs?2*vm->chtabs:64;vm->htabs=realloc(vm->htabs,sizeof*vm->htabs*vm->chtabs);}vm->htabs[vm->nhtabs++]=t;t[0]=n;for(int j=1;j<=n;j++){int fl=(int)iru(z);t[j]=(int)((unsigned)fl<<24|(unsigned)gslot(irsym(z)));}k[i+1]=(V)(uintptr_t)t;break;}
+   case's':{Set*x=vkeep(malloc(sizeof(Set)));memcpy(x,z->p,sizeof(Set));z->p+=sizeof(Set);k[i+1]=(V)(uintptr_t)x;break;}
+   default:k[i+1]=immortal(irv(z));}
+ for(int i=0;i<p->ncode;i++){Ins*q=c+i;memcpy(q,z->p,4);z->p+=4;if(isglobop(q->op))q->k=gslot(irsym(z));else if(q->op==OP_LOADV||kwword(c,i)){u8 t=*z->p++;q->k=t=='r'?(int32_t)iri(z):(int32_t)(i64)(t=='k'?irsym(z)^4:irsym(z));}else q->k=(int32_t)iri(z);}
+ for(int i=0;i<p->ncode;i++)if(c[i].op==OP_QSET||c[i].op==OP_QGET){Ins g;if(qset(c,p->ncode,i,p->k,p->nk,&g))c[i]=g;} /* written again from what follows it, as thaw checks it: it may hold a keyword by number */
+ pkeep(p);if(vm->nallp==vm->callp){vm->callp=vm->callp?vm->callp*2:256;vm->allp=realloc(vm->allp,sizeof*vm->allp*vm->callp);}vm->allp[vm->nallp++]=p;vm->nimgl++;
+#ifdef LN_VERIFY
+ owned(p);
+#endif
+ z->self=up;return p;}
+/* Is b, read from an image, the function a that the compiler made? Everything a run or a trace can see. */
+static bool ceq(V x,V y,Proto*a,Proto*b){if(!ISPTR(x)||!ISPTR(y))return x==y;Obj*o=OBJ(x),*q=OBJ(y);if(o->type!=q->type||o->n!=q->n||o->flag!=q->flag)return false;switch(o->type){
+  case T_FLO:return !memcmp(&((Flo*)o)->d,&((Flo*)q)->d,8);case T_BIG:return !memcmp(((Big*)o)->d,((Big*)q)->d,4ull*o->n);case T_STR:return !memcmp(STR(x)->s,STR(y)->s,o->n);
+  case T_VEC:for(u32 i=0;i<o->n;i++)if(!ceq(VEC(x)->d[i],VEC(y)->d[i],a,b))return false;return true;
+  case T_MAP:{u64 i=0,j=0;for(u32 k=0;k<o->n;k++){Ent*e=&MAP(x)->e[vnth(x,&i)],*f=&MAP(y)->e[vnth(y,&j)];if(!ceq(e->k,f->k,a,b)||!ceq(e->v,f->v,a,b))return false;}return true;} /* and in the same order */
+  case T_FN:return x==y||(a&&x==a->self&&y==b->self)||(a&&x!=a->self&&y!=b->self&&FN(x)->p->self==x&&FN(y)->p->self==y&&imgsame(FN(x)->p,FN(y)->p));default:return x==y;}}
+static bool imgsame(Proto*a,Proto*b){if(a->nreg!=b->nreg||a->npar!=b->npar||a->rest!=b->rest||a->ncap!=b->ncap||a->ncode!=b->ncode||a->nk!=b->nk||a->sig!=b->sig||a->name!=b->name||a->ngs||b->ngs||a->ninl||b->ninl||a->src||b->src||(a->self==NIL)!=(b->self==NIL)||!a->lines||!b->lines)return false;
+ if(memcmp(a->code,b->code,sizeof(Ins)*(size_t)a->ncode)||memcmp(a->lines,b->lines,sizeof(int)*(size_t)a->ncode))return false;
+ char*kind=calloc((size_t)a->nk+1,1);for(int i=0;i<a->ncode;i++){const Ins*q=a->code+i;if(q->op==OP_CLOS)kind[q->k]='p';else if(q->op==OP_PUSHH)kind[q->k]='h';else if(q->op==OP_HALT&&i&&q[-1].op==OP_PUSHT)kind[q->k]='s';}
+ bool ok=true;for(int i=0;i<a->nk&&ok;i++){V x=a->k[i],y=b->k[i];switch(kind[i]){case'p':ok=imgsame((Proto*)(uintptr_t)x,(Proto*)(uintptr_t)y);break;case'h':{int*s=(int*)(uintptr_t)x,*t=(int*)(uintptr_t)y;ok=s[0]==t[0]&&!memcmp(s,t,sizeof(int)*((size_t)s[0]+1));break;}
+   case's':ok=!memcmp((void*)(uintptr_t)x,(void*)(uintptr_t)y,sizeof(Set));break;default:ok=ceq(x,y,a,b);}}
+ free(kind);return ok;}
+static u64 imgstamp(void){u64 h[2];fh128((const u8*)prelude,sizeof prelude-1,h);return h[0]^fzstamp()^LN_ABI;}
+/* this VM's image: b (n bytes), with each function's C in f (0: none). Not ours (another build's prelude or instructions): no image. */
+static void imgset(const u8*b,size_t n,NatF const*f){if(!b||n<14||memcmp(b,"LNI1",4)||getenv("LN_NOIMG"))return;u64 st;memcpy(&st,b+4,8);if(st!=imgstamp())return;vm->img=b;vm->imgent=b[12]&1;vm->imgf=f;{const char*e=getenv("LN_IMGCHECK");vm->imgchk=e?atoi(e):0;}}
+static void imgopen(void){Ir z={vm->img+13,0,0};u32 nn=(u32)iru(&z);vm->imgnm=vkeep(malloc(sizeof(u8*)*((size_t)nn+1)));vm->imgsym=vkeep(calloc((size_t)nn+1,8));for(u32 i=0;i<nn;i++){vm->imgnm[i]=z.p;u64 n=iru(&z);z.p+=n;}
+ u32 ne=(u32)iru(&z);vm->nimgat=vm->ngl;vm->imgat=vkeep(calloc((size_t)vm->ngl+1,4));for(u32 i=0;i<ne;i++){u32 s=(u32)(irsym(&z)>>3),at=(u32)iru(&z);int g=s<vm->csymglob?vm->symglob[s]-1:-1;if(g>=0&&(u32)g<vm->nimgat)vm->imgat[g]=at+1;}vm->imgbody=z.p;}
+static bool imghas(int g){if(!vm->img||vm->nocopy||vm->digson||(vm->natmode&&vm->natboot)!=vm->imgent)return false; /* the code an image holds is the code of one way of compiling */if(!vm->imgat)imgopen();return (u32)g<vm->nimgat&&vm->imgat[g];}
+static void setdoc(V s,V d){if(!vm->docs)vm->docs=immortal(PTR(mknew(0,4)));OBJ(vm->docs)->rc-=IMMORTAL;vm->docs=mset(vm->docs,s,d);OBJ(vm->docs)->rc+=IMMORTAL;}
+/* An entry read: the function, and what else its def leaves in the global (macro, *names*, a docstring). */
+typedef struct{Proto*p;bool macro;V imp,doc;}Ie;
+static Ie imgread(const u8*at){Ir z={at,0,0};Ie e={0,0,0,0};u8 fl=*z.p++;e.macro=fl&1;if(fl&2){u64 n=iru(&z);e.doc=mkstr((const char*)z.p,n);z.p+=n;}if(fl&4)e.imp=immortal(irv(&z));z.nat=(u32)iru(&z);e.p=irp(&z);return e;}
+/* force, from the image: what running the def would leave, without reading or compiling it */
+static bool imgforce(int g){if(vm->imgchk||!imghas(g))return false;Ie e=imgread(vm->imgbody+vm->imgat[g]-1);Glob*G=&vm->gl[g];G->v=e.p->self;G->macro=e.macro;G->std=true;G->src=NIL;G->tm=0;G->srcp=e.p;G->imp=e.imp;if(e.doc)setdoc(G->sym,e.doc);vm->epoch++;impure("def");return true;}
+/* LN_IMGCHECK: g has just been compiled from its text; its entry must read back as the same */
+NI static void imgcheck(int g){if(!imghas(g))return;NatF const*f=vm->imgf;vm->imgf=0;Ie e=imgread(vm->imgbody+vm->imgat[g]-1);vm->imgf=f;Glob*G=&vm->gl[g];V d=vm->docs?mget(vm->docs,vhash(G->sym),G->sym):TOMB;
+ const char*w=!G->srcp||!imgsame(G->srcp,e.p)?"code":G->v!=G->srcp->self?"value":G->macro!=e.macro?"macro":!ceq(G->imp?G->imp:NIL,e.imp?e.imp:NIL,0,0)?"*names*":!ceq(d==TOMB?NIL:d,e.doc?e.doc:NIL,0,0)?"docstring":G->src!=NIL||G->tm?"template":0;
+ if(w){fprintf(stderr,"image: %s differs from its text (%s)\n",nm(G->sym),w);exit(1);}if(e.doc)dec(e.doc);vm->nimgok++;}
+/* The image of every built-in now loaded whose def left what an entry holds. ent: the functions compiled with ENTER
+   (lunula build); ps: the functions that have C, in the order of their digests (nat: each entry's, by that index). */
+static Buf imgmake(bool ent,Proto**ps,int m,Buf*nat){Iw z={0};struct{u32 s,at;}*dir=malloc(sizeof*dir*((size_t)vm->ngl+1));u32 nd=0;
+ for(u32 g=0;g<vm->nboot;g++){Glob G=vm->gl[g];if(!G.std||G.lazy!=NIL||!IS(G.v,T_FN)||OBJ(G.v)->n||!G.srcp||FN(G.v)->p!=G.srcp||G.srcp->self!=G.v||G.src!=NIL||G.tm||vm->bootv[g]!=G.v||!G.srcp->ncode||(G.srcp->code[0].op==OP_ENTER)!=ent)continue;
+  size_t b0=z.b.n;u32 n0=z.npv;z.bad=false;V d=vm->docs?mget(vm->docs,vhash(G.sym),G.sym):TOMB;bool im=G.imp&&G.imp!=NIL;if(d!=TOMB&&!IS(d,T_STR))continue;
+  iwb(&z,G.macro|(d!=TOMB)<<1|im<<2);if(d!=TOMB){iwu(&z,OBJ(d)->n);bput(&z.b,STR(d)->s,OBJ(d)->n);}if(im)iwv(&z,G.imp,0);iwu(&z,n0);iwp(&z,G.srcp);
+  if(!z.bad){V*sy=malloc(8ull*((size_t)z.nn+1)),*os=vm->imgsym;for(u32 i=0;i<z.nn;i++)sy[i]=(V)((u64)z.nx[i]<<3|7);NatF const*of=vm->imgf;vm->imgsym=sy;vm->imgf=0;u32 nl=vm->nimgl; /* read it back, with the names as the writer has them */
+   Ie e=imgread((const u8*)z.b.s+b0);vm->imgsym=os;vm->imgf=of;vm->nimgl=nl;free(sy);z.bad=!imgsame(G.srcp,e.p)||e.macro!=G.macro||!ceq(im?G.imp:NIL,e.imp?e.imp:NIL,0,0);if(e.doc)dec(e.doc);}
+  if(z.bad){z.b.n=b0;z.npv=n0;if(getenv("LN_IMGSTAT"))fprintf(stderr,"image: not %s\n",nm(G.sym));continue;}
+  dir[nd].s=iwn(&z,G.sym);dir[nd++].at=(u32)b0;}
+ Iw h={0};bput(&h.b,"LNI1",4);{u64 st=imgstamp();bput(&h.b,(const char*)&st,8);}iwb(&h,ent);iwu(&h,z.nn);for(u32 i=0;i<z.nn;i++){Nm*x=&vm->names[z.nx[i]];iwu(&h,x->n);bput(&h.b,x->s,x->n);}
+ iwu(&h,nd);for(u32 i=0;i<nd;i++){iwu(&h,dir[i].s);iwu(&h,dir[i].at);}bput(&h.b,z.b.s?z.b.s:"",z.b.n);
+ if(nat)for(u32 i=0;i<z.npv;i++){Proto*p=z.pv[i];int lo=0,hi=m,at=-1;if(compilable(p))while(lo<hi){int md=(lo+hi)/2,c=memcmp(digest(ps[md]),digest(p),32);if(!c){at=md;break;}if(c<0)lo=md+1;else hi=md;}if(at<0)bs(nat,"0,");else bfmt(nat,"fn%d,",at);}
+ if(getenv("LN_IMGSTAT"))fprintf(stderr,"image: %u built-ins, %u functions, %zu bytes\n",nd,z.npv,h.b.n);
+ free(z.b.s);free(z.ni);free(z.nx);free(z.pv);free(dir);return h.b;}
 // ───── Compiled code
 // A proto's bytecode as one C function. Numbers whose kind is known live in C locals, unboxed; every other value lives in
 // its register, as in the VM. Whatever the C does not handle it leaves before doing it: registers are written back and the
@@ -3136,7 +3255,8 @@ static Buf emitc_(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Wri
  if(src){bs(&b,"static const char src[]=");bcstr(&b,src,n);bs(&b,";\n");bs(&b,"const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[]={");for(int i=0;i<vm->nrecimp;i++){bs(&b,"{");bcstr(&b,vm->recimp[i].p,strlen(vm->recimp[i].p));bs(&b,",");bcstr(&b,vm->recimp[i].s,vm->recimp[i].n);bfmt(&b,",%zuul},",vm->recimp[i].n);}bs(&b,"{0,0,0}};\n");
   bs(&b,"const char*const ln_names[]={");for(u32 i=0;i<vm->nnames;i++){bcstr(&b,vm->names[i].s,vm->names[i].n);bs(&b,",");}bs(&b,"0};\n"); /* every name in the order it was made: a symbol in compiled code is its number */
   bs(&b,"const unsigned ln_globs[]={");for(u32 i=0;i<vm->ngl;i++)bfmt(&b,"%u,",(u32)(vm->gl[i].sym>>3));bfmt(&b,"0};const unsigned ln_nglobs=%u;\n",vm->ngl);} /* and every global's name in the order of the slots: a global in compiled code is its slot */
- bfmt(&b,"const struct LnAot ln_aot={LN_ABI,%d,es,&R,%s,%zu,%d,%s};\n",m,src?"src":"0",n,src?vm->ncmods:0,src&&vm->ncmods?"cs":"0");free(ps);return b;}
+ size_t ni=0;if(src&&!vm->nocopy&&!getenv("LN_NOIMG")){Buf nt={0};bput(&nt,"",0);Buf im=imgmake(true,ps,m,&nt);ni=im.n;bs(&b,"static const unsigned char img[]=");bcstr(&b,im.s,im.n);bs(&b,";\nstatic V(*const imgf[])(V*,Fr*,V*,int)={");bs(&b,nt.s);bs(&b,"0};\n");free(im.s);free(nt.s);} /* the built-ins the program loaded, compiled (The image) */
+ bfmt(&b,"const struct LnAot ln_aot={LN_ABI,%d,es,&R,%s,%zu,%d,%s,%s,%zu,%s};\n",m,src?"src":"0",n,src?vm->ncmods:0,src&&vm->ncmods?"cs":"0",ni?"img":"0",ni,ni?"imgf":"0");free(ps);return b;}
 
 static void need_ok(int rc,const char*log){if(!rc){if(log)remove(log);return;}char t[420]="";if(log){FILE*f=fopen(log,"rb");if(f){size_t n=fread(t,1,sizeof t-1,f);t[n]=0;fclose(f);}remove(log);}char*e=strstr(t,"error:");err("C: %.300s",e?e:*t?t:"the compiler failed");}
 static void cpath(char*o,size_t n,const char*p){if(strchr(p,'\'')||strlen(p)+8>n)err("compile: cannot use the path %s",p);snprintf(o,n,"%s",p);}
@@ -3191,7 +3311,8 @@ static V eval(V form){Arena*sa=vm->arena;Fc*sc=vm->curf;vm->arena=0;vm->curf=0;F
 static void imp_cascade(void){int guard=0;while(vm->nimp_changed&&guard++<100000){int c=vm->imp_changed[--vm->nimp_changed];V k=vm->gl[c].sym,cu=impv(c);
  for(u32 d=0;d<vm->ngl;d++){V u=vm->gl[d].uses;if(!u||!vm->gl[d].form||(int)d==c)continue;for(u32 i=0;i<OBJ(u)->n;i+=2)if(VEC(u)->d[i]==k){if(!veq(VEC(u)->d[i+1],cu)){V r=eval(vm->gl[d].form);dec(r);}break;}}}}
 // The prelude's functions compile when something first names them (gfind), which keeps startup short.
-static void force(int g){V form=vm->gl[g].lazy;vm->gl[g].lazy=NIL;bool ob=vm->booting,od=vm->defsonly;vm->booting=true;vm->defsonly=false;int ol=vm->an_line;const char*os=vm->esrc,*oe=vm->esrc_e;vm->an_line=0;vm->esrc=vm->esrc_e=0;V r=eval(form);dec(r);vm->an_line=ol;vm->esrc=os;vm->esrc_e=oe;vm->booting=ob;vm->defsonly=od;if((u32)g<vm->nboot){vm->bootv[g]=vm->gl[g].v;if(vm->gl[g].inlined)gs_def(g);}}
+static void force(int g){V form=vm->gl[g].lazy;vm->gl[g].lazy=NIL;if(imgforce(g))vm->nimgf++;else{bool ob=vm->booting,od=vm->defsonly;vm->booting=true;vm->defsonly=false;int ol=vm->an_line;const char*os=vm->esrc,*oe=vm->esrc_e;vm->an_line=0;vm->esrc=vm->esrc_e=0;V r=eval(form);dec(r);vm->an_line=ol;vm->esrc=os;vm->esrc_e=oe;vm->booting=ob;vm->defsonly=od;vm->ntxtf++;if(vm->imgchk)imgcheck(g);if(vm->imgst>1&&vm->bootv)fprintf(stderr,"image: %s compiled from text\n",nm(vm->gl[g].sym));}
+ if((u32)g<vm->nboot){vm->bootv[g]=vm->gl[g].v;if(vm->gl[g].inlined)gs_def(g);}}
 static bool lazydef(V x){if(!vm->lazyboot||!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<4)return false;V h=VEC(x)->d[0],m=VEC(x)->d[1];if(!ISSYM(h)||(strcmp(nm(h),"defn")&&strcmp(nm(h),"defmacro"))||!ISSYM(m))return false;
  u32 i=m>>3;int g=i<vm->csymglob?vm->symglob[i]-1:-1;if(g<0)g=gslot(m);if(vm->gl[g].v!=HOLE||vm->gl[g].lazy!=NIL)return false;inc(x);vm->gl[g].lazy=immortal(x);vm->gl[g].declared=true;return true;}
 // Evaluate every form in src. Returns 0 on success; *out gets the last value (owned).
@@ -3282,6 +3403,7 @@ static int natflags(const char*s){static const char*aware[]={"%plain?","%same?",
 
  static const char*fast[]={"assoc","conj","mod","quot","rem","get","%nth0","bit-and","bit-or","bit-xor",0};for(int i=0;fast[i];i++)if(!strcmp(s,fast[i]))f|=(i+1)<<8;
  for(int i=0;aware[i];i++)if(!strcmp(s,aware[i]))f|=1;for(int i=0;reads[i];i++)if(!strcmp(s,reads[i]))f|=2;for(int i=0;eff[i];i++)if(!strcmp(s,eff[i]))f|=4;return f;}
+static void imgstat(void){if(!vm)return;if(vm->imgchk)fprintf(stderr,"image: %u entries read back as their text compiles\n",vm->nimgok);else fprintf(stderr,"image: %u built-ins from the image (%u functions), %u compiled from text\n",vm->nimgf,vm->nimgl,vm->ntxtf);} /* LN_IMGSTAT=1 (2: and names each one compiled from text) */
 static void boot(void){__atomic_store_n(&unm_k[0],(V)(uintptr_t)&unm_proto,__ATOMIC_RELAXED);__atomic_store_n(&ipu_k[0],(V)(uintptr_t)&ipu_proto,__ATOMIC_RELAXED); /* the same in every VM */vm->stk=malloc(8ull*NSTK);vm->frs=malloc(sizeof(Frame)*NFRM);vm->fr_ip=calloc(NFRM,sizeof*vm->fr_ip);vm->fr_K=calloc(NFRM,sizeof*vm->fr_K);vm->tcs=calloc(NFRM,sizeof*vm->tcs);vm->stk_end=vm->stk+NSTK;vm->fr_end=vm->frs+NFRM;
 #ifdef LN_AOT
  /* A built program's C holds names and globals by number. Each takes the number it had in the build before anything else
@@ -3304,7 +3426,11 @@ static void boot(void){__atomic_store_n(&unm_k[0],(V)(uintptr_t)&unm_proto,__ATO
 #endif
  hostadd("clock",0)->host=f_clock;vm->cmd_args=immortal(PTR(mkvec(0)));
  
- vm->booting=true;vm->lazyboot=!getenv("LN_EAGER");{const char*e=getenv("LN_NOINLINE");vm->nocopy=!e?0:atoi(e)>=2?2:1;}{const char*e=getenv("LN_DIGESTS");if(e&&*e){vm->digson=1;atexit(digdump);}}V o;struct timespec bt0,bt1;clock_gettime(CLOCK_MONOTONIC,&bt0);int pe=eval_src(prelude,sizeof prelude-1,&o);clock_gettime(CLOCK_MONOTONIC,&bt1);if(getenv("LN_BOOTT"))fprintf(stderr,"prelude %.2f ms\n",(bt1.tv_sec-bt0.tv_sec)*1e3+(bt1.tv_nsec-bt0.tv_nsec)/1e6);vm->booting=false;vm->lazyboot=false;if(pe){fprintf(stderr,"prelude: %s\n",errshow());exit(1);}gslot(SYM("%argv"));{Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=f_capture;t->name="capture";t->lo=t->hi=1;t->fl=natflags("capture");int g=gslot(SYM("capture"));vm->gl[g].v=immortal(PTR(t));vm->gl[g].closed=true;} /* named after the prelude is read: a name interned before it would move the number of every symbol the prelude holds, and LOADV of a symbol is hashed by number */vm->nboot=vm->ngl;vm->bootv=malloc(8ull*(vm->ngl+1));for(u32 i=0;i<vm->ngl;i++)vm->bootv[i]=vm->gl[i].v;}
+ vm->booting=true;vm->lazyboot=!getenv("LN_EAGER");{const char*e=getenv("LN_NOINLINE");vm->nocopy=!e?0:atoi(e)>=2?2:1;}{const char*e=getenv("LN_DIGESTS");if(e&&*e){vm->digson=1;atexit(digdump);}}V o;struct timespec bt0,bt1;clock_gettime(CLOCK_MONOTONIC,&bt0);int pe=eval_src(prelude,sizeof prelude-1,&o);clock_gettime(CLOCK_MONOTONIC,&bt1);if(getenv("LN_BOOTT"))fprintf(stderr,"prelude %.2f ms\n",(bt1.tv_sec-bt0.tv_sec)*1e3+(bt1.tv_nsec-bt0.tv_nsec)/1e6);vm->booting=false;vm->lazyboot=false;if(pe){fprintf(stderr,"prelude: %s\n",errshow());exit(1);}gslot(SYM("%argv"));{Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=f_capture;t->name="capture";t->lo=t->hi=1;t->fl=natflags("capture");int g=gslot(SYM("capture"));vm->gl[g].v=immortal(PTR(t));vm->gl[g].closed=true;} /* named after the prelude is read: a name interned before it would move the number of every symbol the prelude holds, and LOADV of a symbol is hashed by number */vm->nboot=vm->ngl;vm->bootv=malloc(8ull*(vm->ngl+1));for(u32 i=0;i<vm->ngl;i++)vm->bootv[i]=vm->gl[i].v;
+#if defined(LN_IMG)&&!defined(LN_AOT)
+ imgset(ln_pimg,LN_PIMGN,0);if(vm->imgchk>1)for(u32 g=0;g<vm->ngl;g++)if(vm->gl[g].lazy!=NIL)force(g); /* LN_IMGCHECK=2: every entry now */
+#endif
+ {const char*e=getenv("LN_IMGSTAT");if(e&&*e&&!vm->imgst){vm->imgst=atoi(e);atexit(imgstat);}}}
 // ───── Embedding: see lunula.h
 static void enter(char*base){if(!vm->cur.fs)vm->cstack=base;}
 static int e_eval(const char*s,size_t n,V*out){enter((char*)__builtin_frame_address(0));V o=NIL;bool ov=vm->io_vis;vm->io_vis=true;int e=eval_src(s,n,&o);vm->io_vis=ov;if(e)return 1;if(out)*out=o;else dec(o);return 0;}
@@ -3385,7 +3511,9 @@ static void recimports(const char*src,size_t n,const char*dir){Rd r={src,src+n,1
   dec(x);}vm->rd_nolines=0;}
 static int compile_file(const char*in,const char*out){FILE*f=fopen(in,"rb");if(!f){perror(in);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);V o;vm->natmode=vm->defsonly=vm->natboot=true;vm->io_vis=true; /* the program's top level sees the host, as when it runs */
  {char dir[1024];snprintf(dir,sizeof dir,"%s",in);char*sl=strrchr(dir,'/');if(sl)*sl=0;else snprintf(dir,sizeof dir,".");jmp_buf jb,*oj=vm->err_jb;if(!setjmp(jb)){vm->err_jb=&jb;recimports(b.s,b.n,dir);}vm->err_jb=oj;vm->rd_nolines=0;snprintf(vm->ldir,sizeof vm->ldir,"%s",dir);}
- if(eval_src(b.s,b.n,&o)){fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}jmp_buf jb;if(setjmp(jb)){errtext();fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}vm->err_jb=&jb;Buf c=emitc(b.s,b.n);if(!out){fwrite(c.s,1,c.n,stdout);return 0;}
+ if(eval_src(b.s,b.n,&o)){fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}jmp_buf jb;if(setjmp(jb)){errtext();fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}vm->err_jb=&jb;
+ {static const char*rt[]={"%host-names","range","repeat","%range0","%repeat1","%ip-each","%lconcat","str","tagged","%resolve",0};for(int i=0;rt[i];i++)gfind(SYM(rt[i]));} /* the built-ins the runtime itself asks for by name as a program runs (the host's names, range and repeat with no count, updates in place...): no code of the program names them, and without this they would have no C and no place in the image */
+ Buf c=emitc(b.s,b.n);if(!out){fwrite(c.s,1,c.n,stdout);return 0;}
  char p[600],q[600],d[600],cmd[4000];cpath(q,sizeof q,out);snprintf(p,sizeof p,"%s.c",q);spew(p,c.s,c.n);const char*h=getenv("LN_HOME");if(h)cpath(d,sizeof d,h);else{ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)err("compile: set LN_HOME to where lunula.c is");d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[700];snprintf(t,sizeof t,"%s/lunula.c",d);if(access(t,R_OK)){snprintf(t,sizeof t,"%s/../share/lunula",d);snprintf(d,sizeof d,"%s",t);}cpath(cmd,sizeof cmd,d);}
  Buf x={0};bput(&x,"",0);for(int i=0;i<vm->ncmods;i++){Buf t=ctext(i);char cp[640];snprintf(cp,sizeof cp,"%s.%d.c",q,i);Buf w={0};bput(&w,"",0);bfmt(&w,"#define ln_fns ln_fns_%d\n#define ln_rt ln_rt_%d\n",i,i);bput(&w,t.s,t.n);spew(cp,w.s,w.n);bfmt(&x," '%s'",cp);}
  for(int i=0;i<vm->ncmods;i++)bfmt(&x," %s",STR(cpart(i,1))->s);
@@ -3815,7 +3943,7 @@ static int repl(void){rtty=isatty(0)&&isatty(1);if(rtty)rh_load();rnum=1;
 int main(int c,char**v){vm=vmnew();vm->cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT
  {V ca=PTR(mkvec(0));for(int i=1;i<c;i++)ca=vpush(ca,mkstr(v[i],strlen(v[i])));vm->cmd_args=immortal(ca);} /* a native program's arguments are all its own */
- vm->natmode=vm->natboot=true;natload(&ln_aot);vm->io_vis=true;{const char*e=getenv("LN_NATSTAT");if(e&&*e){vm->natstat=atoi(e);atexit(natstat);}}if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main(); /* an error at the top level is shown as the interpreter shows it: kind, line, trace, hint */
+ vm->natmode=vm->natboot=true;natload(&ln_aot);imgset(ln_aot.img,ln_aot.nimg,ln_aot.imgf);vm->io_vis=true;{const char*e=getenv("LN_NATSTAT");if(e&&*e){vm->natstat=atoi(e);atexit(natstat);}}if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main(); /* an error at the top level is shown as the interpreter shows it: kind, line, trace, hint */
 #else
  {V av=PTR(mkvec(0));for(int i=1;i<c;i++)av=vpush(av,mkstr(v[i],strlen(v[i])));int g=gslot(SYM("%argv"));vm->gl[g].v=immortal(av);}
  /* lunula [FILE|SUBCOMMAND] ...: a file runs; a subcommand names a tool (a file of that name runs as ./NAME or with run) */
@@ -3833,6 +3961,7 @@ int main(int c,char**v){vm=vmnew();vm->cstack=(char*)__builtin_frame_address(0);
   FILE*f=fopen(t,"rb");if(!f){fprintf(stderr,"lunula: %s.lun is not installed next to this binary\n",cmd);return 1;}
   Buf b={0};char x[4096];size_t n;bput(&b,"",0);while((n=fread(x,1,4096,f)))bput(&b,x,n);fclose(f);{char*sl=strrchr(t,'/');if(sl)snprintf(vm->ldir,sizeof vm->ldir,"%.*s",(int)(sl-t),t);}
   vm->io_vis=true;if(eval_src(b.s,b.n,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main();}
+ if(!strcmp(cmd,"%image")){vm->img=0;for(u32 g=0;g<vm->ngl;g++)if(vm->gl[g].lazy!=NIL)force(g);Buf im=imgmake(false,0,0,0),b={0};bs(&b,"// Written by `lunula %image` (make): the prelude's functions, compiled. See \"The image\" in lunula.c.\nstatic const unsigned char ln_pimg[]=");bcstr(&b,im.s,im.n);bfmt(&b,";\n#define LN_PIMGN %zu\n",im.n);fwrite(b.s,1,b.n,stdout);return 0;} /* what make runs to write prelude.h */
  if(!strcmp(cmd,"build")){if(i+1>=c){fprintf(stderr,"usage: lunula build FILE.lun [OUT]\n");return 2;}return compile_file(v[i+1],i+2<c?v[i+2]:0);}
  if(!strcmp(cmd,"update")){ // install.sh, as make install put it in ../share/lunula
   char d[600];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)k=0;d[k]=0;for(int j=0;j<2;j++){char*e=strrchr(d,'/');if(e)*e=0;}char t[700];snprintf(t,sizeof t,"%s/share/lunula/install.sh",d);
