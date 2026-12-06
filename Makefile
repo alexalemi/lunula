@@ -1,3 +1,4 @@
+.DEFAULT_GOAL := lunula
 CC = zig cc
 CFLAGS = -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -falign-functions=64 -Wall -Wextra -Wno-misleading-indentation
 STD = $(wildcard lib/std/*.lun)
