@@ -11,6 +11,8 @@ Three tools come in the `lunula` binary: a test runner whose tests can write the
 [(test (twice 21) 42) (test (map twice [1 2]) [2 4]) (test (twice 4))]
 ```
 
+A test that fails shows what it got and what it wanted:
+
 ```lunula error
 (test (twice 2) 5)
 ```

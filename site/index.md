@@ -96,12 +96,14 @@ All three are a few lines over one function, `run`, which gives a program a way 
            "a=1,b=22,c=333")
 ```
 
-**Integers do not overflow**, macros are hygienic, and a mistake gets an error that says what to do about it:
+**Integers do not overflow**, and macros are hygienic:
 
 ```lunula
 (defmacro swap-if [c a b] `(let [t ~c] (if t [~b ~a] [~a ~b])))
 (let [t :mine] [(reduce * 1 (range 1 26)) (swap-if true t :other)])
 ```
+
+**Error messages are friendly.** Misspell a name, and Lunula shows you the line and suggests the name you meant:
 
 ```lunula error
 (fliter odd? [1 2 3])

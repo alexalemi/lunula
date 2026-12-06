@@ -133,7 +133,6 @@ pre.console .cmd { color: var(--blue); font-weight: 700; }
 .out .e { color: var(--red); }
 .out .note { color: var(--soft); }
 .cell.mistake { border-left: 3px solid var(--red); }
-.cell.mistake::before { content: "A mistake on purpose, to show the error"; display: block; padding: 0.35rem 1rem; border-bottom: 1px solid var(--rule); background: var(--paper); font-size: 0.82rem; color: var(--red); }
 .cell .bar { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.5rem 0.3rem 1rem; border-top: 1px solid var(--rule); background: var(--paper); font-size: 0.82rem; color: var(--soft); }
 .cell .bar .hint { margin-right: auto; }
 .cell[data-run="binary"] > pre.src::after, .file figcaption { display: block; font-family: var(--text); font-size: 0.82rem; color: var(--soft); }

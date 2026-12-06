@@ -363,6 +363,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>A contract on a function wraps it. Bad arguments blame the caller, and a bad result blames the function:</p>
 <lun>(def half (ensure [:=&gt; [:int] :int] (fn [x] (quot x 2))))
 [(half 10) (try (half "ten") (catch e (e :blame)))]</lun>
+<p>When a value does not fit, the error says which part of it is wrong:</p>
 <lun error>(ensure [:int] [1 2 "3"])</lun>
 <p><code>match</code> is closed: every case is in one place. To let other code add cases, make a <em>generic function</em> with <code>defmethod</code>. Each method names the kinds it takes (a tag, or a type like <code>:int</code>), and a call runs the method that fits its arguments most specifically, looking at all of them:</p>
 <lun>(defmethod perimeter [#circle r] (* 2 3.14159 r))
@@ -701,6 +702,7 @@ shapes.lun:3: area: expected 2 arguments, got 1</pre>
 <p><code>(test expr expected)</code> checks a value and raises an error when it differs. <code>(test expr)</code> with no expected value just gives the value as printed, so you can write the test first and fill in the answer later:</p>
 <lun>(defn twice [x] (* 2 x))
 [(test (twice 21)) (test (map twice [1 2]) [2 4])]</lun>
+<p>A test that fails shows what it got and what it wanted:</p>
 <lun error>(test (twice 2) 5)</lun>
 <p>Filling in answers by hand is tedious, so <code>lunula test file.lun</code> runs a file's tests without stopping at a failure and shows each one that failed, or has no answer yet, at its file and line with what it got. <code>--accept</code> writes what they got into tests with no answer; <code>--accept-all</code> also replaces wrong answers. If a file starts like this:</p>
 <pre class="code">(defn twice [x] (* 2 x))
@@ -749,6 +751,7 @@ shapes.lun:3: area: expected 2 arguments, got 1</pre>
 <p>Paths are relative to the file that does the importing. <code>:as</code> and <code>:sha256</code> are the only options, and anything else after the path is refused. To pin a library, run <code>lunula hash lib.lun</code>, which prints its hash, and put that hash in the import. If the file changes, the import fails and tells you the new hash, so you can review the change before you accept it:</p>
 <pre class="code">(import "lib/stack.lun" :as st
         :sha256 "dd2241fabec98f0cc05e9effa52e9cb435ec4132e1567e0123a5835f2657ec21")</pre>
+<p>With the wrong hash, the import is refused:</p>
 <lun error>(import "stack.lun" :as pinned :sha256 "00")</lun>
 <h3 class="try">Try it</h3>
 <p>Write a second version of the library, with a <code>size</code> function, to <code>"stack2.lun"</code>, and import it as <code>st2</code> next to <code>st</code>.</p>

@@ -380,6 +380,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>A contract on a function wraps it. Bad arguments blame the caller, and a bad result blames the function:</p>
 <div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 50" id="cell-50">(def half (ensure [:=&gt; [:int] :int] (fn [x] (quot x 2))))
 [(half 10) (try (half "ten") (catch e (e :blame)))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[5 :caller]</span></output></div>
+<p>When a value does not fit, the error says which part of it is wrong:</p>
 <div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 51" id="cell-51">(ensure [:int] [1 2 "3"])</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: expected :int, got &quot;3&quot; at [2] [:contract]
     1 | (ensure [:int] [1 2 &quot;3&quot;])</span></output></div>
 <p><code>match</code> is closed: every case is in one place. To let other code add cases, make a <em>generic function</em> with <code>defmethod</code>. Each method names the kinds it takes (a tag, or a type like <code>:int</code>), and a call runs the method that fits its arguments most specifically, looking at all of them:</p>
@@ -658,7 +659,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="note">Each result is [winner, positions solved]. A winner of 1 means the first player wins.</p>
 <h3 class="try">Try it</h3>
 <p>Remove the table from <code>count-paths</code> (always compute the sum) and time <code>(paths 10)</code> against the version above. Do not try 16!</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 90" id="cell-90">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 0.529 ms</span>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 90" id="cell-90">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 0.596 ms</span>
 <span class="v">184756</span></output></div>
 </section>
 
@@ -735,6 +736,7 @@ shapes.lun:3: area: expected 2 arguments, got 1</pre>
 <p><code>(test expr expected)</code> checks a value and raises an error when it differs. <code>(test expr)</code> with no expected value just gives the value as printed, so you can write the test first and fill in the answer later:</p>
 <div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 101" id="cell-101">(defn twice [x] (* 2 x))
 [(test (twice 21)) (test (map twice [1 2]) [2 4])]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[&quot;42&quot; nil]</span></output></div>
+<p>A test that fails shows what it got and what it wanted:</p>
 <div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 102" id="cell-102">(test (twice 2) 5)</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: test failed: (twice 2)
   got  4
   want 5 [:test]
@@ -787,6 +789,7 @@ shapes.lun:3: area: expected 2 arguments, got 1</pre>
 <p>Paths are relative to the file that does the importing. <code>:as</code> and <code>:sha256</code> are the only options, and anything else after the path is refused. To pin a library, run <code>lunula hash lib.lun</code>, which prints its hash, and put that hash in the import. If the file changes, the import fails and tells you the new hash, so you can review the change before you accept it:</p>
 <pre class="code">(import "lib/stack.lun" :as st
         :sha256 "dd2241fabec98f0cc05e9effa52e9cb435ec4132e1567e0123a5835f2657ec21")</pre>
+<p>With the wrong hash, the import is refused:</p>
 <div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 107" id="cell-107">(import "stack.lun" :as pinned :sha256 "00")</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: import: ./stack.lun is not the version you pinned: its sha256 is 47c5c428e2a5c63f267daed3fe7eb8871c19c9ad9795d2355af6fb4f5225564b [:invalid]
     1 | (import &quot;stack.lun&quot; :as pinned :sha256 &quot;00&quot;)
   in a fn, line 1</span></output></div>
