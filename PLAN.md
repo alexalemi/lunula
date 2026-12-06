@@ -120,8 +120,9 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
 Start commit 1bd8da9. A program made by `lunula build` started slower than the same program interpreted, and both
 spent most of a short run getting ready. Now a start reads a few forms of the prelude and compiles almost nothing
 of it, in `lunula` and in a built program alike, and a built program starts faster than the interpreter. Programs do
-what they did: the suites, the traces, the fuzzers and the benchmarks' outputs are the same, and so is every digest
-(`LN_DIGESTS` of the suites, byte for byte against the start commit).
+what they did: the suites, the traces, the fuzzers and the benchmarks' outputs are the same. So is every digest:
+`LN_DIGESTS` of the suites is byte for byte what the start commit gives (that switch compiles from text, by the index),
+and each function in the image has the digest and the key of the one its text compiles to (`LN_IMGCHECK`).
 
 **Where the time went** (ms; `/bin/true` is 0.76; p01..p03 are the first puzzles of 2026, run where they read their
 input; clock readings inside the process, since gprof's samples are too coarse at this scale):
@@ -130,7 +131,7 @@ input; clock readings inside the process, since gprof's samples are too coarse a
 |---|---|---|
 | process: exec, libc, exit | 0.8-1.0 | the same |
 | boot, of which reading the prelude's text | 1.25, 0.8 | 0.34, a few forms |
-| the built-ins p01 names (87), compiled when first named | 2.5 | 0.25 (the ones copied into callers, still from text) |
+| the built-ins p01 names (87), compiled when first named | 2.5 | 0.3 (the ones copied into callers, still from text) |
 | a built program only: SHA-256 of each function compiled, to find its C | 1.4 | none |
 | p01's own forms, compiled | 0.1 | 0.1 |
 | p01 running | 1.8 interpreted, 1.2 built | the same |
@@ -149,13 +150,19 @@ An image holds the function compiled (code, constants, nested functions, whether
 its docstring) and `force` takes it from there when it has an entry, and compiles the text when not. So an image
 may hold any part of the prelude, and everything else in the system is as before: what `force` leaves in the
 global is the same either way.
-- `lunula` has one of 246 built-ins (464 functions, 103 KB), in `prelude.h`. `make` writes it: a first build of
+- `lunula` has one of 246 built-ins (464 functions, 105 KB), in `prelude.h`. `make` writes it: a first build of
   `lunula.c` at `-O0` (under a second), run as `lunula %image`. Only a build given `-DLN_IMG` includes it, so
   `lunula.c` alone still builds as it did: the embedding API, the browser, the runtime of a built program.
 - `lunula build` writes one into each program: the built-ins the program loaded as it was compiled, in the form
   its C expects (`ENTER`), each with its C function beside it, so they are neither compiled nor looked up. The
   build also loads the built-ins the runtime asks for by name as a program runs (the host's names, `range` and
   `repeat` with no count, what calls a method when the program has any): no code names them, and they had no C.
+- Compiling a built-in's text leaves more than the function: the built-ins it names are loaded (a macro it uses,
+  a function it is given the body of), and the compiler and `gensym` take numbers from one counter (`gsn`), as
+  macro expansions take marks (`hynext`). An entry holds those too: how many of each its own compile took, and the
+  built-ins it named (`gfind` notes them while a text is being compiled). `force` adds the numbers and loads the
+  named ones, so the same built-ins are loaded as when each compiles, and `(gensym)` gives the same name: with the
+  image and without, the suites load the same number of built-ins and end on the same `g__N` (`tests/start.sh`).
 - It is our own bytes in our own binary, so nothing is checked on the way in but a stamp (instruction set, ABI,
   the prelude's text). The checking is at writing: an entry is kept only if reading it back gives the function it
   was written from (`imgsame`), and `LN_IMGCHECK=1` compiles each built-in from text too and compares
@@ -178,10 +185,10 @@ index of the `lunula` that built it. `LN_NOIMG=1` and `LN_EAGER=1` read the prel
 |---|---|---|---|---|---|---|
 | before | 2.3 / 2.3 | 7.3 / 8.3 | 7.3 / 8.6 | 202 / 162 | 247 / 44 | 333 / 140 |
 | after 1 | 2.3 / 2.3 | 7.1 / 6.9 | 7.3 / 6.9 | 200 / 160 | | |
-| after 3 | 1.5 / 1.5 | 4.0 / 3.5 | 4.3 / 3.5 | 196 / 155 | 241 / 42 | 331 / 139 |
+| after 3 | 1.4 / 1.4 | 4.1 / 3.6 | 4.3 / 3.7 | 198 / 157 | 241 / 42 | 331 / 139 |
 
-Sizes in bytes, before and now: `lunula` 777,840 and 921,808; built, not stripped: empty 3,248,744 and 3,928,368,
-p01 6,445,016 and 6,885,944, p03 10,081,024 and 10,433,968 (the C of the built-ins the build now loads for the
+Sizes in bytes, before and now: `lunula` 777,840 and 928,912; built, not stripped: empty 3,248,744 and 3,941,024,
+p01 6,445,016 and 6,899,048, p03 10,081,024 and 10,447,000 (the C of the built-ins the build now loads for the
 runtime, 75 functions, is most of it). `lunula build` of p01: 14.7 s and 15.2 s (compiling `lunula.c` is nearly
 all of either). `make lunula` gains the first build: under a second with clang or zig cc.
 Steady state (`bench/prof/cmp.py`, 22 programs): built 0.89-1.02 of before, interpreted 0.93-1.05; the same
@@ -196,7 +203,7 @@ flags, which is where the functions landed (Revision 31).
   compare function identity) work from what the compile left, and a function whose bytes differed in any way
   from the build's would silently run without its C. An image entry is a function with no such context: the
   prelude's are closed, pristine and the same in every program, and that is why they can be memoized.
-- *The copied built-ins' templates in the image.* 0.25 ms of p01. A template is an analysis tree with its own
+- *The copied built-ins' templates in the image.* 0.3 ms of p01. A template is an analysis tree with its own
   sharing and marks, a second format to write, read and check; text gives it for nothing.
 - *The freeze format for the image.* It names functions by SHA-256 and carries no lines or docstrings; thawing
   checks what a stranger wrote, which the image need not.
@@ -215,8 +222,11 @@ is now run without glibc's per-thread cache of freed blocks: a quicker start fil
 than twenty, and the count never settled (with it off the count is the same at every VM).
 
 **Left.** Built-ins first named by code a program evaluates as it runs (`eval`, a method defined at run time) are
-compiled from text then, as bytecode, as before. The 18 copied built-ins compile from text at each start (0.25 ms
-in p01). The browser build has no image.
+compiled from text then, as bytecode, as before. The copied built-ins a program's built-ins name compile from text
+at each start (0.3 ms in p01), also in a built program that no longer needs their bodies: loading what the text
+path loads is what keeps `gensym`'s numbers. The browser build has no image (it builds and runs as before).
+`Proto` grew by the key, and the stamp of frozen bytes covers its size: bytes frozen by an earlier build do not
+thaw ("made by a different build"), as after any change to `Proto`. `LN_ABI` went up with each step.
 
 ## Revision 32 (2026-12-06, branch kernel): the VM's state in one struct
 

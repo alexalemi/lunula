@@ -1,5 +1,5 @@
 // What compiled code shares with the runtime. rt_preamble is the same declarations as C text, put in front of that code.
-#define LN_ABI 812468786u
+#define LN_ABI 812468787u
 struct LnAotE{u64 k[2];V(*f)(V*,Frame*,V*,int);};
 typedef struct Rt{V(*flo)(double);void(*free)(void*);V(*arith_d)(int,V,V,int);bool(*lt_d)(V,V,int);bool(*le_d)(V,V,int);bool(*eq_d)(V,V,int);V(*nthv)(V,V);V(*getv)(V,V,V);i64(*countv)(V);V(*ncall)(void*,V*,int);V(*clos)(void*,V*,int);V(*vec)(V*,int);void(*take)(V*,const void*);bool(*callnat)(V*,int);void*cur;void*gl;V*stk_end;Frame*fr_end;char**cstack;V(*mkstr)(const char*,size_t);V(*mkint)(i64);void(*err)(const char*,...);void(*impure)(const char*);V(*massoc)(V,V,V);V**top;void**topf;i64(*countve)(V);V**bootv;int*gsbad;void*(*vprep)(V,V*,int);bool(*apply)(V*,int);}Rt;
 struct LnFn{const char*s;V(*f)(V*,int);int n;};struct LnC{char dig[33];const struct LnFn*fns;Rt**rt;};struct LnAot{u32 abi;int n;const struct LnAotE*e;Rt*rt;const char*src;size_t nsrc;int nc;const struct LnC*c;const unsigned char*img;size_t nimg;V(*const*imgf)(V*,Frame*,V*,int);const unsigned char*bix;size_t nbix;};

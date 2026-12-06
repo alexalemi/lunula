@@ -222,6 +222,12 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
     compiles the text when it has no entry, so the text path is always there and must give the same function:
     `LN_IMGCHECK` compares them. Functions copied into callers (`inl[]`) are never in it (their analysis is the
     template), and nothing comes from it under `LN_NOINLINE`, `LN_DIGESTS` or `lunula check`.
+    An entry also holds what compiling the text leaves besides the function: how many numbers of `gsn` and marks
+    of `hynext` that compile took itself (`Glob.gsd`, `hyd`) and the built-ins it named (`fdep`, noted by `gfind`
+    while `fcur` says a text is being compiled); `imgforce` adds the first and loads the second, so `(gensym)`
+    gives the same names and the same built-ins are loaded with the image and without. A compile that comes to
+    leave anything else behind needs the same treatment. (`Glob` is initialised by position in `gslot`: new
+    fields go at the end.)
   `lunula build` writes into each program an image of the built-ins the program loaded, compiled with `ENTER` and
   each with its C beside it (`imgf`), and the index of the `lunula` that built it; the program's own text is
   compiled as it starts, and each function finds its C by `fkey` (128 bits of `fh128` over the canonical text

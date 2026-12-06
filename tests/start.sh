@@ -40,6 +40,18 @@ for t in tests/seq.lun bench/sieve.lun tests/fast.lun; do
   LN_NOIMG=1 "$d/p" > "$d/o2" 2>/dev/null && cmp -s "$d/o1" "$d/o2" || fail "$t built: differs without the image"
   LN_IMGCHECK=1 "$d/p" > "$d/o2" 2> "$d/s" && cmp -s "$d/o1" "$d/o2" || fail "$t built: LN_IMGCHECK: $(tail -1 "$d/s")"
 done
+# what compiling a built-in leaves besides the function, the image leaves too: the same built-ins are loaded and the
+# next (gensym) has the same number, interpreted and built, with the image and without
+for t in seq core batteries; do
+  { cat tests/$t.lun; echo; echo '(*println* (gensym) (macroexpand (quote (when-let [x 1] x))))'; } > "$d/g.lun"
+  LN_IMGSTAT=1 ./lunula "$d/g.lun" > "$d/o1" 2> "$d/s" || fail "$t and gensym"
+  set -- $(grep '^image: ' "$d/s"); n=$(($2+$9))
+  LN_NOIMG=1 LN_IMGSTAT=1 ./lunula "$d/g.lun" > "$d/o2" 2> "$d/s" && cmp -s "$d/o1" "$d/o2" || fail "$t: gensym differs without the image: $(tail -1 "$d/o1") $(tail -1 "$d/o2")"
+  set -- $(grep '^image: ' "$d/s"); [ "$n" = "$9" ] || fail "$t: $n built-ins loaded with the image, $9 without"
+done
+./lunula build "$d/g.lun" > "$d/p.c" && clang -std=gnu11 -O0 -w $f -o "$d/p" "$d/p.c" lunula-aot.o -lm || fail "gensym: does not build"
+"$d/p" > "$d/o2" 2>/dev/null && cmp -s "$d/o1" "$d/o2" || fail "built: gensym differs: $(tail -1 "$d/o1") $(tail -1 "$d/o2")"
+LN_NOIMG=1 "$d/p" > "$d/o2" 2>/dev/null && cmp -s "$d/o1" "$d/o2" || fail "built without the image: gensym differs: $(tail -1 "$d/o1") $(tail -1 "$d/o2")"
 # a program built by a lunula that read its prelude whole has no index, and starts the same way
 for e in LN_EAGER LN_NOIMG; do
   env $e=1 ./lunula build tests/seq.lun > "$d/p.c" && clang -std=gnu11 -O0 -w $f -o "$d/p" "$d/p.c" lunula-aot.o -lm || fail "seq does not build with $e"
