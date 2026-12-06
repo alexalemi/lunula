@@ -115,6 +115,128 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 32 (2026-12-06, branch kernel): the VM's state in one struct
+
+Start commit a9388f3. Revision 27, item 2: everything one interpreter holds is in `struct LnVM`, a process can
+open several, and each can run on its own thread. Programs do what they did: the suites, the fuzzers and the
+benchmarks' outputs are the same, and so is the C that `lunula build` writes (byte for byte, three programs).
+
+**Inventory.** A build without optimization had 312 symbols of data and bss. By role:
+
+| role | what | now |
+|---|---|---|
+| memory | size-class free lists, the arena (`bump`), `dead`, `keep`, live counts | `LnVM` |
+| names | the intern table, the hygiene mark counter | `LnVM` |
+| globals | `gl`, `symglob`, `bootv`, epoch and definition counters, docs | `LnVM` |
+| host | questions, the names given, `io_vis`, `cur_env`, imports, `ldir` | `LnVM` |
+| stacks | `stk`, `frs`, `cur`, `mtop`, `cstack`, tail-call log, `rt_top` | `LnVM` |
+| handlers, runs, forces | `sp_*`, `tk`, `xq`, `qst`, slots of built-ins found once | `LnVM` |
+| errors | `err_jb`, `err_val`, messages, the trace, `pend` | `LnVM` |
+| scratch and caches | labels of `=`/hash, `scache`, `lastm`/`laste`, `hcache`, `gcache`, sort buffers, `*rand*` | `LnVM` |
+| reader | `#()` state, `lunula test`'s list | `LnVM` |
+| known symbols | `s_fn` and the rest (numbers in the VM's own table) | `LnVM` |
+| compiler | arena, source position, `imp*`, macro cache, guarded-copy lists, every proto, `lunula check` | `LnVM` |
+| natives | generics, output capture, peg operators, freeze's registry | `LnVM` |
+| compiled code | `Rt`, modules loaded, `lunula build`'s lists | `LnVM` |
+| function-local statics that changed | (`bumptot`, `hcache`, `onech`, `htabs`, `rngt`, `pkept`, `disflag`, `aalt`, `ipg`, `sortbuf`, ...) | fields |
+| tables, constant once written | `nats`, `prims`, `specials`, `inl`, `bdocs`, `stdlibs`, `rl_*`, hash tables of sha/md5 | static |
+| the VM's own frames | `unm_code`, `ipu_code`, `halt_code` and their protos | static: the same in every VM; the one word boot writes is written atomically |
+| the process's own | the terminal and REPL history, the nREPL socket, `jout`, `huge.pg`, `ccmd.b`, `noinplace.o` (an environment variable read once) | static |
+| new | `vm` (thread-local: the VM this thread runs), `natvm` (the VM that owns native code) | static |
+
+About 250 names moved, 2,300 uses. What is left writable is some 25 symbols, listed above.
+
+**The mechanism, chosen by measurement.** Six ways were prototyped on the hot state only (the allocator's lists,
+the stacks, `cur`, the globals, the error jump, the map cache: what handlers and `alloc` touch) and timed against the
+start commit: 21 programs, interpreted and built, CPU time from `wait4`, five runs in rotation, geometric mean of
+the ratio of best times and of medians. `base2` is the start commit with one dead statement added: the noise floor.
+
+| variant | interpreted best / median | built best / median |
+|---|---|---|
+| base2 (noise) | 0.995 / 0.993 | 1.003 / 1.001 |
+| a static struct (no pointer) | 0.999 / 0.995 | 1.001 / 1.000 |
+| a plain global pointer | 0.996 / 0.990 | 1.000 / 1.000 |
+| a thread-local pointer | 0.995 / 0.995 | 1.004 / 1.005 |
+| a thread-local struct | 0.995 / 0.989 | 0.999 / 1.003 |
+| hybrid: the pointer as a fifth handler argument | 1.003 / 1.000 | 1.003 / 1.004 |
+| hybrid: the pointer as the first handler argument | 1.002 / 0.996 | 1.004 / 1.004 |
+
+No variant differs from the others or from the start by more than the floor; single programs move 3-6% either way
+in every column, base2 included, which is layout. So the choice was made on the code: **one thread-local pointer,
+`vm`, and every access written `vm->x`**. An explicit parameter would have added an argument to most
+functions and a register to every handler for nothing measurable; a static struct cannot be two VMs; a plain
+global cannot be two threads; a thread-local struct cannot be handed to another thread or closed. The pointer costs
+one load from `%fs` where a static cost none (`mov rdx,fs:0` + a load, against one rip-relative load), and the C
+compiler keeps it in a register across a stretch without calls. It has to be told the TLS model: `zig cc` compiles
+position-independent by default and called `__tls_get_addr` at every use until `vm` was given
+`tls_model("local-exec")`, which is right for `lunula` and for built programs (executables). An embedding build
+(`LN_LIB`) leaves the model to the embedder's flags: linked into an executable it costs nothing; in a shared
+object with the default model four loops ran 0, 3, 11 and 5% slower than linked in, and with
+`-ftls-model=initial-exec` the same as linked in (146/322/59/229 ms linked in, 147/333/65/238, 147/327/57/226).
+
+**The API** (`lunula.h`). `ln_open()` returns a `LnVM*`, every function takes it first, a host function gets the
+VM that asks, `ln_close` frees one. Each `ln_x(L,...)` sets `vm=L`, runs the static `e_x`, and puts back what `vm`
+was, so a host function of one VM can call into another and return. A VM is used by one thread at a time and has
+no locks; a value, a keyword's number and a function belong to the VM that made them.
+
+**Closing** frees by lists, not by counts (a value the embedder still holds goes too): a block that is malloc's
+own has a 16-byte header with its place in `vm->big` (swap-remove on free; the builds without pools put every
+object there), the arena's pieces are in `vm->chunk` (the mapped 4 MB ones marked), protos in `pkept`, and what
+else is kept for the VM's life (templates, source text, lists of copies) is registered with `vkeep`. A function's
+list of copies (`Fc.oinl`) was grown with `realloc` and leaked when a compilation failed; it now doubles into
+`vkeep`'d blocks. Opening and closing 60 VMs that each run a program leaves the process's heap where it was after
+the 25th (malloc's own caches fill until then); LeakSanitizer finds nothing after `tests/vms.c`.
+
+**Native code is one VM's at a time.** A compiled module (`native`, `defc`, a built program) keeps the runtime's
+addresses in its own static `R`, which `natload` fills from the VM: two VMs cannot share it. The first VM that
+loads native code owns it (`natvm`) until it is closed; another that asks for some gets an error ("native code is in use by another VM of
+this process") and goes on interpreted. Lifting this means emitted functions take their `Rt*` as a parameter: a
+change of `LN_ABI` and of every call in emitted C, to be measured on its own. Modules stay mapped after their VM is
+closed (they are found again by the next owner).
+
+**Cost** against the start commit, the whole change (same method; n=5; no output differs):
+
+| | interpreted best / median | built best / median |
+|---|---|---|
+| this revision | 0.992 / 0.989 | 1.004 / 1.004 |
+| base2 (noise, same session) | 0.987 / 0.995 | 1.006 / 1.006 |
+
+Largest single moves: interpreted 2018d18 +5.0/+3.9%, 2015d20 -7.3/-6.3% (base2 moved the same); built 2022d20
++2.0/+2.1%, 2015d10 +1.4/+3.0%, trees +1.5/+1.6%. Not followed up across alignment flags. Startup and compiling, CPU ms, best / median
+of 123-328 alternating runs (41 for the last four rows):
+
+| | start | this revision | base2 |
+|---|---|---|---|
+| `lunula -e 1` | 1.43 / 2.32 | 1.41 / 2.35 | 1.38 / 2.31 |
+| `LN_EAGER=1 lunula -e 1` | 8.80 / 10.37 | 8.95 / 10.45 | 8.75 / 10.34 |
+| a built empty program | 1.70 / 2.40 | 1.71 / 2.43 | 1.66 / 2.38 |
+| `lunula tests/core.lun` | 132.5 / 135.4 | 134.7 / 137.3 | 132.9 / 135.8 |
+| `lunula build` to C, 2015d18 | 10.50 / 12.07 | 11.12 / 12.19 | 10.55 / 12.02 |
+| the same, 2018d18 | 12.24 / 13.22 | 12.18 / 13.25 | 11.98 / 13.09 |
+| the same, 2022d20 | 12.10 / 13.41 | 12.02 / 13.37 | 12.46 / 13.35 |
+
+Startup is about 1% (0.03 ms) up, `tests/core.lun` 1.5%; building is the same and writes the same C.
+
+**Tests.** `tests/vms.c`, three builds in `make test`: ASan with the leak check (`vms-test`), the release flags
+with pools and threaded handlers (`vms-fast`), TSan (`vms-tsan`). Two VMs taking turns on one thread: the same
+names defined differently, keywords interned in a different order, a macro only one has, a function redefined in
+one while the other holds copies of its own, an error in each with the other's text untouched, a host function of
+one calling the other three deep and an error coming back across, a run of one paused and resumed 200 times while
+the other allocates (live counts of both steady), one closed while a value of it is still held and the other goes
+on, a third opened in its place, native code refused to the second VM and given once the owner is closed. Then 60
+open/close cycles against the heap's size, six threads each with its own VM at once, and a VM made on one thread
+and used on another. `tests/embed.c` is the same test as before with the VM passed.
+
+**A function thawed beside its twin** (asked with this work). Freeze's registry found protos by digest alone, and
+the digest leaves the name out: after `(freeze aa)`, thawing a frozen `bb` with the same body gave `aa`'s proto, and an
+error in it was traced to `aa` and its line. The registry now matches code and name (`pfind`); `tests/freeze.lun`
+has the case.
+
+**Left.** `Rt*` as a parameter of compiled code (above). The browser engine (`web/repl.c`) makes its one VM by
+hand. Three statics are written once from the environment without a lock (`huge.pg`, `ccmd.b`, `noinplace.o`):
+every thread writes the same value. `ln_close` from inside the VM's own host function is not allowed and not
+checked. Nothing shares between VMs: each reads the prelude itself (about 1.4 ms a VM).
+
 ## Revision 31 (2026-12-06, branch kernel): a slow-down traced, calls that stay compiled, keys built once
 
 Start commit 39274af. Four things, in the order they were asked: a built 2022d20 and 2023d17 that had become 5%
@@ -566,6 +688,7 @@ the work:
      (`tests/core.lun` 137 -> 136 ms, `lunula test tests/std` 239 -> 245 ms; `lunula -e 1` 2.45 -> 2.46 ms and with `LN_EAGER=1` 12.4 -> 12.2 ms, best of 40 alternating).
 2. **VM state goes into one struct** (`LnVM`), passed to what needs it, with no change in behaviour; measured, since
    every hot access moves. It is what embedding several VMs, and later running them on threads, needs.
+   Done: Revision 32.
 3. **One core form and one inliner**, replacing the four inlining paths in `an()`; ownership/liveness and what
    continuations capture belong to that form, or the complexity only moves. Done in stages, each green on `make test`
    and with the benchmarks; digests of frozen code stay as they are or change on purpose and are recorded.

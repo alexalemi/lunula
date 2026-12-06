@@ -57,7 +57,7 @@ static void turns(void){LnVM*A=ln_open(),*B=ln_open(),*oa=B,*ob=A;char wa[256]="
 #ifdef VMS_NATIVE
  /* native code is one VM's at a time: C is refused while A has some, and gets it once A is closed */
  OK(is(A,"(defn sq [x] (* x x)) ((native sq) 9)","81"));OK(is(C,"(defn cube [x] (* x x x)) (try ((native cube) 3) (catch e (str/includes? (e :message) \"another VM\")))","true"));OK(num(A,"sq",5)==25);
- ln_close(A);OK(is(C,"((native cube) 3)","27"));
+ ln_close(A);OK(is(C,"((native cube) 3)","27"));OK(is(C,"(defn sq [x] (* x x)) ((native sq) 9)","81")); /* the very module A had loaded */
 #else
  ln_close(A);
 #endif

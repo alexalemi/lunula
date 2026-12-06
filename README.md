@@ -91,4 +91,4 @@ Coming from another Lisp or from Python? [docs/from-clojure.md](docs/from-clojur
 
 ## Embedding
 
-See `lunula.h`. You get one interpreter per process and host functions answer ops, so the host decides what I/O a program may do.
+See `lunula.h`. `ln_open()` gives an interpreter (`LnVM*`) and every other function takes it; host functions answer ops, so the host decides what I/O a program may do. A process can hold several, each with its own definitions and memory, and `ln_close` frees one. One thread at a time uses an interpreter; different interpreters can run on different threads at once. `tests/embed.c` and `tests/vms.c` are worked examples.

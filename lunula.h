@@ -4,7 +4,8 @@
    may use several in turn; a VM is used by one thread at a time (it has no locks). Every function takes the VM. A
    value belongs to the VM that made it: never give one VM a value of another (a keyword is a number in its VM's own
    table of names); pass numbers and text across yourself. Native code (`native`, `defc`) is for one VM of a process
-   at a time: the first that loads some keeps it until it is closed.
+   at a time: the first that loads some keeps it until it is closed. Built into a shared object, compile lunula.c
+   with -ftls-model=initial-exec when the object is loaded at program start: the default model costs up to a tenth.
 
    Ownership: a function that returns a ln_value gives you a reference; ln_unref it when done.
    ln_vector, ln_push, ln_set, ln_raise and ln_call take over the references passed to them as elements, keys,

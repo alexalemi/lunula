@@ -15,7 +15,7 @@ work. Don't stop to ask the user to write code.
 
 ```sh
 make lunula              # the interpreter (zig cc, clang 22; -falign-functions=64 matters for stable timings)
-make test                # everything: ASan build, embed test, fuzzers, native code, guides, notebook, AoC (~6 min)
+make test                # everything: ASan build, embed and several-VM tests (ASan with leaks, release, TSan), fuzzers, native code, guides, notebook, AoC (~6 min)
 ./lunula tests/core.lun  # one suite; also data, batteries, effects, ideas, peg, state, freeze, import, implicit
 ./lunula test tests/std    # std library tests: files of (test expr expected); --accept fills them in
 ./tests/guides.sh        # checks every example in docs/from-*.md against the real output
@@ -50,7 +50,7 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   printer, reader, compiler (analysis, liveness, code), VM, natives, OS host ops, strings, freeze/thaw, **prelude**,
   compiled code (`lunula build`, `native`, `defc`), error messages, embedding, nREPL, the REPL (`repl`, `rl_read`: a
   line editor in C, `,commands` in `rcmd`), `main` and its subcommands, `--help`.
-- `lunula.h` (embedding API), `lunula_rt.h` (runtime for compiled C), `std.h` (generated from `lib/std/*.lun`; never
+- `lunula.h` (embedding API: every function takes the `LnVM*`; `tests/embed.c`, `tests/vms.c`), `lunula_rt.h` (runtime for compiled C), `std.h` (generated from `lib/std/*.lun`; never
   edit it).
 - `lib/std/`: the standard library in Lunula (`(import "std/json" :as json)`), documented in `docs/std.md`.
 - `tools/notebook.lun` + `tools/notebook-page.html`: `lunula notebook`, written in Lunula. `tools/fmt.lun`: `lunula fmt`
@@ -66,7 +66,23 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   value. Writers take a container owned and return it; they update in place when `rc==1`.
 - `lunula_rt.h` mirrors `Proto` as `Pr` (and other structs) for compiled code, and is compiled into `lunula`: change
   both together, then rebuild `lunula`, `lunula-asan` and `lunula-aot.o`. A mismatch shows only in the native fuzzer.
-- `gl[gslot(...)]` is a bug: `gslot` can grow `gl`. Assign the slot to a variable first.
+- **All of an interpreter's state is in `struct LnVM`** (after the value macros; PLAN Revision 32), reached as
+  `vm->x` through one thread-local pointer, `vm`: the VM this thread is running. `main` makes one; the embedding API
+  (`ln_x(LnVM*L,...)`, a wrapper over a static `e_x`) sets `vm` for the call and puts back what was there, so a host
+  function of one VM can call into another. New state is a field of `LnVM`, in the group of its role, never a
+  `static` (a function-local one included): a static is right only for a table that is constant once written, for
+  the process's own things (the terminal, the nREPL socket, an environment variable read once) and for
+  `unm_code`/`ipu_code`/`halt_code`, the VM's own frames, which are the same in every VM. `nm lunula.o` should show
+  nothing new in bss. `vmnew` gives the fields that do not start at zero. A VM is used by one thread at a time and has
+  no locks; values, name numbers and protos of one VM mean nothing in another.
+- **`ln_close` frees a VM by lists, not by counts**: every block that is malloc's own has a `Bh` header and a place
+  in `vm->big` (`bigalloc`, `bigfree`, `bigregrow`; the ASan builds route every object there), the arena's pieces
+  are in `vm->chunk`, protos in `vm->pkept`, and anything else kept for the VM's life goes through `vkeep(malloc(..))`
+  (templates, source text, a function's list of copies). A new allocation that outlives its function must be on one
+  of these or be freed by name in `ln_close`: `make test` runs `vms-test` with the leak check on.
+- Native code (`native`, `defc`, a built program) is one VM's at a time (`natvm`, taken in `rt_init`, given up in
+  `ln_close`): a compiled module keeps the runtime's addresses in its own static `R`.
+- `vm->gl[gslot(...)]` is a bug: `gslot` can grow `gl`. Assign the slot to a variable first.
 - **Memory by the megabyte** (PLAN Revision 28): a block of `HUGE_AT` (4 MB) or more, and the small objects' arena
   once it has grown that far, ask Linux for 2 MB pages (`huge`, `HUGE`, `HUGESZ`, `bumpmore`; glibc only for the
   arena's own mappings and `mallopt`, which an embedding build, `LN_LIB`, leaves alone). The advice must cover the
