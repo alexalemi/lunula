@@ -72,7 +72,9 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   whole mapping malloc made, from the page its header is in to its end (hence `HUGESZ` at both `malloc` and
   `realloc`): advice on a part splits the mapping, and `realloc` then fails to move it and copies instead, which is
   slower than no advice at all. `strace -e trace=mremap,madvise` shows it (`mremap ... EFAULT`). The ASan builds
-  (`NOPOOL`) and the browser engine have none of this.
+  (`NOPOOL`) and the browser engine have none of this. `alloc` and `regrow` are copied into their callers: a rare path
+  goes in an `NI` function (`bigalloc`, `bigregrow`, `bumpmore`); written inline, the big-block path made 2018d18
+  built 5% slower without ever running.
 - **Items are counted and dropped in blocks** (`anyptr`, `incs`; `freeobj`, `vown`, `slice`, `into`, `ovapply`): 64
   items are tested for a pointer in one pass the C compiler vectorizes, and only a block that has one is walked. No
   flag says "this vector holds no pointers" (a writer that forgot to clear it would free live values): the items
