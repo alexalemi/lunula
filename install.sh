@@ -1,7 +1,7 @@
 #!/bin/sh
 # install.sh: build lunula and install it.
 #
-#   curl -fsSL https://raw.githubusercontent.com/alexalemi/lunula/main/install.sh | sh
+#   curl -fsSL https://alexalemi.com/lunula/install.sh | sh
 #   ./install.sh [--prefix DIR]        from a checkout: builds that checkout
 #   lunula update [--check|--force]    what is installed, brought up to date (this script, installed with it)
 #
