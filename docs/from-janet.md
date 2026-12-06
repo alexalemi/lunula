@@ -192,7 +192,7 @@ stack. The everyday forms:
 
 `map` and `filter` return vectors from collections. They also take sequences made as they are
 read, such as `(range)`, `(iterate f x)` and `(generate (fn [*yield*] ...))`, Janet's fibers as
-generators, and give one back: `(take 3 (map inc (range)))` is `[1 2 3]` (tour §12).
+generators, and give one back: `(take 3 (map inc (range)))` is `[1 2 3]` (tour §5, §12).
 
 ## PEGs: Janet's dialect, with differences
 
@@ -381,7 +381,9 @@ the name `it` as the macro's user wrote it, for a macro that binds a name on pur
 | `jpm quickbin main.janet out` | `lunula build main.lun out`: compiles each function to C, links a standalone executable |
 | `ffi/defbind`, C modules | `(defc "int f(int x);" ...)`: declare C functions from prototypes |
 | `marshal` / `unmarshal` | `freeze` / `thaw` |
-| `janet.h` + `janet.c` | `lunula.h` + `lunula.c` |
+| `janet.h` + `janet.c` | `lunula.h` + `lunula.c`, compiled with `-DLN_LIB` |
+| `janet_init()`, one VM a thread | `ln_open()` gives an interpreter and every function takes it; a process can hold several |
+| `janet -k file.janet` | `lunula check file.lun`: undefined names and calls with a wrong number of arguments, without running |
 
 `freeze` handles any value, including closures and paused continuations, so a stopped
 program can be written to disk and resumed elsewhere (tour §15). `(native f)` compiles
@@ -394,17 +396,17 @@ one function to C in process (tour §18).
 
 ## Speed
 
-From `bench/compare/README.md` (measured 2026-12-03; whole-process wall time in ms,
-startup included; Janet 1.41.3 using mutable tables and arrays):
+From `bench/compare/README.md` (the Lunula rows measured 2026-12-06, Janet's 2026-12-03, on one machine;
+whole-process wall time in ms, startup included; Janet 1.41.3 using mutable tables and arrays):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
-| lunula | 1.4 | 225 | 266 | 176 | 169 | 362 |
-| lunula build | 1.7 | 41 | 109 | 119 | 133 | 172 |
+| lunula | 1.7 | 233 | 216 | 178 | 156 | 318 |
+| lunula build | 1.7 | 41 | 102 | 111 | 96 | 137 |
 | Janet | 3.3 | 1022 | 518 | 787 | 334 | 916 |
 
-Lunula starts faster. The interpreter is about 4.5× faster than Janet on function calls
-(fib) and allocation (trees), and about 2× on a tight integer loop, hash-map updates and
+Lunula starts faster. The interpreter is about 4.4× faster than Janet on function calls
+(fib) and allocation (trees), and 2 to 3× on a tight integer loop, hash-map updates and
 the sieve. Compiled with `lunula build`, the loop is about 5× faster than Janet's.
 
 ## Where to go next

@@ -20,8 +20,8 @@ Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lun
 | ms (x C) | empty | fib | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
 | C (gcc -O2) | 0.5 | 16 | 89 | 91 | 24 | 21 |
-| lunula | 1.4 | 225 (14x) | 266 (3.0x) | 176 (1.9x) | 169 (7.0x) | 362 (17x) |
-| lunula build | 1.7 | 41 (2.6x) | 109 (1.2x) | 119 (1.3x) | 133 (5.5x) | 172 (8.2x) |
+| lunula | 1.7 | 233 (15x) | 216 (2.4x) | 178 (2.0x) | 156 (6.5x) | 318 (15x) |
+| lunula build | 1.7 | 41 (2.6x) | 102 (1.1x) | 111 (1.2x) | 96 (4.0x) | 137 (6.5x) |
 | OCaml 4.14 (ocamlopt -O3) | 0.9 | 34 (2.1x) | 116 (1.3x) | 44 (0.5x) | 303 (13x) | 162 (7.7x) |
 | Chez Scheme | 58 | 130 (8.0x) | 218 (2.5x) | 94 (1.0x) | 120 (5.0x) | 249 (12x) |
 | Racket CS | 94 | 154 (9.4x) | 253 (2.8x) | 141 (1.5x) | 466 (19x) | 336 (16x) |
@@ -34,6 +34,8 @@ Measured on 2026-12-02 on a 16-core x86-64 Linux machine with load around 2. Lun
 | babashka | 8.7 | 1968 (121x) | 3517 (40x) | 916 (10x) | 1428 (60x) | 2843 (133x) |
 | Clojure JVM, whole process | 636 | 648 (40x) | 722 (8.1x) | 722 (8.0x) | 1164 (49x) | 2421 (113x) |
 | Clojure JVM, warm, in process | 0 | 40 (2.4x) | 109 (1.2x) | 60 (0.7x) | 543 (23x) | 1380 (64x) |
+
+The two Lunula rows were measured again on 2026-12-06 (best of 7 runs, load around 1.5); the other rows are as measured on the dates above.
 
 Persistent variants (`*-persistent.clj`, the same shape as the Lunula programs):
 
