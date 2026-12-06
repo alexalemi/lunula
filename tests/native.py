@@ -53,6 +53,7 @@ def num(d,vs):
 def test(d,vs):
     c=R.random()
     if c<.75 or d<=0:return f'({R.choice(["<","<=",">",">=","=","<"])} {num(d-1,vs)} {num(d-1,vs)})'
+    if c<.80:return f'(= ([1 1.0 2 :a nil "1" [1] 576460752303423488 0.5 7] {R.choice(["0","1","2","3","4","5","6","7","8","9"])}) {num(d-1,vs)})' # an element of any kind against a number the code may know is an int
     if c<.85:return f'(not {test(d-1,vs)})'
     return f'({R.choice(["and","or"])} {test(d-1,vs)} {test(d-1,vs)})'
 src=['(%defop ask [x])','(def gm (reduce (fn [m i] (assoc m (* i 3) i)) {} (range 40)))','(def gs (into #{} (range 40)))','(defn tl [n k] ((fn again [i m] (if (< i n) (let [j (mod (* i 7) k)] (again (+ i 1) (assoc m j (+ 1 (get m j 0))))) m)) 0 {}))','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (h0 (- x 7)))))','(defn h1 [x] ((fn again [i s] (if (< i 3) (again (+ i 1) (* s 0.5)) s)) 0 x))','(defn h2 [x] ((fn again [c x] (if (< c 4) (again (+ c 1) (+ x (+ c 1))) x)) 0 x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))']
