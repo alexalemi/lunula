@@ -19,6 +19,12 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include "lunula.h"
 #if __has_include("std.h")
 #include "std.h"   // lib/std/*.lun, compiled in: (import "std/NAME")
@@ -116,12 +122,44 @@ static void*cls[NCLS]; static char*bump,*bump_end;
 #ifndef NOPOOL
 #define NOPOOL 0
 #endif
+/* Memory by the hundred megabytes is paid for in page faults (2016 day 16 built: 0.43 s of its 0.72 in the kernel, for
+   582 MB). Where Linux gives 2 MB pages to memory that asks (transparent_hugepage/enabled is "madvise", the usual
+   setting), ask: for a block of HUGE_AT or more, and for the small objects' arena once it has passed ARENA_AT (from
+   then on it grows by aligned 4 MB pieces). Smaller programs are as they were. PLAN Revision 28. */
+#if defined(__linux__)&&!defined(__EMSCRIPTEN__)&&defined(MADV_HUGEPAGE)&&!NOPOOL
+#define HUGE_AT ((size_t)4<<20)
+#ifndef ARENA_AT
+#define ARENA_AT ((size_t)32<<20) /* a small program gains nothing from huge pages and would hold 2 MB more */
+#endif
+#if defined(__GLIBC__)
+#define HUGEMAP 1
+#endif
+NI static void huge(void*p,size_t n){static uintptr_t pg;if(!pg)pg=(uintptr_t)sysconf(_SC_PAGESIZE)-1; /* whole pages, from the one the block starts in: advice on a part of malloc's mapping would split it in two, and realloc then copies where it moved */
+ uintptr_t a=(uintptr_t)p&~pg,e=((uintptr_t)p+n+pg)&~pg;madvise((void*)a,e-a,MADV_HUGEPAGE);}
+#define HUGE(p,n) do{if(UN((n)>=HUGE_AT))huge(p,n);}while(0)
+#define HUGESZ(n) (UN((n)>=HUGE_AT)?(((n)+32+((size_t)2<<20)-1)&~(((size_t)2<<20)-1))-32:(n)) /* malloc maps a block this big by itself, 16 bytes more than asked: a whole number of 2 MB, which the kernel then places on a 2 MB boundary */
+#else
+#define HUGE_AT ((size_t)-1)
+#define HUGE(p,n) ((void)0)
+#define HUGESZ(n) (n)
+#endif
+NI static void*bumpmore(size_t b){static size_t tot;size_t n=1<<18;void*p=0;
+#ifdef HUGEMAP
+#ifndef LN_LIB /* malloc is the embedding program's to tune */
+ if(!tot){mallopt(M_MMAP_THRESHOLD,(int)HUGE_AT);mallopt(M_TRIM_THRESHOLD,32<<20);} /* a block of HUGE_AT or more is always a mapping of its own (malloc's own threshold moves, up to 32 MB), and smaller ones are kept for the next use, not given back at once */
+#endif
+ if(tot>=ARENA_AT){size_t A=(size_t)2<<20;char*m=mmap(0,HUGE_AT+A,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+  if(m!=MAP_FAILED){char*q=(char*)(((uintptr_t)m+A-1)&~(uintptr_t)(A-1));if(q>m)munmap(m,(size_t)(q-m));if(q<m+A)munmap(q+HUGE_AT,(size_t)(m+A-q));madvise(q,HUGE_AT,MADV_HUGEPAGE);p=q;n=HUGE_AT;}}
+#endif
+ if(!p)p=malloc(n);if(!p)err("out of memory");tot+=n;bump=p;bump_end=bump+n;bump+=b;return p;}
+NI static void*bigalloc(size_t sz){void*p=malloc(HUGESZ(sz));if(!p)err("out of memory");HUGE(p,HUGESZ(sz));return p;} /* out of line: alloc is copied into its callers, and must stay small */
 static void*alloc(size_t sz){n_live++;if(NOPOOL)return malloc(sz);size_t c=(sz+15)/16;
  if(c<NCLS){void*p=cls[c];if(p){cls[c]=*(void**)p;return p;}
-  size_t b=c*16;if((size_t)(bump_end-bump)<b){bump=malloc(1<<18);if(!bump)err("out of memory");bump_end=bump+(1<<18);}p=bump;bump+=b;return p;}
- void*p=malloc(sz);if(!p)err("out of memory");return p;}
+  size_t b=c*16;if(UN((size_t)(bump_end-bump)<b))return bumpmore(b);p=bump;bump+=b;return p;}
+ return bigalloc(sz);}
 static void dealloc(void*p,size_t sz){n_live--;if(NOPOOL){free(p);return;}size_t c=(sz+15)/16;if(c<NCLS){*(void**)p=cls[c];cls[c]=p;}else free(p);}
-static void*regrow(void*p,size_t o,size_t n){if(NOPOOL){p=realloc(p,n);if(!p)err("out of memory");return p;}if((o+15)/16==(n+15)/16&&(o+15)/16<NCLS)return p; /* a block past the classes was malloc'd at its exact size */if((o+15)/16>=NCLS&&(n+15)/16>=NCLS){p=realloc(p,n);if(!p)err("out of memory");return p;}
+NI static void*bigregrow(void*p,size_t n){p=realloc(p,HUGESZ(n));if(!p)err("out of memory");HUGE(p,HUGESZ(n));return p;}
+static void*regrow(void*p,size_t o,size_t n){if(NOPOOL){p=realloc(p,n);if(!p)err("out of memory");return p;}if((o+15)/16==(n+15)/16&&(o+15)/16<NCLS)return p; /* a block past the classes was malloc'd at its exact size */if((o+15)/16>=NCLS&&(n+15)/16>=NCLS)return bigregrow(p,n);
  void*q=alloc(n);memcpy(q,p,o<n?o:n);dealloc(p,o);return q;}
 static Obj*mk(size_t sz,int type,u32 n,u32 cap){Obj*o=alloc(sz);*o=(Obj){1,(u8)type,0,0,n,cap};return o;}
 static u64 mslots(u64 lg,u32 cap){return lg?(1ull<<lg)+32+(1ull<<lg)/8:cap;}
@@ -134,12 +172,17 @@ static size_t osize(Obj*o){switch(o->type){case T_FLO:return sizeof(Flo);case T_
  case T_MAP:return sizeof(Map)+sizeof(Ent)*mslots(((Map*)o)->lg,o->cap);case T_FN:return sizeof(Fn)+8ull*o->n;case T_OP:return sizeof(Ques);case T_CACHE:case T_TAGD:return sizeof(Cache);case T_EXPR:return sizeof(Expr);case T_CONT:return sizeof(Cont)+8ull*o->n+sizeof(Frame)*o->cap;case T_OVEC:case T_OMAP:return sizeof(Ov);case T_NODE:return sizeof(Nd)+8ull*(3*PC(o->n)+PC(o->cap));default:return sizeof(Native);}}
 static Obj**dead;static size_t ndead,cdead;static bool draining;
 static inline void inc(V v){if(ISPTR(v))OBJ(v)->rc++;}
+/* Most big vectors hold no pointers (ints, keywords, nil): a block of items is tested with one pass the C compiler
+   turns into wide compares, and only a block that holds a pointer is walked item by item. */
+static inline bool anyptr(const V*d,size_t n){u64 m=0;for(size_t i=0;i<n;i++)m|=(u64)((d[i]&7)==2);return m!=0;}
+static inline void incs(const V*d,size_t n){size_t i=0;for(;i+64<=n;i+=64)if(anyptr(d+i,64))for(size_t j=0;j<64;j++)inc(d[i+j]);for(;i<n;i++)inc(d[i]);} /* the last few, or a short vector: item by item */
 NI static void freeobj(Obj*o);static void sdrop(Obj*o);
 static void trc_keep(V v);static inline void dec(V v){if(ISPTR(v)&&UN(--OBJ(v)->rc==0))freeobj(OBJ(v));}
 static void trc_keep(V v){if(ISPTR(v))OBJ(v)->rc++;if(ISPTR(trc_of))dec(trc_of);trc_of=v;} /* kept alive, so its address means this error */
 static void freeobj(Obj*o){
  if(o->type==T_VEC){Vec*v=(Vec*)o;u32 n=o->n; /* a vector's items are dropped here; only those nothing else holds wait in dead */
-  for(u32 i=0;i<n;i++){V x=v->d[i];if(ISPTR(x)&&--OBJ(x)->rc==0){if(UN(ndead==cdead)){cdead=cdead?cdead*2:256;dead=realloc(dead,cdead*sizeof*dead);}dead[ndead++]=OBJ(x);}}
+  u32 i=0;while(i<n){u32 e=n;if(n-i>=64){if(!anyptr(v->d+i,64)){i+=64;continue;}e=i+64;} /* a block of 64 with no pointer in it is passed over; the last few items, or a short vector, are walked */
+   for(;i<e;i++){V x=v->d[i];if(ISPTR(x)&&--OBJ(x)->rc==0){if(UN(ndead==cdead)){cdead=cdead?cdead*2:256;dead=realloc(dead,cdead*sizeof*dead);}dead[ndead++]=OBJ(x);}}}
   dealloc(o,sizeof(Vec)+8ull*o->cap);if(!ndead||draining)return;}
  else{if(ndead==cdead){cdead=cdead?cdead*2:256;dead=realloc(dead,cdead*sizeof*dead);}
   dead[ndead++]=o;if(draining)return;}
@@ -177,7 +220,7 @@ static u32 intern(const char*s,size_t n){
  if(nnames==cnames){cnames=cnames?cnames*2:512;names=realloc(names,cnames*sizeof*names);}
  char*c=malloc(n+1);memcpy(c,s,n);c[n]=0;names[nnames]=(Nm){c,(u32)n,hb};ntab[p]=nnames+1;return nnames++;}
 #define SYM(s) ((V)((u64)intern(s,strlen(s))<<3|7))
-/* Hygiene (prototype): a symbol's word holds, above its number, the mark of the macro expansion that wrote it (0: the
+/* Hygiene (spec/hygiene.md): a symbol's word holds, above its number, the mark of the macro expansion that wrote it (0: the
    program's text), and bit 63 while it is an argument of a macro that is running. = and hash do not see marks; only
    the lookup of a local does. */
 #define HSH 35
@@ -289,7 +332,7 @@ static V schr(V v,i64 i){u32 b=sbyte(v,i);u8 c=(u8)STR(v)->s[b];if(c<128){static
 static Vec*mkvec(u32 n){return (Vec*)mk(sizeof(Vec)+8ull*n,T_VEC,n,n);}
 static Vec*vown(V v,u32 extra){Vec*a=VEC(v);u32 n=a->o.n;
  if(a->o.rc==1){if(n+extra>a->o.cap){u32 c=a->o.cap*2<n+extra?n+extra:a->o.cap*2;if(c<4)c=4;a=regrow(a,osize(&a->o),sizeof(Vec)+8ull*c);a->o.cap=c;}return a;}
- n_copies++;Vec*b=(Vec*)mk(sizeof(Vec)+8ull*(n+extra),T_VEC,n,n+extra);b->o.flag=a->o.flag;memcpy(b->d,a->d,8ull*n);for(u32 i=0;i<n;i++)inc(b->d[i]);dec(v);return b;}
+ n_copies++;Vec*b=(Vec*)mk(sizeof(Vec)+8ull*(n+extra),T_VEC,n,n+extra);b->o.flag=a->o.flag;memcpy(b->d,a->d,8ull*n);incs(b->d,n);dec(v);return b;}
 static V vpush(V v,V x){Vec*a=vown(v,1);a->d[a->o.n++]=x;return PTR(a);}
 NI static Ent*tie(Ent*e,Ent*end,u64 h,V k){fncmp=true;while(e!=end&&e->h==h&&vcmp(e->k,k)<0)e++;fncmp=false;return e;} // a key that is a function may not be comparable: hash ties keep their order
 static Ent*mhome(Map*m,u64 h,V k){Ent*e=m->lg?m->e+(h>>(64-m->lg)):m->e,*end=m->lg?0:m->e+m->o.n;
@@ -345,7 +388,7 @@ static V ovapply(Ov*o,bool consume){ // the overlay's contents as a unique flat 
  u32 n=o->o.n;Vec*v;
  u32 off=o->off;if(consume&&off){v=VEC(o->base);for(u32 i=0;i<off;i++)dec(v->d[i]);memmove(v->d,v->d+off,8ull*(v->o.n-off));v->o.n-=off;o->off=0;off=0;}
  if(consume){v=VEC(o->base);if(v->o.n<n){v=regrow(v,osize(&v->o),sizeof(Vec)+8ull*n);v->o.cap=n;}else for(u32 i=n;i<v->o.n;i++)dec(v->d[i]);for(u32 i=v->o.n;i<n;i++)v->d[i]=NIL;v->o.n=n;}
- else{n_copies++;Vec*b=VEC(o->base);v=mkvec(n);v->o.flag=(u8)o->o.cap;for(u32 i=0;i<n;i++){V x=i+off<b->o.n?b->d[i+off]:NIL;inc(x);v->d[i]=x;}}
+ else{n_copies++;Vec*b=VEC(o->base);v=mkvec(n);v->o.flag=(u8)o->o.cap;u32 h=off<b->o.n?b->o.n-off:0;if(h>n)h=n;memcpy(v->d,b->d+off,8ull*h);incs(v->d,h);for(u32 i=h;i<n;i++)v->d[i]=NIL;}
  if(o->tail!=NIL){Vec*t=VEC(o->tail);u32 m=n>o->t0?n-o->t0:0;if(m>t->o.n)m=t->o.n;bool mine=t->o.rc==1; /* ours alone: its items move */
   for(u32 i=0;i<m;i++){V x=t->d[i];if(!mine)inc(x);dec(v->d[o->t0+i]);v->d[o->t0+i]=x;}if(mine){for(u32 i=m;i<t->o.n;i++)dec(t->d[i]);t->o.n=0;}}
  ndwalk(o->root,pgput,v);return PTR(v);}
@@ -1426,6 +1469,7 @@ NI static bool le_d(V a,V b,int fl){int c=ncmp(a,b);if(fl&1)dec(a);if(fl&2)dec(b
 NI static bool eq_d(V a,V b,int fl){bool c=veq(a,b);if(fl&1)dec(a);if(fl&2)dec(b);return c;}
 #define EQFAST(a,b,fl) ((IDEQ(a)||IDEQ(b))?({bool c_=(a)==(b);if((fl)&1)dec(a);if((fl)&2)dec(b);c_;}):eq_d(a,b,fl))
 static V getv(V m,V k,V d){ // borrowed; result owned
+ if(IS(m,T_MAP)&&!MAP(m)->lg&&IDEQ(k)){Ent*e=MAP(m)->e;V r=d;for(u32 i=OBJ(m)->n;i--;e++)if(e->k==k){r=e->v;break;}inc(r);return r;} /* a packed map and a key equal only to itself: by key, no hash */
  if(ISM(m)){V r=mget(m,vhash(k),k);if(r==TOMB)r=d;inc(r);return r;}
  if(ISV(m)&&ISINT(k)&&IVAL(k)>=0&&IVAL(k)<OBJ(m)->n){V r=vat(m,(u32)IVAL(k));inc(r);return r;}
  if(IS(m,T_STR)){if(ISINT(k)&&IVAL(k)>=0&&IVAL(k)<scount(m))return schr(m,IVAL(k));inc(d);return d;} /* by character, as nth, count and subs are */
@@ -1748,7 +1792,7 @@ NAT(f_count){ND;i64 c=countv(a[0]);dec(a[0]);return INT(c);}NAT(f_counte){ND;i64
 NAT(f_contains){ND;bool b=false;if(ISM(a[0]))b=mget(a[0],vhash(a[1]),a[1])!=TOMB;else if(ISV(a[0]))b=ISINT(a[1])&&IVAL(a[1])>=0&&IVAL(a[1])<OBJ(a[0])->n;else if(a[0]!=NIL)err("contains?: not a collection");dec(a[0]);dec(a[1]);return BOOL(b);}
 /* (into v w) for a vector v and a flat vector w: what conj of each item gives, with one growth and no call per item */
 NAT(f_intov){ND;V to=a[0],v=a[1];if(IS(v,T_OVEC))a[1]=v=flatown(v);if(!IS(v,T_VEC))err("into: not a collection");u32 m=OBJ(v)->n;if(!m){a[1]=NIL;dec(v);return to;}Vec*s=VEC(v);
- if(IS(to,T_VEC)&&(OBJ(to)->rc==1||OBJ(to)->n<=SHARE_AT)){Vec*t=vown(to,m);a[0]=PTR(t);V*d=t->d+t->o.n;if(s->o.rc==1){memcpy(d,s->d,8ull*m);s->o.n=0;}else for(u32 i=0;i<m;i++){V x=s->d[i];inc(x);d[i]=x;}t->o.n+=m;a[1]=NIL;dec(v);return PTR(t);}
+ if(IS(to,T_VEC)&&(OBJ(to)->rc==1||OBJ(to)->n<=SHARE_AT)){Vec*t=vown(to,m);a[0]=PTR(t);V*d=t->d+t->o.n;if(s->o.rc==1){memcpy(d,s->d,8ull*m);s->o.n=0;}else{memcpy(d,s->d,8ull*m);incs(d,m);}t->o.n+=m;a[1]=NIL;dec(v);return PTR(t);}
  for(u32 i=0;i<m;i++){V x=s->d[i];inc(x);to=vadd(to,x);a[0]=to;}a[1]=NIL;dec(v);return to;}
 NAT(f_pop){ND;V v=a[0];if(!ISV(v))err("pop: not a vector");u32 n=OBJ(v)->n;if(!n)err("pop: empty vector");if(writable(&v)){Vec*x=VEC(v);dec(x->d[--x->o.n]);return v;}{Ov*o=OV(v);if(OVTAIL(o,n)&&n>o->t0){Vec*t=VEC(o->tail);dec(t->d[--t->o.n]);}}OBJ(v)->n=n-1;return v;}
 NAT(f_peek){ND;V v=a[0],x=NIL;if(v!=NIL&&!ISV(v))err("peek: not a vector");if(v!=NIL&&OBJ(v)->n)x=vat(v,OBJ(v)->n-1);inc(x);dec(v);return x;}
@@ -1786,7 +1830,7 @@ enum{BITOP_f_band,BITOP_f_bor,BITOP_f_bxor};BIT(f_band,x&y)BIT(f_bor,x|y)BIT(f_b
 NAT(f_shl){ND;if(ISBIG(a[0])&&ISINT(a[1])&&IVAL(a[1])>=0){V r=bshl(a[0],(u64)IVAL(a[1]));dec(a[0]);return r;}if(!ISINT(a[0])||!ISINT(a[1]))err("bit-shift-left: takes integers");i64 x=IVAL(a[0]),y=IVAL(a[1]);if(y<0)err("bit-shift-left: the count is negative");if(x==0)return INT(0);i64 z=(i64)((u64)x<<(y>62?0:y));if(y>62||z>>y!=x||z>INTMAX61||z<INTMIN61)return bshl(a[0],(u64)y);return INT(z);}
 NAT(f_shares){(void)a;ND;impure("%shares");return INT(n_shares);}
 NAT(f_slice){TOVEC(a[0],"slice");Vec*v=VEC(a[0]);i64 s=ISINT(a[1])?IVAL(a[1]):-1,e=n_>2?(ISINT(a[2])?IVAL(a[2]):-1):v->o.n;if(s<0||e<s||e>v->o.n)err("slice: range out of bounds");
- Vec*w=mkvec((u32)(e-s));w->o.flag=v->o.flag==1;memcpy(w->d,v->d+s,8ull*(e-s));for(i64 i=0;i<e-s;i++)inc(w->d[i]);dec(a[0]);return PTR(w);}
+ Vec*w=mkvec((u32)(e-s));w->o.flag=v->o.flag==1;memcpy(w->d,v->d+s,8ull*(e-s));incs(w->d,(size_t)(e-s));dec(a[0]);return PTR(w);}
 static bool isseq(V v);static V gen_safe(V f,V*a,int n);static int gfind(V s);
 static V cat(V*a,int n_,int flag){for(int i=0;i<n_;i++)if(isseq(a[i])){Vec*w=mkvec(n_);for(int j=0;j<n_;j++)w->d[j]=a[j];w->o.n=n_;V t[1]={PTR(w)};return gen_safe(gl[gfind(SYM("%lconcat"))].v,t,1);}for(int i=0;i<n_;i++)if(a[i]!=NIL)TOVEC(a[i],"concat");V r=PTR(mkvec(0));bool first=true;for(int i=0;i<n_&&!flag;i++)if(a[i]!=NIL){flag=IS(a[i],T_VEC)&&OBJ(a[i])->flag==1;break;} // the first argument decides the kind
  for(int i=0;i<n_;i++){V x=a[i];if(x==NIL)continue;TOVEC(x,"concat");if(first&&!flag&&OBJ(x)->n&&!OBJ(x)->flag){dec(r);r=x;first=false;continue;}first=first&&!OBJ(x)->n;
@@ -2816,7 +2860,7 @@ static bool etest(Em*e,int pc,Ctx*c,int kind,int a,int b,i64 k,int fl){char t1[4
 /* (get m k): a flat vector and an int in range are read here; the rest is getv's. dm, dk: m and k are consumed. */
 static void eget(Em*e,int pc,Ctx*c,int a,int m,int k,bool dm,bool dk){espill(e,m,c);bool ki=c->t[k]=='I';if(!ki)espill(e,k,c);EM("{V m=r[%d],x;",m);
  if(ki)EM("if(ISVEC(m)&&(u64)(i_%d>>3)<OB(m)->n){x=((V*)(OB(m)+1))[i_%d>>3];inc(x);}else{",k,k);else EM("V k=r[%d];if(ISVEC(m)&&ISINT(k)&&(u64)((i64)k>>3)<OB(m)->n){x=((V*)(OB(m)+1))[(i64)k>>3];inc(x);}else{",k);
- esee(e,pc,c);if(ki)EM("x=R.getv(m,(V)i_%d,NIL);}",k);else EM("x=R.getv(m,k,NIL);}");if(dm)EM("dec(m);");if(dk&&!ki)EM("dec(k);");EM("r[%d]=x;}",a);if(dk)c->t[k]=0;c->t[a]=0;}
+ esee(e,pc,c);if(ki)EM("x=ln_getv(m,(V)i_%d,NIL);}",k);else EM("x=ln_getv(m,k,NIL);}");if(dm)EM("dec(m);");if(dk&&!ki)EM("dec(k);");EM("r[%d]=x;}",a);if(dk)c->t[k]=0;c->t[a]=0;}
 static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)OBJ(e->p->k[q->k]);int b=q->b,n=q->c,a=q->a;const char*s=t->name;char x1[40],x2[40];
  int bit=n>=2&&!strncmp(s,"bit-",4)?(!strcmp(s+4,"and")?1:!strcmp(s+4,"or")?2:!strcmp(s+4,"xor")?3:n>2?0:!strcmp(s+4,"shift-right")?4:!strcmp(s+4,"shift-left")?5:0):0;
  if(bit>=1&&bit<=3&&n>2){if(!e->budget)for(int i=0;i<n;i++)if(!c->t[b+i]){elearni(e,pc,b+i,c);*ended=true;return;}
@@ -2846,7 +2890,7 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
  if(n==3&&!strcmp(s,"assoc")&&(!u||u=='U')&&w!='F'&&w!='U'&&w!='K'){char vx[40],ix[40];const char*val=evl(c,b+2,x2);sprintf(vx,u=='U'?"u_%d":"r[%d]",b);sprintf(ix,w=='I'?"i_%d":"r[%d]",b+1);
   EM("{V v=%s;i64 j=(i64)%s>>3;if(LIKELY(%s%s(u64)j<OB(v)->n)){V*sl=(V*)(OB(v)+1)+j;V o=*sl;*sl=%s;dec(o);u_%d=v;",vx,ix,u=='U'?"":"ISVEC(v)&&OB(v)->rc==1&&",w=='I'?"":"ISINT(r[%d])&&"[0]?(sprintf(x1,"ISINT(r[%d])&&",b+1),x1):"",val,a);
   {Ctx x=*c;x.t[b]=x.t[b+1]=x.t[b+2]=0;x.t[a]='U';ego(e,pc+1,x,false);}
-  for(int i=0;i<n;i++)espill(e,b+i,c);esee(e,pc,c);EM("if(ISPTR(v)&&(OB(v)->type==%d||OB(v)->type==%d))r[%d]=R.massoc(v,r[%d],r[%d]);else{*R.top=r+%d;*R.topf=fs;r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);}}",T_MAP,T_OMAP,a,b+1,b+2,e->p->nreg,a,q->k,b,n);c->t[a]=0;return;}
+  for(int i=0;i<n;i++)espill(e,b+i,c);esee(e,pc,c);EM("if(ISPTR(v)&&(OB(v)->type==%d||OB(v)->type==%d))r[%d]=ln_massoc(v,r[%d],r[%d]);else{*R.top=r+%d;*R.topf=fs;r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);}}",T_MAP,T_OMAP,a,b+1,b+2,e->p->nreg,a,q->k,b,n);c->t[a]=0;return;}
  if(n==2&&!strcmp(s,"conj")&&(!u||u=='U')&&w!='U'){char vx[40];const char*val=evl(c,b+1,x2);sprintf(vx,u=='U'?"u_%d":"r[%d]",b);
   EM("{V v=%s;if(LIKELY(%sOB(v)->n<OB(v)->cap)){((V*)(OB(v)+1))[OB(v)->n++]=%s;u_%d=v;",vx,u=='U'?"":"ISVEC(v)&&OB(v)->rc==1&&",val,a);
   {Ctx x=*c;x.t[b]=x.t[b+1]=0;x.t[a]='U';ego(e,pc+1,x,false);}
@@ -2859,7 +2903,7 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
   else if(n==1&&!strcmp(s,"entries")){EM("{V m=r[%d];if(LIKELY(ISVEC(m)))r[%d]=m;else{",b,a);cl=2;}}
  for(int i=0;i<n;i++)espill(e,b+i,c);
  esee(e,pc,c);
- if((n==2||n==3)&&!strcmp(s,"get")){sprintf(x1,"r[%d]",b+2);EM("{V x=R.getv(r[%d],r[%d],%s);dec(r[%d]);dec(r[%d]);",b,b+1,n==3?x1:"NIL",b,b+1);if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[a]=0;return;}
+ if((n==2||n==3)&&!strcmp(s,"get")){sprintf(x1,"r[%d]",b+2);EM("{V x=ln_getv(r[%d],r[%d],%s);dec(r[%d]);dec(r[%d]);",b,b+1,n==3?x1:"NIL",b,b+1);if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[a]=0;return;}
  EM("*R.top=r+%d;*R.topf=fs;r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);",e->p->nreg,a,q->k,b,n);while(cl--)EM("}");c->t[a]=0;}
 /* 'A': register a is a copy of register s[a] that has not been counted yet: (v i) copies v only to call it, and the
    call of a collection needs no count. aok: an op between the COPY and that call that leaves both registers alone;
@@ -2879,7 +2923,7 @@ static bool alias(Em*e,int pc){const Ins*q=e->p->code+pc;int a=q->a,b=q->b;if(a=
 static void ecoll(Em*e,Ctx*c,int a,int fl){const char*df=fl&1?"":"dec(f);",*iv=fl&2?"":"ISVEC(f)&&";if(c->t[a+1]!='I')espill(e,a+1,c);
  if(c->t[a+1]=='I')EM("if(%s(u64)(i_%d>>3)<OB(f)->n){V x=((V*)(OB(f)+1))[i_%d>>3];inc(x);%sr[%d]=x;}else{",iv,a+1,a+1,df,a);
  else EM("if(%sISINT(r[%d])&&(u64)((i64)r[%d]>>3)<OB(f)->n){V x=((V*)(OB(f)+1))[(i64)r[%d]>>3];inc(x);%sr[%d]=x;}else{",iv,a+1,a+1,a+1,df,a);
- espill(e,a+1,c);EM("V k=r[%d];if(!ISPTR(k)&&ISPTR(f)&&OB(f)->type==%d){V x=R.getv(f,k,NIL);%sr[%d]=x;}else if(TAG(f)==3&&ISPTR(k)&&OB(k)->type==%d){V x=R.getv(k,f,NIL);dec(k);r[%d]=x;}else ",a+1,T_MAP,df,a,T_MAP,a);}
+ espill(e,a+1,c);EM("V k=r[%d];if(!ISPTR(k)&&ISPTR(f)&&OB(f)->type==%d){V x=ln_getv(f,k,NIL);%sr[%d]=x;}else if(TAG(f)==3&&ISPTR(k)&&OB(k)->type==%d){V x=R.getv(k,f,NIL);dec(k);r[%d]=x;}else ",a+1,T_MAP,df,a,T_MAP,a);}
 /* mod quot rem and the bit operations on two small ints x and y (as they are: times 8) into d; fail is what to do with anything
    the VM's instruction would hand to the native. nz: y is known not to be 0. */
 static void ebin(Buf*b,int op,bool nz,bool tg,const char*d,const char*fail){switch(op){ /* nz: y is a constant, not 0; tg: divide the tagged words (see case 0) */

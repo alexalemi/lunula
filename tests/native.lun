@@ -60,4 +60,17 @@
 (defmethod + [#npt [a] #npt [b]] #npt [(+ a b)])
 (defn late-read [] [in-let-x in-let-y sq-nine late-a late-b late-c (+ #npt [1] #npt [2])]) ; built: it names them by number
 (is (late-read) [2 16 9 5 6 7 #npt [3]])
+; maps with int keys: compiled code finds the key of a hashed map itself, and replaces a value in place when nothing else holds the map
+(defn hm [n] ((fn again [i m] (if (< i n) (again (+ i 1) (assoc m (* i 3) [i])) m)) 0 {}))
+(defn tally [n k] ((fn again [i m] (if (< i n) (let [j (mod (* i 7) k)] (again (+ i 1) (assoc m j (+ 1 (get m j 0))))) m)) 0 {}))
+(is (let [m (tally 1000 37)] [(count m) (get m 0) (get m 36) (get m 37) (get m 37 :no) (m 5) (get m -1 :neg) (get m 2.0 :f) (get m :k :kw)]) [37 28 27 nil :no 27 :neg :f :kw])
+(defn both [m k v] (let [w (assoc m k v)] [(get m k :absent) (get w k) (count m) (count w)]))   ; m is held twice: the write copies
+(is (both (hm 40) 3 :new) [[1] :new 40 40]) (is (both (hm 40) 4 :new) [:absent :new 40 41]) (is (both (hm 5) 3 :new) [[1] :new 5 5])
+(is (let [a (do (tally 100 37) (hm 40) (both (hm 40) 3 [1]) (%live))] (tally 5000 37) (count (assoc (hm 40) 3 nil)) (both (hm 40) 3 [1]) (- (%live) a)) 0)   ; the value replaced is dropped once
+(defn sset [s k] (try (assoc s k 1) (catch {:message m} m))) (is (sset (into #{} (range 40)) 3) "assoc: a set takes conj, not assoc")
+(defn sget [s k] [(get s k) (get s k :no) (s k)]) (is (sget (into #{} (range 40)) 3) [3 3 3]) (is (sget (into #{} (range 40)) 77) [nil :no nil])
+(defn nilv [m] [(get (assoc m 3 nil) 3 :d) (get m 1000 :d) (get (assoc m 6 false) 6 :d)]) (is (nilv (hm 40)) [nil :d false])
+(def gm (hm 100)) (defn gget [k] [(gm k) (get gm k :no) (get (assoc gm k 1) k)]) (is (gget 6) [[2] [2] 1]) (is (gget 7) [nil :no 1]) (is (gm 6) [2])
+(defn big-key [m] [(get m 576460752303423488 :big) (get (assoc m 576460752303423488 1) 576460752303423488)]) (is (big-key (hm 40)) [:big 1])
+(defn small [m k] [(get m k :no) (m k) (get m :a) (get m nil :n) (get (assoc m k 9) k)]) (is (small {:a 1 2 3 nil 4 true 5} 2) [3 3 1 4 9]) (is (small {:a 1 2 3 nil 4 true 5} 2.0) [:no nil 1 4 9]) (is (small {:a 1 2 3} true) [:no nil 1 :n 9])
 (defn main [] (*println* "native: ok"))
