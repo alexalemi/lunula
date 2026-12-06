@@ -51,7 +51,6 @@
 (def mark-text (str "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\">" mark-paths "</svg>"))
 (def mark-svg (h/raw mark-text))
 
-
 (defn fail [& xs] (raise {:error :site :message (str/join " " (map str xs))}))
 (defn say [& xs] (*println* (str "site: " (str/join " " (map str xs)))))
 (defn starts? [s p] (str/starts-with? s p))
@@ -208,12 +207,12 @@
   (let [lines-of (fn [p] (str/split-lines (*slurp* p)))
         row? (fn [l] (starts? l "|"))]
     (str/join "\n"
-      (map (fn [l]
-             (match (peg-match '(* "@" (<- (+ "include" "table")) " " (<- (any 1))) l)
-               ["include" p] (str/join "\n" (rest (drop-while (fn [x] (not (starts? x "# "))) (lines-of p))))
-               ["table" p] (str/join "\n" (take-while row? (drop-while (fn [x] (not (row? x))) (lines-of p))))
-               _ l))
-           (str/split-lines text)))))
+              (map (fn [l]
+                     (match (peg-match '(* "@" (<- (+ "include" "table")) " " (<- (any 1))) l)
+                       ["include" p] (str/join "\n" (rest (drop-while (fn [x] (not (starts? x "# "))) (lines-of p))))
+                       ["table" p] (str/join "\n" (take-while row? (drop-while (fn [x] (not (row? x))) (lines-of p))))
+                       _ l))
+                   (str/split-lines text)))))
 
 (defn md-page [page]
   (let [r (md/render (str/replace (includes (*slurp* (page :src))) "{{mark}}" mark-text) (md-opts page))]
@@ -485,14 +484,14 @@
 
 (defn nav [current]
   (h/raw (str/join (map (fn [g]
-                 (str "<h2>" ((first g) :group) "</h2><ul>"
-                      (str/join (map (fn [p] (str "<li><a href=\"" (p :out) "\"" (if (= (p :out) (current :out)) " aria-current=\"page\"" "") ">" (p :nav) "</a>"
-                                                  (if (and (= (p :out) (current :out)) (> (count (current :sections)) 2))
-                                                    (str "<ol class=\"here\">" (str/join (map (fn [[_ id t]] (str "<li><a href=\"#" id "\">" (md/esc t) "</a></li>")) (current :sections))) "</ol>")
-                                                    "")
-                                                  "</li>")) g))
-                      "</ul>"))
-               (partition-by :group pages)))))
+                          (str "<h2>" ((first g) :group) "</h2><ul>"
+                               (str/join (map (fn [p] (str "<li><a href=\"" (p :out) "\"" (if (= (p :out) (current :out)) " aria-current=\"page\"" "") ">" (p :nav) "</a>"
+                                                           (if (and (= (p :out) (current :out)) (> (count (current :sections)) 2))
+                                                             (str "<ol class=\"here\">" (str/join (map (fn [[_ id t]] (str "<li><a href=\"#" id "\">" (md/esc t) "</a></li>")) (current :sections))) "</ol>")
+                                                             "")
+                                                           "</li>")) g))
+                               "</ul>"))
+                        (partition-by :group pages)))))
 
 (defn frame [page assets]
   (let [i (first (filter (fn [i] (= ((pages i) :out) (page :out))) (range (count pages))))
@@ -503,65 +502,65 @@
         desc (or (page :desc) "Lunula is a small, embeddable Lisp in one C file. Values are immutable, effects are questions the caller answers, and a paused program is a value.")
         url site-url]
     (str "<!doctype html>\n"
-      (h/html
-        [:html {:lang "en"}
-         [:head
-          [:meta {:charset "utf-8"}]
-          [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
-          [:meta {:name "color-scheme" :content "light dark"}]
-          [:script (h/raw "try{document.querySelector('meta[name=\"color-scheme\"]').content=localStorage.getItem('color-scheme')??'light dark'}catch(e){}")]
-          [:title title]
-          [:meta {:name "description" :content desc}]
-          (h/raw (str "<link rel=\"canonical\" href=\"" url (if home "" (page :out)) "\">"))
-          [:meta {:property "og:title" :content title}]
-          [:meta {:property "og:description" :content desc}]
-          [:meta {:property "og:type" :content "website"}]
-          (if url [:meta {:property "og:url" :content (str url (if home "" (page :out)))}] nil)
-          (if url [:meta {:property "og:image" :content (str url "og.png")}] nil)
-          [:meta {:name "twitter:card" :content (if url "summary_large_image" "summary")}]
-          [:link {:rel "icon" :href "favicon.svg" :type "image/svg+xml"}]
-          [:link {:rel "preload" :href "go-regular.woff2" :as "font" :type "font/woff2" :crossorigin ""}]
-          [:link {:rel "stylesheet" :href (assets "site.css")}]]
-         [:body {:class (str "kind-" (name (page :kind)) (if home " home" ""))}
-          [:a {:class "skip" :href "#main"} "Skip to the text"]
-          [:header {:class "top"}
-           [:a {:class "brand" :href "index.html"} mark-svg [:span "Lunula"]]
-           [:nav {:aria-label "Main"}
-            [:a {:href "install.html"} "Install"] [:a {:href "tutorial.html"} "Tutorial"]
-            [:a {:href "playground.html"} "Playground"] [:a {:href "reference.html"} "Reference"]
-            [:a {:href repo} "GitHub"]
-            [:a {:class "menu" :href "#pages"} "All pages"]]]
-          [:div {:class "frame"}
-           [:main {:id "main"}
-            (h/raw (page :body))
-            (if i
-              [:nav {:class "prev-next" :aria-label "Previous and next page"}
-               (if prev [:a {:href (prev :out) :rel "prev"} [:small "Previous"] (prev :nav)] [:span])
-               (if next [:a {:href (next :out) :rel "next"} [:small "Next"] (next :nav)] [:span])]
-              nil)]
-           [:nav {:class "side" :id "pages" :aria-label "All pages"} (nav page)]]
-          [:footer {:class "foot"}
-           [:p "Lunula is free software under the " [:a {:href (str repo "/blob/main/LICENSE")} "MIT license"] ". "
-            "It was designed and written by Claude, an AI model: " [:a {:href "made.html"} "how it's made"] "."]
-           [:p "This site is built by " [:a {:href (str repo "/blob/main/site/build.lun")} "a Lunula program"]
-            ", and every example on it ran when it was built. " [:a {:href "llms.txt"} "llms.txt"]]]
-          [:script {:src (assets "site.js") :defer true}]]]))))
+         (h/html
+          [:html {:lang "en"}
+           [:head
+            [:meta {:charset "utf-8"}]
+            [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
+            [:meta {:name "color-scheme" :content "light dark"}]
+            [:script (h/raw "try{document.querySelector('meta[name=\"color-scheme\"]').content=localStorage.getItem('color-scheme')??'light dark'}catch(e){}")]
+            [:title title]
+            [:meta {:name "description" :content desc}]
+            (h/raw (str "<link rel=\"canonical\" href=\"" url (if home "" (page :out)) "\">"))
+            [:meta {:property "og:title" :content title}]
+            [:meta {:property "og:description" :content desc}]
+            [:meta {:property "og:type" :content "website"}]
+            (if url [:meta {:property "og:url" :content (str url (if home "" (page :out)))}] nil)
+            (if url [:meta {:property "og:image" :content (str url "og.png")}] nil)
+            [:meta {:name "twitter:card" :content (if url "summary_large_image" "summary")}]
+            [:link {:rel "icon" :href "favicon.svg" :type "image/svg+xml"}]
+            [:link {:rel "preload" :href "go-regular.woff2" :as "font" :type "font/woff2" :crossorigin ""}]
+            [:link {:rel "stylesheet" :href (assets "site.css")}]]
+           [:body {:class (str "kind-" (name (page :kind)) (if home " home" ""))}
+            [:a {:class "skip" :href "#main"} "Skip to the text"]
+            [:header {:class "top"}
+             [:a {:class "brand" :href "index.html"} mark-svg [:span "Lunula"]]
+             [:nav {:aria-label "Main"}
+              [:a {:href "install.html"} "Install"] [:a {:href "tutorial.html"} "Tutorial"]
+              [:a {:href "playground.html"} "Playground"] [:a {:href "reference.html"} "Reference"]
+              [:a {:href repo} "GitHub"]
+              [:a {:class "menu" :href "#pages"} "All pages"]]]
+            [:div {:class "frame"}
+             [:main {:id "main"}
+              (h/raw (page :body))
+              (if i
+                [:nav {:class "prev-next" :aria-label "Previous and next page"}
+                 (if prev [:a {:href (prev :out) :rel "prev"} [:small "Previous"] (prev :nav)] [:span])
+                 (if next [:a {:href (next :out) :rel "next"} [:small "Next"] (next :nav)] [:span])]
+                nil)]
+             [:nav {:class "side" :id "pages" :aria-label "All pages"} (nav page)]]
+            [:footer {:class "foot"}
+             [:p "Lunula is free software under the " [:a {:href (str repo "/blob/main/LICENSE")} "MIT license"] ". "
+              "It was designed and written by Claude, an AI model: " [:a {:href "made.html"} "how it's made"] "."]
+             [:p "This site is built by " [:a {:href (str repo "/blob/main/site/build.lun")} "a Lunula program"]
+              ", and every example on it ran when it was built. " [:a {:href "llms.txt"} "llms.txt"]]]
+            [:script {:src (assets "site.js") :defer true}]]]))))
 
 ;; ───── Build
 
 (defn render [page]
   (fs/with-temp-dir [dir]
-    (hold dir (fn [*dir*]
-      (let [r (match (page :kind)
-                :md (md-page page)
-                :guide (md-page page)
-                :tour (tour-page page)
-                :playground (playground-page page)
-                :reference (reference-page page)
-                :cheatsheet (cheatsheet-page page))
-            h1 (first (filter (fn [[l]] (= l 1)) (r :toc)))]
-        (merge page r {:title (if h1 (h1 2) (page :nav))
-                       :sections (filter (fn [[l]] (= l 2)) (r :toc))}))))))
+                    (hold dir (fn [*dir*]
+                                (let [r (match (page :kind)
+                                          :md (md-page page)
+                                          :guide (md-page page)
+                                          :tour (tour-page page)
+                                          :playground (playground-page page)
+                                          :reference (reference-page page)
+                                          :cheatsheet (cheatsheet-page page))
+                                      h1 (first (filter (fn [[l]] (= l 1)) (r :toc)))]
+                                  (merge page r {:title (if h1 (h1 2) (page :nav))
+                                                 :sections (filter (fn [[l]] (= l 2)) (r :toc))}))))))
 
 (defn copy [from to] (*spit* (str out-dir "/" to) (*slurp* from)))
 

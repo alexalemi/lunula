@@ -35,7 +35,7 @@ A language written this quickly earns no trust by default. What it has instead i
 - **The documentation.** Every example in the four guides for programmers of other languages, and on the cheat sheet, is run and its printed value compared. Every example on this site ran, in the browser's build of the interpreter, when the site was built.
 - **The tools**: the REPL, the nREPL server, the test runner, `check`, `fmt`, the notebook and the installer each have a script that drives them.
 
-More than once, a batch of deliberate bugs was put into the compiler and runtime to see whether the tests would notice. Where a planted bug survived, tests were added until it did not.
+More than once, a batch of deliberate bugs was put into the compiler and runtime to see whether the tests would notice. Most were caught; the ones that escaped got tests of their own.
 
 ## What to trust
 

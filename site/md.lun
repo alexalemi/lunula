@@ -128,6 +128,6 @@
 (defn render [text opts]
   (let [opts (assoc opts :%peg (inline-peg opts) :code (or (opts :code) (fn [info t] (str "<pre><code>" (esc t) "</code></pre>"))))]
     (hold {} (fn [*ids*]
-      (hold [] (fn [*toc*]
-        (let [html (blocks opts (str/split-lines text))]
-          {:html html :toc @*toc*})))))))
+               (hold [] (fn [*toc*]
+                          (let [html (blocks opts (str/split-lines text))]
+                            {:html html :toc @*toc*})))))))

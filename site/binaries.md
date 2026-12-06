@@ -44,7 +44,7 @@ Each function of your program becomes a C function, with integers and floats kep
 - A program can still call `eval`, read code from a file or `import` at run time.
 - Compiled code handles the common cases itself and hands anything else to the interpreter, at that exact instruction. So a program behaves the same built or interpreted, including its errors.
 
-So an executable is a few megabytes however small the program: the last line of the transcript above is its size in bytes.
+So an executable is never smaller than the interpreter, however small the program. The last line of the transcript above is this one's size in bytes; how big depends on the C compiler and on whether it links the C library statically.
 
 A function whose every value is an integer, and which calls only such functions, is also written as plain C with no interpreter frames at all. If it meets something it cannot do (an overflow, a division by zero, a stack too deep), it gives up and the function runs again the ordinary way. It has changed nothing, so running it twice cannot be seen.
 
