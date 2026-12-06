@@ -457,6 +457,7 @@ inside the binary and imports the same way: `(import "std/json" :as json)`.
 | `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up |
 | `(test expr expected)` and `lunula test file.lun [--accept]` | Snapshot tests whose expected values the tool fills in |
 | `lunula test [dir]` | Run `*_test.lun`, `*-test.lun` and `test_*.lun` files |
+| `lunula check file.lun` | Undefined names and calls with a wrong number of arguments, found without running |
 | `lunula nrepl` | An nREPL server for Conjure, CIDER or Calva |
 
 Error messages name the error kind in brackets and give a hint for names from other
@@ -464,26 +465,26 @@ Lisps: `lambda`, `begin`, `progn`, `setq` and `defun` all point at the Lunula na
 
 ## Speed
 
-From `bench/compare/README.md` (measured 2026-12-03; whole-process wall time in ms,
-startup included, best of several runs):
+From `bench/compare/README.md` (the Lunula rows measured 2026-12-06, the others 2026-12-03, on one machine;
+whole-process wall time in ms, startup included, best of several runs):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
-| lunula | 1.4 | 225 | 266 | 176 | 169 | 362 |
-| lunula build | 1.7 | 41 | 109 | 119 | 133 | 172 |
+| lunula | 1.7 | 233 | 216 | 178 | 156 | 318 |
+| lunula build | 1.7 | 41 | 102 | 111 | 96 | 137 |
 | Chez Scheme | 58 | 130 | 218 | 94 | 120 | 249 |
 | Racket CS | 94 | 154 | 253 | 141 | 466 | 336 |
 | Guile | 8.8 | 269 | 404 | 191 | 336 | 274 |
 
-Chez beats the interpreter on every program, by 1.2× to 1.9×; the compiled code beats Chez
-on `fib`, `loop` and `sieve` and loses on `trees` and `map`. The interpreter is faster than
-Guile except on `sieve`, where it is 1.3× slower. Lunula starts fastest, which matters for
+Chez beats the interpreter by 1.3× to 1.9× on every program but `loop`, where the two tie; the
+compiled code beats Chez on all but `trees`. The interpreter is faster than
+Guile except on `sieve`, where it is 1.2× slower. Lunula starts fastest, which matters for
 scripts.
 
 ## Where to go next
 
 - Tour §3–4 (names and functions), §9–10 (implicit names, runs), §11 (state), §13
-  (paused programs), §19 (the six special forms, and why `let` is among them).
+  (paused programs), §19 (the eight special forms, and why `let` is among them).
 - `spec/holds.md`: when an update is in place.
 - `PLAN.md`: the design decisions, newest revision first.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http, csv, time and more), each imported as `(import "std/NAME" :as x)`.

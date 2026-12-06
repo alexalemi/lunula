@@ -550,22 +550,22 @@ touch.
 
 ## Performance
 
-From `bench/compare/README.md` (measured 2026-12-03, whole-process wall time in ms,
-startup included):
+From `bench/compare/README.md` (the Lunula rows measured 2026-12-06, the others 2026-12-03, on one machine;
+whole-process wall time in ms, startup included):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
-| lunula | 1.4 | 225 | 266 | 176 | 169 | 362 |
-| lunula build | 1.7 | 41 | 109 | 119 | 133 | 172 |
+| lunula | 1.7 | 233 | 216 | 178 | 156 | 318 |
+| lunula build | 1.7 | 41 | 102 | 111 | 96 | 137 |
 | CPython 3.12 | 17 | 1150 | 2052 | 652 | 527 | 527 |
 | PyPy | 46 | 130 | 131 | 170 | 220 | 275 |
 
-In `bench/compare`, the interpreter is 3–8× faster than CPython on function calls,
-integer loops, allocation and hash-map updates, and 1.5× faster on the sieve, a tight loop
-over one big vector (362 against 527 ms). PyPy's JIT is faster than the interpreter except
-on `map` (220 against 169 ms). `lunula build`, which compiles a program to a native
+In `bench/compare`, the interpreter is 3–9× faster than CPython on function calls,
+integer loops, allocation and hash-map updates, and 1.7× faster on the sieve, a tight loop
+over one big vector (318 against 527 ms). PyPy's JIT is faster than the interpreter except
+on `map` (220 against 156 ms). `lunula build`, which compiles a program to a native
 executable through C, is faster than PyPy on all five: 41 ms against 130 on `fib`, since a
-function of ints becomes plain C, and 172 against 275 on the sieve. Startup is 1.4 ms
+function of ints becomes plain C, and 137 against 275 on the sieve. Startup is 1.7 ms
 against CPython's 17.
 
 What makes Lunula code fast or slow:
@@ -582,7 +582,9 @@ What makes Lunula code fast or slow:
 | | |
 |---|---|
 | `lunula`, `lunula file.lun`, `lunula -e '(+ 1 2)'` | REPL, script, one-liner (prints the last value) |
-| `(doc name)` | What a name is, and how many arguments it takes |
+| `(doc name)` | What a name is: its docstring, written `(defn f "Doubles x." [x] ...)` as in Python, or how many arguments it takes |
+| `lunula check file.lun` | Like pyflakes: undefined names and calls with a wrong number of arguments, found without running |
+| `lunula fmt file.lun` | Like black, for whitespace: indentation and spacing |
 | `(test expr expected)`, `lunula test --accept` | pytest-style files of tests, whose expected values the tool fills in for you |
 | `lunula test [dir]` | Run `test_*.lun`, `*_test.lun` and `*-test.lun` files, like pytest |
 | `lunula notebook file.lun --serve` | A notebook from a plain file: `;;` comments are markdown cells |

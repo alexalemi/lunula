@@ -69,6 +69,7 @@
   [`lunula fmt [--check]`], [lay out source (whitespace only)],
   [`lunula notebook f.lun`], [`;;` prose + cells as a page (`--serve`)],
   [`lunula nrepl`], [nREPL for Conjure, CIDER, Calva],
+  [`lunula update`], [install the latest Lunula],
   [`lunula help`], [the rest; `(doc name)` inside code],
 )
 

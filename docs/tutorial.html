@@ -340,7 +340,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 (let [list 5] (pair 1))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">(1 1)</span></output></div>
 <p>The rule is the same however the macro builds its code, with a template or with <code>list</code> and <code>quote</code>. An expansion is printed as plain names, so in the one below the macro's <code>x</code> and the caller's look alike, though the compiler keeps them apart:</p>
 <div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 42" id="cell-42">(macroexpand-1 '(my-or nil x))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">(let [x nil] (if x x x))</span></output></div>
-<p>Now and then a macro means to bind a name for the code it is given: <code>aif</code> below lets its branches say <code>it</code> for the value of the test. Write such a name as <code>(capture 'it)</code>, which is the name as the macro's user wrote it. Without <code>capture</code>, the caller's <code>it</code> would be an undefined name:</p>
+<p>Sometimes a macro means to bind a name for the code it is given: <code>aif</code> below lets its branches say <code>it</code> for the value of the test. Write such a name as <code>(capture 'it)</code>, which is the name as the macro's user wrote it. Without <code>capture</code>, the caller's <code>it</code> would be an undefined name:</p>
 <div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 43" id="cell-43">(defmacro aif [test then else]
   `(let [~(capture 'it) ~test] (if ~(capture 'it) ~then ~else)))
 (aif (+ 2 3) (* it 2) 0)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">10</span></output></div>
@@ -655,7 +655,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="note">Each result is [winner, positions solved]. A winner of 1 means the first player wins.</p>
 <h3 class="try">Try it</h3>
 <p>Remove the table from <code>count-paths</code> (always compute the sum) and time <code>(paths 10)</code> against the version above. Do not try 16!</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 89" id="cell-89">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 0.448 ms</span>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 89" id="cell-89">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 0.445 ms</span>
 <span class="v">184756</span></output></div>
 </section>
 
@@ -937,6 +937,7 @@ int main(void) {
 <tr><td><code>lunula notebook notes.lun -o notes.html</code></td><td>Make a notebook page; <code>--serve</code> keeps it live</td></tr>
 <tr><td><code>lunula nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
 <tr><td><code>lunula hash file.lun</code></td><td>Print the hash to pin an import with</td></tr>
+<tr><td><code>lunula update [--check]</code></td><td>Install the latest Lunula over this one; <code>--check</code> only says whether there is one</td></tr>
 <tr><td><code>lunula help</code></td><td>Every subcommand and environment variable</td></tr>
 <tr><td><code>make install</code></td><td>Install the binary, its C sources and the Neovim files under <code>~/.local</code> (or <code>PREFIX</code>)</td></tr>
 <tr><td><code>LN_CC</code>, <code>LN_CFLAGS</code></td><td>Compiler and flags for <code>native</code>, <code>defc</code> and <code>lunula build</code></td></tr>
