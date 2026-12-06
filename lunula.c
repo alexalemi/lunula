@@ -2851,6 +2851,7 @@ static const char*cc2[]={"<","<=","=="};
 // a two-way test: leaves the truth in t. kind 0 lt 1 le 2 eq. A register or (b<0) the int k. Returns false when the block ended.
 static bool etest(Em*e,int pc,Ctx*c,int kind,int a,int b,i64 k,int fl){char t1[40],t2[40];char ta=c->t[a],tb=b<0?'I':c->t[b];
  if(kind==2){if(ta=='I'&&tb=='I'){if(b<0&&fl&2)EM("t=0;");else if(b<0)EM("t=i_%d==%lldll;",a,(long long)k*8);else EM("t=i_%d==i_%d;",a,b);return true;}
+  if((!ta&&tb=='I'&&!(b<0&&fl&2))||(ta=='I'&&!tb)){int u=ta?b:a;EM("{V x=r[%d];if(UN(ISEXPR(x))){",u);eexit(e,pc,*c);if(ta)EM("}t=x==(V)i_%d;",a);else if(b<0)EM("}t=x==(V)%lldll;",(long long)k*8);else EM("}t=x==(V)i_%d;",b);if(fl&(ta?2:1))EM("dec(x);");EM("}");return true;} /* an int equals only itself: same() need not be asked, and the C compiler need not guess what y is */
   EM("{V x=%s,y=",evl(c,a,t1));if(b<0)EM("(V)%lldll",(long long)(fl&2?k:k*8));else EM("%s",evl(c,b,t2));EM(";if(UN(ISEXPR(x)||ISEXPR(y))){");if(ta=='F')EM("dec(x);");if(tb=='F')EM("dec(y);");eexit(e,pc,*c);EM("}t=same(x,y);");if((fl&1&&!ta)||ta=='F')EM("dec(x);");if((b>=0&&fl&2&&!tb)||tb=='F')EM("dec(y);");EM("}");return true;}
  if(ta=='I'&&tb=='I'){if(b<0)EM("t=i_%d%s%lldll;",a,cc2[kind],(long long)k*8);else EM("t=i_%d%si_%d;",a,cc2[kind],b);return true;}
  if(ta=='F'&&tb=='F'){EM("t=f_%d%sf_%d;",a,cc2[kind],b);return true;}
