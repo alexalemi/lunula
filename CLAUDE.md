@@ -25,6 +25,10 @@ LN_EAGER=1 ./lunula -e 1 # load the whole prelude now: shows prelude errors the 
 LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 LN_NOINLINE=2 ./lunula f.lun      # nothing is copied: every call is a call, a fn that let binds is a closure
 LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compiled to out (1: stderr)
+LN_IMGSTAT=1 ./lunula f.lun       # how many built-ins came compiled (the image) and how many from text (2: which); built programs too
+LN_NOIMG=1 ./lunula f.lun         # no image, no index: the prelude read whole, each built-in compiled from text
+LN_IMGCHECK=1 ./lunula f.lun      # each built-in compiled from text as well and compared with its image entry (2: all of them now)
+LN_NATSTAT=1 ./prog               # a built program: how many functions it compiled found their C (2: which did not)
 ```
 
 - Run tests and other long jobs under `nice` (`nice -n 19 make test`): the user works on this machine.
@@ -209,6 +213,31 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   (`looptest`); `tests/native` runs core, data, batteries and seq built, which is what checks the prelude's C.
   The C names symbols and globals by number: it carries both lists (`ln_names`, `ln_globs`) and `boot()` in a built
   program gives each its number before anything else is interned or defined (PLAN Revision 26).
+- How a program starts (PLAN Revision 33, "The image" in `lunula.c`, `tests/start.sh`). `prelude.h`, which `make`
+  writes by running a first build of `lunula.c` as `lunula %image`, holds two things, and a build includes it only
+  when given `-DLN_IMG` (`lunula`, `lunula-asan`, `vms-test`, `vms-fast`; `lunula.c` alone builds without):
+  - the *index* of the prelude's text (`bixmake`, `bixnames`, `bixglobs`): `boot` makes every name and global slot
+    from it, in the order reading the text makes them, reads only the forms that run at once, and marks each kept
+    function's global with where its text is (`Glob.lazy` is then an integer, not the form: `force` reads it).
+  - the *image* (`imgmake`, `imgread`): the built-ins compiled. `force` takes a function from it (`imgforce`) and
+    compiles the text when it has no entry, so the text path is always there and must give the same function:
+    `LN_IMGCHECK` compares them. Functions copied into callers (`inl[]`) are never in it (their analysis is the
+    template), and nothing comes from it under `LN_NOINLINE`, `LN_DIGESTS` or `lunula check`.
+    An entry also holds what compiling the text leaves besides the function: how many numbers of `gsn` and marks
+    of `hynext` that compile took itself (`Glob.gsd`, `hyd`) and the built-ins it named (`fdep`, noted by `gfind`
+    while `fcur` says a text is being compiled); `imgforce` adds the first and loads the second, so `(gensym)`
+    gives the same names and the same built-ins are loaded with the image and without. A compile that comes to
+    leave anything else behind needs the same treatment. (`Glob` is initialised by position in `gslot`: new
+    fields go at the end.)
+  `lunula build` writes into each program an image of the built-ins the program loaded, compiled with `ENTER` and
+  each with its C beside it (`imgf`), and the index of the `lunula` that built it; the program's own text is
+  compiled as it starts, and each function finds its C by `fkey` (128 bits of `fh128` over the canonical text
+  `digest` hashes, kept in `Proto.fk`; `LnAotE` is sorted by it). Anything new a `Proto` carries, a new kind of
+  constant, or a new instruction with an operand that is not a plain number needs its case in `iwp`/`irp`,
+  `iwv`/`irv` and `imgsame`, or the functions that have it silently stay on the text path: `tests/start.sh` names
+  the built-ins allowed to. `compile_file` loads the built-ins the runtime asks for by name as a program runs
+  (`rt[]`): one that is missing there has no C and compiles from text at every start, which only `LN_IMGSTAT=2`
+  and `LN_NATSTAT=2` show.
 - Hot natives have inline fast paths in `O(NATIVE)`, chosen by an id in `Native.fl>>8` (assoc, conj,
   get). `(assoc v i x)` and `(conj v x)` also get a `QSET` in front of their argument moves (see `qset()`): an in-place
   shortcut that jumps past the moves and the NATIVE; `(get m i)`/`(get m i d)` get a `QGET`.

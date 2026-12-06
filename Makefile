@@ -4,17 +4,21 @@ CFLAGS = -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -falign-functions
 STD = $(wildcard lib/std/*.lun)
 std.h: tools/stdgen.c $(STD)
 	$(CC) -O1 -o stdgen tools/stdgen.c && ./stdgen $(STD) > $@.tmp && mv $@.tmp $@ && rm -f stdgen
-lunula: lunula.c lunula.h lunula_rt.h std.h
-	$(CC) $(CFLAGS) -DLN_CCDEF='"$(CC)"' -s -o $@ lunula.c -lm
-lunula-asan: lunula.c lunula.h lunula_rt.h std.h
-	clang -std=gnu11 -DLN_VERIFY -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -o $@ lunula.c -lm
+# prelude.h: the prelude's functions compiled and the index of its text (the image, see lunula.c), written by a first build of lunula that has neither.
+# Only a build given -DLN_IMG includes it: lunula.c builds as before without (the embedding API, lunula build, the browser).
+prelude.h: lunula.c lunula.h lunula_rt.h std.h
+	$(CC) -std=gnu11 -O0 -fno-sanitize=all -w -o lunula0 lunula.c -lm && ./lunula0 %image > $@.tmp && mv $@.tmp $@ && rm -f lunula0
+lunula: lunula.c lunula.h lunula_rt.h std.h prelude.h
+	$(CC) $(CFLAGS) -DLN_IMG -DLN_CCDEF='"$(CC)"' -s -o $@ lunula.c -lm
+lunula-asan: lunula.c lunula.h lunula_rt.h std.h prelude.h
+	clang -std=gnu11 -DLN_VERIFY -DLN_IMG -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -o $@ lunula.c -lm
 embed-test: lunula.c lunula.h tests/embed.c std.h
 	clang -std=gnu11 -DLN_VERIFY -DLN_LIB -DLN_SWITCH -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ tests/embed.c lunula.c -lm
 # several VMs in one process (tests/vms.c): checked, as the interpreter itself is built, and with one VM a thread under TSan
-vms-test: lunula.c lunula.h lunula_rt.h tests/vms.c std.h
-	clang -std=gnu11 -DLN_VERIFY -DLN_LIB -DLN_SWITCH -DVMS_NATIVE -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ tests/vms.c lunula.c -lm -lpthread
-vms-fast: lunula.c lunula.h lunula_rt.h tests/vms.c std.h
-	$(CC) $(CFLAGS) -DLN_LIB -DVMS_NATIVE -DLN_CCDEF='"$(CC)"' -o $@ tests/vms.c lunula.c -lm -lpthread
+vms-test: lunula.c lunula.h lunula_rt.h tests/vms.c std.h prelude.h
+	clang -std=gnu11 -DLN_VERIFY -DLN_IMG -DLN_LIB -DLN_SWITCH -DVMS_NATIVE -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ tests/vms.c lunula.c -lm -lpthread
+vms-fast: lunula.c lunula.h lunula_rt.h tests/vms.c std.h prelude.h
+	$(CC) $(CFLAGS) -DLN_IMG -DLN_LIB -DVMS_NATIVE -DLN_CCDEF='"$(CC)"' -o $@ tests/vms.c lunula.c -lm -lpthread
 vms-tsan: lunula.c lunula.h lunula_rt.h tests/vms.c std.h
 	clang -std=gnu11 -DLN_LIB -g -O1 -fsanitize=thread -o $@ tests/vms.c lunula.c -lm -lpthread
 test: lunula lunula-asan lunula-aot.o embed-test vms-test vms-fast vms-tsan

@@ -78,7 +78,7 @@ static void*use(void*p){LnVM*m=p;OK(num(m,"f",1)==42);OK(is(m,"(reduce + 0 (map 
 static void cycles(void){
 #ifdef HEAPUSE
  size_t at5=0,end=0;for(int i=0;i<60;i++){LnVM*m=ln_open();ln_unref(m,ev(m,"(defn f [n] (reduce + 0 (map inc (range n)))) (def big (vec (range 100000))) (def m (reduce (fn [m i] (assoc m (keyword (str \"k\" i)) [i (str i)])) {} (range 3000))) (try (raise :x) (catch e e)) [(f 1000) (sort (map str (range 500)))]"));ln_value v;OK(ln_eval(m,"(let [x (undefined-name 1)] x)",30,&v)==1);ln_close(m);
-  struct mallinfo2 mi=mallinfo2();size_t u=mi.uordblks+mi.hblkhd;if(i==25)at5=u;end=u;} /* by then malloc's own caches of freed blocks, which it counts as in use, are full */
+  struct mallinfo2 mi=mallinfo2();size_t u=mi.uordblks+mi.hblkhd;if(i==25)at5=u;end=u;} /* by then malloc's own caches of freed blocks, which it counts as in use, are full (tests/run.sh turns the per-thread one off: it fills too slowly) */
  if(end>at5+4096){printf("vms: 34 more VMs opened and closed left %zu bytes more in use\n",end-at5);bad++;}
 #endif
 }
