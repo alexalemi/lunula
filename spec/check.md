@@ -8,17 +8,28 @@ tests are `tests/check.sh` with `tests/check/`.
 
 ```
 $ lunula check tests/check/bad.lun
+tests/check/bad.lun:23: not checked: a macro here reads limit, which has its value only when the program runs
 tests/check/bad.lun:6: undefined: mapp
   hint: did you mean `map?`, `map` or `mapv`?
+tests/check/bad.lun:9: undefined: coutn
+  hint: did you mean `count`?
+tests/check/bad.lun:18: undefined: tmp
+  hint: nothing has that name here. def it (at top level) before code that runs uses it, or bind it with let
+tests/check/bad.lun:19: if takes 2 or 3 forms
+tests/check/bad.lun:20: main needs *argv*, which the host does not give: bind it inside main, with (let [*argv* ...] ...), or check its spelling
 tests/check/bad.lun:8: area: expected 2 arguments, got 1
 tests/check/bad.lun:10: say: expected 1 arguments, got 0
-tests/check/bad.lun:18: main needs *argv*, which the host does not give: bind it inside main, ...
+tests/check/bad.lun:11: pad: no arity takes 3 arguments
+tests/check/bad.lun:12: take: expected 2 arguments, got 3
+tests/check/bad.lun:13: forward: expected 1 arguments, got 2
+tests/check/bad.lun:15: below: expected 1 arguments, got 2
 ```
 
 Each warning is `file:line: message` on stdout, with the hint the same error has when the program runs. The
 status is 1 when any file has a warning, 0 when none has, 2 with no file. Each file is checked in a process of
-its own. Warnings found while a form is compiled come first, in the order of the file; those about numbers of
-arguments come when the whole file has been read.
+its own. Warnings found while a form is compiled come first, in the order of the file; `main`'s needs and the
+numbers of arguments come when the whole file has been read. (The first line above is a note on stderr, not a
+warning: see macros, below.)
 
 The one aim is that a warning is true. What cannot be known without running the program is left out, and listed
 below.
@@ -26,11 +37,12 @@ below.
 ## What it does
 
 The file is compiled as `lunula build` compiles it: every form is analysed, and of the top-level forms only
-`defn`, `defmacro`, `import` and a `def` of a literal, a quoted form or a `fn` run. So:
+`defn`, `defmacro`, `import` and a `def` of a number, string, keyword, quoted form or `fn` run (a `def` of
+anything else, a vector or map literal included, does not). So:
 
 - **Macros are expanded**, by running them, as any compile does. A macro may call the file's functions and read
-  its simple `def`s. A macro that reads a `def` whose value is computed (`(def table (build))`) cannot be
-  expanded; the form it is in is skipped with a note on stderr, `not checked: a macro here reads table, which has
+  those `def`s. A macro that reads a `def` that did not run (`(def table (build))`, `(def dirs [[0 1] [1 0]])`;
+  write the second `(def dirs '[[0 1] [1 0]])`) cannot be expanded; the form it is in is skipped with a note on stderr, `not checked: a macro here reads table, which has
   its value only when the program runs`, which is not a warning and does not change the status.
 - **Imports are read as an import reads them**: the library's top level runs (it has no I/O, as always), so its
   functions and macros are there with their real numbers of parameters. Something wrong inside a library is
@@ -48,8 +60,8 @@ The file is compiled as `lunula build` compiles it: every form is analysed, and 
 3. **What the compiler refuses**: `if takes 2 or 3 forms`, a `def` inside a function, a macro that raises. Such
    an error ends the top-level form it is in (the rest of that form is not looked at) and the check goes on with
    the next.
-4. **`main` needing a name in earmuffs the host does not give** (`*argv*` for `*args*`): what the host says when
-   it calls `main`.
+4. **`main` needing a name in earmuffs the host does not give** (`*argv*` for `*args*`): what the `lunula`
+   command says when it calls `main`.
 
 ## What it leaves out, and why
 
@@ -68,15 +80,17 @@ The file is compiled as `lunula build` compiles it: every form is analysed, and 
 - **Code inside a quote or a template** (`(eval '(f 1 2))`, a macro's backquote until it is expanded).
 - **Types**, a keyword a map does not have, a branch that cannot be reached.
 - **A program that defines a name a built-in has and that cannot be redefined** (`count`). A library may: its
-  names get a prefix when it is imported. Check cannot tell a library from a program, so a top-level definition
-  with a built-in's name is read as an importer reads it, and the error that running the file as a program gives
-  at once is not repeated.
+  names get a prefix when it is imported. Check cannot tell a library from a program, so a file with a
+  top-level definition named as a built-in is read as an importer reads it (every name it defines at top level
+  gets a prefix), and the error that running the file as a program gives at once is not repeated. A file with no
+  such name is read as a program.
 - **Names in earmuffs inside functions** are parameters passed by the caller: never undefined. One nobody binds
   shows in `main`'s needs (4) or, in a library, where the caller is compiled.
 
 Known ways to a false warning, all rare: a global defined only by code the check does not run and cannot see as
 a `def` in the text (`(eval (list 'def name 1))` at top level, then used by name); a macro that expands
-differently when the program runs than when it is compiled without running.
+differently when the program runs than when it is compiled without running; a `main` written for a program
+that embeds Lunula and answers names the `lunula` command does not (warning 4).
 
 A macro that never returns hangs the check, as it hangs the compiler.
 
@@ -91,12 +105,12 @@ check's own three), `aoc/` (12), `bench/` (17), `experiments/aoc` (257), `experi
 | `tests/batteries.lun:64` | `%ar: no arity takes 3 arguments` | true: the suite makes the call inside `try` to test the error |
 | `tests/effects.lun:105` | `big: expected 1 arguments, got 0` | true: `(bad (big))`, the same |
 | `tests/implicit.lun:61` | `greet: expected 1 arguments, got 0` | true: the same |
-| `tests/check/bad.lun` | 10 warnings and one note | true: the check's own test |
+| `tests/check/bad.lun` | 11 warnings and one note | true: the check's own test |
 
 No false warning, and no "not checked" note outside the check's own test. To see that silence is not blindness,
-one call was changed in each of 322 files that define a function with a plain parameter list: given three more
-arguments, 320 were reported on the right line; renamed to a name nothing defines, 320 were. The four missed are
-calls inside a macro's template.
+one call was changed in each file that defines a function with a plain parameter list: given three more
+arguments, 321 of 322 were reported on the right line; renamed to a name nothing defines, 321 of 323 were. The
+three missed are calls inside a quote or a macro's template.
 
 ## In `lunula.c`
 
@@ -104,11 +118,16 @@ calls inside a macro's template.
   turn `defsonly` off and so the check too. `chk_file` also sets `nocopy` to 2, so every call by name is an
   `N_CALL` on its own line.
 - Undefined: the one place `an_` raises `undefined` calls `chk_say` instead and compiles the name as a global.
-- Calls: where `an_` makes the `N_CALL` of a global, `chk_call` keeps the global, the count of arguments less the
+- Calls are noted where they are made, not found by a walk of the finished tree: the tree has no one way to
+  visit every node (`live`, `ncopy` and `quiet` each have their own switch over the kinds, and the bodies of
+  fn literals and lifted `try`s hang off other fields), one place makes every call node of a global, and only
+  there is it known how many of the arguments are names passed for you (`imp_skip`).
+  Where `an_` makes the `N_CALL` of a global, `chk_call` keeps the global, the count of arguments less the
   names passed for you, the line and the global's value then. `def` keeps a mark, which `eval` changes when the
   form did not run. `chk_end` judges them when the file has been read, as `enter_slow` would.
 - `eval_src` in check mode: an error ends its form, is said by `chk_err`, and the loop goes on. Before the
-  first form, `chk_decl` declares the name of every `def` and `defn` in the text and lists the top-level
-  definitions named as a built-in is, which `renm` then prefixes with `./` as it does for `import`.
+  first form, `chk_decl` declares the name of every `def` and `defn` in the text and, when a top-level
+  definition is named as a built-in is, lists every top-level name (`chkall`), which `renm` then prefixes with
+  `./` as it does for `import` (so hygiene's rule 7 holds for the file's macros too).
 - `chk_say` prints `file:line: message`, the hint from `hint()`, and each text once (a body is analysed more
   than once).

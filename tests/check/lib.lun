@@ -3,3 +3,7 @@
 (defn peek [h] (core/first h))
 (defn count [a b] (+ (core/count a) (core/count b)))
 (defn a4 [] [(peek [1]) (count [1] [2])])
+;; a name a macro of the library writes is the library's
+(defn pop [a b] a)
+(defmacro pop1 [x] (list 'pop x 1))
+(defn a5 [] (pop1 2))

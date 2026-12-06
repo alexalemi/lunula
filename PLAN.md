@@ -130,8 +130,8 @@ the measurements are in `spec/check.md`, the tests are `tests/check.sh`.
 - **Ruling: only what is sure.** A check people learn to ignore is worthless. A call is judged only when the
   global holds one known function: not when its last `def` did not run (`(def f (memoize f))`), not when it was
   redefined between the call and the end. Over the repository's 392 files it gives three warnings, all three
-  true (suites calling with a wrong count on purpose); in a mutation test it found 320 of 322 wrong counts and
-  320 of 322 undefined names put in, the rest being inside macro templates.
+  true (suites calling with a wrong count on purpose); in a mutation test it found 321 of 322 wrong counts and
+  321 of 323 undefined names put in, the rest being inside quotes and macro templates.
 - **Ruling: `match` is left out.** Tags are open: a tag exists by being written or made from data, and nothing
   declares a closed set, so "misses a tag" has nothing to be measured against but the tags a file happens to
   mention. A declared closed set would be a language change; not proposed here.
@@ -142,9 +142,15 @@ the measurements are in `spec/check.md`, the tests are `tests/check.sh`.
   declared by the scan `eval_src` already has; check extends it to a `def` anywhere in the text, so that
   `(eval '(def x 1))` at top level is no false warning. **`capture`** needs nothing: expansion is the real one.
 - **Ruling: a file may be a library.** A library can define `peek` or `count`; a program cannot, and nothing in
-  a file says which it is. A top-level definition named as a built-in is read as its importer reads it (`renm`,
-  prefix `./`); no other name is renamed, because a macro that takes a name apart would then expand differently
-  than in the program. A program that redefines a closed built-in gets no warning; it fails at once when run.
+  a file says which it is. A file with a top-level definition named as a built-in is read as its importer
+  reads it (`renm`, every top-level name with the prefix `./`, so that a name its macros write is the file's,
+  hygiene's rule 7); in any other file no name is renamed, because a macro that takes a name apart would then
+  expand differently than in the program. A program that redefines a closed built-in gets no warning; it fails
+  at once when run.
+- **Ruling: the calls are noted by a hook, not a walk.** The task preferred walking the node tree. The tree has
+  no generic visitor (each of `live`, `ncopy`, `quiet` switches over the kinds itself), every call node of a
+  global is made at one place in `an_`, and only there is the number of names passed for you known. One line
+  there against a third switch.
 - **Cost:** 35 lines of `lunula.c` added, 9 changed; nothing on any path when not checking but one test in
   `eval_src`'s error handler and one `&&` at each of three places in analysis.
 - **Open:** warnings come in two groups (compile-time, then counts) instead of sorted by line. A `def` of a map

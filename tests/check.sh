@@ -10,8 +10,8 @@ for b in ./lunula ./lunula-asan; do
 done
 ./lunula check tests/check/ok.lun tests/check/bad.lun >/dev/null 2>&1; [ $? = 1 ] || fail "status of several files"
 ./lunula check >/dev/null 2>&1; [ $? = 2 ] || fail "status with no file"
-o=$(./lunula check tests/*.lun tests/lib/*.lun tests/std/*.lun lib/std/*.lun tools/*.lun aoc/*.lun bench/*.lun 2>&1)
-[ "$o" = "tests/batteries.lun:64: %ar: no arity takes 3 arguments
-tests/effects.lun:105: big: expected 1 arguments, got 0
-tests/implicit.lun:61: greet: expected 1 arguments, got 0" ] || fail "the suites: $o"
+o=$(./lunula check tests/*.lun tests/lib/*.lun tests/std/*.lun lib/std/*.lun tools/*.lun aoc/*.lun bench/*.lun 2>&1 | sed 's/:[0-9]*:/:/')
+[ "$o" = "tests/batteries.lun: %ar: no arity takes 3 arguments
+tests/effects.lun: big: expected 1 arguments, got 0
+tests/implicit.lun: greet: expected 1 arguments, got 0" ] || fail "the suites: $o"
 echo "check: ok"

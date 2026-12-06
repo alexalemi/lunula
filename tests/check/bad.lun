@@ -12,6 +12,8 @@
    (take 1 [2] 3)                   ; 6 a built-in
    (forward 1 2)])                  ; 7 defined below
 (defn forward [x] x)
+(defn above [x] (below x 1))        ; 11 compiled again when below is found to need *println*: still this line
+(defn below [x] (say x))
 (defmacro unless [c & body] `(if ~c nil (do ~@body)))
 (defn guard [x] (unless x (tmp 1)))   ; 8 undefined in a macro's argument
 (defn odd [x] (if x))                 ; 9 the compiler's own error

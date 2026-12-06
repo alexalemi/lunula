@@ -789,7 +789,7 @@ static const char*chkf;static int eline,eoff;static Buf chkb;static struct Cc{in
 #define CHK (chkf&&defsonly) /* not in a library the file imports, nor in a built-in compiled at its first use */
 #define CHKLINE ((an_line&LNM)&&!(an_line>>LNB)?(an_line&LNM):eline)
 NI static void chk_say(int line,const char*f,...){char t[1100];va_list a;va_start(a,f);vsnprintf(t,sizeof err_msg,f,a);va_end(a);memcpy(err_msg,t,sizeof err_msg); /* f may print err_msg itself */snprintf(t,sizeof t,"%s:%d: %s",chkf,line+eoff,err_msg);Buf b={0};bs(&b,t);hint(&b);bs(&b,"\n");if(!chkb.s||!strstr(chkb.s,b.s)){bs(&chkb,b.s);fputs(b.s,stdout);}free(b.s);} /* once: a body is analysed more than once */
-NI static void chk_call(int g,int n){if(!(nchkc&(nchkc+1)))chkc=realloc(chkc,sizeof*chkc*(2*nchkc+2));chkc[nchkc++]=(struct Cc){g,n,CHKLINE,gl[g].v};}
+NI static void chk_call(int g,int n){if(!(nchkc&(nchkc+1)))chkc=realloc(chkc,sizeof*chkc*(2*nchkc+2));inc(gl[g].v);chkc[nchkc++]=(struct Cc){g,n,CHKLINE,gl[g].v};} /* held: its address is compared at the end */
 static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
@@ -3239,9 +3239,9 @@ static const char*errshow(void){Buf b={0};bs(&b,"error: ");bs(&b,err_msg);bs(&b,
 /* lunula check: an error that ended a form. A macro that read a global whose def did not run (its value is made when the program runs) says nothing of the program */
 static void chk_err(int im){const char*m=err_msg;if(im&&!strncmp(m,"undefined: ",11))fprintf(stderr,"%s:%d: not checked: a macro here reads %s, which has its value only when the program runs\n",chkf,CHKLINE+eoff,m+11+2*!strncmp(m+11,"./",2));else chk_say(CHKLINE,"%s",m);}
 /* a def anywhere in the text declares its name, quoted too: (eval '(def x 1)) defines x when the program runs. A file may be a library, which can name what it defines as a built-in is named:
-   such a name is read as whoever imports the file reads it, with a prefix, and no other is (a macro may take a name apart) */
-static V chkn;static void chk_decl(V x,bool top){if(!IS(x,T_VEC))return;Vec*v=VEC(x);V h=v->o.n>2&&v->o.flag==1?HB(v->d[0]):NIL,m=h!=NIL?v->d[1]:NIL;
- if(ISSYM(m)&&(h==s_def||h==SYM("defn")||h==s_defmacro)){int g=gfind(m);if(top&&g>=0&&(gl[g].v!=HOLE||gl[g].lazy!=NIL)&&!strchr(nm(m),'/')){char q[300];snprintf(q,sizeof q,"./%s",nm(m));m=SYM(q);chkn=mset(chkn,v->d[1],m);}if(h!=s_defmacro){g=gslot(m);gl[g].declared=true;}}
+   in a file with such a name every top-level name is read as whoever imports the file reads it, with a prefix (chkall: the second pass); in any other file none is (a macro may take a name apart) */
+static V chkn;static bool chkall;static void chk_decl(V x,bool top){if(!IS(x,T_VEC))return;Vec*v=VEC(x);V h=v->o.n>2&&v->o.flag==1?HB(v->d[0]):NIL,m=h!=NIL?v->d[1]:NIL;
+ if(ISSYM(m)&&(h==s_def||h==SYM("defn")||h==s_defmacro)){int g=gfind(m);bool b=top&&!strchr(nm(m),'/')&&g>=0&&(gl[g].v!=HOLE||gl[g].lazy!=NIL);chkall|=b;if(b||(top&&chkall)){char q[300];snprintf(q,sizeof q,"./%s",nm(m));m=SYM(q);chkn=mset(chkn,v->d[1],m);}if(h!=s_defmacro){g=gslot(m);gl[g].declared=true;}}
  for(u32 i=0;i<v->o.n;i++)chk_decl(v->d[i],false);}
 static void chk_end(void){int mg=gfind(SYM("main"));
  for(int i=nchkc;mg>=0&&i--;)if(chkc[i].g==mg&&chkc[i].n<0){for(u32 j=0;j<impn(mg);j++){V k=VEC(gl[mg].imp)->d[j],h=hostget(k);if(h==NIL)chk_say(chkc[i].line,"main needs %s, which the host does not give: bind it inside main, with (let [%s ...] ...), or check its spelling",nm(k),nm(k));dec(h);}break;} /* as the host says when it calls main */
@@ -3256,7 +3256,7 @@ static int eval_src(const char*src0,size_t n,V*out){char*src=malloc(n+1);memcpy(
  if(setjmp(jb)){int im=in_macro;err_jb=old;draining=false;in_macro=0;nqst=0;rd_pct=0;arena=afree(sa);curf=0;if(CHK&&ci&&edepth==1){nlbl=lbl_moved=0;errtext();chk_err(im);err_jb=&jb;goto more;} /* lunula check: the error ends its form, not the file */dec(fsv);dec(lastv);nlbl=lbl_moved=0;errtext();free(lines);if(--edepth>0){esrc=osrc;esrc_e=osrc_e;eline=oline;}return 1;}err_jb=&jb;
  V fs=PTR(mkvec(0));fsv=fs;for(;;){ws(&r);if(r.p>=r.e)break;eline=r.line;{int*l2=realloc(lines,sizeof(int)*(nlines+1));l2[nlines]=r.line;lines=l2;nlines=nlines+1;}fs=vpush(fs,rd(&r));fsv=fs;}
  V sd=SYM("defn");for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->n>2){V h=VEC(x)->d[0],m=VEC(x)->d[1];if(ISSYM(m)&&(h==sd||h==s_def||h==s_defop)){int g=gslot(m);gl[g].declared=true;}}}  // later definitions in this source can be named early
- if(CHK&&edepth==1){chkn=PTR(mknew(0,4));for(u32 i=0;i<OBJ(fs)->n;i++)chk_decl(VEC(fs)->d[i],true);immortal(chkn);}
+ if(CHK&&edepth==1){chkn=PTR(mknew(0,4));for(int k=0;k<1+chkall;k++)for(u32 i=0;i<OBJ(fs)->n;i++)chk_decl(VEC(fs)->d[i],true);immortal(chkn);}
  more:fs=fsv;last=lastv;while(ci<OBJ(fs)->n){u32 i=ci++;eline=lines[i];an_line=0;if(booting&&!bootv)pumark(VEC(fs)->d[i]);if(lazydef(VEC(fs)->d[i]))continue;V y=eval(CHK&&edepth==1?immortal(renm(VEC(fs)->d[i],chkn)):VEC(fs)->d[i]);dec(last);last=y;lastv=y;}
  fsv=lastv=NIL;free(lines);dec(fs);err_jb=old;*out=last;esrc=osrc;esrc_e=osrc_e;eline=oline;edepth--;return 0;}
 static int chk_file(const char*in){FILE*f=fopen(in,"rb");if(!f){perror(in);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);V o;chkf=in;defsonly=io_vis=true;nocopy=2; /* no copies: every call by name is a call, on its own line */
