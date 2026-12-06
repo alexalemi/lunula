@@ -1,0 +1,48 @@
+# Build the website (site/build.lun -> _site/) and publish it to GitHub Pages on every push to main.
+#
+# What the build needs: a C compiler and make (for ./lunula, and for the examples that compile C while the
+# site is built: lunula build, native, defc and the embedding host), emscripten (the engine the pages run
+# code with) and node (to run every example in that engine). Ubuntu's emscripten package is the version
+# web/lunula.js is built with locally (3.1.6). An example that fails stops the build, and so does a broken
+# link; the last step checks that the files the pages fetch are there.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install emscripten
+        run: sudo apt-get update && sudo apt-get install -y emscripten
+      - name: Build Lunula and the site
+        run: make CC=gcc site
+      - name: Check the engine, the cheat sheet, llms.txt and the installer are there
+        run: test -s _site/lunula-worker.js && test -s _site/cheatsheet.pdf && test -s _site/llms.txt && test -s _site/install.sh && test -s _site/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

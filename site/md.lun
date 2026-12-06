@@ -16,11 +16,14 @@
 (defn inline-peg [opts]
   (let [span (fn [t] (or (and (opts :code-span) ((opts :code-span) t)) (str "<code>" (esc t) "</code>")))
         ;; a link's text may hold a code span that :code-span made a link of: one link is enough
-        bare (fn [t] (str/join (peg-match '(any (+ (* "<a " (to ">") ">") "</a>" (<- 1))) t)))
+        bare (fn [t] (if (str/includes? t "<a ")
+                       (let [ps (str/split t "<a ")]
+                         (str/replace (str/join (into [(first ps)] (map (fn [p] (subs p (+ 1 (str/index-of p ">")))) (rest ps)))) "</a>" ""))
+                       t))
         link (fn [t u] (str "<a href=\"" (esc (if (opts :link) ((opts :link) u) u)) "\">" (bare t) "</a>"))]
     `{:main   (% (any :item))
       :item   (+ :code2 :code :strong :em :link :entity :plain (/ (<- 1) ~esc))
-      :plain  (<- (some (if-not (set "`*[&<>\"\\") 1)))
+      :plain  (<- (some (if-not (set "`*[]&<>\"\\") 1)))
       :entity (<- (* "&" (+ :a+ (* "#" :d+)) ";"))
       :code2  (/ (* "``" (any " ") (<- (to (* (any " ") "``"))) (any " ") "``") ~span)
       :code   (/ (* "`" (<- (to "`")) "`") ~span)

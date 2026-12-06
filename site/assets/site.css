@@ -261,3 +261,4 @@ dl.ref dd { margin: 0.3rem 0 0; }
   .top nav, .side, .prev-next, .cell .bar, .foot { display: none; }
   .frame { display: block; }
 }
+.sheet .cell pre.src code { min-width: 0; }

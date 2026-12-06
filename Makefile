@@ -46,3 +46,8 @@ uninstall:
 	rm -rf $(PREFIX)/share/lunula
 	cd editors/nvim && for f in $$(find . -type f); do rm -f $(PREFIX)/share/nvim/site/$$f; done
 .PHONY: install uninstall
+
+# The website, into _site/ (site/build.lun says how to look at it). Needs emcc and node as well as a C compiler.
+site: lunula web/lunula.js
+	./lunula site/build.lun
+.PHONY: site
