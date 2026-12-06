@@ -76,7 +76,7 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   stage 3; `spec/ir.md`), run by `compile_fn` between analysis and `live()`. `def` of one of the prelude functions in
   `inl[]` keeps its analysed body as a template (`tmsave`, `Glob.tm`: nodes outside the arena, ids as analysed); a
   call by name of such a global stays an `N_CALL` through analysis (`op` holds the depth of copies it stands in, `est`
-  in its `Fc` counts the locals the pass will want, so that the copies analysis makes leave room) and the pass
+  in its `Fc` counts the locals the pass will want, so that the copies analysis makes leave room; PLAN's "Room") and the pass
   replaces it by a copy of the template (`ncopy`, ids shifted by `Fc.nid`): an argument that is a fn literal, a
   global or a fn that `let` binds is put where the parameter is read (`Ps.sub`, `Ps.lfn`), the others are let-bound
   (`chain`). A fn literal is analysed once, as a closure in its own `Fc`; where the copy calls it, its body is

@@ -325,69 +325,80 @@ the work:
        inner call). The guard is the one item 1 made: the copy with its arguments on one side, the call with the
        arguments analysed cold on the other.
      - **What was deleted.** The generic half of `inlinecall` with its 16-entry cache of rewritten forms:
-       `inlinecall` is now the one line that calls `inreduce`. `lunula.c` is 3631 -> 3710 lines (120 added, 41
+       `inlinecall` is now the one line that calls `inreduce`. `lunula.c` is 3631 -> 3711 lines (121 added, 41
        removed): the stage adds a second mechanism before it removes the first, and the removal is stages 4 to 6.
      - **Not done.** `Node` is as it was (two fields more: `fl` and `lf`), and a fn literal is not a record but an
-       `Fc` kept alive and copied from. `inreduce`, `gcopy` and `Lf` stay on forms, as the stage says. Because
-       they copy during analysis and the pass copies after it, the two share the function's 250 locals without
-       seeing each other; `Fc.est` (the locals the pass will want for the calls seen so far) and `Glob.gnl` (the
-       locals of a program function's whole body) stand in for that, and `gcopy` now also asks that the whole
-       body fit. That is a patch for the time the two live side by side, to go when stage 6 moves `gcopy`.
+       `Fc` kept alive and copied from. `inreduce`, `gcopy` and `Lf` stay on forms, as the stage says.
+     - **Room.** A function has 250 locals. Analysis-time copies (`inreduce`, `gcopy`, `Lf`) and the pass take
+       them at different times and do not see each other, and a copy accepted outside leaves the loops inside
+       it without room, which costs more than the outer copy saved. Three rules stand in for one budget, each
+       found by a program that got slower without it: `Fc.est` counts, during analysis, the locals the pass
+       will want for the calls seen so far, and the analysis-time tests add it (without: 2022d23 +3.7%, an
+       outer `reduce` copied into `main` and the `map`s inside left as calls); `gcopy` asks that the whole
+       body of the function fit (`Glob.gnl`; 2020d24 +6% without); and the pass puts a fn literal at a
+       parameter only if its body, with what the pass will copy inside it, fits at every call there, else the
+       literal stays one closure with a function's room of its own (2024d12 +0.8% without, and a closure made
+       at each item where one had been made before the loop). Counting ids at analysis time alone, with no
+       estimate, refused too much (2022d20 +94%); an estimate that also counted a program function given by
+       name, too (2024d25 +2.2%). This is a patch for the time the two mechanisms live side by side: one budget
+       is possible when stage 6 has moved `gcopy`.
      - **Instruction counts**, start commit against this one (a `-DLN_SWITCH` build counting at `dispatch:`),
        outputs equal by md5. `bench/compare`: fib 134373674/134373642, loop 210000524/210000492, map
-       35300534/35300502, sieve 192101969 both, trees 76021870/76021838 (the 32 are once
-       a run, not in a loop). The 16 AoC programs: eleven equal to the instruction (2015d10 241036109, 2015d18 600591908, 2017d05,
+       35300534/35300502, sieve 192101969 both, trees 76021870/76021838 (the 32 are once a run, not in a loop).
+       The 16 AoC programs: twelve equal to the instruction (2015d10 241036109, 2015d18 600591908, 2016d16, 2017d05,
        2017d15 1305181352, 2017d22, 2018d14 1221986760, 2018d18 681036824, 2019d16, 2020d15, 2020d23, 2023d17),
-       2015d20 -32, 2016d16 -34, 2024d06 -32, 2022d20 -53 (508666516/508666463), 2016d12 +43 of 696858675
-       (compile time: macros run on gensym'd names with other numbers; the program's own part is equal). Over
-       all 303 programs of the dump that run (suites, `aoc/`, `bench/`, the 255 of `experiments/aoc`):
-       26,952,646,446 -> 26,907,451,776 (-0.17%); 242 within 0.01%, 49 fewer, 12 more, of which the largest are
-       2022d15 +1.1% (934 instructions of 84 thousand, compile time), 2024d12 +0.8%, 2024d08 +0.4%, 2023d14
-       +0.37%, the rest under 0.21%. The three that are not compile time are budget decisions that fell the other
-       way: in 2023d14 `spin` is now copied at both its calls in `spin-n`, and the copy of a copy calls
-       `tilt-segment` where `spin` itself has it copied. Getting there took three corrections worth knowing for
-       stages 4 to 6: counting ids at analysis time alone refused copies in 2022d20 (+94%, a `reduce` over
-       `mix`); with no estimate at all 2022d23 was +3.7% and 2020d24 +6% (an outer copy accepted, the loops
-       inside refused for lack of locals); an estimate that also counted a program function given by name made
-       2024d25 +2.2%.
-     - **Wall time**, builds alternating, best of 5, ms, before/after. Interpreted: fib 254/255, loop 232/231,
-       trees 188/189, map 168/168, sieve 380/372, 2015d10 883/888, 2015d18 1319/1340, 2015d20 1127/1131, 2016d12
-       1114/1141, 2016d16 1263/1264, 2017d05 708/694, 2017d15 1842/1791, 2017d22 1376/1406, 2018d14 1796/1822,
-       2018d18 1559/1571, 2019d16 741/708, 2020d15 1151/1164, 2020d23 644/612, 2022d20 1209/1220, 2023d17
-       558/557, 2024d06 1143/1160. Built: fib 46/46, loop 102/103, trees 117/116, map 146/141, sieve 175/174,
-       2015d10 737/740, 2015d18 288/287, 2015d20 357/354, 2016d12 420/420, 2016d16 746/749, 2017d05 91/91, 2017d15
-       529/529, 2017d22 981/988, 2018d14 655/660, 2018d18 441/444, 2019d16 164/164, 2020d15 719/710, 2020d23
-       271/262, 2022d20 712/742, 2023d17 405/416, 2024d06 470/472. All within 3% but 2019d16 and 2020d23 (4 to 5%
-       faster, on equal bytecode) and built 2022d20 (+4.3%; +3.2% in a second pass of 9, -1.5% in an earlier pass
-       of 5): its C is the start commit's with one prelude function fewer (`reduce`'s loop is now in `main`, 10
-       iterations) and the functions after it renumbered, the hot function's text equal but for those numbers,
-       so it is taken to be layout. **Built 2018d18**: 441/444, 440/442 in the pass of 9; its C differs from the
-       start commit's in 4 lines (the ABI lines). The copies of `mapv` and `filter` in its `step` are the same
-       code as before; what `-O` gave it is not back, and would have to come from stage 4.
+       2015d20 -32, 2024d06 -32, 2022d20 -53 (508666516/508666463), 2016d12 +43 of 696858675 (while compiling:
+       the program's own loop runs the same instructions). Over all 303 programs of the dump that run (suites,
+       `aoc/`, `bench/`, the 255 of `experiments/aoc`): 26,952,646,446 -> 26,907,277,766 (-0.17%); 242 within
+       0.01%, 52 fewer, 9 more: 2024d08 +0.43% (3465 instructions of 810 thousand: 242 closures more in
+       `antinodes`; not looked into further), 2023d14 +0.37% (`spin` is now copied at both its calls in
+       `spin-n`, and the copy of a copy calls `tilt-segment` where `spin` itself has it copied), 2015d07 +0.20%
+       (303 instructions), 2017d16 +0.20% (66 thousand tail calls of a global became jumps, two instructions
+       each), and five under 0.11%. The five `bench/*.lun` that print times differ from run to run in the start
+       build too; with the digits removed their output is equal.
+     - **Wall time**, builds alternating, best of 5, ms, before/after. Interpreted: fib 257/259, loop 233/234,
+       trees 189/188, map 168/168, sieve 373/376, 2015d10 886/880, 2015d18 1340/1371, 2015d20 1117/1108, 2016d12
+       1149/1136, 2016d16 1256/1251, 2017d05 705/681, 2017d15 1773/1766, 2017d22 1366/1395, 2018d14 1818/1801,
+       2018d18 1569/1581, 2019d16 800/704, 2020d15 1154/1164, 2020d23 601/597, 2022d20 1194/1206, 2023d17
+       542/538, 2024d06 1113/1110. Built: fib 45/45, loop 103/103, trees 119/117, map 145/142, sieve 174/175,
+       2015d10 729/737, 2015d18 285/285, 2015d20 354/354, 2016d12 417/418, 2016d16 744/740, 2017d05 90/90, 2017d15
+       528/529, 2017d22 973/971, 2018d14 651/650, 2018d18 440/428, 2019d16 163/162, 2020d15 718/714, 2020d23
+       261/259, 2022d20 706/726, 2023d17 395/402, 2024d06 459/460. Interpreted, all within 2.3% but 2017d05
+       (-3.3%) and 2019d16 (-12% in this pass, -4.4% in another: equal bytecode). **Built 2018d18**: its C
+       differs from the start commit's in 4 lines (the ABI lines), and it measured 441/444, 440/442, 440/428 and
+       433/424 in four passes: nothing changed for it, and what `-O` gave it is not back; that would be stage 4.
+       **Built 2022d20 is the open row**: +4.3%, +3.2%, +2.9% and +2.8% in four passes (699/718 in the last, of
+       9). Its instruction count is equal; its C differs in `main` (a `reduce` of 10 iterations over `mix` is
+       now a loop there, where it had been a closure given to `reduce`), in that closure and in `reduce`, which
+       are no longer compiled, and nowhere else once function numbers are normalised, so the hot function has
+       the same text. Programs whose C is equal move 1 to 2.7% either way between these two builds (2023d17
+       +1.1 to +2.7%, 2018d18 -2.7 to +0.6%), so this is at the edge of what layout explains and was not shown
+       to be layout by an experiment.
      - **One layout was measured and dropped.** The first version evaluated a guarded built-in's arguments
        before the guard and gave the call behind it the values (as `LN_NOINLINE=2` orders them, and half the code
        in the cold call). It ran 2 million fewer instructions on 2015d18 (the no-op at a copy's start was needed
        less often) and was 3.7% slower built (278 -> 288 ms, three passes): the C emitter puts its check where the
        copy starts, which was then a join after the argument's branches, 35 checks in the file for 17. Putting
        the arguments back inside the copy gave 279. So the guard's layout is the one analysis-made copies have.
-     - **Compile time**, alternating, best of 30, ms: `tests/core.lun` 140.7/136.1, `-e 1` 1.7/1.6, `LN_EAGER=1
-       -e 1` 10.4/9.5, `tests/inline.lun` 45.2/44.1. `tests/web.sh` passes (the pass recurses on nodes in `NI`
-       functions; `an_`'s frame did not grow).
+     - **Compile time**, alternating, best of 30, ms: `tests/core.lun` 138.5/134.6, `-e 1` 1.7/1.6, `LN_EAGER=1
+       -e 1` 10.6/8.9, `tests/inline.lun` 44.4/43.5. `tests/web.sh` passes (`an_`'s frame did not grow; the pass
+       recurses on nodes, one frame of `pass` a level).
      - **Digests.** `LN_NOINLINE=2`: unchanged in all 318 files (60,869 lines; the two suites that got tests have
-       50 lines more). Plain: 194 of 318 programs have a function that differs, 1428 lines of 66,349 gone and 1517
-       new; `LN_NOINLINE=1`: 171 programs, 825 and 1005; built: 178 of 305, 1736 and 1976. By what the function
-       is, plain: 1028 anonymous fns, 89 `main`s, 202 macros and prelude functions, 68 named functions of
+       50 lines more). Plain: 194 of 318 programs have a function that differs, 2181 lines of 66,349 gone and 1249
+       new; `LN_NOINLINE=1`: 171 programs, 1462 and 900; built: 178 of 305, 2489 and 1708. By what the function
+       is, plain: 1781 anonymous fns, 89 `main`s, 202 macros and prelude functions, 68 named functions of
        programs (57 names in 53 programs). The kinds, each seen in the bytecode of samples:
        (a) macros whose expansions hold gensym'd names (`or`, `and`, `%for`, `doseq`, `match`, `if-let`,
        `when-let`, `dotimes`, `time`, `dbg`, `with-out-str`, `%try`, `%fn-arities`): the same instructions, a
-       symbol constant with another number (the counter runs differently: fewer forms are analysed twice). In the prelude loaded eagerly these are 9 of the 10 named functions that differ (of 753
+       symbol constant with another number (the counter runs differently: fewer forms are analysed twice).
+       In the prelude loaded eagerly these are 9 of the 10 named functions that differ (of 753
        lines), the tenth is `%c-wrap`, where `each` bound by `let` is now copied at both its uses.
-       (b) fn literals: a literal given to a built-in is compiled once as a closure only if a use needs the
-       value; before, each trial and each copy that kept it compiled one. Most of the 1028 are these: the same
-       function compiled fewer or more times.
+       (b) fn literals: a literal given to a built-in is compiled as a closure only if a use needs the
+       value; before, each trial and each copy that kept it compiled one. Most of the 1781 are these (932
+       fewer lines in all): the same function compiled fewer or more times.
        (c) `reduce` itself is no longer compiled in programs that only called it through copies (19 programs).
-       (d) functions where a copy is now made or not made: `main`s and the 68 named ones, by the budget above
-       (a fn literal no longer uses its caller's locals until it is copied, so more fits), and a fn bound by
+       (d) functions where a copy is now made or not made: `main`s and the 68 named ones, by the rules under
+       Room (a fn literal no longer uses its caller's locals until it is copied), and a fn bound by
        `let` to another name for a fn (`(let [g f] (map g xs))`) is copied.
        Nothing else was found in the samples; the oracle for values is mode 2, whose digests did not move.
      - **Behaviour**, all toward what `LN_NOINLINE=2` does. `(zero? (sum (map f xs)))` and the like evaluated
