@@ -2787,11 +2787,14 @@ static const char prelude[]=
 // its register, as in the VM. Whatever the C does not handle it leaves before doing it: registers are written back and the
 // interpreter goes on from that instruction. So effects and errors are the interpreter's alone.
 // The code is versioned by what is known: x is an int here, a float there.
-static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static void*rt_vprep(V f,V*q,int n);static bool rt_apply(V*q,int n);static void*rt_tail(V*r,V*q,int n,void*fs,const void*ip,int ap);static V rt_clos(void*p,V*a,int n);static V rt_vec(V*a,int n);
+static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static void*rt_vprep(V f,V*q,int n);static bool rt_apply(V*q,int n);static void*rt_tail(V*r,V*q,int n,void*fs,const void*ip,int ap);static V rt_getw(V m,const V*w,int n,V d);static V rt_clos(void*p,V*a,int n);static V rt_vec(V*a,int n);
 static V rt_call(void*t,V*a,int n){return ncall(t,a,n);}static i64 rt_count(V v){return countv(v);}static i64 countve(V v);static i64 rt_counte(V v){return countve(v);}static void rt_free(void*o){freeobj(o);}
 static V rt_massoc(V m,V k,V v){if(ISSET(m))err("assoc: a set takes conj, not assoc");if(IS(m,T_MAP)&&OBJ(m)->rc==1)return PTR(mput(MAP(m),k,v));return mset(m,k,v);} /* m a map; all owned */
 static LnVM*natvm; /* a module of compiled code keeps the runtime's addresses in a static of its own (R): one VM of the process has native code at a time */
-static void rt_init(void){if(vm->rt.flo)return;{LnVM*o=0;if(!__atomic_compare_exchange_n(&natvm,&o,vm,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST)&&o!=vm)err("native code is in use by another VM of this process");}vm->rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&vm->cur,(void*)&vm->gl,vm->stk_end,vm->fr_end,&vm->cstack,mkstr,mkint,err,impure,rt_massoc,&vm->rt_top,&vm->rt_topf,rt_counte,&vm->bootv,&vm->gsbad,rt_vprep,rt_apply,rt_tail};}
+static void rt_init(void){if(vm->rt.flo)return;{LnVM*o=0;if(!__atomic_compare_exchange_n(&natvm,&o,vm,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST)&&o!=vm)err("native code is in use by another VM of this process");}vm->rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&vm->cur,(void*)&vm->gl,vm->stk_end,vm->fr_end,&vm->cstack,mkstr,mkint,err,impure,rt_massoc,&vm->rt_top,&vm->rt_topf,rt_counte,&vm->bootv,&vm->gsbad,rt_vprep,rt_apply,rt_tail,rt_getw};}
+/* (get m k) for a map or set m and a key that is n ints compiled code has not made a vector of ('W'): the key is a vector on the C
+   stack for as long as the search takes. getv hashes it and compares it and keeps nothing of it. */
+static V rt_getw(V m,const V*w,int n,V d){struct{Obj o;V d[4];}k;k.o=(Obj){IMMORTAL,T_VEC,0,0,(u32)n,(u32)n};for(int i=0;i<n;i++)k.d[i]=w[i];return getv(m,PTR(&k),d);}
 static V rt_clos(void*p,V*a,int n){Fn*f=(Fn*)mk(sizeof(Fn)+8ull*(u32)n,T_FN,(u32)n,0);f->p=p;for(int i=0;i<n;i++)f->cap[i]=a[i];return PTR(f);}
 static V rt_vec(V*a,int n){Vec*v=mkvec((u32)n);memcpy(v->d,a,8ull*(u32)n);return PTR(v);}
 static bool rt_callnat(V*q,int n){V f=q[0];if(ISV(f)||ISKW(f)||ISM(f)){enter_slow(q,n,f);return true;} /* a vector, keyword, map or set called: as the VM does it */
@@ -2855,7 +2858,8 @@ static bool uaware(Proto*p,const Ins*q,int r,char k){switch(q->op){case OP_MOV:c
 /* 'W': a vector of up to 4 ints written out here ([(+ x dx) (+ y dy)]) and not made yet: its items are in the C local wN, s[N] is
    how many. The ops below read it there, an item read is an int at once, and a vector only taken apart is never made; before any
    other op, and wherever the code leaves, it is made (espill). Ints only, so there is nothing to drop when an error unwinds. */
-static bool waware(const Ins*q,int r,int n){switch(q->op){case OP_MOV:case OP_COPY:case OP_DROP:return true;case OP_COUNT:case OP_GETI:return r==q->b;case OP_NTHI:return r==q->b&&q->k<n;case OP_JNVEC:return r==q->a;default:return false;}}
+static bool waware(Proto*p,const Ins*q,int r,int n){switch(q->op){ /* GET, get, a call with one argument: the key of a map or set (R.getw) */case OP_MOV:case OP_COPY:case OP_DROP:return true;case OP_COUNT:case OP_GETI:return r==q->b;case OP_NTHI:return r==q->b&&q->k<n;case OP_JNVEC:return r==q->a;case OP_GET:return r==q->c&&r!=q->b;case OP_CALL:case OP_CALLG:case OP_TCALL:return q->c==1&&r==q->a+1;
+ case OP_NATIVE:return q->c==2&&r==q->b+1&&r!=q->a&&!strcmp(((Native*)OBJ(p->k[q->k]))->name,"get");default:return false;}}
 static const char*edb(const Ctx*c,int r,char*t){if(c->t[r]=='I')sprintf(t,"(double)(i_%d>>3)",r);else sprintf(t,"f_%d",r);return t;}
 // Learn which kind of number r is, and go on in the version that knows.
 static void elearn(Em*e,int pc,int r,const Ctx*c);static void elearni(Em*e,int pc,int r,const Ctx*c){Ctx x=*c;x.t[r]='I';EM("if(ISINT(r[%d])){i_%d=(i64)r[%d];",r,r,r);ego(e,pc,x,false);eexit(e,pc,*c);EM("\n");} /* ints only: a bit op on anything else is the VM's to run */
@@ -2872,7 +2876,9 @@ static bool etest(Em*e,int pc,Ctx*c,int kind,int a,int b,i64 k,int fl){char t1[4
  EM("{V x=%s,y=",evl(c,a,t1));if(b<0)EM("(V)%lldll",(long long)k*8);else EM("%s",evl(c,b,t2));EM(";if(!((x|y)&7))t=(i64)x%s(i64)y;else if(!(ISNUM(x)&&ISNUM(y)))",cc2[kind]);if(ta=='F'||tb=='F')EM("{t=0;if(ISPTR(x)&&%d)dec(x);if(ISPTR(y)&&%d)dec(y);",ta=='F',tb=='F'),eexit(e,pc,*c),EM("}");else eexit(e,pc,*c);
  EM("else t=R.%s(x,y,%d);}",kind?"le_d":"lt_d",(ta=='F'?1:ta?0:fl&1)|(tb=='F'?2:tb?0:fl&2));return true;}
 /* (get m k): a flat vector and an int in range are read here; the rest is getv's. dm, dk: m and k are consumed. */
-static void eget(Em*e,int pc,Ctx*c,int a,int m,int k,bool dm,bool dk){espill(e,m,c);bool ki=c->t[k]=='I';if(!ki)espill(e,k,c);EM("{V m=r[%d],x;",m);
+static void eget(Em*e,int pc,Ctx*c,int a,int m,int k,bool dm,bool dk){espill(e,m,c);
+ if(c->t[k]=='W'){EM("{V m=r[%d],x;if(LIKELY(ISPTR(m)&&(OB(m)->type==%d||OB(m)->type==%d)))x=R.getw(m,w_%d,%d,NIL);else{",m,T_MAP,T_OMAP,k,c->s[k]);esee(e,pc,c);EM("V k=r[%d]=R.vec(w_%d,%d);x=ln_getv(m,k,NIL);r[%d]=0;dec(k);}",k,k,c->s[k],k);if(dm)EM("dec(m);");EM("r[%d]=x;}",a);if(dk)c->t[k]=0;c->t[a]=0;return;} /* a key not made: sought as it is in a map or set; for anything else it is made, for getv to refuse or to look up */
+ bool ki=c->t[k]=='I';if(!ki)espill(e,k,c);EM("{V m=r[%d],x;",m);
  if(ki)EM("if(ISVEC(m)&&(u64)(i_%d>>3)<OB(m)->n){x=((V*)(OB(m)+1))[i_%d>>3];inc(x);}else{",k,k);else EM("V k=r[%d];if(ISVEC(m)&&ISINT(k)&&(u64)((i64)k>>3)<OB(m)->n){x=((V*)(OB(m)+1))[(i64)k>>3];inc(x);}else{",k);
  esee(e,pc,c);if(ki)EM("x=ln_getv(m,(V)i_%d,NIL);}",k);else EM("x=ln_getv(m,k,NIL);}");if(dm)EM("dec(m);");if(dk&&!ki)EM("dec(k);");EM("r[%d]=x;}",a);if(dk)c->t[k]=0;c->t[a]=0;}
 static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)OBJ(e->p->k[q->k]);int b=q->b,n=q->c,a=q->a;const char*s=t->name;char x1[40],x2[40];
@@ -2934,8 +2940,9 @@ static bool alias(Em*e,int pc){const Ins*q=e->p->code+pc;int a=q->a,b=q->b;if(a=
 /* (v i), (m k) and (:k m) with no call, as the VM's COLLCALL: the C variable f on r[a+1], the value to r[a]. f is
    owned, or borrowed (fl&1; fl&2: known to be a flat vector). Ends in "else ": the caller writes what happens otherwise,
    then one more "}". A key that is a pointer goes the usual way: hashing it may raise. */
-static void ecoll(Em*e,Ctx*c,int a,int fl){const char*df=fl&1?"":"dec(f);",*iv=fl&2?"":"ISVEC(f)&&";if(c->t[a+1]!='I')espill(e,a+1,c);
- if(c->t[a+1]=='I')EM("if(%s(u64)(i_%d>>3)<OB(f)->n){V x=((V*)(OB(f)+1))[i_%d>>3];inc(x);%sr[%d]=x;}else{",iv,a+1,a+1,df,a);
+static void ecoll(Em*e,Ctx*c,int a,int fl){const char*df=fl&1?"":"dec(f);",*iv=fl&2?"":"ISVEC(f)&&";if(c->t[a+1]!='I'&&c->t[a+1]!='W')espill(e,a+1,c);
+ if(c->t[a+1]=='W')EM("if(ISPTR(f)&&(OB(f)->type==%d||OB(f)->type==%d)){V x=R.getw(f,w_%d,%d,NIL);%sr[%d]=x;}else{",T_MAP,T_OMAP,a+1,c->s[a+1],df,a); /* a key not made yet, sought as it is */
+ else if(c->t[a+1]=='I')EM("if(%s(u64)(i_%d>>3)<OB(f)->n){V x=((V*)(OB(f)+1))[i_%d>>3];inc(x);%sr[%d]=x;}else{",iv,a+1,a+1,df,a);
  else EM("if(%sISINT(r[%d])&&(u64)((i64)r[%d]>>3)<OB(f)->n){V x=((V*)(OB(f)+1))[(i64)r[%d]>>3];inc(x);%sr[%d]=x;}else{",iv,a+1,a+1,a+1,df,a);
  espill(e,a+1,c);EM("V k=r[%d];if(!ISPTR(k)&&ISPTR(f)&&OB(f)->type==%d){V x=ln_getv(f,k,NIL);%sr[%d]=x;}else if(TAG(f)==3&&ISPTR(k)&&OB(k)->type==%d){V x=R.getv(k,f,NIL);dec(k);r[%d]=x;}else ",a+1,T_MAP,df,a,T_MAP,a);}
 /* mod quot rem and the bit operations on two small ints x and y (as they are: times 8) into d; fail is what to do with anything
@@ -2956,7 +2963,7 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
  for(;;){if(!first&&(e->join[pc])){EM("{");ego(e,pc,c,true);return;}first=false;cnorm(e,pc,&c);{bool skip=c.ck==1,hd=c.ck==2;c.ck=0;const Ins*q0=p->code+pc;int o0=q0->op;if(!skip)echeck(e,pc,-1,c);
    if(p->ngs&&(o0==OP_JF||(o0>=OP_JNLT&&o0<=OP_JNEQI))){int nx=pc+(o0>=OP_JNLTI&&o0<=OP_JNEQI?2:1),tg=pc+q0->k;bool h=gsfb(p,nx,0)>=0||gsfb(p,tg,0)>=0;if(h){if(!hd){echeck(e,nx,pc,c);if(tg!=nx)echeck(e,tg,pc,c);}c.ck=1;e->hpc=pc;}}}e->budget=e->nv>400; /* past 40 versions, learning is ints only (one version each), so it stays linear */const Ins*q=p->code+pc;int a=q->a,b=q->b,cc=q->c;
   bool al=q->op==OP_COPY&&(!c.t[b]||c.t[b]=='U')&&alias(e,pc);for(int i=0;i<256;i++)if(c.t[i]=='A'&&!acall(q,i)&&!aok(q,i,c.s[i]))espill(e,i,&c);
-  {int rs[260],n=ureads(q,rs);if(n<0){for(int i=0;i<256;i++)if(c.t[i]=='U'||c.t[i]=='K'||c.t[i]=='W')espill(e,i,&c);}else for(int i=0;i<n;i++)if(rs[i]<256&&(c.t[rs[i]]=='W'?!waware(q,rs[i],c.s[rs[i]]):(c.t[rs[i]]=='U'||c.t[rs[i]]=='K')&&!al&&!uaware(p,q,rs[i],c.t[rs[i]])))espill(e,rs[i],&c);}
+  {int rs[260],n=ureads(q,rs);if(n<0){for(int i=0;i<256;i++)if(c.t[i]=='U'||c.t[i]=='K'||c.t[i]=='W')espill(e,i,&c);}else for(int i=0;i<n;i++)if(rs[i]<256&&(c.t[rs[i]]=='W'?!waware(p,q,rs[i],c.s[rs[i]]):(c.t[rs[i]]=='U'||c.t[rs[i]]=='K')&&!al&&!uaware(p,q,rs[i],c.t[rs[i]])))espill(e,rs[i],&c);}
   switch(q->op){
   case OP_ENTER:case OP_QSET:case OP_QGET:break; /* the C has its own shortcut in the NATIVE */
   case OP_LOADK:{V v=p->k[q->k];if(ISINT(v)){EM("i_%d=%lldll;",a,(long long)(i64)v);c.t[a]='I';}else if(ISFLO(v)&&isfinite(fval(v))){EM("f_%d=%a;",a,fval(v));c.t[a]='F';}else{EM("{V v=K[%d];inc(v);r[%d]=v;}",q->k,a);c.t[a]=0;}break;}
