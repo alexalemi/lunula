@@ -1,6 +1,7 @@
 // Lunula cheat sheet: two pages, front and back. Build: typst compile docs/cheatsheet.typ (make docs/cheatsheet.pdf).
 // Every ```lunula block is checked against the real binary by tests/guides.sh: `form ;; => value`.
 
+// The colours, fonts and code colouring are the website's (site/assets/site.css, site/hl.lun).
 #let ink = rgb("#10131a")
 #let mute = rgb("#555b66")
 #let rule = rgb("#d9dde3")
@@ -8,34 +9,49 @@
 #let blue = rgb("#0b4f8a")
 #let red = rgb("#c1121f")
 #let wash = rgb("#e8f0f8")
+#let green = rgb("#2f6b31")
+#let violet = rgb("#6f3a96")
 
 #set document(title: "Lunula cheat sheet", author: "Lunula", date: datetime(year: 2026, month: 12, day: 6))
-#set page(paper: "us-letter", flipped: true, margin: (x: 0.38in, top: 0.34in, bottom: 0.3in), columns: 3)
+#set page(paper: "us-letter", flipped: true, margin: (x: 0.38in, top: 0.1in, bottom: 0.3in), columns: 3,
+  background: place(top, block(width: 100%, height: 0.46in, fill: wash, stroke: (bottom: 0.6pt + rule))))
 #set columns(gutter: 0.22in)
-#set text(font: "Inter", size: 7.9pt, fill: ink, hyphenate: false)
+#set text(font: "Go", size: 7.7pt, fill: ink, hyphenate: false)
 #set par(leading: 0.4em, spacing: 0.5em, justify: false)
 #set list(indent: 0pt, body-indent: 0.4em, spacing: 0.4em, marker: text(fill: blue)[•])
 
-#let mono = "Fira Code"
+#let mono = "Go Mono"
 #show raw: set text(font: mono, size: 7.25pt, features: (calt: 0, liga: 0))
 #show raw.where(block: false, lang: none): it => box(fill: cell, inset: (x: 1.5pt), outset: (y: 1.4pt), radius: 1.5pt, it)
-// a ```lunula block: Clojure colours; each `;; => answer` shown as a dimmed `→ answer`, at the right of its line, or
+// one line of code, coloured as the website colours it
+#let forms = "def defn defmacro defmethod defpromote defc fn let if loop recur quote do cond case when when-not when-let if-let if-not match try catch raise import for doseq dotimes and or".split(" ")
+#let token = regex("\s+|;.*|#?\"(\\\\.|[^\"\\\\])*\"|[()\[\]{}'`~@^]|[^\s()\[\]{}\";'`~@^]+")
+#let colour(l) = par(hanging-indent: 2em, leading: 1.3pt, text(font: mono, l.matches(token).map(m => {
+  let t = m.text
+  let c = if t.starts-with(";") or t.match(regex("^[()\[\]{}]$")) != none { mute }
+    else if t.starts-with("\"") or t.starts-with("#\"") { green }
+    else if t.starts-with(":") or (t.starts-with("#") and t.len() > 1) { violet }
+    else if t.match(regex("^[+-]?\d")) != none or t in ("true", "false", "nil") or t in forms { blue }
+    else { ink }
+  text(fill: c, t)
+}).join()))
+// a ```lunula block: each `;; => answer` shown as `→ answer`, at the right of its line, or
 // under it when both don't fit
 #let codeline(l) = {
   let i = l.position(";; =>")
   let nb(t) = t.replace(regex("  +"), m => m.text.replace(" ", "\u{a0}"))
-  if i == none { return raw(nb(l), lang: "clojure") }
-  let code = raw(nb(l.slice(0, i).trim(at: end)), lang: "clojure")
-  let ans = text(font: mono, fill: mute, "→ " + l.slice(i + 5).trim())
+  if i == none { return colour(nb(l)) }
+  let code = colour(nb(l.slice(0, i).trim(at: end)))
+  let ans = text(font: mono, text(fill: mute, "→ ") + text(fill: blue, l.slice(i + 5).trim()))
   layout(sz => {
     if measure(code).width + measure(ans).width + 6pt <= sz.width {
       grid(columns: (auto, 1fr), code, align(right, ans))
-    } else { stack(spacing: 2pt, code, align(right, ans)) }
+    } else { stack(spacing: 1.3pt, code, align(right, ans)) }
   })
 }
-#show raw.where(lang: "lunula").or(raw.where(lang: "lun")): it => block(width: 100%, breakable: false, fill: cell, inset: (x: 4pt, y: 3pt), radius: 2pt,
-  stroke: (left: 1.2pt + blue), above: 0.4em, below: 0.5em,
-  text(size: 7pt, stack(spacing: 2.6pt, ..it.text.split("\n").map(codeline))))
+#show raw.where(lang: "lunula").or(raw.where(lang: "lun")): it => block(width: 100%, breakable: false, fill: cell, inset: (x: 4pt, y: 3pt), radius: 3pt,
+  stroke: 0.5pt + rule, above: 0.4em, below: 0.5em,
+  text(size: 7pt, top-edge: 0.74em, bottom-edge: -0.2em, stack(spacing: 1.3pt, ..it.text.split("\n").map(codeline))))
 // a list of names, each as code
 #let names(s) = s.split(" ").map(n => raw(n)).join(" ")
 
@@ -48,10 +64,13 @@
   fill: (_, y) => if calc.odd(y) { cell } else { none },
   ..rows,
 ))
-#let header(sub) = place(top, scope: "parent", float: true, clearance: 0.8em,
-  block(width: 100%, stroke: (bottom: 1pt + blue), inset: (bottom: 3pt),
-    grid(columns: (auto, 1fr), align: (left + horizon, right + horizon), column-gutter: 10pt,
-      text(size: 20pt, weight: 800, fill: blue, tracking: -0.4pt)[Lunula],
+// the notebook's moon: a disc of radius 21, less a disc of radius 18 up and to the right (site/build.lun)
+#let moon(h) = image(bytes("<svg xmlns='http://www.w3.org/2000/svg' viewBox='3 3 40 42'><path fill='" + blue.to-hex() + "' d='M24.73 3.012A21 21 0 1 0 42.204 34.47A18 18 0 1 1 24.73 3.012z'/></svg>"), format: "svg", height: h)
+#let header(sub) = place(top, scope: "parent", float: true, clearance: 0.9em,
+  block(width: 100%, height: 0.26in + 0.1in,
+    grid(columns: (auto, auto, 1fr), rows: 0.26in, align: (left + horizon, left + horizon, right + horizon), column-gutter: (6pt, 10pt),
+      moon(0.23in),
+      text(size: 18pt, weight: 500, tracking: -0.4pt)[Lunula],
       text(size: 7.8pt, fill: mute, sub))))
 
 // ═══════════════════════════════ FRONT ═══════════════════════════════
