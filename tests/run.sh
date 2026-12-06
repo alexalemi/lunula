@@ -25,7 +25,9 @@ LN_NOINLINE=2 python3 tests/fuzz.py 7 200; LN_NOINLINE=2 python3 tests/effects.p
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/table.py $s 300; done
 export LN_CACHE=${LN_CACHE:-$(mktemp -d)}
 for b in ./lunula ./lunula-asan; do $b tests/c.lun; done
-for t in effects ideas native state freeze fast core data batteries seq generic inline; do tests/native tests/$t.lun & pids="$pids $!"; done; LN_NOFAST=1 tests/native tests/fast.lun & pids="$pids $!"; LN_EAGER=1 tests/native tests/native.lun & pids="$pids $!"; for t in core seq inline; do LN_NOINLINE=2 tests/native tests/$t.lun >/dev/null & pids="$pids $!"; done; waitall
+# six at a time: each is a C compiler at work on a whole program, with the sanitizers
+par() { pids="$pids $!"; np=$((np+1)); [ $np -lt 6 ] || { waitall; np=0; }; }; np=0
+for t in effects ideas native state freeze fast core data batteries seq generic inline; do tests/native tests/$t.lun & par; done; LN_NOFAST=1 tests/native tests/fast.lun & par; LN_EAGER=1 tests/native tests/native.lun & par; for t in core seq inline; do LN_NOINLINE=2 tests/native tests/$t.lun >/dev/null & par; done; waitall
 # LN_DIGESTS: the same program gives the same lines twice, and a function that holds a handler's label as a constant has a digest (the notebook tool makes such)
 LN_DIGESTS="$LN_CACHE/d1" ./lunula tests/data.lun >/dev/null; LN_DIGESTS="$LN_CACHE/d2" ./lunula tests/data.lun >/dev/null; [ -s "$LN_CACHE/d1" ] && cmp -s "$LN_CACHE/d1" "$LN_CACHE/d2" && LN_DIGESTS="$LN_CACHE/d3" ./lunula notebook notebooks/example.lun -o "$LN_CACHE/nb.html" >/dev/null && echo "digests: ok" || { echo "digests: FAIL"; exit 1; }
 ./lunula build tests/c.lun "$LN_CACHE/c" && LN_CACHE=$LN_CACHE/none "$LN_CACHE/c"

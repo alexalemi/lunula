@@ -156,7 +156,7 @@ struct LnVM{
  /* compiled code: what it reaches the runtime through, the modules loaded, and lunula build's lists (the C a defc made, the files imported) */
  /* the image (see The image): its bytes, where the entries begin, the C of its functions, where each name is and its symbol once asked for, each global's entry + 1;
     imgent: its code has ENTER; imgchk: LN_IMGCHECK; nimgf, ntxtf: built-ins taken from it and compiled from text; nimgl: functions read; nimgok: entries checked */
- /* the index of the prelude (bootix): bix, its forms; brec, bx: lunula %image is recording one as the prelude is read */
+ /* the index of the prelude (bixmake): bix, its forms; brec, bx: lunula %image is recording one as the prelude is read */
  const u8*bix;bool brec,bixon;struct Bx{u32 off,line,k;}*bx;u32 nbx;Buf bxb;
  const u8*img,*imgbody;NatF const*imgf;const u8**imgnm;V*imgsym;u32*imgat;u32 nimgat;bool imgent;int imgchk,imgst;u32 nimgf,ntxtf,nimgl,nimgok;
  Rt rt;const struct LnAot*aots[64];int naots,natn,nathit,natstat; /* natn, nathit: functions compiled while compiled code was loaded, and those that found theirs (LN_NATSTAT, natstat) */const bool*efastset;V cmods[64];int ncmods;char*cpend;struct{char*p,*s;size_t n;}recimp[64];int nrecimp;
@@ -2801,7 +2801,7 @@ static const char prelude[]=
 "(defn frequencies [%coll] (let [%v (entries %coll) %n (count %v)] (%loop [%i 0 %acc {}] (if (< %i %n) (let [%x (nth %v %i)] (%recur (+ %i 1) (assoc %acc %x (+ 1 (get %acc %x 0))))) %acc))))\n";
 
 // ───── The image: built-ins compiled ahead (PLAN Revision 33). The prelude's functions compile when first named (force),
-// and that was most of a small program's start. An image holds them compiled: `make` writes one into lunula (prelude.h,
+// which would be most of a small program's start. An image holds them compiled: `make` writes one into lunula (prelude.h,
 // made by a first build run as `lunula %image`), and lunula build writes one into each program, of the built-ins the
 // program loaded, with each function's C beside it. force takes a function from the image when there is one and
 // compiles its text when there is none, so an image may hold any part of the prelude. It is our own bytes in our own
@@ -2809,7 +2809,7 @@ static const char prelude[]=
 // writing: an entry is kept only if reading it back gives the function it was written from (imgsame), and LN_IMGCHECK=1
 // compiles every function from text as well and compares. Not in an image, because the text path gives more than code:
 // a function the compiler copies into callers (inl[]: its template comes from analysing it).
-// The index (bootix) is what reading the prelude leaves, without the reading: every name in the order it was made, every
+// The index (bixmake) is what reading the prelude leaves, without the reading: every name in the order it was made, every
 // global in the order of its slot, the names the prelude uses (pusym), and for each top-level form where it starts and
 // whether it is a function kept for later (then only its global is marked: force reads the form if it must compile it)
 // or a form to read and run now (a handful: a few tables, an op). With it a start reads a few forms of the prelude's 280.
@@ -3268,7 +3268,7 @@ static Buf emitc_(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Wri
  for(int i=0;i<m;i++)if(fast[i]){efast(&b,ps[i],i,ps,m);efastok(&b,ps[i],i,fast,ps,m);}
  vm->efastset=fast;for(int i=0;i<m;i++)eproto(&b,ps[i],i,ps,m);vm->efastset=0;free(fast);
  {struct{Proto*p;int i;}*pk=malloc(sizeof*pk*(size_t)(m+1));for(int i=0;i<m;i++){pk[i].p=ps[i];pk[i].i=i;}qsort(pk,(size_t)m,sizeof*pk,fkcmp); /* the functions stay in the order of their digests; the table is in the order of the keys natattach looks them up by */
-  bs(&b,"static const struct LnAotE es[]={");for(int i=0;i<m;i++){const u64*d=fkey(pk[i].p);bfmt(&b,"{{0x%llxull,0x%llxull},fn%d},",(unsigned long long)d[0],(unsigned long long)d[1],pk[i].i);}bs(&b,"{{0,0},0}};\n");free(pk);}
+  bs(&b,"static const struct LnAotE es[]={");for(int i=0;i<m;i++){const u64*d=fkey(pk[i].p);if(i&&!fkcmp(&pk[i-1],&pk[i]))err("build: two functions have one key (%s)",ISSYM(pk[i].p->name)?nm(pk[i].p->name):"fn"); /* 2^-128 a pair: the wrong C would run */bfmt(&b,"{{0x%llxull,0x%llxull},fn%d},",(unsigned long long)d[0],(unsigned long long)d[1],pk[i].i);}bs(&b,"{{0,0},0}};\n");free(pk);}
  if(src&&vm->ncmods){for(int i=0;i<vm->ncmods;i++)bfmt(&b,"extern const struct LnFn ln_fns_%d[];extern Rt*ln_rt_%d;",i,i);bs(&b,"static const struct LnC cs[]={");for(int i=0;i<vm->ncmods;i++){Buf t=ctext(i);u8 d[32];sha256((u8*)t.s,t.n,d);free(t.s);bs(&b,"{\"");for(int j=0;j<32;j++)bfmt(&b,"\\%03o",d[j]);bfmt(&b,"\",ln_fns_%d,&ln_rt_%d},",i,i);}bs(&b,"};\n");}
  if(src){bs(&b,"static const char src[]=");bcstr(&b,src,n);bs(&b,";\n");bs(&b,"const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[]={");for(int i=0;i<vm->nrecimp;i++){bs(&b,"{");bcstr(&b,vm->recimp[i].p,strlen(vm->recimp[i].p));bs(&b,",");bcstr(&b,vm->recimp[i].s,vm->recimp[i].n);bfmt(&b,",%zuul},",vm->recimp[i].n);}bs(&b,"{0,0,0}};\n");
   bs(&b,"const char*const ln_names[]={");for(u32 i=0;i<vm->nnames;i++){bcstr(&b,vm->names[i].s,vm->names[i].n);bs(&b,",");}bs(&b,"0};\n"); /* every name in the order it was made: a symbol in compiled code is its number */
@@ -3546,7 +3546,7 @@ static void recimports(const char*src,size_t n,const char*dir){Rd r={src,src+n,1
 static int compile_file(const char*in,const char*out){FILE*f=fopen(in,"rb");if(!f){perror(in);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);V o;vm->natmode=vm->defsonly=vm->natboot=true;vm->io_vis=true; /* the program's top level sees the host, as when it runs */
  {char dir[1024];snprintf(dir,sizeof dir,"%s",in);char*sl=strrchr(dir,'/');if(sl)*sl=0;else snprintf(dir,sizeof dir,".");jmp_buf jb,*oj=vm->err_jb;if(!setjmp(jb)){vm->err_jb=&jb;recimports(b.s,b.n,dir);}vm->err_jb=oj;vm->rd_nolines=0;snprintf(vm->ldir,sizeof vm->ldir,"%s",dir);}
  if(eval_src(b.s,b.n,&o)){fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}jmp_buf jb;if(setjmp(jb)){errtext();fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}vm->err_jb=&jb;
- {static const char*rt[]={"%host-names","range","repeat","%range0","%repeat1","%ip-each","%lconcat","str","tagged","%resolve",0};for(int i=0;rt[i];i++)gfind(SYM(rt[i]));} /* the built-ins the runtime itself asks for by name as a program runs (the host's names, range and repeat with no count, updates in place...): no code of the program names them, and without this they would have no C and no place in the image */
+ {static const char*rt[]={"%host-names","range","repeat","%range0","%repeat1","%ip-each","%lconcat","%resolve"};for(int i=0;i<7+vm->gen_on;i++)gfind(SYM(rt[i]));} /* the built-ins the runtime itself asks for by name as a program runs (the host's names, range and repeat with no count, updates in place; what calls a method, when the program has any): no code of the program names them, and without this they would have no C and no place in the image. Kept short: each is C in every program (75 functions; what calls a method is 71 more) */
  Buf c=emitc(b.s,b.n);if(!out){fwrite(c.s,1,c.n,stdout);return 0;}
  char p[600],q[600],d[600],cmd[4000];cpath(q,sizeof q,out);snprintf(p,sizeof p,"%s.c",q);spew(p,c.s,c.n);const char*h=getenv("LN_HOME");if(h)cpath(d,sizeof d,h);else{ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)err("compile: set LN_HOME to where lunula.c is");d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[700];snprintf(t,sizeof t,"%s/lunula.c",d);if(access(t,R_OK)){snprintf(t,sizeof t,"%s/../share/lunula",d);snprintf(d,sizeof d,"%s",t);}cpath(cmd,sizeof cmd,d);}
  Buf x={0};bput(&x,"",0);for(int i=0;i<vm->ncmods;i++){Buf t=ctext(i);char cp[640];snprintf(cp,sizeof cp,"%s.%d.c",q,i);Buf w={0};bput(&w,"",0);bfmt(&w,"#define ln_fns ln_fns_%d\n#define ln_rt ln_rt_%d\n",i,i);bput(&w,t.s,t.n);spew(cp,w.s,w.n);bfmt(&x," '%s'",cp);}
@@ -3720,6 +3720,8 @@ static const char usage[]=
 "  LN_NOFAST=1 compiled code without its fast tier (plain C for functions of ints), to compare\n"
 "  LN_NOINLINE=1 every call of a function of the program is a call (none gets the function's body), to compare\n"
 "  LN_NOINLINE=2 no call at all gets a function's body, a built-in's included, and a fn that let binds is a closure\n"
+"  LN_NOIMG=1  start by reading the built-ins' text and compile each from it, not from the binary, to compare\n"
+"  LN_IMGSTAT=1 when the process ends, say how many built-ins came compiled and how many from text (2: which)\n"
 "  LN_DIGESTS=FILE  when the process ends, append a line \"name digest\" to FILE for each function it compiled\n"
 "              (LN_DIGESTS=1: on stderr); two builds that print the same compile the same code\n\n"
 "In code: (doc name) says what a global is; the tour is docs/tutorial.html.\n";
