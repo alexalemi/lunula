@@ -444,6 +444,10 @@ the work:
        traces equal to `LN_NOINLINE=1`'s, `tests/web.sh`, the built suites, the guides). `tests/inline.lun` has
        the new cases: a redefined program function given to `map`, `filter` and `some` by name, fns bound by
        `let` captured by literals, the wrong count, three levels of built-ins.
+   - **Ruling after stage 4: 5 and 6 wait.** They would leave one copying mechanism in place of two and end the room
+     effects, but not a shorter file (an end near 3631 lines is the estimate), and built 2022d20 and 2023d17 read
+     about 5% slower than at the start of item 3 (one pass, on a loaded machine). First the collection-speed
+     work (Revision 28) merges; then those two are measured on a quiet machine and, if slower, explained; then 5.
    - **Stage 4, fusion as node rewrites.** Done; `reduce` goes through the pass like the other built-ins and
      nothing copies a built-in during analysis any more.
      - **What was built.** `reduce` has a template. At a call of it the pass first tries `fuse`: it peels
