@@ -475,7 +475,9 @@ the work:
        +1.9, +2.4% in an earlier pass of the same four: never faster, inside the band the program with equal
        C moves in, and not shown to be layout. Its C differs in `main` and in the order in which one closure
        takes its five captures (the same moves and one `clos`, and the closure reads them at other
-       indices); its instruction count is equal. **Built 2015d18 was slower, and is not now**: with a plain call of `reduce` behind the guard of
+       indices); its instruction count is equal. Against the commit item 3 started from, one pass, best of 9, built: 2022d20
+       713/753 (+5.6%), 2023d17 401/419 (+4.5%), 2015d18 285/281: the two stages' few percent add up on
+       these two, at equal instruction counts. **Built 2015d18 was slower, and is not now**: with a plain call of `reduce` behind the guard of
        `(sum (for ...))` in `step` it was +4.5, +6.4, +4.8, +3.8%, at an equal instruction count; with the
        loop kept there, as analysis-time copies had left it, -3.7, +2.1, +3.4, -1.3%. Why the code behind a
        guard that is never taken costs 4% in C was not found (the function's C has the same checks; the
