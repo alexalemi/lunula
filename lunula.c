@@ -673,7 +673,7 @@ static bool isear(V s){if(!ISSYM(s))return false;const char*c=nm(s);size_t n=str
 static void imp_need(V s){int i=0;while(i<vm->imp.n&&strcmp(nm(vm->imp.need[i]),nm(s))<0)i++;if(i<vm->imp.n&&vm->imp.need[i]==s)return;if(vm->imp.n==64)err("more than 64 *names* in one function");memmove(vm->imp.need+i+1,vm->imp.need+i,sizeof(V)*(vm->imp.n-i));vm->imp.need[i]=s;vm->imp.n++;}
 static u32 impn(int g){V v=vm->gl[g].imp;return v&&v!=NIL?OBJ(v)->n:0;}
 static void imp_use(int g){if(!vm->imp.collect)return;V k=vm->gl[g].sym;for(u32 i=0;i<OBJ(vm->imp.uses)->n;i+=2)if(VEC(vm->imp.uses)->d[i]==k)return;V a=vm->gl[g].imp?vm->gl[g].imp:NIL;inc(a);vm->imp.uses=vpush(vpush(vm->imp.uses,k),a);}
-static V hostget(V k);V ln_get(V m,V k);
+static V hostget(V k);static V e_get(V m,V k);
 static bool mentions(V x,V s);static bool mentionsb(V x,V s);
 static Fc*outermost(Fc*f){while(f->up)f=f->up;return f;}
 // The value of a fn that let binds and copies into its calls: a local, which the let then fills with the closure.
@@ -1586,7 +1586,7 @@ NI static Proto*enter_slow(V*r,int n,V f){
  if(IS(f,T_NATIVE)){Native*t=(Native*)OBJ(f);if(n<t->lo||(t->hi>=0&&n>t->hi))err("%s: wrong number of arguments (%d)",t->name,n);
   r[0]=ncall(t,r+1,n);OBJ(f)->rc--;return 0;}
  if(IS(f,T_OP)){Ques*o=(Ques*)OBJ(f);if(n!=o->np){if(o->host||o->uhost)err("*%s*: expected %d arguments, got %d",qn(o),o->np,n);err("%s: expected %d arguments, got %d",qn(o),o->np,n);}vm->sp_f=f;if(o->sym==vm->s_question?ISLBL(r[1])&&findrun((i64)(r[1]>>3)):findop((int)o->o.n))return SPECIAL;
-  vm->qlow=0;if(vm->in_macro)err("no handler for %s: compile time has no host",qn(o));if(o->uhost){V x=o->uhost(o->ud,r+1,n);if(UN(vm->pend_set)){vm->pend_set=false;dec(x);throwx(vm->pend,vm->pend_floor,true);}for(int i=1;i<=n;i++)dec(r[i]);r[0]=x;OBJ(f)->rc--;return 0;}
+  vm->qlow=0;if(vm->in_macro)err("no handler for %s: compile time has no host",qn(o));if(o->uhost){V x=o->uhost(vm,o->ud,r+1,n);if(UN(vm->pend_set)){vm->pend_set=false;dec(x);throwx(vm->pend,vm->pend_floor,true);}for(int i=1;i<=n;i++)dec(r[i]);r[0]=x;OBJ(f)->rc--;return 0;}
   if(!o->host){if(o->sym==vm->s_question)err("no handler for this question: the run it belongs to is not around it (it was kept after that run ended)");err("no handler for %s",qn(o));}r[0]=o->host(r+1,n);OBJ(f)->rc--;return 0;}
  if(IS(f,T_CONT)){if(n!=1)err("the rest: expected 1 arguments, got %d",n);vm->sp_f=f;return SPECIAL;}
  if(ISV(f)){if(n!=1)err("vector call: expected 1 arguments, got %d",n);V x=nthv(f,r[1]);dec(f);r[0]=x;return 0;}
@@ -2125,7 +2125,7 @@ static Ques*hostfind(V k){for(int i=0;i<vm->nhostq;i++)if(vm->hostq[i]->sym==k)r
 static Ques*hostadd(const char*s,int np){V k=SYM(s);Ques*q=hostfind(k);if(!q){if(vm->nhostq>=64)err("too many host questions");q=(Ques*)mk(sizeof(Ques),T_OP,0,0);immortal(PTR(q));q->sym=k;vm->hostq[vm->nhostq++]=q;}q->np=np;q->host=0;q->uhost=0;return q;}
 NAT(f_io){ /* on an error the caller's frame still holds the arguments and drops them */if(!n_||!ISKW(a[0])){err("%%host: the first argument says what to do, a keyword like :write");}impure("%%host");Ques*o=hostfind(SYM(nm(a[0])));int n=n_-1;
  if(!o){err("the host does not answer :%s",nm(a[0]));}if(o->np>=0&&n!=o->np){err("*%s*: expected %d arguments, got %d",nm(a[0]),o->np,n);}
- if(o->uhost){V x=o->uhost(o->ud,a+1,n);if(UN(vm->pend_set)){vm->pend_set=false;dec(x);for(int i=1;i<n_;i++)dec(a[i]);throwx(vm->pend,vm->pend_floor,true);}for(int i=1;i<n_;i++)dec(a[i]);return x;}
+ if(o->uhost){V x=o->uhost(vm,o->ud,a+1,n);if(UN(vm->pend_set)){vm->pend_set=false;dec(x);for(int i=1;i<n_;i++)dec(a[i]);throwx(vm->pend,vm->pend_floor,true);}for(int i=1;i<n_;i++)dec(a[i]);return x;}
  if(!o->host){err("the host does not answer :%s",nm(a[0]));}return o->host(a+1,n);}
 static V h_args(V*a,int n){(void)a;(void)n;inc(vm->cmd_args);return vm->cmd_args;}
 NAT(f_tagged){ND;if(!ISSYM(a[0]))err("tagged: the tag should be a symbol");return mktag(a[0],a[1]);}NAT(f_tagof){ND;V v=a[0],t=IS(v,T_TAGD)&&!isseq(v)?CACHE(v)->f:NIL;dec(v);return t;}NAT(f_untag){ND;V v=a[0];if(!IS(v,T_TAGD)||isseq(v))err("untag: not tagged");V x=CACHE(v)->v;inc(x);dec(v);return x;}
@@ -3352,36 +3352,60 @@ static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;ipu_k[0]=(V)(uintptr_t)
  vm->booting=true;vm->lazyboot=!getenv("LN_EAGER");{const char*e=getenv("LN_NOINLINE");vm->nocopy=!e?0:atoi(e)>=2?2:1;}{const char*e=getenv("LN_DIGESTS");if(e&&*e){vm->digson=1;atexit(digdump);}}V o;struct timespec bt0,bt1;clock_gettime(CLOCK_MONOTONIC,&bt0);int pe=eval_src(prelude,sizeof prelude-1,&o);clock_gettime(CLOCK_MONOTONIC,&bt1);if(getenv("LN_BOOTT"))fprintf(stderr,"prelude %.2f ms\n",(bt1.tv_sec-bt0.tv_sec)*1e3+(bt1.tv_nsec-bt0.tv_nsec)/1e6);vm->booting=false;vm->lazyboot=false;if(pe){fprintf(stderr,"prelude: %s\n",errshow());exit(1);}gslot(SYM("%argv"));{Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=f_capture;t->name="capture";t->lo=t->hi=1;t->fl=natflags("capture");int g=gslot(SYM("capture"));vm->gl[g].v=immortal(PTR(t));vm->gl[g].closed=true;} /* named after the prelude is read: a name interned before it would move the number of every symbol the prelude holds, and LOADV of a symbol is hashed by number */vm->nboot=vm->ngl;vm->bootv=malloc(8ull*(vm->ngl+1));for(u32 i=0;i<vm->ngl;i++)vm->bootv[i]=vm->gl[i].v;}
 // ───── Embedding: see lunula.h
 static void enter(char*base){if(!vm->cur.fs)vm->cstack=base;}
-bool ln_open(void){if(!vm->stk){char b;vm->cstack=&b;boot();}return true;}
-int ln_eval(const char*s,size_t n,V*out){enter((char*)__builtin_frame_address(0));V o=NIL;bool ov=vm->io_vis;vm->io_vis=true;int e=eval_src(s,n,&o);vm->io_vis=ov;if(e)return 1;if(out)*out=o;else dec(o);return 0;}
-int ln_call(V f,const V*args,int n,V*out){enter((char*)__builtin_frame_address(0));if(vm->pend_set){for(int i=0;i<n;i++)dec(args[i]);return 2;}jmp_buf jb,*old=vm->err_jb;V a[64];if(n>64){for(int i=0;i<n;i++)dec(args[i]);return 1;}for(int i=0;i<n;i++)a[i]=args[i];
+static int e_eval(const char*s,size_t n,V*out){enter((char*)__builtin_frame_address(0));V o=NIL;bool ov=vm->io_vis;vm->io_vis=true;int e=eval_src(s,n,&o);vm->io_vis=ov;if(e)return 1;if(out)*out=o;else dec(o);return 0;}
+static int e_call(V f,const V*args,int n,V*out){enter((char*)__builtin_frame_address(0));if(vm->pend_set){for(int i=0;i<n;i++)dec(args[i]);return 2;}jmp_buf jb,*old=vm->err_jb;V a[64];if(n>64){for(int i=0;i<n;i++)dec(args[i]);return 1;}for(int i=0;i<n;i++)a[i]=args[i];
  if(setjmp(jb)){vm->err_jb=old;vm->draining=false;if(vm->err_abort){vm->pend=vm->err_val;vm->pend_floor=vm->err_floor;vm->err_val=NIL;vm->pend_set=true;vm->err_abort=false;return 2;}vm->last_floor=vm->err_floor;errtext();return 1;}vm->err_jb=&jb;V o=call(f,a,n);vm->err_jb=old;if(out)*out=o;else dec(o);return 0;}
-V ln_global(const char*s){int g=gfind(SYM(s));if(g<0||vm->gl[g].v==HOLE)return NIL;inc(vm->gl[g].v);return vm->gl[g].v;}
-const char*ln_error_text(void){return vm->err_msg;}V ln_error(void){inc(vm->err_last);return vm->err_last;}
-void ln_raise(V v){if(vm->pend_set){vm->pend_set=false;dec(v);throwx(vm->pend,vm->pend_floor,true);}throwx(v,v==vm->err_last?vm->last_floor:NOFLOOR,false);}
-void ln_defop(const char*s,int n,ln_host h,void*ud){Ques*q=hostadd(s,n);q->uhost=h;q->ud=ud;}
+static V e_global(const char*s){int g=gfind(SYM(s));if(g<0||vm->gl[g].v==HOLE)return NIL;inc(vm->gl[g].v);return vm->gl[g].v;}
+static void e_raise(V v){if(vm->pend_set){vm->pend_set=false;dec(v);throwx(vm->pend,vm->pend_floor,true);}throwx(v,v==vm->err_last?vm->last_floor:NOFLOOR,false);}
+static void e_defop(const char*s,int n,ln_host h,void*ud){Ques*q=hostadd(s,n);q->uhost=h;q->ud=ud;}
 /* the host's answer to a name in earmuffs: what %eval-with gave, then the prelude's %host-names, then *x* for a host
    question x an embedding added with ln_defop. Owned; NIL when the host does not give it */
-static V hostget(V k){if(!ISSYM(k)||!isear(k))return NIL;if(vm->cur_env!=NIL){V r=ln_get(vm->cur_env,k);if(r!=NIL)return r;}
+static V hostget(V k){if(!ISSYM(k)||!isear(k))return NIL;if(vm->cur_env!=NIL){V r=e_get(vm->cur_env,k);if(r!=NIL)return r;}
  if(vm->hostnames==NIL){int g=gfind(SYM("%host-names"));if(g<0||vm->gl[g].v==HOLE)return NIL;vm->hostnames=immortal(call(vm->gl[g].v,0,0));}
- {V r=ln_get(vm->hostnames,k);if(r!=NIL)return r;}const char*c=nm(k);size_t L=strlen(c);static const char*raw[]={"write","write-err","read-file","write-file","append-file","random","args",0};
+ {V r=e_get(vm->hostnames,k);if(r!=NIL)return r;}const char*c=nm(k);size_t L=strlen(c);static const char*raw[]={"write","write-err","read-file","write-file","append-file","random","args",0};
  if(L>2&&L<120){char t[128];snprintf(t,sizeof t,"%.*s",(int)L-2,c+1);for(int i=0;raw[i];i++)if(!strcmp(raw[i],t))return NIL;Ques*q=hostfind(SYM(t));if(q&&(q->host||q->uhost))return PTR(q);}return NIL;} /* the question itself: calling it asks the host */
-int ln_call_global(const char*s,const V*args,int n,V*out){int g=gfind(SYM(s));const char*why=0;char t[256];V b[64];int m=0;
+static int e_call_global(const char*s,const V*args,int n,V*out){int g=gfind(SYM(s));const char*why=0;char t[256];V b[64];int m=0;
  if(g<0||vm->gl[g].v==HOLE)why="is not defined";else for(u32 i=0;i<impn(g)&&!why;i++){V k=VEC(vm->gl[g].imp)->d[i];V h=hostget(k);if(h==NIL){snprintf(t,sizeof t,"needs %s, which the host does not give",nm(k));why=t;}else b[m++]=h;}
  if(!why&&n+m>64)why="has too many arguments";if(why){snprintf(vm->err_msg,sizeof vm->err_msg,"%s %s",s,why);for(int i=0;i<n;i++)dec(args[i]);for(int i=0;i<m;i++)dec(b[i]);return 1;}
- for(int i=0;i<n;i++)b[m++]=args[i];return ln_call(vm->gl[g].v,b,m,out);}
-V ln_ref(V v){inc(v);return v;}void ln_unref(V v){dec(v);}
-V ln_int(int64_t x){return mkint(x);}V ln_float(double d){return flo(d);}V ln_bool(bool b){return BOOL(b);}V ln_string(const char*s,size_t n){return mkstr(s,n);}V ln_keyword(const char*s){return kw(s);}
-ln_type ln_typeof(V v){if(v==NIL)return LN_NIL;if(v==TRUE||v==FALSE)return LN_BOOL;if(ISINTY(v))return LN_INT;if(ISFLO(v))return LN_FLOAT;if(ISKW(v))return LN_KEYWORD;if(ISSYM(v))return LN_SYMBOL;if(IS(v,T_STR))return LN_STRING;if(ISV(v))return LN_VECTOR;if(ISM(v))return LN_MAP;return LN_FUNCTION;}
-int64_t ln_as_int(V v){if(ISINT(v))return IVAL(v);if(ISBIG(v)&&OBJ(v)->n==2){u64 m=(u64)BG(v)->d[0]|(u64)BG(v)->d[1]<<32;if(OBJ(v)->flag?m<=(1ull<<63):m<(1ull<<63))return OBJ(v)->flag?(int64_t)(0-m):(int64_t)m;}return 0;}double ln_as_float(V v){return ISNUM(v)?num(v):0;}bool ln_truthy(V v){return !FALSY(v);}
-const char*ln_as_string(V v,size_t*n){if(IS(v,T_STR)){if(n)*n=OBJ(v)->n;return STR(v)->s;}if(ISKW(v)||ISSYM(v)){if(n)*n=vm->names[v>>3].n;return nm(v);}if(n)*n=0;return 0;}
-V ln_vector(const V*a,int n){Vec*v=mkvec(n);memcpy(v->d,a,8ull*n);return PTR(v);}V ln_map(void){return PTR(mknew(0,4));}
-size_t ln_count(V v){return ISV(v)||ISM(v)?OBJ(v)->n:IS(v,T_STR)?(size_t)scount(v):0;}
-V ln_nth(V v,size_t i){if(!ISV(v)||i>=OBJ(v)->n)return NIL;V r=vat(v,(u32)i);inc(r);return r;}
-V ln_get(V m,V k){if(!ISM(m)||(ISPTR(k)&&OBJ(k)->type!=T_STR&&OBJ(k)->type!=T_FLO))return NIL;V r=mget(m,vhash(k),k);if(r==TOMB)return NIL;inc(r);return r;}
-V ln_push(V v,V x){if(!ISV(v)){dec(x);return v;}return vadd(v,x);}V ln_set(V m,V k,V x){if(!ISM(m)||(ISPTR(k)&&OBJ(k)->type!=T_STR&&OBJ(k)->type!=T_FLO)){dec(k);dec(x);return m;}return mset(m,k,x);}
-char*ln_print(V v){Buf b={0};bput(&b,"",0);pr(&b,v,true);return b.s;}
-size_t ln_live(void){return (size_t)vm->n_live;}
+ for(int i=0;i<n;i++)b[m++]=args[i];return e_call(vm->gl[g].v,b,m,out);}
+static V e_string(const char*s,size_t n){return mkstr(s,n);}static V e_keyword(const char*s){return kw(s);}
+static ln_type e_typeof(V v){if(v==NIL)return LN_NIL;if(v==TRUE||v==FALSE)return LN_BOOL;if(ISINTY(v))return LN_INT;if(ISFLO(v))return LN_FLOAT;if(ISKW(v))return LN_KEYWORD;if(ISSYM(v))return LN_SYMBOL;if(IS(v,T_STR))return LN_STRING;if(ISV(v))return LN_VECTOR;if(ISM(v))return LN_MAP;return LN_FUNCTION;}
+static int64_t e_as_int(V v){if(ISINT(v))return IVAL(v);if(ISBIG(v)&&OBJ(v)->n==2){u64 m=(u64)BG(v)->d[0]|(u64)BG(v)->d[1]<<32;if(OBJ(v)->flag?m<=(1ull<<63):m<(1ull<<63))return OBJ(v)->flag?(int64_t)(0-m):(int64_t)m;}return 0;}static double e_as_float(V v){return ISNUM(v)?num(v):0;}
+static const char*e_as_string(V v,size_t*n){if(IS(v,T_STR)){if(n)*n=OBJ(v)->n;return STR(v)->s;}if(ISKW(v)||ISSYM(v)){if(n)*n=vm->names[v>>3].n;return nm(v);}if(n)*n=0;return 0;}
+static V e_vector(const V*a,int n){Vec*v=mkvec(n);memcpy(v->d,a,8ull*n);return PTR(v);}static V e_map(void){return PTR(mknew(0,4));}
+static size_t e_count(V v){return ISV(v)||ISM(v)?OBJ(v)->n:IS(v,T_STR)?(size_t)scount(v):0;}
+static V e_nth(V v,size_t i){if(!ISV(v)||i>=OBJ(v)->n)return NIL;V r=vat(v,(u32)i);inc(r);return r;}
+static V e_get(V m,V k){if(!ISM(m)||(ISPTR(k)&&OBJ(k)->type!=T_STR&&OBJ(k)->type!=T_FLO))return NIL;V r=mget(m,vhash(k),k);if(r==TOMB)return NIL;inc(r);return r;}
+static V e_push(V v,V x){if(!ISV(v)){dec(x);return v;}return vadd(v,x);}static V e_set(V m,V k,V x){if(!ISM(m)||(ISPTR(k)&&OBJ(k)->type!=T_STR&&OBJ(k)->type!=T_FLO)){dec(k);dec(x);return m;}return mset(m,k,x);}
+static char*e_print(V v){Buf b={0};bput(&b,"",0);pr(&b,v,true);return b.s;}
+/* The API. Each function makes its VM the thread's for the call and puts back the one that was, so a host function of one VM may use another. */
+#define IN(L,T,e) {LnVM*w_=vm;vm=(L);T r_=(e);vm=w_;return r_;}
+#define INV(L,e) {LnVM*w_=vm;vm=(L);e;vm=w_;}
+LnVM*ln_open(void){LnVM*w=vm,*m=vmnew();if(!m)return 0;char b;vm=m;vm->cstack=&b;boot();vm=w;return m;}
+int ln_eval(LnVM*L,const char*s,size_t n,V*out)IN(L,int,e_eval(s,n,out))
+int ln_call(LnVM*L,V f,const V*a,int n,V*out)IN(L,int,e_call(f,a,n,out))
+int ln_call_global(LnVM*L,const char*s,const V*a,int n,V*out)IN(L,int,e_call_global(s,a,n,out))
+V ln_global(LnVM*L,const char*s)IN(L,V,e_global(s))
+void ln_defop(LnVM*L,const char*s,int n,ln_host h,void*ud)INV(L,e_defop(s,n,h,ud))
+void ln_raise(LnVM*L,V v){vm=L;e_raise(v);}
+const char*ln_error_text(LnVM*L){return L->err_msg;}V ln_error(LnVM*L){inc(L->err_last);return L->err_last;}
+V ln_ref(LnVM*L,V v){(void)L;inc(v);return v;}void ln_unref(LnVM*L,V v)INV(L,dec(v))
+V ln_int(LnVM*L,int64_t x)IN(L,V,mkint(x))
+V ln_float(LnVM*L,double d)IN(L,V,flo(d))
+V ln_bool(LnVM*L,bool b){(void)L;return BOOL(b);}
+V ln_string(LnVM*L,const char*s,size_t n)IN(L,V,e_string(s,n))
+V ln_keyword(LnVM*L,const char*s)IN(L,V,e_keyword(s))
+ln_type ln_typeof(LnVM*L,V v){(void)L;return e_typeof(v);}int64_t ln_as_int(LnVM*L,V v){(void)L;return e_as_int(v);}double ln_as_float(LnVM*L,V v){(void)L;return e_as_float(v);}bool ln_truthy(LnVM*L,V v){(void)L;return !FALSY(v);}
+const char*ln_as_string(LnVM*L,V v,size_t*n)IN(L,const char*,e_as_string(v,n))
+V ln_vector(LnVM*L,const V*a,int n)IN(L,V,e_vector(a,n))
+V ln_map(LnVM*L)IN(L,V,e_map())
+size_t ln_count(LnVM*L,V v)IN(L,size_t,e_count(v))
+V ln_nth(LnVM*L,V v,size_t i)IN(L,V,e_nth(v,i))
+V ln_get(LnVM*L,V m,V k)IN(L,V,e_get(m,k))
+V ln_push(LnVM*L,V v,V x)IN(L,V,e_push(v,x))
+V ln_set(LnVM*L,V m,V k,V x)IN(L,V,e_set(m,k,x))
+char*ln_print(LnVM*L,V v)IN(L,char*,e_print(v))
+size_t ln_live(LnVM*L){return (size_t)L->n_live;}
 #ifndef LN_LIB
 #ifndef LN_AOT
 // lunula -c in.lun [out]: C on stdout, or a program. Definitions of functions and macros are run, the rest is only compiled.
@@ -3572,7 +3596,7 @@ static const char usage[]=
 /* called, not compiled: code main loads (import, eval) does not see io */
 static int call_host(const char*name,V*args,int n){int g=gfind(SYM(name));if(g<0||vm->gl[g].v==HOLE)return 0;V o=NIL;
  V b[64];int m=0;for(u32 i=0;i<impn(g);i++){V k=VEC(vm->gl[g].imp)->d[i];V hv=hostget(k);if(hv==NIL){const char*h=earhint(k);if(h)fprintf(stderr,"error: %s needs %s, which Lunula does not have: %s\n",name,nm(k),h);else fprintf(stderr,"error: %s needs %s, which the host does not give: bind it inside %s, with (let [%s ...] ...), or check its spelling; (doc f) shows what a function f needs\n",name,nm(k),name,nm(k));for(int j=0;j<m;j++)dec(b[j]);return 1;}b[m++]=hv;}
- for(int i=0;i<n&&m<64;i++)b[m++]=args[i];int e=ln_call(vm->gl[g].v,b,m,&o);if(e==1){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}if(!e)dec(o);return e?1:0;}
+ for(int i=0;i<n&&m<64;i++)b[m++]=args[i];int e=e_call(vm->gl[g].v,b,m,&o);if(e==1){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}if(!e)dec(o);return e?1:0;}
 static int run_main(void){return call_host("main",0,0);}
 #if !defined(LN_LIB)&&!defined(LN_AOT)
 // ───── The REPL: a line editor (history kept between sessions, completion of names), forms over several lines,
@@ -3819,7 +3843,7 @@ static int repl(void){rtty=isatty(0)&&isatty(1);if(rtty)rh_load();rnum=1;
   if(eof)break;}
  free(src.s);return 0;}
 #endif
-int main(int c,char**v){vm->cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
+int main(int c,char**v){vm=vmnew();vm->cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT
  {V ca=PTR(mkvec(0));for(int i=1;i<c;i++)ca=vpush(ca,mkstr(v[i],strlen(v[i])));vm->cmd_args=immortal(ca);} /* a native program's arguments are all its own */
  vm->natmode=vm->natboot=true;natload(&ln_aot);vm->io_vis=true;if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main(); /* an error at the top level is shown as the interpreter shows it: kind, line, trace, hint */
