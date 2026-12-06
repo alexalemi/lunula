@@ -282,6 +282,35 @@ no threads to race: one interpreter runs one program.
 Globals are made with `def`, at top level only, and a second `def` replaces the value:
 `(def n (inc n))`. A function cannot `def` a global.
 
+## Macros keep their names apart
+
+`defmacro`, `` ` ``, `~` and `~@` are Clojure's. The backquote does not qualify symbols
+with a namespace, and it need not: a name a macro writes is the macro's own, however the
+macro built it. A local the macro binds is not seen by the code it was given, so `t#` is
+not needed (it is read as a plain name, and works). A name the macro leaves free means the
+global, even where the caller has a local of that name.
+
+```lunula
+(defmacro my-or [a b] `(let [t ~a] (if t t ~b)))
+(let [t 5] (my-or nil t))                          ;; => 5
+
+(defmacro my-or2 [a b] `(let [t# ~a] (if t# t# ~b)))
+(let [t 5] (my-or2 nil t))                         ;; => 5
+
+(defmacro pair [x] (list 'list x x))
+(let [list 5] (pair 1))                            ;; => (1 1)
+```
+
+`~'it` does not capture: a quoted name is the macro's too. A macro that binds a name for
+its caller's code says so with `capture`. Names in earmuffs are passed by name, so a macro
+that binds `*out*` for its body needs nothing. `quote`, `if`, `let`, `fn`, `def` and
+`defmacro` cannot be names of locals.
+
+```lunula
+(defmacro aif [c a b] `(let [~(capture 'it) ~c] (if ~(capture 'it) ~a ~b)))
+(aif (+ 2 3) (* it 2) 0)                           ;; => 10
+```
+
 ## Namespaces become prefixes
 
 There is no `ns`, `require` or namespace object. `(import "file.lun" :as m)` runs a file

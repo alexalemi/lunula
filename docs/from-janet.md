@@ -360,15 +360,18 @@ standard library is built into the binary, with spork-like modules imported as
 
 ## Macros
 
-`defmacro` with quasiquote, as in Janet, but in Clojure notation. Instead of
-`(with-syms [t] ...)`, end a name with `#` inside the template for a fresh symbol.
+`defmacro` with quasiquote, as in Janet, but in Clojure notation. There is no
+`with-syms` and no need for `gensym`: a name a macro writes is the macro's own. A local
+it binds is not seen by the code it was given, and where it writes `+` or `let` it gets
+the built-in, whatever the code around the call has bound. `(capture 'it)` in a macro is
+the name `it` as the macro's user wrote it, for a macro that binds a name on purpose.
 `macex` is `macroexpand`.
 
 ```lunula
-(defmacro twice [x] `(let [t# ~x] (+ t# t#)))
-(twice 3)                                              ;; => 6
-(macroexpand-1 '(twice 3))   ; (let [t__2 3] (+ t__2 t__2)), numbered by a counter
-(first (macroexpand-1 '(twice 3)))                     ;; => let
+(defmacro twice [x] `(let [t ~x] (+ t t)))
+(let [t 10] (twice (+ t 1)))                           ;; => 22
+(let [+ -] (twice 3))                                  ;; => 6
+(macroexpand-1 '(twice 3))                             ;; => (let [t 3] (+ t t))
 ```
 
 ## Compiling, embedding, images

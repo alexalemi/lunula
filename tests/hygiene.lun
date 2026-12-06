@@ -1,0 +1,112 @@
+; Macro hygiene (spec/hygiene.md): a name a macro writes is the macro's own local or a global, never a local of the
+; code that uses the macro; and a local of that code never hides what the macro's names mean.
+(defn test-fail [& xs] (raise {:error :test :message (str/join " " (map str xs))}))
+(defmacro is [expr want] `(let [g# (pr-str ~expr) w# (pr-str ~want)] (if (= g# w#) nil (test-fail "FAIL" (quote ~expr) "got" g# "want" w#))))
+(defn msg [form] (try (eval form) (catch {:message m} m)))
+
+; 1. a macro's local against the caller's name: built with list and quote, with a backquote, with x#
+(defmacro m-list [x] (list 'let ['t 1] (list '+ x 't)))
+(defmacro m-bq [x] `(let [t 1] (+ ~x t)))
+(defmacro m-hash [x] `(let [t# 1] (+ ~x t#)))
+(is (let [t 10] [(m-list t) (m-bq t) (m-hash t)]) [11 11 11])
+(defmacro my-or [a b] `(let [t ~a] (if t t ~b)))
+(is (let [t 5] (my-or nil t)) 5)
+(defmacro adder [x] `(fn [y] (+ y ~x)))
+(is (let [y 100] ((adder y) 1)) 101)
+(is (let [x__0 5 x# 6] [(or nil x__0) (or nil x#)]) [5 6])
+; each expansion has its own names: a template that passes its local to itself
+(defmacro vecof [done & xs] (if (empty? xs) done `(let [t# ~(first xs)] (vecof [~@done t#] ~@(rest xs)))))
+(is (vecof [] 1 2 3) [1 2 3])
+(defmacro lp [n] `(loop [i 0 acc []] (if (< i ~n) (recur (+ i 1) (conj acc i)) acc)))
+(is (let [i 7 acc 9 loop 1 recur 2] [(lp 3) i acc]) [[0 1 2] 7 9])
+; a helper function's names are the macro's too
+(defn wrap-let [x] (list 'let ['t 1] (list '+ x 't)))
+(defmacro m-helper [x] (wrap-let x))
+(is (let [t 10] (m-helper t)) 11)
+
+; 2. the caller's local against what the macro names
+(defmacro pair [x] `(list ~x ~x))
+(is (let [list 5] (pair 1)) '(1 1))
+(defn twice [x] (* x 2))
+(defmacro tw [x] `(twice ~x))
+(is (let [twice inc] (tw 5)) 10)
+(defmacro up [m] `(update ~m :a inc))
+(defmacro ap [f v] `(apply ~f ~v))
+(is (let [update 1 apply 2 do 3 inc dec] [(up {:a 1}) (ap + [1 2]) (when true 7)]) [{:a 2} 3 7])
+; the built-in macros
+(is (let [raise 1 str 2 pr-str 3 get 4 nth 5 first 6 rest 7 count 8 = 9 not 10 conj 11 concat 12]
+      [(try (quot 1 0) (catch {:error k} k)) (match [1 2] [a b] (+ a b)) (case 2 1 :a 2 :b) (cond false 1 :else 2) (and 1 2) (or nil 3)
+       (-> 1 (+ 1)) (for [x [1 2] :when (odd? x)] x) (if-let [q 1] q) (when-not false 1) `(1 ~(+ 1 1))])
+    [:divide 3 :b 2 2 3 2 [1] 1 1 '(1 2)])
+(is (try (let [raise (fn [x] :mine)] (match 3 4 :four)) (catch {:error k} k)) :no-match)
+; what the compiler and the reader write: patterns, @, {} #{} #tag, several arities, a function that takes *names*
+(is (let [get 1 %from 2 nth 3] (let [[a & r] [1 2 3] {:keys [z]} {:z 5}] [a r z])) [1 [2 3] 5])
+(is (let [deref 5] (hold 1 (fn [*s*] @*s*))) 1)
+(is (let [hash-map 1 hash-set 2 tagged 3 quasiquote 4] [{:a 1} #{1} (untag #p 1) `(1 ~(+ 1 1))]) [{:a 1} #{1} 1 '(1 2)])
+(is (let [count 1 = 2 raise 3 nth 4 %argc 5] ((fn ([a] a) ([a b] (+ a b %argc))) 1 2)) 8)
+(defn plus-k [x] (+ x *k*))
+(is (let [apply 5 *k* 2 do 3] (map plus-k [1])) [3])
+(is (let [%loop 1 %recur 2] (dotimes [i 2] i)) nil)
+; a special form is not a local's name
+(is (msg '(let [if 5] (when true 1))) "if is a special form: it cannot be the name of a local")
+(is (msg '(let [let (fn [a] a)] 1)) "let is a special form: it cannot be the name of a local")
+(is (msg '(fn [quote] 1)) "quote is a special form: it cannot be the name of a local")
+
+; 3. a library's macros: a name the macro writes is the library's when the library has it
+(import "lib/hyg.lun" :as l)
+(is [(l/tw 5) (let [helper inc] (l/tw 5)) (l/tq 5) (l/tl 5)] [10 10 10 6])
+(l/td made-by-lib)
+(is made-by-lib 1)
+
+; 4. macros that write defs and macros: a global is named by the name alone
+(defmacro mk [n] `(def ~n 1))
+(mk zz)
+(defmacro mk2 [] `(do (defn made [x] (let [y (* x 2)] (+ x y))) (made 1)))
+(is [zz (mk2) (made 2)] [1 3 6])
+(defmacro mkm [n] `(defmacro ~n [x] (list 'let ['t 1] (list '+ x 't))))
+(mkm made-macro)
+(is (let [t 10] (made-macro t)) 11)
+
+; 5. capture on purpose: names in earmuffs always, a plain name with capture
+(defmacro with-x [& body] `(let [*x* 1] ~@body))
+(defn read-x [] *x*)
+(is [(with-x (read-x)) (with-out-str (*print* 1))] [1 "1"])
+(defmacro aif-plain [c a b] `(let [it ~c] (if it ~a ~b)))
+(is (msg '(aif-plain 5 (+ it 1) 0)) "undefined: it")
+(defmacro aif [c a b] `(let [~(capture 'it) ~c] (if ~(capture 'it) ~a ~b)))
+(is (aif 5 (+ it 1) 0) 6)
+(defmacro inc-or [x] `(aif ~x (+ it 1) 0)) ; aif in another macro's template: its it is that template's
+(is (let [it 100] [(inc-or 5) it]) [6 100])
+(defmacro w1 [& body] `(let [secret 42] ~@body))
+(defmacro r1 [] `secret)
+(is (msg '(w1 (r1))) "undefined: secret")
+
+; 6. patterns
+(defmacro sw [[a b]] `(let [[x y] [~a ~b]] [y x]))
+(is (let [x 1 y 2] (sw [x y])) [2 1])
+(defmacro hd [v] `(match ~v [x & r] [x r]))
+(is (let [x 9 r 8] [(hd [x r]) x r]) [[9 [8]] 9 8])
+(defmacro tg [v] `(match ~v #pt [x y] (+ x y) _ 0))
+(is (let [x 1] (tg #pt [x 2])) 3)
+(is (let [v 1 h 2] (match [v h] [a b] (+ a b v h))) 6)
+; a map or set literal in a template stays one, as a value and as a pattern
+(defmacro ky [m] `(let [{:keys [a b] :or {b 10} :as all} ~m] [a b all]))
+(is (let [a 5] [(ky {:a a}) a]) [[5 10 {:a 5}] 5])
+(defmacro mlit [x] `{:k [1 2] :v ~x})
+(defmacro slit [x] `#{~x 2})
+(is [(mlit 1) (slit 1)] [{:k [1 2] :v 1} #{1 2}])
+
+; 7. a macro that reads its arguments sees plain symbols; quote gives plain symbols
+(defmacro isfn [f] (if (= (first f) 'fn) :fn :other))
+(is [(isfn (fn [] 1)) (isfn (inc 1))] [:fn :other])
+(defmacro kn [x] [(str x) (name x) (symbol? x) (pr-str x) (= x 'foo) (= [x] ['foo]) (= (hash x) (hash 'foo)) (contains? #{'foo} x) (get {'foo 1} x)])
+(is (kn foo) ["foo" "foo" true "foo" true true true true 1])
+(defmacro srt [& xs] (list 'quote (sort xs)))
+(is (srt b a c) '[a b c])
+(defmacro q [x] `(quote [~x y]))
+(is [(= (q a) '[a y]) (contains? #{'y} (nth (q a) 1))] [true true])
+(defmacro ev [x] (eval x))
+(is (ev (+ 1 2)) 3)
+(is (macroexpand-1 '(my-or a b)) '(let [t a] (if t t b)))
+
+(defn main [] (*println* "hygiene: ok"))

@@ -300,26 +300,50 @@ There is no `error` procedure, no `with-exception-handler` and no condition syst
 `catch` cannot resume: an error ends the code that raised it. A run also hands its
 caller an error that ends f: `(r done ask failed)` is `(failed e)` then.
 
-## Macros: `defmacro`, not `syntax-rules`
+## Macros: `defmacro`, and hygienic
 
-Macros are `defmacro` functions from code to code, written with quasiquote (`` ` ``,
-`~`, `~@`). There is no `syntax-rules`, `syntax-case` or hygiene. A symbol ending in
-`#` inside a template becomes a fresh name, which avoids the usual capture of the
-caller's names:
+Macros are `defmacro` functions from code to code: the arguments arrive as lists, vectors
+and symbols, and the result is built with quasiquote (`` ` ``, `~`, `~@`) or with `list`
+and `quote`. There is no `syntax-rules` or `syntax-case`, and no syntax objects. Hygiene
+holds all the same, in both directions. A name a macro writes is the macro's own: a local
+it binds is not seen by the caller's code, and a caller's local is not seen by it.
 
 ```lunula
-(defmacro my-or [a b] `(let [t# ~a] (if t# t# ~b)))
+(defmacro my-or [a b] `(let [t ~a] (if t t ~b)))
 (let [t 5] (my-or nil t))                          ;; => 5
 
-(defmacro swap-let [[a b] & body] `(let [tmp# ~a ~a ~b ~b tmp#] ~@body))
-(let [x 1 y 2] (swap-let [x y] [x y]))             ;; => [2 1]
+(defmacro my-or2 [a b] (list 'let ['t a] (list 'if 't 't b)))
+(let [t 5] (my-or2 nil t))                         ;; => 5
+
+(defmacro swap-let [[a b] & body] `(let [tmp ~a ~a ~b ~b tmp] ~@body))
+(let [x 1 y 2 tmp 0] (swap-let [x y] [x y tmp]))   ;; => [2 1 0]
 ```
 
-The other direction of hygiene is not handled: a template's free symbols (`let`, `if`,
-a helper's name) are looked up where the macro is used. A local named like a global
-helper the macro calls will capture it. Name helpers distinctively, and check
-expansions with `macroexpand-1` and `macroexpand`. A macro must be defined in an earlier
-top-level form than its first use.
+A name a macro writes and does not bind means the global of that name (or the special
+form, or the macro), whatever the code around the call has bound:
+
+```lunula
+(defmacro pair [x] `(list ~x ~x))
+(let [list 5] (pair 1))                            ;; => (1 1)
+(let [conj 1 get 2 raise 3] (for [[a b] [[1 2]]] (+ a b)))   ;; => [3]
+```
+
+`quote`, `if`, `let`, `fn`, `def` and `defmacro` cannot be names of locals. To bind a
+name for the caller's code on purpose, write it with `capture`. Names in earmuffs need
+nothing: they are passed by name, so a macro that binds `*x*` binds it for its body.
+
+```lunula
+(defmacro aif [c a b] `(let [~(capture 'it) ~c] (if ~(capture 'it) ~a ~b)))
+(aif (+ 2 3) (* it 2) 0)                           ;; => 10
+
+(defmacro aif2 [c a b] `(let [it ~c] (if it ~a ~b)))
+(aif2 (+ 2 3) (* it 2) 0)                          ;; raises :undefined
+```
+
+`defmacro` belongs at top level, so a macro's free names can only be globals. A macro
+that writes `(def name ...)` defines the global `name`. A macro must be defined in an
+earlier top-level form than its first use. `macroexpand-1` and `macroexpand` show an
+expansion:
 
 ```lunula
 (macroexpand-1 '(when ok (go)))                    ;; => (if ok (do (go)))

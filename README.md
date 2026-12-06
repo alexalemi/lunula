@@ -12,6 +12,8 @@ A small, embeddable, fast Lisp where every value is immutable. It is one C file.
   - `lunula build` builds a program.
   - `defc` calls C from a prototype.
 - **Eight special forms:** `quote if let fn def defmacro loop recur`. Everything else is a macro or a function.
+- **Hygienic `defmacro`:** macros are functions on plain lists, and a name a macro writes is still its own: it
+  neither takes nor is taken by a local of the code that uses it. `(capture 'it)` says otherwise on purpose.
 
 ## Build and run
 

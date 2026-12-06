@@ -115,6 +115,38 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 29 (2026-12-05, branch kernel): macro hygiene
+
+Revision 27, item 8 took hygiene on. Done; the rules, the code and the measurements are in `spec/hygiene.md`, the
+suite is `tests/hygiene.lun`.
+
+- **Ruling: the expander marks the arguments.** `(defmacro m [x] (list 'let ['t 1] (list '+ x 't)))` with
+  `(let [t 10] (m t))` gives 11, and `(let [list 5] (pair 1))` calls the global `list`. A symbol's word carries a
+  mark above its name's number. A macro gets its arguments with a bit set on every symbol; in the result, symbols
+  without the bit are the macro's and get a number new for that expansion. A local is found by name and mark; a
+  marked name that is no local is the global, special form or macro. `=`, hash and the printer ignore marks and
+  `quote` removes them, so macros still take and return plain lists.
+- **Why not the others.** A backquote that qualifies (Clojure) leaves every macro built with `list` and `quote`
+  as it was, the motivating one and six of the prelude's included, and needs `x#` written by hand. Symbols as
+  objects with sets of scopes (Racket) would make every macro that takes its arguments apart unwrap them, for
+  local macros that Lunula does not have.
+- **With it:** `quote if let fn def defmacro` cannot be names of locals. Names in earmuffs are never marked (they
+  are passed by name); `(capture 'it)` is a plain name as the macro's user wrote it, and `~'it` is not. `def` in an
+  expansion names the global. A library macro's own names are the library's. What the compiler and the reader
+  write (`get`, `deref`, `hash-map`, `apply`, `do`...) means the globals. `x#` is read as a plain name
+  (`autogensym` is gone): each expansion's `t#` is its own, where before a template had one `t__N` for all its
+  expansions (`(vecof [] 1 2 3)` in the suite gave `[3 3 3]`). `gensym` stays for globals' names; the prelude's
+  uses of it were left, they are correct either way.
+- **Fixed on the way:** `{...}` and `#{...}` inside a backquote were built as calls, so
+  `` `(let [{:keys [a b]} ~m] ...) `` was "bad binding pattern"; they stay literals (`qqf`, `%concat-list`).
+- **Cost:** compile time +0% to +6% on six programs, run time unchanged, 94 lines of `lunula.c` added or changed. 287 of 10,800 digest
+  lines differ, each for a symbol constant that was `x__N` and is `x#`, or for a backquoted map (spec, "Measured").
+- **Not found:** Revision 27 says the copies of prelude functions are safe only because the prelude names its
+  parameters `%x`. Six probes with locals of those names around `map filter some reduce update` gave the same
+  values as `LN_NOINLINE=2`. No proof; the names stay.
+- **Open:** `macroexpand-1` shows no marks, so two `t`s that differ print alike. `renm` could stop renaming
+  inside backquotes if `core/NAME` got another home. The prelude's `(gensym)` temporaries could be plain names.
+
 ## Revision 27 (2026-12-05, branch kernel): rulings on two outside reviews
 
 The user passed on two reviews of `lunula.c` (one proposing a redesign, one critiquing it). Rulings, in the order of
@@ -450,7 +482,7 @@ the work:
    - **Already so:** last-use moves, in place at `rc==1`, overlays for shared writes, no identity, no `set!`,
      content digests (a renamed local leaves one unchanged: it is of bytecode), freeze/thaw, the pieces over `run`
      as library code, `match` guards (`(n :when test)`).
-   - **Taken, not yet done: hygiene.** `(defmacro m [x] (list 'let ['t 1] (list '+ x 't)))` then `(let [t 10] (m t))`
+   - **Taken: hygiene** (done in Revision 29). `(defmacro m [x] (list 'let ['t 1] (list '+ x 't)))` then `(let [t 10] (m t))`
      gives 2, not 11, and the copies of prelude functions are safe only because the prelude names its parameters
      `%x`. The cheapest real fix in the review.
    - **Taken as a tool, not a type system:** a `lunula check` that warns of undefined names, wrong arities and

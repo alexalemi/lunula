@@ -177,7 +177,17 @@ static u32 intern(const char*s,size_t n){
  if(nnames==cnames){cnames=cnames?cnames*2:512;names=realloc(names,cnames*sizeof*names);}
  char*c=malloc(n+1);memcpy(c,s,n);c[n]=0;names[nnames]=(Nm){c,(u32)n,hb};ntab[p]=nnames+1;return nnames++;}
 #define SYM(s) ((V)((u64)intern(s,strlen(s))<<3|7))
-static const char*nm(V v){return names[v>>3].s;}
+/* Hygiene (prototype): a symbol's word holds, above its number, the mark of the macro expansion that wrote it (0: the
+   program's text), and bit 63 while it is an argument of a macro that is running. = and hash do not see marks; only
+   the lookup of a local does. */
+#define HSH 35
+#define HB(v) ((v)&((1ull<<HSH)-1))
+#define HCOL(v) ((v)>>HSH<<HSH)
+#define HM (1ull<<63)
+#define HGLOB (1ull<<HSH)           /* written by C for a global: no local has this mark */
+#define HCALL (0x7ffffffull<<HSH)   /* (caller 'x): becomes the mark of the macro call */
+static u64 hynext=2;
+static const char*nm(V v){return names[(u32)(v>>3)].s;}
 
 // ───── Equality, order, hash. Nothing here depends on addresses, so map order is reproducible.
 static int veq(V a,V b);static V flat(V v);static bool isseq(V v);static V seqall(V v);
@@ -198,7 +208,7 @@ NI static u64 vhash_(V v){u64 h;DEEP();if(ISKW(v)){h=mix(names[v>>3].h^0x1234567
  if(ISLBL(v)){for(int i=nlbl;i--;)if(lbl_a[i]==(u32)(v>>3))return mix((u64)i+0x1ab1e);return mix(v);}
  if(ISINT(v))h=mix(v^0x9e3779b97f4a7c15ull);
  else if(ISFLO(v)){double d=fval(v);if(d==0)d=0;if(d!=d)h=mix(77);else{u64 u;memcpy(&u,&d,8);h=mix(u^0xf10a7);}}
- else if(ISKW(v))h=mix(names[v>>3].h^0x1234567);else if(ISSYM(v))h=mix(names[v>>3].h^0x7654321);
+ else if(ISKW(v))h=mix(names[v>>3].h^0x1234567);else if(ISSYM(v))h=mix(names[(u32)(v>>3)].h^0x7654321);
  else if(!ISPTR(v))h=mix(v+991);
  else{
  /* a big collection's hash is kept (with a hold on it, so it cannot change in place or be freed): memoize and maps keyed
@@ -224,6 +234,7 @@ static int veq_(V a,V b);
 #define IDEQ(v) (TAG(v)==0||TAG(v)==3||(TAG(v)==6&&(v)<HOLE)) /* int, keyword, nil, false, true: equal only to itself */
 static inline int veq(V a,V b){if(a==b){if(!lbl_moved&&!nlbl)return 1;}else if(IDEQ(a)||IDEQ(b))return 0;return veq_(a,b);}
 NI static int veq_(V a,V b){if(ISLBL(a)||ISLBL(b)){for(int i=nlbl;i--;)if(lbl_a[i]==(u32)(a>>3)||lbl_b[i]==(u32)(b>>3))return lbl_a[i]==(u32)(a>>3)&&lbl_b[i]==(u32)(b>>3)&&ISLBL(a)&&ISLBL(b);return a==b;}
+ if(ISSYM(a)&&ISSYM(b))return HB(a)==HB(b);
  if(a==b&&!(lbl_moved&&ISPTR(a)))return 1;DEEP();
  if(ISPTR(a)&&ISPTR(b)&&OBJ(a)->type==OBJ(b)->type&&OBJ(a)->type<=T_VEC&&OBJ(a)->type){u32 n=OBJ(a)->n;if(n!=OBJ(b)->n)return 0; /* two strings or two flat vectors, most often keys */
   if(OBJ(a)->type==T_STR)return !memcmp(STR(a)->s,STR(b)->s,n);for(u32 i=0;i<n;i++)if(!veq(VEC(a)->d[i],VEC(b)->d[i]))return 0;return 1;}
@@ -421,22 +432,22 @@ static V rdseq(Rd*r,char close){V v=PTR(mkvec(0));const char*st=r->p-1;int line=
  if(judging&&close==')'&&jsrc&&r->p<=r->e&&st>=jsrc&&OBJ(v)->n>=2&&OBJ(v)->n<=3&&VEC(v)->d[0]==SYM("test")){
   if(njt==cjt){cjt=cjt?cjt*2:64;jt=realloc(jt,sizeof(Jt)*cjt);}Jt*t=&jt[njt];*t=(Jt){jsrc,(size_t)(st-jsrc),(size_t)(r->p-jsrc),0,0,OBJ(v)->n==3,line,0,false,false};
   if(t->has){t->ea=(size_t)(es[2]-jsrc);t->ez=(size_t)(ee[2]-jsrc);}
-  V w=PTR(mkvec(0));w=vpush(w,SYM("%test-at"));w=vpush(w,INT(njt));for(u32 i=1;i<OBJ(v)->n;i++){inc(VEC(v)->d[i]);w=vpush(w,VEC(v)->d[i]);}dec(v);v=w;njt++;}
+  V w=PTR(mkvec(0));w=vpush(w,SYM("%test-at")|HGLOB);w=vpush(w,INT(njt));for(u32 i=1;i<OBJ(v)->n;i++){inc(VEC(v)->d[i]);w=vpush(w,VEC(v)->d[i]);}dec(v);v=w;njt++;}
  return v;}
 static int delim(char c){return !c||strchr(" \t\r\n,()[]{}\";`~",c)!=0;} /* a ' inside a name is part of it: x' */
 static V rd(Rd*r){DEEP();ws(r);if(r->p>=r->e)err("line %d: unexpected end of input",r->line);char c=*r->p++;
  switch(c){case'(':{V v=rdseq(r,')');OBJ(v)->flag=1;return v;}case'[':return rdseq(r,']');
   case'{':{V v=rdseq(r,'}');Vec*a=VEC(v);if(a->o.n&1)err("line %d: map needs an even number of forms",r->line);
-   V l=list(1,SYM("hash-map"));for(u32 i=0;i<a->o.n;i++){inc(a->d[i]);l=vpush(l,a->d[i]);}dec(v);OBJ(l)->flag=2;return l;}   // flag 2: map literal form
+   V l=list(1,SYM("hash-map")|HGLOB);for(u32 i=0;i<a->o.n;i++){inc(a->d[i]);l=vpush(l,a->d[i]);}dec(v);OBJ(l)->flag=2;return l;}   // flag 2: map literal form
   case'#':if(r->p<r->e&&*r->p=='('){if(rd_pct)err("line %d: #() cannot contain another #()",r->line);r->p++;rd_pct=1;rd_rest=false;int np=rd_pct;V b=rdseq(r,')');OBJ(b)->flag=1;np=rd_pct-1;bool rs=rd_rest;rd_pct=0;
     V ps=PTR(mkvec(0));for(int i=1;i<=np;i++){char t[8];snprintf(t,8,"%%%d",i);ps=vpush(ps,SYM(t));}if(rs)ps=vpush(vpush(ps,SYM("&")),SYM("%&"));return list(3,SYM("fn"),ps,b);}
-   if(r->p<r->e&&*r->p=='{'){r->p++;V v=rdseq(r,'}');V l=list(1,SYM("hash-set"));for(u32 i=0;i<OBJ(v)->n;i++){inc(VEC(v)->d[i]);l=vpush(l,VEC(v)->d[i]);}dec(v);OBJ(l)->flag=4;return l;}   // flag 4: set literal form
+   if(r->p<r->e&&*r->p=='{'){r->p++;V v=rdseq(r,'}');V l=list(1,SYM("hash-set")|HGLOB);for(u32 i=0;i<OBJ(v)->n;i++){inc(VEC(v)->d[i]);l=vpush(l,VEC(v)->d[i]);}dec(v);OBJ(l)->flag=4;return l;}   // flag 4: set literal form
    if(r->p<r->e&&*r->p=='"'){const char*s=++r->p;while(r->p<r->e&&*r->p!='"'){if(*r->p=='\n')r->line++;r->p++;}if(r->p>=r->e)err("line %d: unterminated string",r->line);r->p++;return mkstr(s,(size_t)(r->p-1-s));}  // no escapes
    if(r->p<r->e&&((*r->p|32)>='a'&&(*r->p|32)<='z')){const char*s=r->p;while(r->p<r->e&&!delim(*r->p))r->p++;size_t tn=(size_t)(r->p-s);
-    if((tn==1&&(*s=='t'||*s=='f'))||(tn==4&&!memcmp(s,"true",4))||(tn==5&&!memcmp(s,"false",5)))err("line %d: #%.*s is not a boolean here: write %s",r->line,(int)tn,s,*s=='t'?"true":"false");V t=(V)((u64)intern(s,(size_t)(r->p-s))<<3|7);V l=list(3,SYM("tagged"),list(2,SYM("quote"),t),rd(r));OBJ(l)->flag=3;return l;}break;
+    if((tn==1&&(*s=='t'||*s=='f'))||(tn==4&&!memcmp(s,"true",4))||(tn==5&&!memcmp(s,"false",5)))err("line %d: #%.*s is not a boolean here: write %s",r->line,(int)tn,s,*s=='t'?"true":"false");V t=(V)((u64)intern(s,(size_t)(r->p-s))<<3|7);V l=list(3,SYM("tagged")|HGLOB,list(2,SYM("quote"),t),rd(r));OBJ(l)->flag=3;return l;}break;
   case')':case']':case'}':err("line %d: unexpected %c",r->line,c);
-  case'\'':return list(2,SYM("quote"),rd(r));case'`':return list(2,SYM("quasiquote"),rd(r));
-  case'@':return list(2,SYM("deref"),rd(r));
+  case'\'':return list(2,SYM("quote"),rd(r));case'`':return list(2,SYM("quasiquote")|HGLOB,rd(r));
+  case'@':return list(2,(SYM("deref")|HGLOB),rd(r));
   case'~':if(r->p<r->e&&*r->p=='@'){r->p++;return list(2,SYM("unquote-splicing"),rd(r));}return list(2,SYM("unquote"),rd(r));
   case'"':{Buf b={0};bput(&b,"",0);while(r->p<r->e&&*r->p!='"'){char x=*r->p++;if(x=='\n')r->line++;if(x=='\\'&&r->p<r->e){x=*r->p++;
     if(x=='u'||x=='x'){int nd=x=='u'?4:2;u32 cp=0;for(int i=0;i<nd;i++){char h=r->p<r->e?*r->p:0;int d=h>='0'&&h<='9'?h-'0':h>='a'&&h<='f'?h-'a'+10:h>='A'&&h<='F'?h-'A'+10:-1;if(d<0){free(b.s);err("line %d: \\%c needs %d hex digits",r->line,x,nd);}cp=cp*16+(u32)d;r->p++;}
@@ -459,7 +470,7 @@ static V rd(Rd*r){DEEP();ws(r);if(r->p>=r->e)err("line %d: unexpected end of inp
 static bool prelude_uses(V s);typedef struct{V sym,v;bool macro,closed,inlined,std,declared;V src,lazy;V imp,form,uses;V gsrc;Proto*srcp;u32 seq,mseq;struct Tm*tm;int gnl;}Glob; /* gsrc: the fn form of a small function of the program, which calls may copy behind a check (gcopy); srcp: what it was compiled to; seq, mseq: when it was analysed, when the name last was or became a macro (defseq) */ /* imp: the *names* a function is passed for you (0: none); form: its def, to compile again when a callee's change; uses: [name imp] of the globals it named *//* lazy: a prelude defn not compiled yet */static V*bootv;static u32 nboot;static Glob*gl;static u32 ngl,cgl;static int*symglob;static u32 csymglob;
 static void force(int g);
 static int gfind(V s){u32 i=s>>3;int g=i<csymglob?symglob[i]-1:-1;if(g>=0&&UN(gl[g].lazy!=NIL))force(g);return g;}
-static int gslot(V s){int g=gfind(s);if(g>=0)return g;u32 i=s>>3;
+static int gslot(V s){s=HB(s);int g=gfind(s);if(g>=0)return g;u32 i=s>>3;
  if(i>=csymglob){u32 c=i*2+256;symglob=realloc(symglob,c*sizeof(int));memset(symglob+csymglob,0,(c-csymglob)*sizeof(int));csymglob=c;}
  if(ngl==cgl){cgl=cgl?cgl*2:256;gl=realloc(gl,cgl*sizeof*gl);}gl[ngl]=(Glob){s,HOLE,false,false,false,false,false,NIL,NIL,0,0,0};symglob[i]=ngl+1;return ngl++;}
 
@@ -552,7 +563,8 @@ static int ctxnew(Fc*f,Proto*p,bool tail,int site){if(f->noinl>=1000)return 0;if
 /* a fn's own code starts at 0, in the source of the code it is written in */
 static int fcenter(Fc*f,Fc*g){g->src0=ctxsrc(f,&g->src0e);int ol=an_line;an_line&=LNM;return ol;}
 static Node*node(int k,int n){Node*x=anew(sizeof*x);x->k=k;x->n=n;x->fl=(u8)((inpre||booting?NF_PRE:0)|(cold?NF_COLD:0));x->a=n?anew(n*sizeof(Node*)):0;return x;}
-static int newid(Fc*f,V s){if(f->nid>=255)err("function has too many locals");Sc*c=anew(sizeof*c);*c=(Sc){s,f->nid,f->sc,0,0};f->sc=c;return f->nid++;}
+static void hbind(V s);static V hexpand(V fn,V*a,u32 n,u64 hc,const char*name);static V hyundef;
+static int newid(Fc*f,V s){hbind(s);if(f->nid>=255)err("function has too many locals");Sc*c=anew(sizeof*c);*c=(Sc){s,f->nid,f->sc,0,0};f->sc=c;return f->nid++;}
 static Node*konst(V v){Node*x=node(N_CONST,0);x->v=v;return x;}
 static Node*an(Fc*f,V x,bool tail);
 /* ───── Implicit arguments: a name like *seed* is an argument passed for you. A function's are the *names* it uses
@@ -565,7 +577,7 @@ static void imp_need(V s){int i=0;while(i<imp.n&&strcmp(nm(imp.need[i]),nm(s))<0
 static u32 impn(int g){V v=gl[g].imp;return v&&v!=NIL?OBJ(v)->n:0;}
 static void imp_use(int g){if(!imp.collect)return;V k=gl[g].sym;for(u32 i=0;i<OBJ(imp.uses)->n;i+=2)if(VEC(imp.uses)->d[i]==k)return;V a=gl[g].imp?gl[g].imp:NIL;inc(a);imp.uses=vpush(vpush(imp.uses,k),a);}
 static V cur_env=NIL,cmd_args=NIL;static bool io_vis;static V hostget(V k);V ln_get(V m,V k); /* io_vis: code here is inside the host (a program's top level, the REPL, -e), so a name in earmuffs no one binds is the host's (hostget); cur_env: what %eval-with gives first */
-static bool mentions(V x,V s);
+static bool mentions(V x,V s);static bool mentionsb(V x,V s);
 static Fc*outermost(Fc*f){while(f->up)f=f->up;return f;}
 // The value of a fn that let binds and copies into its calls: a local, which the let then fills with the closure.
 static Node*lfval(Sc*c){Lf*l=c->lf;l->val=true;Node*x=node(N_LOCAL,0);x->id=l->id;x->v=c->sym;return x;}
@@ -590,13 +602,11 @@ static V*keep;static u32 nkeep,ckeep;static V immortal(V v){if(ISPTR(v)&&OBJ(v)-
 static i64 gsn;
 static V qqf(V x){ // `x as a form: what quasiquote expands to
  if(ISSYM(x)||!ISPTR(x)||OBJ(x)->type!=T_VEC){inc(x);return list(2,s_quote,x);}
- Vec*v=VEC(x);if(v->o.n==2&&v->d[0]==s_uq){inc(v->d[1]);return v->d[1];}
+ Vec*v=VEC(x);if(v->o.n==2&&HB(v->d[0])==s_uq){inc(v->d[1]);return v->d[1];}
  V c=list(2,SYM(v->o.flag?"%concat-list":"concat"),list(2,s_quote,PTR(mkvec(0))));
- for(u32 i=0;i<v->o.n;i++){V y=v->d[i];if(IS(y,T_VEC)&&OBJ(y)->n==2&&VEC(y)->d[0]==s_uqs){inc(VEC(y)->d[1]);c=vpush(c,VEC(y)->d[1]);}else{Vec*w=mkvec(1);w->d[0]=qqf(y);c=vpush(c,PTR(w));}}
+ if(v->o.flag==2||v->o.flag==4){inc(v->d[0]);V e=list(1,v->d[0]);OBJ(e)->flag=v->o.flag;dec(VEC(c)->d[1]);VEC(c)->d[1]=e;} /* {...} or #{...} in a template stays one: %concat-list is given the empty literal first */
+ for(u32 i=0;i<v->o.n;i++){V y=v->d[i];if(IS(y,T_VEC)&&OBJ(y)->n==2&&HB(VEC(y)->d[0])==s_uqs){inc(VEC(y)->d[1]);c=vpush(c,VEC(y)->d[1]);}else{Vec*w=mkvec(1);w->d[0]=qqf(y);c=vpush(c,PTR(w));}}
  return c;}
-static V autogensym(V x,V*map){ // x# in a quasiquote -> one fresh symbol per template
- if(ISSYM(x)){const char*s=nm(x);size_t n=strlen(s);if(n>1&&s[n-1]=='#'){Map*m=MAP(*map);Ent*e=mfind(m,vhash(x),x);if(e)return e->v;char t[128];snprintf(t,128,"%.*s__%lld",(int)n-1,s,(long long)gsn++);V y=SYM(t);*map=PTR(mput(m,x,y));return y;}return x;}
- if(IS(x,T_VEC)){Vec*v=VEC(x),*w=mkvec(v->o.n);w->o.flag=v->o.flag;for(u32 i=0;i<v->o.n;i++)w->d[i]=autogensym(v->d[i],map);return PTR(w);}inc(x);return x;}
 // Append name/value pairs for a pattern to out (owned vector). Patterns: name, [a b & r], {:key pattern}.
 static V destruct(V pat,V src,V out){ // src: owned form
  if(ISSYM(pat)){out=vpush(out,pat);return vpush(out,src);}
@@ -609,12 +619,12 @@ static V destruct(V pat,V src,V out){ // src: owned form
    if(k==K||k==St){q=flat(q);if(!IS(q,T_VEC)||OBJ(q)->flag)err("%s takes a vector of names",k==K?":keys":":strs");
     for(u32 j=0;j<OBJ(q)->n;j++){V nmv=VEC(q)->d[j];if(!ISSYM(nmv))err("%s takes a vector of names",k==K?":keys":":strs");V key=k==K?kw(nm(nmv)):mkstr(nm(nmv),strlen(nm(nmv)));V d=NIL;bool hd=false;
      if(dflt!=NIL)for(u32 m=1;m+1<OBJ(dflt)->n;m+=2)if(VEC(dflt)->d[m]==nmv){d=VEC(dflt)->d[m+1];hd=true;}
-     V g=hd?(inc(d),list(4,SYM("get"),s,key,d)):list(3,SYM("get"),s,key);out=vpush(out,nmv);out=vpush(out,g);}continue;}
+     V g=hd?(inc(d),list(4,(SYM("get")|HGLOB),s,key,d)):list(3,(SYM("get")|HGLOB),s,key);out=vpush(out,nmv);out=vpush(out,g);}continue;}
    inc(k);V d=NIL;bool hd=false;if(dflt!=NIL&&ISSYM(q))for(u32 m=1;m+1<OBJ(dflt)->n;m+=2)if(VEC(dflt)->d[m]==q){d=VEC(dflt)->d[m+1];hd=true;}
-   out=destruct(q,hd?(inc(d),list(4,SYM("get"),s,k,d)):list(3,SYM("get"),s,k),out);}return out;}
+   out=destruct(q,hd?(inc(d),list(4,(SYM("get")|HGLOB),s,k,d)):list(3,(SYM("get")|HGLOB),s,k),out);}return out;}
  if(p->o.flag)err("bad binding pattern");
  for(u32 i=0;i<p->o.n;i++){if(p->d[i]==kw("as")){if(i+2!=p->o.n||!ISSYM(p->d[i+1]))err(":as must be followed by one name, last");out=vpush(out,p->d[i+1]);out=vpush(out,s);return out;}
-  if(p->d[i]==s_amp){if(i+4==p->o.n&&p->d[i+2]==kw("as")&&ISSYM(p->d[i+3])){out=vpush(out,p->d[i+1]);out=vpush(out,list(3,SYM("%from"),s,INT(i)));out=vpush(out,p->d[i+3]);out=vpush(out,s);return out;}if(i+2!=p->o.n)err("& must be followed by one name");out=vpush(out,p->d[i+1]);return vpush(out,list(3,SYM("%from"),s,INT(i)));}out=destruct(p->d[i],list(3,SYM("get"),s,INT(i)),out);}
+  if(p->d[i]==s_amp){if(i+4==p->o.n&&p->d[i+2]==kw("as")&&ISSYM(p->d[i+3])){out=vpush(out,p->d[i+1]);out=vpush(out,list(3,SYM("%from")|HGLOB,s,INT(i)));out=vpush(out,p->d[i+3]);out=vpush(out,s);return out;}if(i+2!=p->o.n)err("& must be followed by one name");out=vpush(out,p->d[i+1]);return vpush(out,list(3,SYM("%from")|HGLOB,s,INT(i)));}out=destruct(p->d[i],list(3,(SYM("get")|HGLOB),s,INT(i)),out);}
  return out;}
 static bool patterned(Vec*b,u32 step){for(u32 i=0;i<b->o.n;i+=step)if(!ISSYM(b->d[i]))return true;return false;}
 // (head params body...) with patterns in params -> plain names plus a let around the body. Returns an owned body form list.
@@ -667,16 +677,16 @@ static Node*imp_def(Fc*f,V x,bool tail){Vec*v=VEC(x);V name=v->d[1],e=v->d[2];in
  err_jb=oj;imp=sv;imp_busy--;return r;}
 static Node*fnform(Fc*f,V x,u32 i,V name,bool thru){Vec*v=VEC(x);if(i<v->o.n&&ISSYM(v->d[i]))name=v->d[i++];
  if(i<v->o.n&&IS(v->d[i],T_VEC)&&OBJ(v->d[i])->flag==1){ /* ([params] body...) ...: one fn that picks the arity by count (%fn-arities) */
-  V cs=PTR(mkvec(0));for(u32 j=i;j<v->o.n;j++){inc(v->d[j]);cs=vpush(cs,v->d[j]);}V args[2];if(name!=NIL)inc(name);args[0]=name;args[1]=cs;
-  int g=gfind(SYM("%fn-arities"));V fv=gl[g].v;in_macro++;V e=call(fv,args,2);in_macro--;immortal(e);if(!IS(e,T_VEC)||OBJ(e)->flag!=1)err("fn: bad arities");return fnform(f,e,1,name,thru);}
+  V cs=PTR(mkvec(0));for(u32 j=i;j<v->o.n;j++){inc(v->d[j]);cs=vpush(cs,v->d[j]);}V args[2];args[0]=name;args[1]=cs;
+  int g=gfind(SYM("%fn-arities"));V e=hexpand(gl[g].v,args,2,0,"%fn-arities");dec(cs);if(!IS(e,T_VEC)||OBJ(e)->flag!=1)err("fn: bad arities");return fnform(f,e,1,name,thru);}
  if(i>=v->o.n||!IS(v->d[i],T_VEC))err("fn needs a parameter vector");Vec*ps=VEC(v->d[i]);
  bool pat=false;for(u32 j=0;j<ps->o.n;j++)if(!ISSYM(ps->d[j]))pat=true;
  if(pat){V np=PTR(mkvec(0)),bs_=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){V q=ps->d[j];if(ISSYM(q)){inc(q);np=vpush(np,q);continue;}char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);np=vpush(np,s);bs_=destruct(q,s,bs_);}
   V y=list(3,s_fn,np,bodylet(x,i+1,bs_));Node*r=fnform(f,y,1,name,thru);immortal(y);return r;}
- Fc*g=anew(sizeof*g);g->up=f;g->self=name;g->thru=thru;g->gbud=ngstk?f->gbud:0; /* a fn inside copied code: its copies count with the code around's (or literals inside literals would multiply) */g->multi=ps->o.n&&ps->d[0]==SYM("%argc");int np=0,rest=0;int*ids=anew(256*sizeof(int));
+ Fc*g=anew(sizeof*g);g->up=f;g->self=name;g->thru=thru;g->gbud=ngstk?f->gbud:0; /* a fn inside copied code: its copies count with the code around's (or literals inside literals would multiply) */g->multi=ps->o.n&&HB(ps->d[0])==SYM("%argc");int np=0,rest=0;int*ids=anew(256*sizeof(int));
  for(u32 j=0;j<ps->o.n;j++){V s=ps->d[j];if(!ISSYM(s))err("parameter must be a symbol");if(s!=s_amp&&nm(s)[0]=='&')err("%s: a parameter cannot start with &. Optional arguments are [x & [y]], the rest are [x & more]",nm(s));if(s==s_amp){if(j+2!=ps->o.n)err("& must be followed by one name");rest=1;continue;}if(*nm(s)!='_')for(u32 k=0;k<j;k++)if(ps->d[k]==s)err("%s is a parameter twice: each parameter needs its own name",nm(s));ids[np++]=newid(g,s);if(np>200)err("too many parameters");}
  /* a named fn that calls itself: its body is a loop over its parameters, and a self call in tail position jumps */
- g->selfps=v->d[i];bool sl=false;if(!rest&&!g->multi)for(u32 j=i+1;j<OBJ(x)->n;j++)if((name!=NIL&&np>0&&mentions(VEC(x)->d[j],name))||mentions(VEC(x)->d[j],SYM("recur")))sl=true; /* recur in it: the same loop */
+ g->selfps=v->d[i];bool sl=false;if(!rest&&!g->multi)for(u32 j=i+1;j<OBJ(x)->n;j++)if((name!=NIL&&np>0&&mentions(VEC(x)->d[j],name))||mentionsb(VEC(x)->d[j],SYM("recur")))sl=true; /* recur in it: the same loop */
  int oal=fcenter(f,g);Node*b;if(sl){V lb=PTR(mkvec(0));for(int j=0;j<np;j++){V q=ps->d[j];lb=vpush(vpush(lb,q),q);}V y=list(2,s_loop,lb);for(u32 j=i+1;j<OBJ(x)->n;j++){inc(VEC(x)->d[j]);y=vpush(y,VEC(x)->d[j]);}g->wantself=true;b=an(g,y,true);g->wantself=false;immortal(y);}
  else b=body(g,x,i+1,true);an_line=oal;Node*r=node(N_FN,g->ncap);for(int j=0;j<g->ncap;j++)r->a[j]=g->caps[j];r->fc=g;r->body=b;r->npar=np;r->rest=rest;r->v=name;r->ids=ids;if(name==NIL&&!rest&&!sl&&!g->multi&&i+1<OBJ(x)->n)r->fl|=NF_SIMPLE;return r;}
 static Proto*code(Node*n){if(!n->p)n->p=compile_fn(n->fc,n->body,n->npar,n->rest,n->v,n->ids);return n->p;}
@@ -690,6 +700,7 @@ NI static V loopform(Vec*v,u32 n){if(n<2||!IS(v->d[1],T_VEC)||OBJ(v->d[1])->n&1)
 /* (recur a b) in a fn that takes implicit *names* first: they are passed on as they are */
 NI static V recurimp(Fc*f,Vec*v,u32 n){if(f->loop!=f->selfloop||!f->selfps||!IS(f->selfps,T_VEC))return 0;Vec*ps=VEC(f->selfps);u32 h=0;while(h<ps->o.n&&isear(ps->d[h]))h++;
  if(!h||(int)(n-1+h)!=f->loop->n-1)return 0;V y=list(1,s_recur);for(u32 j=0;j<h;j++)y=vpush(y,ps->d[j]);for(u32 j=1;j<n;j++){inc(v->d[j]);y=vpush(y,v->d[j]);}immortal(y);return y;}
+static bool mentionsb(V x,V s){x=flat(x);if(ISSYM(x)&&HB(x)==s)return true;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)if(mentionsb(VEC(x)->d[i],s))return true;return false;} /* the name s with any mark */
 static bool mentions(V x,V s){x=flat(x);if(x==s)return true;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],s))return true;return false;}
 enum{C_PLAIN,C_REST,C_ABORT};
 static Node*anhandle(Fc*f,V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<3)err("%handle takes an expression and clauses");int nc=n-2;if(nc>100)err("%handle has too many clauses");Node*r=node(N_HANDLE,nc+1);int*tb=malloc((nc+1)*sizeof(int));{static int**allt;static u32 nt,ct;if(nt==ct){ct=ct?2*ct:64;allt=realloc(allt,sizeof*allt*ct);}allt[nt++]=tb;} /* kept for good, as protos are; an analysis that is dropped would lose it */tb[0]=nc;r->p=(Proto*)tb;
@@ -704,27 +715,27 @@ static Node*anhandle(Fc*f,V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<3)err("%handle tak
   r->a[i]=fnform(f,fm,1,NIL,true);immortal(fm);tb[i+1]=g|kind<<24;}
  return r;}
 static Node*antry(Fc*f,V x){Vec*v=VEC(x);u32 n=v->o.n,e=1;V h=NIL;char t[32];
- for(;e<n;e++){V c=v->d[e];if(IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&(h=VEC(c)->d[0])==s_catch)break;}
- u32 ce=n;for(u32 i=e;i<ce;i++){V c=v->d[i];if(!IS(c,T_VEC)||OBJ(c)->flag!=1||OBJ(c)->n<2||VEC(c)->d[0]!=s_catch)err("try takes body forms, then (catch pattern body)");}
+ for(;e<n;e++){V c=v->d[e];if(IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&(h=HB(VEC(c)->d[0]))==s_catch)break;}
+ u32 ce=n;for(u32 i=e;i<ce;i++){V c=v->d[i];if(!IS(c,T_VEC)||OBJ(c)->flag!=1||OBJ(c)->n<2||HB(VEC(c)->d[0])!=s_catch)err("try takes body forms, then (catch pattern body)");}
  Node*r=node(N_TRY,2);r->op=0;
- V in=list(1,s_do);for(u32 i=1;i<e;i++){inc(v->d[i]);in=vpush(in,v->d[i]);}r->a[0]=an(f,in,false);dec(in);
- snprintf(t,32,"e__%lld",(long long)gsn++);V es=SYM(t);V c=list(2,SYM("%catch"),es);for(u32 i=e;i<ce;i++){inc(v->d[i]);c=vpush(c,v->d[i]);}
+ V in=list(1,s_do|HGLOB);for(u32 i=1;i<e;i++){inc(v->d[i]);in=vpush(in,v->d[i]);}r->a[0]=an(f,in,false);dec(in);
+ snprintf(t,32,"e__%lld",(long long)gsn++);V es=SYM(t);V c=list(2,SYM("%catch")|HGLOB,es);for(u32 i=e;i<ce;i++){inc(v->d[i]);c=vpush(c,v->d[i]);}
  r->id=newid(f,es);r->a[1]=an(f,c,false);dec(c);return r;}
 static void shift(Node*n,int by){if(!n)return;switch(n->k){case N_CAP:if(n->id>=0){n->k=N_LOCAL;break;}break;case N_LOCAL:case N_LET:case N_LOOP:case N_TRY:n->id+=by;break;}for(int i=0;i<n->n;i++)shift(n->a[i],by);}
 // handle and try run as their own function, taking the locals they mention as arguments, so last uses still move.
 // (%handle body (raise [pattern] answer...) (op ...)...): raise clauses catch the errors of body only; other clauses
 // handle ops around that. try is a macro for this.
 static V hraise(V x){Vec*v=VEC(x);u32 n=v->o.n;if(n<2)err("%handle takes an expression and clauses");V s_raise=SYM("raise");bool any=false;
- for(u32 i=2;i<n;i++){V c=v->d[i];if(IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&VEC(c)->d[0]==s_raise)any=true;}
+ for(u32 i=2;i<n;i++){V c=v->d[i];if(IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&HB(VEC(c)->d[0])==s_raise)any=true;}
  if(!any){if(n==2){inc(v->d[1]);return v->d[1];}return 0;}
  V t=list(1,s_try);inc(v->d[1]);t=vpush(t,v->d[1]);V rest=list(1,s_handle);
- for(u32 i=2;i<n;i++){V c=v->d[i];Vec*q=VEC(c);if(IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&q->d[0]==s_raise){
+ for(u32 i=2;i<n;i++){V c=v->d[i];Vec*q=VEC(c);if(IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&HB(q->d[0])==s_raise){
    if(q->o.n<3||!IS(q->d[1],T_VEC)||OBJ(q->d[1])->n!=1)err("a raise clause is (raise [pattern] answer): it catches, and cannot resume");
    if(q->o.n>3&&ISSYM(q->d[2])){bool m=false;for(u32 j=3;j<q->o.n;j++)m|=mentions(q->d[j],q->d[2]);if(m)err("catch: (catch pattern body...) takes one pattern, and the name after it is part of the body, which nothing binds. Write (catch e ...), or (catch {:error :kind} ...) to choose by kind");}
    V cc=list(2,s_catch,VEC(q->d[1])->d[0]);inc(VEC(q->d[1])->d[0]);for(u32 j=2;j<q->o.n;j++){inc(q->d[j]);cc=vpush(cc,q->d[j]);}t=vpush(t,cc);}
   else{inc(c);rest=vpush(rest,c);}}
  if(OBJ(rest)->n==1){dec(rest);return t;}{V r2=list(2,s_handle,t);for(u32 i=1;i<OBJ(rest)->n;i++){inc(VEC(rest)->d[i]);r2=vpush(r2,VEC(rest)->d[i]);}dec(rest);return r2;}}
-static Node*lift(Fc*f,V x,bool tail){(void)tail;Fc*g=anew(sizeof*g);g->up=f;g->depth=f->depth;g->thru=true;int oal=fcenter(f,g);Node*b=VEC(x)->d[0]==s_try?antry(g,x):anhandle(g,x);an_line=oal;shift(b,g->ncap);int nc=g->ncap,*ids=anew(256*sizeof(int));if(nc>100||g->nid+nc>250)err("try or handle uses too many locals");for(int i=0;i<nc;i++)ids[i]=i;
+static Node*lift(Fc*f,V x,bool tail){(void)tail;Fc*g=anew(sizeof*g);g->up=f;g->depth=f->depth;g->thru=true;int oal=fcenter(f,g);Node*b=HB(VEC(x)->d[0])==s_try?antry(g,x):anhandle(g,x);an_line=oal;shift(b,g->ncap);int nc=g->ncap,*ids=anew(256*sizeof(int));if(nc>100||g->nid+nc>250)err("try or handle uses too many locals");for(int i=0;i<nc;i++)ids[i]=i;
  g->nid+=nc;Node*l=node(N_FN,0);l->fc=g;l->body=b;l->npar=nc;l->v=VEC(x)->d[0];l->ids=ids;Node*c=node(N_CALL,nc+1);c->argc=nc+1;c->a[0]=l;for(int i=0;i<nc;i++)c->a[i+1]=g->caps[i];g->ncap=0;return c;}
 // Copying library functions into their callers. A parameter bound to a function literal (or a global's name) is
 // replaced by it, so (map (fn [x] ...) v) becomes one loop; stages that can do no more than raise a built-in
@@ -734,7 +745,7 @@ static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat"
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
 static Sc*bindform(Sc*up,V sym,V form,Sc*at){Lf*lf=0;int own=an_line>>LNB,pre=inpre;bool gc=false;for(Sc*c;ISSYM(form)&&(c=formof(at,form));){form=c->form;at=c->at;lf=c->lf;own=c->own;gc=c->gc;pre=c->pre;}Sc*c=anew(sizeof*c);*c=(Sc){sym,-1,up,form,at,lf,own,gc,pre};return c;}
-static bool isfn(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp)return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],SYM("recur")))return false; /* its recur needs its own loop */return true;}
+static bool isfn(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp)return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentionsb(VEC(x)->d[i],SYM("recur")))return false; /* its recur needs its own loop */return true;}
 static int gcall(Fc*f,Sc*at,V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||!OBJ(x)->n||!ISSYM(VEC(x)->d[0])||VEC(x)->d[0]==s_fn||local(f,at,VEC(x)->d[0]))return -1;return gfind(VEC(x)->d[0]);}
 static int gsym(const char*s){return gfind(SYM(s));}
 static bool intact(const char*n){int g=gsym(n);return g>=0&&gl[g].src!=NIL&&(booting||pristine(g));}
@@ -798,7 +809,7 @@ static Node*inreduce(Fc*f,V x,Sc*at){Vec*v=VEC(x);if(v->o.n!=4||!intact("reduce"
  Node*ol=f->loop;f->loop=0;f->sc=sc;f->depth++;inpre++;Node*r=an(f,w,false);inpre--;f->depth--;f->sc=save;f->loop=ol;immortal(w);return r;}
 static int uses(V x,V s){x=flat(x);if(x==s)return 1;int n=0;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=uses(VEC(x)->d[i],s);return n;}
 static int fsize(V x){x=flat(x);int n=1;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=fsize(VEC(x)->d[i]);return n;}
-static bool copyable(V x,V name){if(!isfn(x)||OBJ(VEC(x)->d[1])->n>8||fsize(x)>80)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(!ISSYM(p->d[i]))return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],name)||mentions(VEC(x)->d[i],SYM("recur")))return false;return true;}
+static bool copyable(V x,V name){if(!isfn(x)||OBJ(VEC(x)->d[1])->n>8||fsize(x)>80)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(!ISSYM(p->d[i]))return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],name)||mentionsb(VEC(x)->d[i],SYM("recur")))return false;return true;}
 /* A call of a small function of the program gets the function's body, behind a check that the name still holds that
    function (N_GUARD, Gsite); the call itself is the other branch, so defining the name again changes what runs at once.
    The body is analysed where the call is, among the globals as they are now: so nothing is copied that could come out
@@ -814,7 +825,7 @@ NI static Node*gcopy(Fc*f,V x,int g,bool tail){Glob*G=&gl[g];if(nocopy||cold||in
  Sc*save=f->sc;Node*ol=f->loop;int oal=an_line,od=f->depth,ong=ngstk;Fc*o=outermost(f);int ocp=o->copying;Node**in=anew(8*sizeof*in);int*ids=anew(8*sizeof*ids);bool lit[8];
  for(u32 i=0;i<n;i++){Sc*b=bindform(0,s_fn,v->d[i+1],save);int u=0;for(u32 j=2;j<q->o.n;j++)u+=uses(q->d[j],ps->d[i]);lit[i]=isfn(b->form)&&u>0&&u<=2;}
  f->loop=0;for(u32 i=0;i<n;i++)in[i]=lit[i]?0:an(f,v->d[i+1],false); /* the arguments, once: whatever happens to the body below, they are not analysed again */
- Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0,0,0,0};for(u32 i=0;i<n;i++){if(lit[i]){sc=bindform(sc,ps->d[i],v->d[i+1],save);sc->gc=true;}else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;sc=f->sc;f->sc=save;}}
+ Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0,0,0,0};for(u32 i=0;i<n;i++){if(lit[i]){hbind(ps->d[i]);sc=bindform(sc,ps->d[i],v->d[i+1],save);sc->gc=true;}else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;sc=f->sc;f->sc=save;}}
  int opre=inpre;int c=ctxnew(f,gp,tail,an_line),onid=f->nid,obud=f->gbud;Node*volatile b=0;gstk[ngstk++]=g;o->copying++;f->depth++;f->sc=sc;
  if(c){jmp_buf jb,*oj=err_jb;int gst[5]={cold,inpre,gact,gbase,ngacc};bool gbd=gbad;if(!setjmp(jb)){err_jb=&jb;an_line=c<<LNB|(OBJ(gs)->flag==1?OBJ(gs)->pad:0);f->gbud+=sz;b=body(f,gs,2,tail);}
   err_jb=oj;cold=gst[0];inpre=gst[1];gact=gst[2];gbase=gst[3];ngacc=gst[4];gbad=gbd;if(!b){f->nid=onid;f->gbud=obud;}} /* a body that raised: the call alone */
@@ -943,11 +954,37 @@ NI static Node*lfapply(Fc*f,Sc*c,V x){V h=c->form;Lf*l=c->lf;if(isfn(h)&&lfcall(
    is analysed once. */
 NI static Node*anlet(Fc*f,V x,bool tail){Vec*b=VEC(VEC(x)->d[1]);u32 m=b->o.n/2;Sc*save=f->sc,*ls[8];Node**ns=anew((m+1)*sizeof*ns),*bd;int li[8],nl=0;bool plainly=f->nid+f->est>100||nocopy>1;Fc*o=outermost(f);
   for(u32 i=0;i<m;i++){V q=b->d[2*i],e=b->d[2*i+1];if(!ISSYM(q))err("let binds symbols");ns[i]=0;
-   if(!plainly&&nl<8&&!isear(q)&&isfn(e)&&fsize(e)<=80){if(f->nid>=255)err("function has too many locals");Lf*l=anew(sizeof*l);*l=(Lf){.left=240,.id=f->nid++,.sz=fsize(e)};Sc*c=bindform(f->sc,q,e,f->sc);c->lf=l;f->sc=c;li[nl]=i;ls[nl++]=c;continue;}
+   if(!plainly&&nl<8&&!isear(q)&&isfn(e)&&fsize(e)<=80){hbind(q);if(f->nid>=255)err("function has too many locals");Lf*l=anew(sizeof*l);*l=(Lf){.left=240,.id=f->nid++,.sz=fsize(e)};Sc*c=bindform(f->sc,q,e,f->sc);c->lf=l;f->sc=c;li[nl]=i;ls[nl++]=c;continue;}
    Node*l=ns[i]=node(N_LET,2);l->a[0]=an(f,e,false);l->id=newid(f,q);}
   bd=body(f,x,2,tail);
   for(int i=nl;i--;){Sc*c=ls[i];Lf*l=c->lf;if(!l->val&&l->uses)continue;Node*n=ns[li[i]]=node(N_LET,2);n->id=l->id;f->sc=c->up;o->copying++;n->a[0]=an(f,c->form,false);o->copying--;if(n->a[0]->k==N_FN)n->a[0]->lf=l;} /* last first: a closure may use the ones before it */
  f->sc=save;for(u32 i=m;i--;)if(ns[i]){ns[i]->a[1]=bd;bd=ns[i];}return bd;}
+/* Hygiene. hmark: a macro's arguments, every symbol with bit 63. hunmark: its expansion; a symbol that still has the
+   bit came from the arguments and gets back what it was, any other was written by the macro and takes the mark k of
+   this expansion. Not marked: names in earmuffs (they are passed by name), and the words the compiler reads as
+   syntax. hstrip: a quoted form has no marks. */
+static void hbind(V s){if(!ISSYM(s))return;s=HB(s);if(s==s_quote||s==s_if||s==s_let||s==s_fn||s==s_def||s==s_defmacro)err("%s is a special form: it cannot be the name of a local",nm(s));}
+static bool hyex(V s){const char*c=nm(s);if(isear(s)||(*c=='_'&&!c[1]))return true;s=HB(s);return s==s_amp||s==s_quote||s==s_if||s==s_let||s==s_fn||s==s_def||s==s_defmacro||s==s_catch;}
+/* hmt: each marked copy and the form it copies, while one macro runs: a part of the arguments found in the expansion is
+   put back as the form it was (the same object, so what is kept by a form's address, mx and cx, still finds it). */
+typedef struct{V c,o;}Hp;static Hp*hmt;static u32 hmn,hmc;
+static void hmput(V c,V o){if(2*(hmn+1)>hmc){u32 oc=hmc;Hp*om=hmt;hmc=oc?oc*2:64;hmt=calloc(hmc,sizeof*hmt);if(!hmt)abort();hmn=0;for(u32 i=0;i<oc;i++)if(om[i].c)hmput(om[i].c,om[i].o);free(om);}
+ u32 i=mx_h(c)&(hmc-1);while(hmt[i].c)i=(i+1)&(hmc-1);hmt[i]=(Hp){c,o};hmn++;}
+static V hmget(V c){if(!hmc)return 0;for(u32 i=mx_h(c)&(hmc-1);hmt[i].c;i=(i+1)&(hmc-1))if(hmt[i].c==c)return hmt[i].o;return 0;}
+static V hmark(V x){DEEP();if(ISSYM(x))return x|HM;if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}V x0=x;x=flat(x);Vec*v=VEC(x),*w=mkvec(v->o.n);w->o.flag=v->o.flag;w->o.pad=v->o.pad;for(u32 i=0;i<v->o.n;i++)w->d[i]=hmark(v->d[i]);hmput(PTR(w),x0);return PTR(w);}
+static V hunmark(V x,u64 k,u64 hc,const char*pre,size_t pl){DEEP();
+ if(ISSYM(x)){if(x&HM)return x&~HM;if(HCOL(x)==HCALL)return HB(x)|hc;if(hyex(x))return HB(x);
+  if(pl){const char*c=nm(x);size_t n=strlen(c);char t[600];if(pl+n<sizeof t){memcpy(t,pre,pl);memcpy(t+pl,c,n);u64 hb=hbytes(t,pl+n);if(ntabcap)for(u32 q=mix(hb)&(ntabcap-1);ntab[q];q=(q+1)&(ntabcap-1)){Nm*m=&names[ntab[q]-1];if(m->n==pl+n&&!memcmp(m->s,t,pl+n)){V y=(V)((u64)(ntab[q]-1)<<3|7);u32 i=(u32)(y>>3);if(i<csymglob&&symglob[i])x=y;break;}}}} /* a macro of a library: a name it wrote is the library's when the library has it */
+  return HB(x)|k;}
+ if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}{V o=hmget(x);if(o){inc(o);return o;}}x=flat(x);Vec*v=VEC(x),*w=mkvec(v->o.n);w->o.flag=v->o.flag;w->o.pad=v->o.pad;for(u32 i=0;i<v->o.n;i++)w->d[i]=hunmark(v->d[i],k,hc,pre,pl);return PTR(w);}
+/* What a macro's function fn makes of the forms a[0..n): they are marked, the result is read (hunmark), and it is kept
+   for good. hc: the mark of the call's head; name: the macro's, for a library's prefix. */
+NI static V hexpand(V fn,V*a,u32 n,u64 hc,const char*name){V args[256];Hp*st=hmt;u32 sn=hmn,sc=hmc;hmt=0;hmn=hmc=0;if(hynext>=HCALL>>HSH)err("too many macro expansions in one program (2^27)");
+ for(u32 i=0;i<n;i++){args[i]=hmark(a[i]);inc(args[i]);} /* held until the expansion is read: a copy the macro alone held could be changed in place, or its address given to a form the macro makes */
+ in_macro++;V e=call(fn,args,(int)n);in_macro--;const char*sl=strrchr(name,'/');V e2=hunmark(e,hynext++<<HSH,hc,name,sl&&sl>name?(size_t)(sl-name+1):0);dec(e);
+ for(u32 i=0;i<n;i++)dec(args[i]);free(hmt);hmt=st;hmn=sn;hmc=sc;return immortal(e2);}
+static bool hmarked(V x){if(ISSYM(x))return x!=HB(x);if(!IS(x,T_VEC))return false;for(u32 i=0;i<OBJ(x)->n;i++)if(hmarked(VEC(x)->d[i]))return true;return false;}
+static V hstrip(V x){DEEP();if(ISSYM(x))return HB(x);if(!IS(x,T_VEC)||!hmarked(x)){inc(x);return x;}Vec*v=VEC(x),*w=mkvec(v->o.n);w->o.flag=v->o.flag;w->o.pad=v->o.pad;for(u32 i=0;i<v->o.n;i++)w->d[i]=hstrip(v->d[i]);return PTR(w);}
 static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
  if(ISSYM(x)){Sc*c=formof(f->sc,x);if(c){if(c->lf&&!cold)return lfval(c);Sc*s=f->sc;int ol=an_line,op=inpre;OWN(c->own);inpre=c->pre;f->sc=c->at;Node*r=an(f,c->form,false);f->sc=s;an_line=ol;inpre=op;if(c->gc&&r->k==N_FN)r->fl|=NF_GC;return r;}}
  else if(IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->n&&ISSYM(VEC(x)->d[0])){Sc*c=formof(f->sc,VEC(x)->d[0]);if(c){V h=c->form;
@@ -955,46 +992,46 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
   if(isfn(h)&&f->depth<40)return beta_(f,h,c->at,x,0,c->own|c->pre<<24,c->gc&&f->depth<=4,tail);
   if(ISSYM(h)&&(local(f,c->at,h)||local(f,f->sc,h))){Node*r=node(N_CALL,OBJ(x)->n);r->argc=r->n;r->a[0]=an(f,VEC(x)->d[0],false);for(u32 i=1;i<OBJ(x)->n;i++)r->a[i]=an(f,VEC(x)->d[i],false);return r;}
   if(ISSYM(h)){V y=list(1,h);for(u32 i=1;i<OBJ(x)->n;i++){inc(VEC(x)->d[i]);y=vpush(y,VEC(x)->d[i]);}int op=inpre;inpre=c->pre;Node*r=an(f,y,false);inpre=op;immortal(y);return r;}}} /* the name was written where c was bound: a copy of what it names is guarded as one made there (the arguments too, which costs nothing) */
- if(ISSYM(x)){Node*l=lookup(f,x);if(l)return l;
+ if(ISSYM(x)){Node*l=lookup(f,x);if(l)return l;V x0=x;x=HB(x);
   if(UN(isear(x))){if(imp.probe){imp_need(x);return konst(NIL);}if(io_vis){V h=hostget(x);if(h!=NIL)return konst(h);}
    {const char*h=earhint(x);if(h)err("%s is not given here: Lunula has no global %s; %s",nm(x),nm(x),h);}
    {V h=hostget(x);bool hh=h!=NIL;dec(h);char w[400]="";if(imp_wrapping)snprintf(w,sizeof w,". %s is named as a value here, so it is given the %s in scope here; to have whoever calls it give it, take %s as a parameter, (fn [%s ...] ...), and pass it",nm(imp_wrapping),nm(x),nm(x),nm(x));imp_wrapping=0;
     err("%s is not given here. It is an argument passed for you: bind it, as in (let [%s ...] ...)%s%s",nm(x),nm(x),hh?". The host gives it to a program's top level and main, but not to a library's top level: a library's functions take it from their callers":"",w);}}
   int g=gfind(x);
   if(g>=0&&impn(g)&&!gl[g].macro){ /* named as a value: a function that has been given its *names* here */
-   V ia=SYM("%imp-args"),fv=SYM("%imp-fn");V y=list(2,SYM("apply"),fv);Vec*iv=VEC(gl[g].imp);for(u32 i=0;i<iv->o.n;i++)y=vpush(y,iv->d[i]);y=vpush(y,ia);
+   V ia=SYM("%imp-args"),fv=SYM("%imp-fn");V y=list(2,SYM("apply")|HGLOB,fv);Vec*iv=VEC(gl[g].imp);for(u32 i=0;i<iv->o.n;i++)y=vpush(y,iv->d[i]);y=vpush(y,ia);
    V ps=PTR(mkvec(0));ps=vpush(vpush(ps,s_amp),ia);V bs=PTR(mkvec(0));bs=vpush(vpush(bs,fv),list(2,SYM("%gref"),x)); /* the function as it is now: (def f (memoize f)) keeps the old f */
    V ow=imp_wrapping;imp_wrapping=x;Node*wr=an(f,immortal(list(3,s_let,bs,list(3,s_fn,ps,y))),false);imp_wrapping=ow;return wr;}
-  if(g>=0)imp_use(g);if(g<0&&defsonly)g=gslot(x);if(g<0)err("undefined: %s",nm(x));if(gl[g].v==HOLE&&!gl[g].declared&&!defsonly)err("undefined: %s",nm(x));Node*n=node(N_GLOBAL,0);n->id=g;return n;}
+  if(g>=0)imp_use(g);if(g<0&&defsonly)g=gslot(x);if(g<0||(gl[g].v==HOLE&&!gl[g].declared&&!defsonly)){hyundef=x0;err("undefined: %s",nm(x));}Node*n=node(N_GLOBAL,0);n->id=g;return n;}
  if(!IS(x,T_VEC)){inc(x);return konst(immortal(x));}
  Vec*v=VEC(x);u32 n=v->o.n;
  if(!v->o.flag){Node*r=node(N_VEC,n);for(u32 i=0;i<n;i++)r->a[i]=an(f,v->d[i],false);return r;}
  if(!n){inc(x);return konst(immortal(x));}
- V h=v->d[0];
+ V h=v->d[0];bool hg=false;if(ISSYM(h)&&h!=HB(h)&&!lookup(f,h)){h=HB(h);hg=true;} /* written by a macro and not a local of its own: the global, special form or macro */
  /* ((fn name [params] body) args), where name is only called in tail position: a loop, no closure. Tried, and undone
     if the body uses the name any other way */
  if(IS(h,T_VEC)&&OBJ(h)->flag==1&&OBJ(h)->n>=4&&VEC(h)->d[0]==s_fn&&ISSYM(VEC(h)->d[1])&&IS(VEC(h)->d[2],T_VEC)&&OBJ(VEC(h)->d[2])->n==n-1&&!lookup(f,s_fn)){
-  Vec*fv=VEC(h),*ps=VEC(fv->d[2]);bool ok=true;for(u32 j=0;j<ps->o.n;j++)if(!ISSYM(ps->d[j])||ps->d[j]==s_amp||ps->d[j]==SYM("%argc"))ok=false;
+  Vec*fv=VEC(h),*ps=VEC(fv->d[2]);bool ok=true;for(u32 j=0;j<ps->o.n;j++)if(!ISSYM(ps->d[j])||ps->d[j]==s_amp||HB(ps->d[j])==SYM("%argc"))ok=false;
   if(ok&&(!f->depth||ngstk)){ /* in a copy of one of the program's functions too: its loop then runs the fn literals it was given in place */V lb=PTR(mkvec(0));for(u32 j=0;j<ps->o.n;j++){inc(ps->d[j]);inc(v->d[j+1]);lb=vpush(vpush(lb,ps->d[j]),v->d[j+1]);}V y=list(2,s_loop,lb);for(u32 j=3;j<fv->o.n;j++){inc(fv->d[j]);y=vpush(y,fv->d[j]);}immortal(y);
    if(f->ninl<32){int lv=f->ninl,nid=f->nid;V sp=f->inlpend,sf=f->inlform;f->inlpend=fv->d[1];f->inlform=y;Node*r=an(f,y,tail);f->inlpend=sp;f->inlform=sf;bool bad=f->ninl>lv&&f->inlb[lv];f->ninl=lv;if(!bad)return r;f->nid=nid;}}}
  if(tail&&f->ninl&&h==f->inln[f->ninl-1]&&f->loop==f->inll[f->ninl-1]&&(int)n-1==f->loop->n-1&&!shadowed(f,h)){Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
  if(tail&&f->selfloop&&h==f->self&&f->loop==f->selfloop&&(int)n-1==f->loop->n-1&&!shadowed(f,h)){Node*r=node(N_RECUR,n-1);r->loop=f->loop;Node*ol=f->loop;f->loop=0;for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);f->loop=ol;return r;}
- if(ISSYM(h)&&x!=imp_skip&&!lookup(f,h)&&!isear(h)){
+ if(ISSYM(h)&&x!=imp_skip&&(hg||!lookup(f,h))&&!isear(h)){
   if(h==SYM("%gref")){if(n!=2||!ISSYM(v->d[1]))err("%%gref takes a name");int g=gfind(v->d[1]);if(g<0)err("undefined: %s",nm(v->d[1]));imp_use(g);Node*r=node(N_GLOBAL,0);r->id=g;return r;}
   int g=gfind(h);if(g>=0){imp_use(g);if(impn(g)&&!gl[g].macro){ /* a call: pass the callee its *names*, from here */
    V y=list(1,list(2,SYM("%gref"),h));Vec*iv=VEC(gl[g].imp);for(u32 i=0;i<iv->o.n;i++)y=vpush(y,iv->d[i]);for(u32 i=1;i<n;i++){inc(v->d[i]);y=vpush(y,v->d[i]);}
    immortal(y);V os=imp_skip;imp_skip=y;Node*r=an(f,y,tail);imp_skip=os;return r;}}}
- if(ISSYM(h)&&!lookup(f,h)){
-  if(h==s_quote){if(n!=2)err("quote takes one form");return konst(immortal(data(v->d[1])));}
+ if(ISSYM(h)&&(hg||!lookup(f,h))){
+  if(h==s_quote){if(n!=2)err("quote takes one form");V q_=hstrip(v->d[1]);Node*r_=konst(immortal(data(q_)));dec(q_);return r_;}
   if(h==s_if){if(n<3||n>4)err("if takes 2 or 3 forms");Node*r=node(N_IF,3);r->a[0]=an(f,v->d[1],false);r->a[1]=an(f,v->d[2],tail);r->a[2]=n>3?an(f,v->d[3],tail):konst(NIL);return r;}
   if(h==s_fn)return fnform(f,x,1,NIL,false);
   if(h==s_def&&n==3&&isear(v->d[1]))err("%s names an argument passed for you, not a global: bind it with (let [%s ...] ...)",nm(v->d[1]),nm(v->d[1]));
   if(h==s_def&&x!=imp_defskip&&!no_imp&&!imp.probe&&n==3&&ISSYM(v->d[1])&&!f->up&&!f->sc&&!isfnf(v->d[2])){int g=gfind(v->d[1]);
    if(g>=0&&impn(g)&&mentions(v->d[2],v->d[1])){ /* (def f (memoize f)) where f takes *names*: the new f takes the same ones, so the
      calls already compiled (f's own, inside it) still fit; it is the value made here, with the names in scope here */
-    char t[160];snprintf(t,sizeof t,"%s%%self",nm(v->d[1]));V w=SYM(t),a=SYM("%self-args");inc(v->d[2]);V body=list(1,s_do);Vec*iv=VEC(gl[g].imp);
-    for(u32 i=0;i<iv->o.n;i++){inc(iv->d[i]);body=vpush(body,iv->d[i]);}body=vpush(body,list(3,SYM("apply"),w,a));
-    V ps=PTR(mkvec(0));ps=vpush(vpush(ps,s_amp),a);V y=list(3,s_do,list(3,s_def,w,v->d[2]),list(3,s_def,v->d[1],list(3,s_fn,ps,body)));return an(f,immortal(y),tail);}}
+    char t[160];snprintf(t,sizeof t,"%s%%self",nm(v->d[1]));V w=SYM(t),a=SYM("%self-args");inc(v->d[2]);V body=list(1,s_do|HGLOB);Vec*iv=VEC(gl[g].imp);
+    for(u32 i=0;i<iv->o.n;i++){inc(iv->d[i]);body=vpush(body,iv->d[i]);}body=vpush(body,list(3,SYM("apply")|HGLOB,w,a));
+    V ps=PTR(mkvec(0));ps=vpush(vpush(ps,s_amp),a);V y=list(3,s_do|HGLOB,list(3,s_def,w,v->d[2]),list(3,s_def,v->d[1],list(3,s_fn,ps,body)));return an(f,immortal(y),tail);}}
   if(h==s_def&&x!=imp_defskip&&!no_imp&&!imp.probe&&n==3&&ISSYM(v->d[1])&&!f->up&&!f->sc&&isfnf(v->d[2]))return imp_def(f,x,tail);
   if(h==s_def){for(Fc*u=f;u;u=u->up)if(u->inrest)err("def does not belong in a handle whose clause resumes k");if(!top(f))err("def belongs at top level; let makes local names");if(n!=3||!ISSYM(v->d[1]))err("def takes a name and a value");int g=gslot(v->d[1]);gl[g].declared=true;if(gl[g].closed)err("%s is closed and cannot be redefined",nm(v->d[1]));if(!booting&&(gl[g].std||gl[g].lazy!=NIL)&&*nm(gl[g].sym)!='%'&&prelude_uses(gl[g].sym))err("%s is built in and cannot be redefined: choose another name (the built-in functions that call it would change too)",nm(v->d[1]));bool unimp=x!=imp_defskip&&impn(g); /* no longer a fn that takes *names*: its callers are compiled again (after the value, which may name the old one) */gl[g].std=booting;gl[g].src=NIL;gl[g].tm=0;Node*r=node(N_DEF,1);r->id=g;
    gl[g].gsrc=0;gl[g].srcp=0;gl[g].gnl=0;if(!booting&&(gl[g].std||gl[g].lazy!=NIL))stdchg=++defseq;bool gc_=!booting&&!nocopy&&!no_imp&&!f->up&&!f->sc&&gcopyable(v->d[2],v->d[1]);u32 um_=umx,sq_=++defseq;
@@ -1020,13 +1057,13 @@ static Node*an_(Fc*f,V x,bool tail){DEEP();x=flat(x);
    /* (memoize (fn self [x] ... (self y))): the self calls go through the cache. (%memo-self (fn [%me x] (let [self %me] ...))), where %memo-self passes the memoized function itself */
    Vec*q=VEC(a);V me=SYM("%memo-me");V ps=PTR(mkvec(0));ps=vpush(ps,me);Vec*op=VEC(q->d[2]);for(u32 i=0;i<op->o.n;i++){inc(op->d[i]);ps=vpush(ps,op->d[i]);}
    V bv=PTR(mkvec(0));bv=vpush(bv,q->d[1]);bv=vpush(bv,me);V lt=list(2,s_let,bv);for(u32 i=3;i<q->o.n;i++){inc(q->d[i]);lt=vpush(lt,q->d[i]);}
-   V y=immortal(list(2,SYM("%memo-self"),list(3,s_fn,ps,lt)));return an(f,y,tail);}}
+   V y=immortal(list(2,SYM("%memo-self")|HGLOB,list(3,s_fn,ps,lt)));return an(f,y,tail);}}
   if(h==s_apply){if(n<3)err("apply takes a function and arguments");Node*r=node(N_APPLY,n-1);for(u32 i=1;i<n;i++)r->a[i-1]=an(f,v->d[i],false);return r;}
   if(h==s_update){if(n<4)err("update takes a collection, key, function");return anupdate(f,x,tail);}
   int g=gfind(h);
   if(g>=0&&gl[g].src!=NIL&&!cold&&nocopy<2&&!strcmp(nm(h),"reduce")){Node*r=copycall(f,x,g,tail);if(r)return r;}
   if(g>=0&&gl[g].gsrc&&!cold){Node*r=gcopy(f,x,g,tail);if(r)return r;}
-  if(g>=0&&gl[g].macro){umx+=!gl[g].std;V args[256];if(n>256)err("macro has too many arguments");for(u32 i=1;i<n;i++){inc(v->d[i]);args[i-1]=v->d[i];}Fc*o=outermost(f);V e=imp_busy?mx_find(x):o->copying?cx_find(o,x):0;if(e){for(u32 i=0;i<n-1;i++)dec(args[i]);}else{in_macro++;e=call(gl[g].v,args,n-1);in_macro--;immortal(e);if(imp_busy)mx_add(x,e);else if(o->copying){inc(x);cx_add(o,immortal(x),e);}} /* held like the expansion: a form made for the moment would give its address to another */if(defsonly&&!strcmp(nm(gl[g].sym),"defc")&&ncmods<64)cmods[ncmods++]=e;return an(f,e,tail);}
+  if(g>=0&&gl[g].macro){umx+=!gl[g].std;if(n>256)err("macro has too many arguments");Fc*o=outermost(f);V e=imp_busy?mx_find(x):o->copying?cx_find(o,x):0;if(!e){e=hexpand(gl[g].v,v->d+1,n-1,HCOL(v->d[0]),nm(gl[g].sym));if(imp_busy)mx_add(x,e);else if(o->copying){inc(x);cx_add(o,immortal(x),e);}} /* held like the expansion: a form made for the moment would give its address to another */if(defsonly&&!strcmp(nm(gl[g].sym),"defc")&&ncmods<64)cmods[ncmods++]=e;return an(f,e,tail);}
   if(g>=0&&gl[g].closed){
    for(int i=0;prims[i].s;i++)if(!strcmp(prims[i].s,nm(h))){int op=prims[i].op;
     if(op==P_ADD||op==P_MUL||op==P_SUB){if(n==1&&op!=P_SUB)return konst(INT(op==P_MUL));if(n==2&&op==P_SUB){Node*p=node(N_PRIM,2);p->op=P_SUB;p->a[0]=konst(INT(0));p->a[1]=an(f,v->d[1],false);return p;}if(n>=3)return fold(f,op,v);if(n==2)return an(f,v->d[1],false);err("- needs arguments");}
@@ -1767,7 +1804,7 @@ static V cat(V*a,int n_,int flag){for(int i=0;i<n_;i++)if(isseq(a[i])){Vec*w=mkv
  for(int i=0;i<n_;i++){V x=a[i];if(x==NIL)continue;TOVEC(x,"concat");if(first&&!flag&&OBJ(x)->n&&!OBJ(x)->flag){dec(r);r=x;first=false;continue;}first=first&&!OBJ(x)->n;
   Vec*v=VEC(x);Vec*w=vown(r,v->o.n);for(u32 j=0;j<v->o.n;j++){inc(v->d[j]);w->d[w->o.n++]=v->d[j];}r=PTR(w);dec(x);}
  if(flag){Vec*w=vown(r,0);w->o.flag=1;r=PTR(w);}return r;}
-NAT(f_concat){return cat(a,n_,0);}NAT(f_concatl){return cat(a,n_,1);}
+NAT(f_concat){return cat(a,n_,0);}NAT(f_concatl){if(n_&&IS(a[0],T_MAP)&&!MAP(a[0])->o.n){int fl=OBJ(a[0])->flag==1?4:2;dec(a[0]);V r=cat(a+1,n_-1,1);if(IS(r,T_VEC)){Vec*w=vown(r,0);w->o.flag=(u8)fl;r=PTR(w);}return r;}return cat(a,n_,1);} /* an empty map or set first: the form of a map or set literal, for a template */
 NAT(f_list){Vec*v=mkvec(n_);v->o.flag=1;memcpy(v->d,a,8ull*n_);return PTR(v);}
 NAT(f_vector){Vec*v=mkvec(n_);memcpy(v->d,a,8ull*n_);return PTR(v);}
 static V mseq(V x,int w){if(x==NIL)return PTR(mkvec(0));if(!IS(x,T_MAP)){Buf q={0};pr(&q,x,true);char t[120];snprintf(t,sizeof t,"%.100s",q.s);free(q.s);err("not a collection: %s",t);}if(OBJ(x)->flag==1&&w==2)w=0;Map*m=MAP(x);Vec*v=mkvec(m->o.n);u64 S=mslots(m->lg,m->o.n);u32 j=0;for(u64 i=0;i<S;i++)if(m->e[i].h){Ent*e=&m->e[i];if(w!=1)inc(e->k);if(w)inc(e->v);if(w==2){Vec*p=mkvec(2);p->d[0]=e->k;p->d[1]=e->v;v->d[j++]=PTR(p);}else v->d[j++]=w?e->v:e->k;}dec(x);return PTR(v);}
@@ -1849,10 +1886,11 @@ NAT(f_atan){return n_==2?f_atan2(a,2):f_atan1(a,1);} /* (atan y x) is atan2 */
 NAT(f_not){ND;bool b=FALSY(a[0]);dec(a[0]);return BOOL(b);}
 NAT(f_cmp){ND;int c=vcmp(a[0],a[1]);dec(a[0]);dec(a[1]);return INT(c<0?-1:c>0);}
 NAT(f_hash){ND;u64 h=vhash(a[0]);dec(a[0]);return INT((i64)h>>4);}
+NAT(f_capture){ND;if(!ISSYM(a[0]))err("capture: takes a symbol");return HB(a[0])|HCALL;}
 NAT(f_gensym){(void)a;ND;impure("gensym");char t[32];snprintf(t,32,"g__%lld",(long long)gsn++);return SYM(t);}
 NAT(f_symbol){ND;if(!IS(a[0],T_STR))err("symbol: takes a string");V r=(V)((u64)intern(STR(a[0])->s,OBJ(a[0])->n)<<3|7);dec(a[0]);return r;}
 NAT(f_keyword){ND;if(!IS(a[0],T_STR))err("keyword: takes a string");V r=(V)((u64)intern(STR(a[0])->s,OBJ(a[0])->n)<<3|3);dec(a[0]);return r;}
-NAT(f_name){ND;if(!ISKW(a[0])&&!ISSYM(a[0]))err("name: takes a keyword or symbol");return mkstr(nm(a[0]),names[a[0]>>3].n);}
+NAT(f_name){ND;if(!ISKW(a[0])&&!ISSYM(a[0]))err("name: takes a keyword or symbol");return mkstr(nm(a[0]),names[(u32)(a[0]>>3)].n);}
 NAT(f_exprform){ND;V v=a[0];if(!IS(v,T_EXPR))return v;V x=((Expr*)OBJ(v))->form;inc(x);dec(v);return x;}
 // Caches: the one hidden write in the heap. Only values computed without asking anything outside go in, so filling one cannot be seen.
 static V newcache(V f,V v){Cache*c=(Cache*)mk(sizeof(Cache),T_CACHE,0,0);c->o.n=epoch;c->f=f;c->v=v;return PTR(c);}
@@ -2028,12 +2066,12 @@ NAT(f_qbegin){ND;(void)a;qtrim();if(nqst==qcap){qcap=qcap?2*qcap:64;qst=realloc(
 /* A force whose entry is gone (its frames were cut into a continuation, now resumed elsewhere) keeps nothing, and asks nothing of the code around it here. */
 NAT(f_qend){ND;qtrim();u64 id=ISINT(a[0])?(u64)IVAL(a[0]):0;int j=nqst;while(j&&(qst[j-1].id&0xffffffffffff)!=id)j--;if(!j)return FALSE;
  qdrop(j);nqst--;bool quiet=qlow>qst[nqst].base;if(qst[nqst].saved<qlow)qlow=qst[nqst].saved;return BOOL(quiet);}
-NAT(f_qq){ND;V m=PTR(mknew(0,4));V y=autogensym(a[0],&m);dec(m);V r=qqf(y);dec(y);dec(a[0]);return r;}
+NAT(f_qq){ND;V r=qqf(a[0]);dec(a[0]);return r;}
 // (try body... (catch pattern answer...)...) is (%handle (do body...) (raise [pattern] answer...)...)
 NAT(f_trym){ND;V xs=a[0];if(xs!=NIL&&!ISV(xs))err("try takes forms");if(xs!=NIL)xs=flat(xs);u32 n=countv(xs)>0?(u32)countv(xs):0;V h=list(1,s_handle),b=list(1,s_do),cl=PTR(mkvec(0));bool seen=false;
- for(u32 i=0;i<n;i++){V c=VEC(xs)->d[i];bool isc=IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&(VEC(c)->d[0]==s_catch||VEC(c)->d[0]==s_finally);
+ for(u32 i=0;i<n;i++){V c=VEC(xs)->d[i];bool isc=IS(c,T_VEC)&&OBJ(c)->flag==1&&OBJ(c)->n&&(HB(VEC(c)->d[0])==s_catch||HB(VEC(c)->d[0])==s_finally);
   if(!isc){if(seen)err("try takes body forms, then (catch pattern answer)");inc(c);b=vpush(b,c);continue;}seen=true;
-  if(VEC(c)->d[0]==s_finally){dec(b);dec(cl);dec(h);err("finally: Lunula has no finally. A program holds nothing that needs cleaning up; to do something after body however it ends, catch the error, do it, and raise it again");}if(OBJ(c)->n<2)err("catch takes a pattern, then the answer");
+  if(HB(VEC(c)->d[0])==s_finally){dec(b);dec(cl);dec(h);err("finally: Lunula has no finally. A program holds nothing that needs cleaning up; to do something after body however it ends, catch the error, do it, and raise it again");}if(OBJ(c)->n<2)err("catch takes a pattern, then the answer");
   u32 at=1;{V k=VEC(c)->d[1];if(OBJ(c)->n>=4&&((ISSYM(k)&&nm(k)[0]>='A'&&nm(k)[0]<='Z'&&ISSYM(VEC(c)->d[2]))||k==kw("default")))at=2;} // (catch Exception e ...): Clojure's class is ignored; everything is caught
   V pv=PTR(mkvec(1));inc(VEC(c)->d[at]);VEC(pv)->d[0]=VEC(c)->d[at];V r=list(2,SYM("raise"),pv);for(u32 j=at+1;j<OBJ(c)->n;j++){inc(VEC(c)->d[j]);r=vpush(r,VEC(c)->d[j]);}cl=vpush(cl,r);}
  h=vpush(h,b);for(u32 i=0;i<OBJ(cl)->n;i++){inc(VEC(cl)->d[i]);h=vpush(h,VEC(cl)->d[i]);}dec(cl);dec(xs);return h;}
@@ -2073,7 +2111,7 @@ extern const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[];extern c
 #endif
 static V renm(V x,V names){DEEP();if(ISSYM(x)){V y=mget(names,vhash(x),x);if(y!=TOMB)return y;if(!strncmp(nm(x),"core/",5)&&nm(x)[5])return SYM(nm(x)+5);return x;} // core/NAME: the built-in, even where the library defines NAME
  if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}x=flat(x);Vec*v=VEC(x);if(v->o.flag==1&&v->o.n&&v->d[0]==s_quote){inc(x);return x;}
- if(v->o.flag&&v->o.n&&v->d[0]==s_hm){static V ks,ss;if(!ks){ks=kw("keys");ss=kw("strs");} /* {:keys [a]} names the key a: when a library renames a, the pattern becomes {:a lib/a} */
+ if(v->o.flag&&v->o.n&&HB(v->d[0])==s_hm){static V ks,ss;if(!ks){ks=kw("keys");ss=kw("strs");} /* {:keys [a]} names the key a: when a library renames a, the pattern becomes {:a lib/a} */
   V w=PTR(mkvec(0));OBJ(w)->flag=v->o.flag;OBJ(w)->pad=v->o.pad;inc(v->d[0]);w=vpush(w,v->d[0]);
   for(u32 i=1;i<v->o.n;i++){V k=v->d[i];if(i+1<v->o.n&&(i&1)&&(k==ks||k==ss)&&IS(v->d[i+1],T_VEC)){Vec*q=VEC(v->d[i+1]);V keep=PTR(mkvec(0));OBJ(keep)->flag=q->o.flag;
     for(u32 j=0;j<q->o.n;j++){V s=q->d[j],y=renm(s,names);if(ISSYM(s)&&y!=s){w=vpush(w,k==ks?kw(nm(s)):mkstr(nm(s),strlen(nm(s))));w=vpush(w,y);}else{dec(y);inc(s);keep=vpush(keep,s);}}
@@ -3131,6 +3169,7 @@ static void hint(Buf*b){const char*m=err_msg;const char*u=strstr(m,"undefined: "
  {"var","def"},{"string/join","str/join"},{"string/split","str/split"},{"string/format","format"},{"os/shell","(*sh* [\"prog\" \"arg\"] nil)"},{"os/getenv","*getenv*"},{"file/read","*slurp*"},{"-main","(defn main [] ...): the host calls it, giving it the names in earmuffs it uses"},{"write","(*print* (pr-str x)), which the host gives"},{"command-line-args","*args*, a vector the host gives"},{"random","(*rand*)"},{"array","a vector: []"},{"table","a map: {}"},{"yield","*yield*, a name in earmuffs: (yields (fn [*yield*] ... (*yield* x))), or generate"}};
   if(strlen(word)<100){char t[104];snprintf(t,sizeof t,"*%s*",word);V h=hostget(SYM(t));if(h!=NIL){dec(h);bs(b,"\n  hint: the host gives it as ");bs(b,t);bs(b,": (");bs(b,t);bs(b," ...). A name in earmuffs is passed for you to the functions that use it");return;}}
   if(!strcmp(word,"unquote")||!strcmp(word,"unquote-splicing")){bs(b,"\n  hint: ~ and ~@ belong inside a backquote template, `(f ~x ~@xs); outside one there is nothing to fill in");return;}
+  if(hyundef&&HCOL(hyundef)>HGLOB&&!strcmp(word,nm(hyundef))){hyundef=0;bs(b,"\n  hint: a macro wrote this name. A name a macro writes is the macro's own local or a global, never a local of the code that uses the macro; in the macro, (capture '");bs(b,word);bs(b,") is the name as its user wrote it");return;}hyundef=0;
   for(u32 i=0;i<sizeof alias/sizeof*alias;i++)if(!strcmp(alias[i][0],word)){bs(b,"\n  hint: there is no ");bs(b,word);bs(b,"; use ");bs(b,alias[i][1]);return;}
   for(u32 g=0;g<ngl;g++){if((gl[g].v==HOLE&&gl[g].lazy==NIL)||!gl[g].v)continue;const char*c=nm(gl[g].sym);if(*c=='%')continue;if(strlen(word)<3||strlen(c)<3)continue;int d=edist(word,c);int lim=strlen(word)<5?1:2;if(d>lim||d==0)continue;
    if(d<bd){bd=d;nb=0;}if(d==bd&&nb<3)snprintf(best[nb++],64,"%s",c);}
@@ -3207,7 +3246,7 @@ static void boot(void){unm_k[0]=(V)(uintptr_t)&unm_proto;ipu_k[0]=(V)(uintptr_t)
 #endif
  hostadd("clock",0)->host=f_clock;cmd_args=immortal(PTR(mkvec(0)));
  
- booting=true;lazyboot=!getenv("LN_EAGER");{const char*e=getenv("LN_NOINLINE");nocopy=!e?0:atoi(e)>=2?2:1;}{const char*e=getenv("LN_DIGESTS");if(e&&*e){digson=1;atexit(digdump);}}V o;struct timespec bt0,bt1;clock_gettime(CLOCK_MONOTONIC,&bt0);int pe=eval_src(prelude,sizeof prelude-1,&o);clock_gettime(CLOCK_MONOTONIC,&bt1);if(getenv("LN_BOOTT"))fprintf(stderr,"prelude %.2f ms\n",(bt1.tv_sec-bt0.tv_sec)*1e3+(bt1.tv_nsec-bt0.tv_nsec)/1e6);booting=false;lazyboot=false;if(pe){fprintf(stderr,"prelude: %s\n",errshow());exit(1);}gslot(SYM("%argv"));nboot=ngl;bootv=malloc(8ull*(ngl+1));for(u32 i=0;i<ngl;i++)bootv[i]=gl[i].v;}
+ booting=true;lazyboot=!getenv("LN_EAGER");{const char*e=getenv("LN_NOINLINE");nocopy=!e?0:atoi(e)>=2?2:1;}{const char*e=getenv("LN_DIGESTS");if(e&&*e){digson=1;atexit(digdump);}}V o;struct timespec bt0,bt1;clock_gettime(CLOCK_MONOTONIC,&bt0);int pe=eval_src(prelude,sizeof prelude-1,&o);clock_gettime(CLOCK_MONOTONIC,&bt1);if(getenv("LN_BOOTT"))fprintf(stderr,"prelude %.2f ms\n",(bt1.tv_sec-bt0.tv_sec)*1e3+(bt1.tv_nsec-bt0.tv_nsec)/1e6);booting=false;lazyboot=false;if(pe){fprintf(stderr,"prelude: %s\n",errshow());exit(1);}gslot(SYM("%argv"));{Native*t=(Native*)mk(sizeof(Native),T_NATIVE,0,0);t->f=f_capture;t->name="capture";t->lo=t->hi=1;t->fl=natflags("capture");int g=gslot(SYM("capture"));gl[g].v=immortal(PTR(t));gl[g].closed=true;} /* named after the prelude is read: a name interned before it would move the number of every symbol the prelude holds, and LOADV of a symbol is hashed by number */nboot=ngl;bootv=malloc(8ull*(ngl+1));for(u32 i=0;i<ngl;i++)bootv[i]=gl[i].v;}
 // ───── Embedding: see lunula.h
 static void enter(char*base){if(!cur.fs)cstack=base;}
 bool ln_open(void){if(!stk){char b;cstack=&b;boot();}return true;}

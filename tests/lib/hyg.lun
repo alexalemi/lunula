@@ -1,0 +1,6 @@
+; a library with macros, for tests/hygiene.lun
+(defn helper [x] (* x 2))
+(defmacro tw [x] `(helper ~x))
+(defmacro tq [x] (list 'helper x))
+(defmacro tl [x] `(let [helper 1] (+ helper ~x)))
+(defmacro td [n] `(def ~n 1))

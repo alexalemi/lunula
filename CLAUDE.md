@@ -135,6 +135,12 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   get). `(assoc v i x)` and `(conj v x)` also get a `QSET` in front of their argument moves (see `qset()`): an in-place
   shortcut that jumps past the moves and the NATIVE; `(get m i)`/`(get m i d)` get a `QGET`.
   Anything heavier in that handler slows every native call: measure.
+- **Macro hygiene** (`spec/hygiene.md`, PLAN Revision 29): a symbol's word holds a mark above bit 35 (`HB(v)` is the
+  bare name). A form that came out of a macro holds marked symbols, so compare a symbol of a form with `HB(x)==s_x`
+  unless the word is one `hyex` never marks (`quote if let fn def defmacro & _ catch`, names in earmuffs); a local
+  is found by the whole word (`lookup`), a global by `HB`. A form built in C that names a global function or macro
+  writes `SYM("name")|HGLOB`, or a user's local of that name captures it. Anything that calls a function to
+  rewrite forms goes through `hexpand`. Do not intern a new name before the prelude is read (see `capture` in `boot`).
 - **The prelude** (C strings in the Prelude section) is loaded lazily. A definition can only use what is defined
   above it, and the early part has no destructuring and few macros. Private helpers start with `%`. Check with
   `LN_EAGER=1`.
