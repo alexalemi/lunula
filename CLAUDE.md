@@ -72,11 +72,27 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   macros again). While a copied body is analysed the outermost `Fc` has `copying` set: `top()` is false
   and macro expansions are kept by form (`cx_find`). The local's id is taken when the `let` binds: trial analyses wind `nid` back. `an_`'s frame is paid at every level of nesting and the WebAssembly engine
   has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
+- **A built-in's body is copied by a pass over the nodes** (`pass`, `tcall`, `fcall`, `gname`; PLAN Revision 27, item 3,
+  stage 3; `spec/ir.md`), run by `compile_fn` between analysis and `live()`. `def` of one of the prelude functions in
+  `inl[]` keeps its analysed body as a template (`tmsave`, `Glob.tm`: nodes outside the arena, ids as analysed); a
+  call by name of such a global stays an `N_CALL` through analysis (`op` holds the depth of copies it stands in, `est`
+  in its `Fc` counts the locals the pass will want, so that the copies analysis makes leave room) and the pass
+  replaces it by a copy of the template (`ncopy`, ids shifted by `Fc.nid`): an argument that is a fn literal, a
+  global or a fn that `let` binds is put where the parameter is read (`Ps.sub`, `Ps.lfn`), the others are let-bound
+  (`chain`). A fn literal is analysed once, as a closure in its own `Fc`; where the copy calls it, its body is
+  copied with each `N_CAP` replaced by the node it captured (`fcall`). A global called in a copy is the primitive or
+  native (`closed`), another template, or `gcopy` on its form (`pgcopy`). What analysis marks for the pass is in
+  `Node.fl`: `NF_PRE` (prelude text: no guard), `NF_COLD` (nothing is copied here), `NF_SIMPLE` (a fn literal that
+  can be copied), `NF_GC`, `NF_NOC`, `NF_PIPE` (a last argument that is itself such a call: put at the parameter's
+  one leading read, `Tm.once`), `NF_SUB`. `reduce` alone is still copied during analysis (`inlinecall` is
+  `inreduce`), as are `gcopy` and the fns `let` binds. Do not intern a symbol while the prelude boots or in the
+  pass: keyword numbers and the digests follow the order of interning. A node the pass makes takes its line from
+  the call (`cpline`, `ctxnew`), or traces differ from `LN_NOINLINE=1`'s.
 - `mod`, `quot`, `rem` and the bit operations are instructions (`MOD`..`SHR`, with an immediate `MODI`..`SHRI`,
   `MULI`; the case lists `ARI3`, `ARI3I`). They compute two small ints in place and give everything else to the native
   of that name through `ari_slow`, so a change of meaning is made in the native.
 - **Every copy of a global function is guarded** (PLAN Revision 27): a small `defn` of the program copied into its
-  caller (`gcopy`, Revision 26), a built-in's body (`inlinecall`, `inreduce`, `updby`). There is one mode: the compiler
+  caller (`gcopy`, Revision 26), a built-in's body (the pass's `tcall`, `inreduce`, `updby`). There is one mode: the compiler
   copies the same in every run (no optimizer flag). The guard is no instruction. The copy is the `N_IF` of an `N_GUARD` (`guard()`), `gen`
   writes a `Gsite` for it in `Proto.gs` (where the copy starts, where the call behind it is, the globals and what each
   must hold: a constant of the proto, or the built-in the prelude gave it, `pristine()`), and when `DEF_G` changes a
@@ -94,7 +110,7 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   prelude's own text (`booting`, `inpre`, which `Sc.pre` carries to forms bound elsewhere, like `Sc.own`).
   `LN_NOINLINE=1` turns the program's copies off: `tests/inline.lun`, `tests/traces.sh` and the fuzzers compare with it.
   `LN_NOINLINE=2` turns every copy off, the prelude's own included (`nocopy` is tested where each path starts: `gcopy`,
-  the call of `copycall`, `anupdate`, `anlet`), and `tests/run.sh` runs the suites, the std tests, the guides and
+  the call of `copycall`, `anupdate`, `anlet`, the pass in `compile_fn` and `tmsave` in `def`), and `tests/run.sh` runs the suites, the std tests, the guides and
   three built suites that way: values and errors must be the same with and without copies, traces need not. A new
   copying path must test `nocopy` too. To show that a change to the compiler leaves code alone, compare `LN_DIGESTS`
   dumps of the two builds (PLAN Revision 27, item 3). A line
