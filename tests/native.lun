@@ -132,4 +132,13 @@
 (is [(wesc 0 4) (wesc 0 5) (wesc 2 6) (wesc 0 13) (wesc 0 14) (wloop 5) (wmix 1 5) (wmix 5 1) (wmix 1.5 2) (try (wmix :a 2) (catch {:error e} e)) (try (wraise 0) (catch {:error e} e)) (wraise 5) (wask 3) (wbig 2) (wbig 0)]
     [:hit [0 5] true [:one 0 -3] 14 [[10 -10] [[0 0] [3 -3]]] 5 [6 2] 2 :type :divide 15 [4 [4 5]] [3 1152921504606846974] [1 0]])
 (is (let [f (fn [] [(wsum 50 1) (wloop 9) (map (fn [k] (try (wesc 1 k) (catch e 0))) (range 15)) (wask 2) (try (wraise 0) (catch e 0))]) a (do (f) (f) (%live))] (f) (f) (- (%live) a)) 0)
+; a function called last stays in compiled code and takes its caller's place: by name, as a value, applied; any depth; the VM's errors
+(defn tev? [n] (if (= n 0) true (tod? (- n 1)))) (defn tod? [n] (if (= n 0) false (tev? (- n 1))))
+(defn tcount [f n acc] (if (= n 0) acc (f f (- n 1) (+ acc 1)))) (defn tclo [k] (fn again [n acc] (if (= n 0) acc (tvia again (- n 1) (+ acc k))))) (defn tvia [f a b] (f a b))
+(defn tpart [n] ((partial (partial + 1) 2) n)) (defn tcomp [x] ((comp inc inc (partial * 2)) x)) (defn tap [f & xs] (apply f xs)) (defn tma ([a] [:one a]) ([a b] [:two a b])) (defn tfix [a b] (- a b))
+(defn terrs [k] (try (cond (= k 0) (tap tfix 1) (= k 1) (tap tfix 1 2 3) (= k 2) (tvia tfix 1 2) (= k 3) (tvia tma 1 2) (= k 4) (tap tma) (= k 5) (tap tma 1 2 3) (= k 6) (tvia tev? 1 2) (= k 7) (tap tap) :else (tap tap tap tfix 9 4)) (catch {:error e :message m} [e m])))
+(defn theld [] [(tev? 1000) (tcount tcount 1000 0) ((tclo 3) 500 0) (tpart 4) (tcomp 5) (map terrs (range 9))])
+(is [(tev? 1000000) (tod? 1000001) (tod? 7) (tcount tcount 2000000 0) ((tclo 3) 1000000 0) (tpart 4) (tcomp 5) (tap tap tap + 1 2)] [true true true 2000000 3000000 7 12 3])
+(is (map terrs (range 9)) [[:arity "tfix: expected 2 arguments, got 1"] [:arity "tfix: expected 2 arguments, got 3"] -1 [:two 1 2] [:arity "tma: no arity takes 0 arguments"] [:arity "tma: no arity takes 3 arguments"] [:arity "tev?: expected 1 arguments, got 2"] [:arity "tap: expected 1+ arguments, got 0"] 5])
+(is (let [a (do (theld) (theld) (%live))] (theld) (theld) (- (%live) a)) 0)
 (defn main [] (*println* "native: ok"))

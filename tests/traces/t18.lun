@@ -1,0 +1,12 @@
+(defn ping [n acc]
+  (if (= n 0)
+    (quot acc n)
+    (pong (- n 1) (+ acc 1))))
+(defn pong [n acc]
+  (ping (- n 1) (+ acc 2)))
+(defn via [f & xs]
+  (apply f xs))
+(defn start [n]
+  (+ 1
+     (via ping n 0)))
+(defn main [] (start 6))
