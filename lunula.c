@@ -543,7 +543,7 @@ typedef struct Sc{V sym;int id;struct Sc*up;V form;struct Sc*at;Lf*lf;int own;bo
 typedef struct Fc{struct Fc*up;Sc*sc;int nid,est;V self;Node**caps;V*capsym;int ncap,ccap;Node*loop;Ins*code;int n,c;V*k;int nk,ck;int top,max;int reg[256];int depth;bool thru,inrest;Node*selfloop,*inll[32];V selfps;bool wantself,inlb[32];V inln[32],inlpend,inlform;struct Sc*inlat[32];int ninl;bool selfref,multi;int line,*lines;int copying;Cx*cx;u32 ncx,ccx;struct Inl*oinl;int noinl,gbud;struct Gsite*gs;int ngs;struct Pend{Node*n;int gi,dst,top,line,join;}*pend;int npend;const char*src0,*src0e;}Fc; // copying, in the outermost: inside the copied body of a fn that let binds; cx: what the macro calls in such bodies expanded to, for this one compilation
 static int an_line;static const char*esrc,*esrc_e;
 #define OWN(o) (an_line=(an_line&LNM)|(o)<<LNB)
-static int cold,inpre;static bool booting;static void copied(int g);static bool pristine(int g);static Node*guard(struct Gn*G,Node*b,Node*fb);
+static int cold,inpre;static bool booting;static bool pristine(int g);static Node*guard(struct Gn*G,Node*b,Node*fb);
 static int ngstk; /* how many of the functions of the program are being copied into their callers now (gcopy) */
 static const char*ctxsrc(Fc*f,const char**e){int o=an_line>>LNB;if(o>0&&o<=f->noinl){*e=f->oinl[o-1].p->src_e;return f->oinl[o-1].p->src;}*e=f->src0?f->src0e:esrc_e;return f->src0?f->src0:esrc;}
 /* a new piece of copied code in f, called from site: the body of p, or (p 0) of a fn literal written in the code analysed now. 0: no room */
@@ -735,8 +735,6 @@ static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
 static Sc*bindform(Sc*up,V sym,V form,Sc*at){Lf*lf=0;int own=an_line>>LNB,pre=inpre;bool gc=false;for(Sc*c;ISSYM(form)&&(c=formof(at,form));){form=c->form;at=c->at;lf=c->lf;own=c->own;gc=c->gc;pre=c->pre;}Sc*c=anew(sizeof*c);*c=(Sc){sym,-1,up,form,at,lf,own,gc,pre};return c;}
 static bool isfn(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==s_amp)return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],SYM("recur")))return false; /* its recur needs its own loop */return true;}
-static int gsym(const char*s){return gfind(SYM(s));}
-static bool intact(const char*n){int g=gsym(n);return g>=0&&gl[g].src!=NIL&&(booting||pristine(g));}
 static Node*chain(Fc*f,Node**in,int*ids,int n,Node*bd){(void)f;
  for(int p=2;p>=0;p--)for(int i=n-1;i>=0;i--)if(in[i]&&ordr(in[i])==p){Node*l=node(N_LET,2);l->id=ids[i];l->a[0]=in[i];l->a[1]=bd;bd=l;}return bd;}
 // ((fn [params] body) args): args are analysed where they stand, the body where the literal was written.
@@ -745,23 +743,16 @@ static Node*beta_(Fc*f,V fn,Sc*at,V call,Lf*lf,int own,bool gc,bool tail){Vec*q=
  Sc*save=f->sc;Node*ol=f->loop;f->loop=0;for(u32 i=0;i<n;i++)in[i]=an(f,v->d[i+1],false);
  f->sc=at;V bs_=PTR(mkvec(0));for(u32 i=0;i<n;i++){V p=ps->d[i];if(!ISSYM(p)){char t[32];snprintf(t,32,"a__%lld",(long long)gsn++);V s=SYM(t);bs_=destruct(p,s,bs_);p=s;}newid(f,p);ids[i]=f->sc->id;}
  V y=bodylet(fn,2,bs_);Fc*o=outermost(f);int oal=an_line,site=an_line,opre=inpre;inpre=own>>24;own&=0xffffff;OWN(own);if(gc){int c_=ctxnew(f,0,tail,site);if(c_)OWN(c_);else gc=false;}f->depth++;o->copying+=!!lf;Node*b=an(f,y,gc);o->copying-=!!lf;f->depth--;an_line=oal;inpre=opre;dec(y);f->sc=save;f->loop=ol;return chain(f,in,ids,n,b);}
-/* The globals whose bodies the copy being made has taken (from gbase on): the copy goes behind a guard on them (gwrap).
-   None is noted for the prelude's own code, in the prelude or copied (booting, inpre): a built-in that a built-in names
-   cannot be redefined. gbad: one of them does not hold now what would be copied, so there is no copy.
-   cold: the code analysed is the call behind a guard, which runs only once a global has changed: nothing is copied
-   into it, or the calls behind the copies in it would double at every level. */
+/* A copy of a global's body goes behind a guard on it; none for the prelude's own code, in the prelude or copied (booting, inpre, NF_PRE):
+   a built-in that a built-in names cannot be redefined. cold: the code analysed is the call behind a guard, which runs only once a
+   global has changed: nothing is copied into it, or the calls behind the copies in it would double at every level. */
 /* The names the prelude's forms use, other than the name a form defines: a built-in among them cannot be redefined (def refuses,
    by prelude_uses, which also counts the std library), so a copy of it needs no guard. Marked as the prelude is read (pumark). */
 static u8*pusym;static u32 cpusym;
 static void pumark_(V x,V own){if(ISSYM(x)){if(x==own)return;u32 i=(u32)(x>>3);if(i>=cpusym){u32 c=cpusym?cpusym*2:4096;while(c<=i)c*=2;pusym=realloc(pusym,c);memset(pusym+cpusym,0,c-cpusym);cpusym=c;}pusym[i]=1;}else if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)pumark_(VEC(x)->d[i],own);}
 static void pumark(V x){pumark_(x,IS(x,T_VEC)&&OBJ(x)->n>=2?VEC(x)->d[1]:0);}
 static bool fixedg(int g){u32 i=(u32)(gl[g].sym>>3);return (gl[g].std||gl[g].lazy!=NIL)&&*nm(gl[g].sym)!='%'&&i<cpusym&&pusym[i];}
-static int gacc[64],ngacc,gbase,gact;static bool gbad;static void copied(int g);
 static bool pristine(int g);
-static void copied(int g){if(booting||inpre||!gact||fixedg(g))return;if(!pristine(g)){gbad=true;return;}for(int i=gbase;i<ngacc;i++)if(gacc[i]==g)return;if(ngacc<64)gacc[ngacc++]=g;else gbad=true;}
-static void used(const char*n){copied(gsym(n));}
-NI static Node*gwrap(Fc*f,Node*r,V x,bool tail){if(!r||(ngacc==gbase&&!gbad))return r;if(gbad||ngacc-gbase>GSN)return 0;struct Gn*G=anew(sizeof*G);G->n=ngacc-gbase;for(int i=0;i<G->n;i++){int g=gacc[gbase+i];G->g[i]=g;G->v[i]=0;}
- int gb=gbase,ga=ngacc;bool bd=gbad;Fc*o=outermost(f);o->copying++;cold++;Node*fb=an(f,x,tail);cold--;o->copying--;gbase=gb;ngacc=ga;gbad=bd;return guard(G,r,fb);}
 static int uses(V x,V s){x=flat(x);if(x==s)return 1;int n=0;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=uses(VEC(x)->d[i],s);return n;}
 static int fsize(V x){x=flat(x);int n=1;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=fsize(VEC(x)->d[i]);return n;}
 static bool copyable(V x,V name){if(!isfn(x)||OBJ(VEC(x)->d[1])->n>8||fsize(x)>80)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(!ISSYM(p->d[i]))return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],name)||mentions(VEC(x)->d[i],SYM("recur")))return false;return true;}
@@ -782,8 +773,8 @@ NI static Node*gcopy(Fc*f,V x,int g,bool tail){Glob*G=&gl[g];if(nocopy||cold||in
  f->loop=0;for(u32 i=0;i<n;i++)in[i]=lit[i]?0:an(f,v->d[i+1],false); /* the arguments, once: whatever happens to the body below, they are not analysed again */
  Sc*sc=anew(sizeof*sc);*sc=(Sc){0,0,0,0,0,0,0,0,0};for(u32 i=0;i<n;i++){if(lit[i]){sc=bindform(sc,ps->d[i],v->d[i+1],save);sc->gc=true;}else{f->sc=sc;newid(f,ps->d[i]);ids[i]=f->sc->id;sc=f->sc;f->sc=save;}}
  int opre=inpre;int c=ctxnew(f,gp,tail,an_line),onid=f->nid,obud=f->gbud;Node*volatile b=0;gstk[ngstk++]=g;o->copying++;f->depth++;f->sc=sc;
- if(c){jmp_buf jb,*oj=err_jb;int gst[5]={cold,inpre,gact,gbase,ngacc};bool gbd=gbad;if(!setjmp(jb)){err_jb=&jb;an_line=c<<LNB|(OBJ(gs)->flag==1?OBJ(gs)->pad:0);f->gbud+=sz;b=body(f,gs,2,tail);}
-  err_jb=oj;cold=gst[0];inpre=gst[1];gact=gst[2];gbase=gst[3];ngacc=gst[4];gbad=gbd;if(!b){f->nid=onid;f->gbud=obud;}} /* a body that raised: the call alone */
+ if(c){jmp_buf jb,*oj=err_jb;int gst[2]={cold,inpre};if(!setjmp(jb)){err_jb=&jb;an_line=c<<LNB|(OBJ(gs)->flag==1?OBJ(gs)->pad:0);f->gbud+=sz;b=body(f,gs,2,tail);}
+  err_jb=oj;cold=gst[0];inpre=gst[1];if(!b){f->nid=onid;f->gbud=obud;}} /* a body that raised: the call alone */
  an_line=oal;f->sc=sc;f->loop=0;f->depth=od+1;ngstk=ong+1;o->copying=ocp+1;V cfm=list(1,gy);for(u32 i=0;i<n;i++)cfm=vpush(cfm,ps->d[i]);immortal(cfm);cold++;Node*fb=an(f,cfm,tail);cold--; /* the call, should the name hold another function: the arguments are the locals, and the literals written again */
  f->sc=save;f->loop=ol;f->depth=od;ngstk=ong;o->copying=ocp;inpre=opre;if(!b)return chain(f,in,ids,n,fb);
  struct Gn*GN=anew(sizeof*GN);GN->n=1;GN->g[0]=g;GN->v[0]=gv;return chain(f,in,ids,n,guard(GN,b,fb));}
@@ -919,7 +910,11 @@ static Node*an_(Fc*f,V x,bool tail);static int eline,eoff,edepth;
 static struct{const char*s,*e;char*name;}srcs[64];static int nsrcs;static const char*srcname(const char*s){for(int i=0;i<nsrcs;i++)if(srcs[i].s==s)return srcs[i].name;return 0;}
 static const char*eloc_s,*eloc_e,*eloc_name;static int eloc_line;
 static Node*an(Fc*f,V x,bool tail){int ol=an_line;if(ISPTR(x)&&IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->pad)an_line=(an_line&~LNM)|OBJ(x)->pad;Node*n=an_(f,x,tail);if(n&&!n->line)n->line=an_line;an_line=ol;return n;}
-NI static int updby(Fc*f,V s){if(!ISSYM(s)||isear(s))return 0;const char*z=nm(s);int by=!strcmp(z,"inc")?1:!strcmp(z,"dec")?2:0;if(!by||!intact(z)||lookup(f,s))return 0;used(z);return by;}
+/* (update m k inc), (update m k dec): the item is taken out, added to, and put back, with no call; behind a guard on the name, which must hold the built-in */
+NI static Node*anupdate(Fc*f,V x,bool tail){Vec*v=VEC(x);int n=(int)OBJ(x)->n,g=-1;Node*r=node(N_UPDATE,n-1);V s=v->d[n>3?3:0];
+ if(n==4&&!cold&&nocopy<2&&ISSYM(s)&&!isear(s)){const char*z=nm(s);int by=!strcmp(z,"inc")?1:!strcmp(z,"dec")?2:0;if(by&&(g=gfind(s))>=0&&gl[g].src!=NIL&&(booting||pristine(g))&&!lookup(f,s)){r->op=(u8)by;r->n=2;}else g=-1;}
+ bool gd=g>=0&&!booting&&!inpre&&!fixedg(g);Fc*o=outermost(f);o->copying+=gd;for(int i=0;i<r->n;i++)r->a[i]=an(f,v->d[i+1],false);o->copying-=gd;if(!gd)return r;
+ struct Gn*G=anew(sizeof*G);G->n=1;G->g[0]=g;G->v[0]=0;o->copying++;cold++;Node*fb=an(f,x,tail);cold--;o->copying--;return guard(G,r,fb);}
 /* (let [f (fn [params] body) ...] ...): a name bound to a fn literal and only ever called is not a closure: each call is
    the literal's body, as ((fn [params] body) args) is. Tried first, and analysed again the plain way if the name is used
    as a value or from another fn, is called with the wrong count, or is never called (its body must still be checked).
@@ -929,8 +924,6 @@ NI static bool lfcall(Fc*f,Lf*l,V h,V x){int z=fsize(h);if(OBJ(x)->n-1!=OBJ(VEC(
 /* A call of a built-in that inlinecall can copy. The globals the copy took are
    noted on the way (copied), and with any the copy goes behind a guard on them (gwrap), whose other branch is this
    call, analysed again as a plain call: so its macros are expanded once (copying, cx_find). */
-NI static Node*anupdate(Fc*f,V x,bool tail){Vec*v=VEC(x);int n=(int)OBJ(x)->n;Node*r=node(N_UPDATE,n-1);int gb0=gbase,ga0=ngacc;bool bd0=gbad;gbase=ngacc;gbad=false;gact++;bool by=n==4&&!cold&&nocopy<2&&(r->op=(u8)updby(f,v->d[3]));gact--;Fc*o=outermost(f);bool need=by&&ngacc>gbase;if(by)r->n=2; /* (update m k inc): the item is taken out, added to, and put back, with no call */
- o->copying+=need;for(int i=0;i<r->n;i++)r->a[i]=an(f,v->d[i+1],false);o->copying-=need;if(by){r=gwrap(f,r,x,tail);if(!r){cold++;r=an(f,x,tail);cold--;}}gbase=gb0;ngacc=ga0;gbad=bd0;return r;}
 NI static Node*lfapply(Fc*f,Sc*c,V x){V h=c->form;Lf*l=c->lf;if(isfn(h)&&lfcall(f,l,h,x))return beta_(f,h,c->at,x,l,c->own|c->pre<<24,false,false);
  Node*r=node(N_CALL,OBJ(x)->n);r->argc=r->n;r->fl|=NF_NOC;r->a[0]=lfval(c);for(u32 i=1;i<OBJ(x)->n;i++)r->a[i]=an(f,VEC(x)->d[i],false);return r;}
 /* let. A fn literal it binds is bound as a form: a call of the name gets the body (lfapply), any other use gets a local
@@ -3095,8 +3088,8 @@ static V native_global(V x){int g=-1;for(u32 i=0;i<ngl;i++)if(gl[i].v==x&&gl[i].
 static bool simpledef(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||!OBJ(x)->n)return false;V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_defmacro||h==s_defop||h==SYM("import"))return true; /* import: a compiled program compiles what it imports too */if(h!=s_def||OBJ(x)->n!=3)return false;V y=VEC(x)->d[2];if(!IS(y,T_VEC))return !ISSYM(y);return isfn(y)||(OBJ(y)->n&&VEC(y)->d[0]==s_quote);}
 static void imp_cascade(void);
 static V eval(V form){Arena*sa=arena;Fc*sc=curf;arena=0;curf=0;Fc f={0};
- int gst[5]={cold,inpre,gact,gbase,ngacc};bool gbd=gbad;cold=inpre=gact=0;gbase=ngacc;gbad=false; /* a form of its own, though it may be met in the middle of another's analysis (a macro's code, a built-in loaded at its first use) */
-#define GREST cold=gst[0];inpre=gst[1];gact=gst[2];gbase=gst[3];ngacc=gst[4];gbad=gbd;
+ int gst[2]={cold,inpre};cold=inpre=0; /* a form of its own, though it may be met in the middle of another's analysis (a macro's code, a built-in loaded at its first use) */
+#define GREST cold=gst[0];inpre=gst[1];
  ImpSt isv=imp;bool onm=no_imp;imp=(ImpSt){0};no_imp=false;jmp_buf jb,*oj=err_jb;if(setjmp(jb)){err_jb=oj;imp=isv;no_imp=onm;GREST;longjmp(*err_jb,1);}err_jb=&jb;
  Node*b=an(&f,form,true);Proto*p=compile_fn(&f,b,0,0,NIL,0);err_jb=oj;imp=isv;no_imp=onm;curf=sc;GREST;
 #undef GREST
