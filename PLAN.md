@@ -180,9 +180,11 @@ was, so a host function of one VM can call into another and return. A VM is used
 no locks; a value, a keyword's number and a function belong to the VM that made them.
 
 **Closing** frees by lists, not by counts (a value the embedder still holds goes too): a block that is malloc's
-own has a 16-byte header with its place in `vm->big` (swap-remove on free; the builds without pools put every
-object there), the arena's pieces are in `vm->chunk` (the mapped 4 MB ones marked), protos in `pkept`, and what
-else is kept for the VM's life (templates, source text, lists of copies) is registered with `vkeep`. A function's
+own has a 16-byte header with its place in `vm->big` (the builds without pools put every object there; a place
+given up goes on a list of free places kept in the array itself, so a free touches no other block: filling the
+hole with the last block, the first version, wrote that block's header and cost interpreted 2018d18, which frees
+vectors past the pools' 512 bytes all the time, 3.6%), the arena's pieces are in `vm->chunk` (the mapped 4 MB ones marked), protos in `pkept` (thawed ones too, which no list had), and what
+else is kept for the VM's life (templates, source text, a library's text, lists of copies) is registered with `vkeep`. A function's
 list of copies (`Fc.oinl`) was grown with `realloc` and leaked when a compilation failed; it now doubles into
 `vkeep`'d blocks. Opening and closing 60 VMs that each run a program leaves the process's heap where it was after
 the 25th (malloc's own caches fill until then); LeakSanitizer finds nothing after `tests/vms.c`.
@@ -198,11 +200,15 @@ closed (they are found again by the next owner).
 
 | | interpreted best / median | built best / median |
 |---|---|---|
-| this revision | 0.992 / 0.989 | 1.004 / 1.004 |
-| base2 (noise, same session) | 0.987 / 0.995 | 1.006 / 1.006 |
+| this revision | 1.004 / 0.998 | 1.007 / 1.006 |
+| base2 (noise, same session) | 1.001 / 0.998 | 1.007 / 1.008 |
 
-Largest single moves: interpreted 2018d18 +5.0/+3.9%, 2015d20 -7.3/-6.3% (base2 moved the same); built 2022d20
-+2.0/+2.1%, 2015d10 +1.4/+3.0%, trees +1.5/+1.6%. Not followed up across alignment flags. Startup and compiling, CPU ms, best / median
+(n=7. base2's built column holds one program 11% off, 2016d12, in this session and the one before; without it
+base2 is 1.002, so the built cost is about half a percent.) Programs that moved 2% or more: interpreted 2015d10
++3.0/+3.3, 2020d23 +3.1/+3.8, map +2.8/+3.6, 2024d06 +2.9/+1.3, 2018d14 +2.3/+1.3 (base2: +1.9/+0.9), 2023d17
++2.2/+1.9, 2017d22 -5.1/-5.5; built 2022d20 +2.7/+2.8, 2015d10 +2.6/+2.1, trees +2.3/+1.1, 2023d17 +2.1/+2.1.
+Of these, interpreted `map` and 2015d10 and built 2022d20 and 2015d10 were up by about as much in an earlier
+session of the same comparison; the others were not. None was followed up across alignment flags. Startup and compiling, CPU ms, best / median
 of 123-328 alternating runs (41 for the last four rows):
 
 | | start | this revision | base2 |
@@ -215,7 +221,9 @@ of 123-328 alternating runs (41 for the last four rows):
 | the same, 2018d18 | 12.24 / 13.22 | 12.18 / 13.25 | 11.98 / 13.09 |
 | the same, 2022d20 | 12.10 / 13.41 | 12.02 / 13.37 | 12.46 / 13.35 |
 
-Startup is about 1% (0.03 ms) up, `tests/core.lun` 1.5%; building is the same and writes the same C.
+Startup is about 1% (0.03 ms) up and `tests/core.lun` 1.5%, in the tree before the allocation lists as well: that
+is the pointer. Building is the same and writes the same C. (This table is of the tree one step before the last:
+the list of free places and the keeping of thawed protos came after.)
 
 **Tests.** `tests/vms.c`, three builds in `make test`: ASan with the leak check (`vms-test`), the release flags
 with pools and threaded handlers (`vms-fast`), TSan (`vms-tsan`). Two VMs taking turns on one thread: the same
@@ -223,7 +231,7 @@ names defined differently, keywords interned in a different order, a macro only 
 one while the other holds copies of its own, an error in each with the other's text untouched, a host function of
 one calling the other three deep and an error coming back across, a run of one paused and resumed 200 times while
 the other allocates (live counts of both steady), one closed while a value of it is still held and the other goes
-on, a third opened in its place, native code refused to the second VM and given once the owner is closed. Then 60
+on, a third opened in its place, native code refused to the second VM and given once the owner is closed, and a VM closed after thawing functions and a paused run, importing a library, defining a method and capturing output. Then 60
 open/close cycles against the heap's size, six threads each with its own VM at once, and a VM made on one thread
 and used on another. `tests/embed.c` is the same test as before with the VM passed.
 
@@ -235,7 +243,10 @@ has the case.
 **Left.** `Rt*` as a parameter of compiled code (above). The browser engine (`web/repl.c`) makes its one VM by
 hand. Three statics are written once from the environment without a lock (`huge.pg`, `ccmd.b`, `noinplace.o`):
 every thread writes the same value. `ln_close` from inside the VM's own host function is not allowed and not
-checked. Nothing shares between VMs: each reads the prelude itself (about 1.4 ms a VM).
+checked. A thaw that fails half way leaves the proto it was building (as before). The twin fix is by name: two
+functions with no name, or the same name, and the same code are still one after a thaw, and a trace gives the
+first's line; the sharing was only ever freeze's registry, a plain `defn` makes its own proto. The hand-over of
+native code is tested on one thread; the thread tests run interpreted. Nothing shares between VMs: each reads the prelude itself (about 1.4 ms a VM).
 
 ## Revision 31 (2026-12-06, branch kernel): a slow-down traced, calls that stay compiled, keys built once
 

@@ -61,6 +61,11 @@ static void turns(void){LnVM*A=ln_open(),*B=ln_open(),*oa=B,*ob=A;char wa[256]="
 #else
  ln_close(A);
 #endif
+ /* what else a VM keeps until it is closed (the leak check sees what ln_close forgot): thawed functions and a thawed paused run, a library's text, methods, captured output */
+ OK(is(C,"(defn h [n] (reduce + 0 (map inc (range n)))) (def h2 (thaw (freeze h))) (%defop ask1 [x]) (def k (%handle ((fn [] (+ 1 (ask1 1)))) (ask1 [x] k k))) (def k2 (thaw (freeze k)))"
+  " (defmethod area [#circle c] (* 3 (c :r))) (import \"std/json\" :as json) (def txt (str/join \",\" (range 300000)))"
+  " [(h2 10) (k2 4) (with-out-str (*println* (area #circle {:r 2}))) (json/write {:a [1 2]}) (peg-match (quote (<- :d+)) \"123\") (count txt) (count (thaw (freeze {:a (vec (range 1000)) :f h})))]",
+  "[55 5 \"6\\n\" \"{\\\"a\\\":[1,2]}\" [\"123\"] 1988889 2]"));{ln_value v;OK(ln_eval(C,"(thaw \"LNF1garbage\")",20,&v)==1);}
  OK(num(C,"f",5)==25);ln_close(C);}
 /* a VM a thread, all at once: each opens its own, runs a program with its own answer, and closes it */
 static void*one(void*p){long id=(long)p;LnVM*m=ln_open();char src[600],want[64];

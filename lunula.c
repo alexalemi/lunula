@@ -105,7 +105,7 @@ struct Cur{const struct Ins*ip;V*r;Frame*fs;V*K;};
 struct LnVM{
  /* memory: the free list of each size class, the arena they are cut from, objects waiting to be freed, the immortals; counters the tests read */
  void*cls[NCLS];char*bump,*bump_end;size_t bumptot;i64 n_live,n_copies,n_shares;Obj**dead;size_t ndead,cdead;bool draining;V*keep;u32 nkeep,ckeep;
- struct Bh{size_t i,pad;}**big;size_t nbig,cbig;char**chunk;u32 nchunk,cchunk;void**kmem;u32 nkmem,ckmem; /* big: every block that is malloc's own (a Bh in front of each: its place here); chunk: the pieces of the arena (low bit: mapped); kmem: what else is kept for good (source text, templates). ln_close frees by these */
+ struct Bh{size_t i,pad;}**big;size_t nbig,cbig,bigfr;char**chunk;u32 nchunk,cchunk;void**kmem;u32 nkmem,ckmem; /* big: every block that is malloc's own (a Bh in front of each: its place here; a place given up holds the next such, doubled and odd, bigfr the first plus one: a free touches no other block); chunk: the pieces of the arena (low bit: mapped); kmem: what else is kept for good (source text, templates). ln_close frees by these */
  /* names: a keyword or a symbol is its number here; hynext: the next mark of a macro expansion */
  struct Nm*names;u32 nnames,cnames;u32*ntab;u32 ntabcap;u64 hynext;
  /* globals (code names a slot by number); bootv: what the prelude gave each; epoch counts changes of globals: a cache filled before the last one is empty;
@@ -215,8 +215,8 @@ NI static void*bumpmore(size_t b){size_t n=1<<18;void*p=0;
  bool mapped=p!=0;if(!p)p=malloc(n);if(!p)err("out of memory");if(vm->nchunk==vm->cchunk){vm->cchunk=vm->cchunk?vm->cchunk*2:16;vm->chunk=realloc(vm->chunk,vm->cchunk*sizeof*vm->chunk);}vm->chunk[vm->nchunk++]=(char*)p+mapped;
  vm->bumptot+=n;vm->bump=p;vm->bump_end=vm->bump+n;vm->bump+=b;return p;}
 typedef struct Bh Bh;
-NI static void*bigalloc(size_t sz){sz=HUGESZ(sz+sizeof(Bh));Bh*h=malloc(sz);if(!h)err("out of memory");HUGE(h,sz);if(UN(vm->nbig==vm->cbig)){vm->cbig=vm->cbig?vm->cbig*2:256;vm->big=realloc(vm->big,vm->cbig*sizeof*vm->big);}h->i=vm->nbig;vm->big[vm->nbig++]=h;return h+1;} /* out of line: alloc is copied into its callers, and must stay small */
-NI static void bigfree(void*p){Bh*h=(Bh*)p-1,*l=vm->big[--vm->nbig];vm->big[l->i=h->i]=l;free(h);}
+NI static void*bigalloc(size_t sz){sz=HUGESZ(sz+sizeof(Bh));Bh*h=malloc(sz);if(!h)err("out of memory");HUGE(h,sz);if(vm->bigfr){h->i=vm->bigfr-1;vm->bigfr=(uintptr_t)vm->big[h->i]>>1;}else{if(UN(vm->nbig==vm->cbig)){vm->cbig=vm->cbig?vm->cbig*2:256;vm->big=realloc(vm->big,vm->cbig*sizeof*vm->big);}h->i=vm->nbig++;}vm->big[h->i]=h;return h+1;} /* out of line: alloc is copied into its callers, and must stay small */
+NI static void bigfree(void*p){Bh*h=(Bh*)p-1;vm->big[h->i]=(Bh*)(vm->bigfr<<1|1);vm->bigfr=h->i+1;free(h);}
 static void*alloc(size_t sz){vm->n_live++;if(NOPOOL)return bigalloc(sz);size_t c=(sz+15)/16;
  if(c<NCLS){void*p=vm->cls[c];if(p){vm->cls[c]=*(void**)p;return p;}
   size_t b=c*16;if(UN((size_t)(vm->bump_end-vm->bump)<b))return bumpmore(b);p=vm->bump;vm->bump+=b;return p;}
@@ -230,7 +230,7 @@ static u64 mslots(u64 lg,u32 cap){return lg?(1ull<<lg)+32+(1ull<<lg)/8:cap;}
 static size_t osize(Obj*o);
 #define PC(x) ((u32)__builtin_popcount(x))
 // sig: what a plain call must pass
-struct Proto{struct Ins*code;V*k;int nreg,npar,rest,ncap,ncode,nk;V self;V name;struct Set*own;int sig;u32 id;u8*need0;u8*dig;V(*nat)(V*,struct Frame*,V*,int);int*lines;const char*src,*src_e;struct Inl*inl;int ninl;struct Gsite*gs;int ngs;}; /* inl: the functions whose bodies were copied in (an instruction's line has one's number above bit LNB), see ctxnew; */ /* lines: the source line of each instruction (0: unknown), in src */static const u8*digest(Proto*p);
+struct Proto{struct Ins*code;V*k;int nreg,npar,rest,ncap,ncode,nk;V self;V name;struct Set*own;int sig;u32 id;u8*need0;u8*dig;V(*nat)(V*,struct Frame*,V*,int);int*lines;const char*src,*src_e;struct Inl*inl;int ninl;struct Gsite*gs;int ngs;}; /* inl: the functions whose bodies were copied in (an instruction's line has one's number above bit LNB), see ctxnew; */ /* lines: the source line of each instruction (0: unknown), in src */static const u8*digest(Proto*p);static void pkeep(Proto*p){if(vm->npkept==vm->cpkept){vm->cpkept=vm->cpkept?2*vm->cpkept:256;vm->pkept=realloc(vm->pkept,sizeof*vm->pkept*vm->cpkept);}vm->pkept[vm->npkept++]=p;} /* protos live for good: kept here, where a leak checker sees them and ln_close frees them */
 #define SAME(p,q) ((p)==(q)||!memcmp(digest(p),digest(q),32))
 static size_t osize(Obj*o){switch(o->type){case T_FLO:return sizeof(Flo);case T_BIG:return sizeof(Obj)+4ull*o->cap;case T_STR:return sizeof(Str)+o->cap;case T_VEC:return sizeof(Vec)+8ull*o->cap;
  case T_MAP:return sizeof(Map)+sizeof(Ent)*mslots(((Map*)o)->lg,o->cap);case T_FN:return sizeof(Fn)+8ull*o->n;case T_OP:return sizeof(Ques);case T_CACHE:case T_TAGD:return sizeof(Cache);case T_EXPR:return sizeof(Expr);case T_CONT:return sizeof(Cont)+8ull*o->n+sizeof(Frame)*o->cap;case T_OVEC:case T_OMAP:return sizeof(Ov);case T_NODE:return sizeof(Nd)+8ull*(3*PC(o->n)+PC(o->cap));default:return sizeof(Native);}}
@@ -1437,7 +1437,7 @@ static Proto*compile_fn(Fc*f,Node*b,int npar,int rest,V name,int*ids){
  if(!p->ncap){Fn*fn=(Fn*)mk(sizeof(Fn),T_FN,0,0);fn->p=p;p->self=immortal(PTR(fn));
   for(int i=0;i<f->n;i++)if(f->code[i].op==OP_CAP)f->code[i]=(Ins){OP_LOADK,f->code[i].a,0,0,kadd(f,p->self)}; // self with no captures is a constant
   p->code=f->code;}
- {if(vm->npkept==vm->cpkept){vm->cpkept=vm->cpkept?2*vm->cpkept:256;vm->pkept=realloc(vm->pkept,sizeof*vm->pkept*vm->cpkept);}vm->pkept[vm->npkept++]=p;} /* protos live for good: kept here, where a leak checker sees them */
+ pkeep(p);
  V*k=malloc(8ull*(f->nk+2)); /* one spare, so that k+1 points inside it */k[0]=(V)(uintptr_t)p;if(f->nk)memcpy(k+1,f->k,8ull*f->nk);free(f->k);f->k=0;p->k=k+1;p->nk=f->nk; // K[-1] is the proto
  p->gs=f->gs;p->ngs=f->ngs;for(int i=0;i<p->ngs;i++)p->gs[i].orig=p->code[p->gs[i].pc];gs_reg(p);
 #ifdef LN_VERIFY
@@ -2231,8 +2231,8 @@ NAT(f_import){ND;if(!IS(a[0],T_STR))err("import takes a path");const char*p=STR(
  char al[256];if(ISSYM(a[1]))snprintf(al,sizeof al,"%s",nm(a[1]));else{const char*bn=strrchr(full,'/');bn=bn?bn+1:full;snprintf(al,sizeof al,"%s",bn);char*dot=strrchr(al,'.');if(dot)*dot=0;}
  if(!vm->imported)vm->imported=immortal(PTR(mknew(0,4)));char key[400];snprintf(key,sizeof key,"%s:%s",hex,al);V k=mkstr(key,strlen(key));
  if(mget(vm->imported,vhash(k),k)!=TOMB){dec(k);free(b.s);dec(a[0]);dec(a[1]);dec(a[2]);return SYM(al);}
- Rd r={b.s,b.s+b.n,1};V fs=PTR(mkvec(0));int*fl=0,nfl=0;for(;;){ws(&r);if(r.p>=r.e)break;fl=realloc(fl,sizeof(int)*(nfl+1));fl[nfl++]=r.line;fs=vpush(fs,rd(&r));}
- if(vm->nsrcs<64){vm->srcs[vm->nsrcs].s=b.s;vm->srcs[vm->nsrcs].e=b.s+b.n;vm->srcs[vm->nsrcs].name=strdup(p);vm->nsrcs++;}const char*os_=vm->esrc,*oe_=vm->esrc_e;int oel=vm->eline,oeo=vm->eoff;vm->esrc=b.s;vm->esrc_e=b.s+b.n;vm->eoff=0;
+ vkeep(b.s);Rd r={b.s,b.s+b.n,1};V fs=PTR(mkvec(0));int*fl=0,nfl=0;for(;;){ws(&r);if(r.p>=r.e)break;fl=realloc(fl,sizeof(int)*(nfl+1));fl[nfl++]=r.line;fs=vpush(fs,rd(&r));}
+ if(vm->nsrcs<64){vm->srcs[vm->nsrcs].s=b.s;vm->srcs[vm->nsrcs].e=b.s+b.n;vm->srcs[vm->nsrcs].name=vkeep(strdup(p));vm->nsrcs++;}const char*os_=vm->esrc,*oe_=vm->esrc_e;int oel=vm->eline,oeo=vm->eoff;vm->esrc=b.s;vm->esrc_e=b.s+b.n;vm->eoff=0;
  V nms=PTR(mknew(0,4));static const char*defs[]={"def","defn","defmacro","%defop","defc","native",0};
  for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<2||!ISSYM(VEC(x)->d[0])||!ISSYM(VEC(x)->d[1]))continue;bool isd=false;for(int j=0;defs[j];j++)if(VEC(x)->d[0]==SYM(defs[j]))isd=true;if(VEC(x)->d[0]==SYM("defmethod")){int g0=gfind(VEC(x)->d[1]);isd=!strchr(nm(VEC(x)->d[1]),'/')&&!(g0>=0&&vm->gl[g0].v!=HOLE&&(vm->gl[g0].std||vm->gl[g0].closed));} /* a generic function of its own is the library's name; a method of a built-in one, or of another library's (a/f), is not */if(!isd)continue;
   char q[512];snprintf(q,sizeof q,"%s/%s",al,nm(VEC(x)->d[1]));nms=mset(nms,VEC(x)->d[1],SYM(q));V h=VEC(x)->d[0];if(h==SYM("defn")||h==vm->s_def||h==vm->s_defop){int g_=gslot(SYM(q));vm->gl[g_].declared=true;}} /* later definitions can be named early, as in a file */
@@ -2425,10 +2425,10 @@ static Proto*twp_(Tz*z,bool nest){u8 c=rb(z);if(c=='u')return &unm_proto;if(c=='
   if(q->a>=p->nreg+2||(q->op!=OP_JNVEC&&(q->b>=p->nreg+2||q->c>=p->nreg+2))||((q->op==OP_CALL||q->op==OP_TCALL||q->op==OP_CALLG||q->op==OP_TCALLG||q->op==OP_ASK)&&q->a+q->c>=p->nreg+2)){if(getenv("LN_THAWDBG"))fprintf(stderr,"thaw reject op=%d a=%d b=%d c=%d nreg=%d\n",q->op,q->a,q->b,q->c,p->nreg);bad=true;}}
   if(bad)err("thaw: damaged bytes");}
  z->t[at]=(V)(uintptr_t)p|1;Proto*o=pfind(digest(p),p->name);
- if(!o){for(int i=0;i<p->nk;i++)if(ISPTR(p->k[i]))immortal(p->k[i]);immortal(p->name);immortal(p->self);padd(p);gs_reg(p);return p;}
+ if(!o){for(int i=0;i<p->nk;i++)if(ISPTR(p->k[i]))immortal(p->k[i]);immortal(p->name);immortal(p->self);padd(p);gs_reg(p);pkeep(p);return p;}
  for(u32 i=at+1;i<z->n;i++){V x=z->t[i];if(IS(x,T_FN)&&FN(x)->p==p){z->t[i]=o->self;inc(o->self);dec(x);}} // the same code is here already: use it
  z->t[at]=(V)(uintptr_t)o|1;char*kind=calloc((size_t)p->nk+1,1);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;if(q->op==OP_CLOS)kind[q->k]='p';else if(q->op==OP_PUSHH||(q->op==OP_HALT&&i&&q[-1].op==OP_PUSHT))kind[q->k]='x';}
- for(int i=0;i<p->nk;i++){if(kind[i]=='x')free((void*)(uintptr_t)p->k[i]);else if(!kind[i])dec(p->k[i]);}free(kind);dec(p->self);dec(p->name);free(p->code);free(p->k-1);free(p->dig);free(p->need0);free(p->own);free(p);return o;}
+ for(int i=0;i<p->nk;i++){if(kind[i]=='x')free((void*)(uintptr_t)p->k[i]);else if(!kind[i])dec(p->k[i]);}free(kind);dec(p->self);dec(p->name);free(p->code);free(p->k-1);free(p->dig);free(p->need0);free(p->own);free(p->gs);free(p);return o;}
 static V twv(Tz*z){DEEP();u8 c=rb(z);V v=NIL;switch(c){
   case'r':{V x=(V)r8(z);if(TAG(x)==2||TAG(x)==3||TAG(x)==7||(TAG(x)==6&&x!=NIL&&x!=TRUE&&x!=FALSE&&x!=HOLE&&x!=TOMB))err("thaw: damaged bytes");return x;}case'k':return rname(z,true);case'y':return rname(z,false);case'L':return LBL(relabel(z,(u32)ru(z)));
   case'R':{u64 i=ru(z);if(i>=z->n||!ISPTR(z->t[i]))err("thaw: damaged bytes");inc(z->t[i]);return z->t[i];}
@@ -3391,7 +3391,7 @@ static char*e_print(V v){Buf b={0};bput(&b,"",0);pr(&b,v,true);return b.s;}
 #define INV(L,e) {LnVM*w_=vm;vm=(L);e;vm=w_;}
 LnVM*ln_open(void){LnVM*w=vm,*m=vmnew();if(!m)return 0;char b;vm=m;vm->cstack=&b;boot();vm=w;return m;}
 /* Its objects go wholesale, by the lists of what was allocated: no count is looked at, so a value the program still holds is gone too. Then the tables. */
-void ln_close(LnVM*L){if(!L)return;for(int i=0;i<64;i++)free(L->scache[i].ix);while(L->nbig)free(L->big[--L->nbig]);free(L->big);
+void ln_close(LnVM*L){if(!L)return;for(int i=0;i<64;i++)free(L->scache[i].ix);while(L->nbig)if(!((uintptr_t)L->big[--L->nbig]&1))free(L->big[L->nbig]);free(L->big);
  for(u32 i=0;i<L->nchunk;i++){char*c=L->chunk[i];
 #ifdef HUGEMAP
   if((uintptr_t)c&1){munmap(c-1,HUGE_AT);continue;}
