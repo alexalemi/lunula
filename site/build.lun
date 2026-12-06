@@ -47,8 +47,9 @@
    "docs/notebook.md" "notebooks.html" "docs/from-clojure.md" "from-clojure.html" "docs/from-python.md" "from-python.html"
    "docs/from-scheme.md" "from-scheme.html" "docs/from-janet.md" "from-janet.html" "docs/cheatsheet.pdf" "cheatsheet.pdf"})
 
-(def mark-paths "<path class=\"mark-moon\" d=\"M17.5 2.5a13.5 13.5 0 1 0 0 27A17 17 0 0 1 17.5 2.5z\"/><path class=\"mark-paren\" d=\"M23 4.5a19 19 0 0 1 0 23\" fill=\"none\" stroke-width=\"3\" stroke-linecap=\"round\"/>")
-(def mark-text (str "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\">" mark-paths "</svg>"))
+;; the notebook's moon: a disc of radius 21, less a disc of radius 18 up and to the right
+(def mark-paths "<path d=\"M24.73 3.012A21 21 0 1 0 42.204 34.47A18 18 0 1 1 24.73 3.012z\"/>")
+(def mark-text (str "<svg class=\"mark\" viewBox=\"0 0 48 48\" aria-hidden=\"true\">" mark-paths "</svg>"))
 (def mark-svg (h/raw mark-text))
 
 (defn fail [& xs] (raise {:error :site :message (str/join " " (map str xs))}))
@@ -397,16 +398,16 @@
 (def site-path (first (peg-match '(* (opt (* :a+ "://" (to "/"))) (<- (any 1))) site-url)))
 
 (def favicon
-  (str "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><style>.mark-moon{fill:#8a5a00}.mark-paren{stroke:#3b3899}"
-       "@media (prefers-color-scheme:dark){.mark-moon{fill:#f0c563}.mark-paren{stroke:#aeb3ff}}</style>" mark-paths "</svg>\n"))
+  (str "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\"><style>path{fill:#0b4f8a}"
+       "@media (prefers-color-scheme:dark){path{fill:#7cb6ee}}</style>" mark-paths "</svg>\n"))
 
 ;; The 404 page is served for any missing address under the site, at any depth: its links start at the site's path.
 (defn not-found []
   (str "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
        "<meta name=\"color-scheme\" content=\"light dark\"><meta name=\"robots\" content=\"noindex\"><title>Page not found · Lunula</title>"
        "<link rel=\"icon\" href=\"" site-path "favicon.svg\" type=\"image/svg+xml\">"
-       "<style>body{font:1.05rem/1.6 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.25rem;background:light-dark(#f4f4f9,#11121b);color:light-dark(#1b1c2b,#e6e6f2)}"
-       "svg{width:4rem}.mark-moon{fill:light-dark(#8a5a00,#f0c563)}.mark-paren{stroke:light-dark(#3b3899,#aeb3ff)}a{color:light-dark(#3b3899,#aeb3ff)}h1{font-size:1.8rem;margin:1rem 0 .5rem}li{margin:.3rem 0}</style></head>\n"
+       "<style>body{font:1.05rem/1.6 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.25rem;background:light-dark(#ffffff,#0f1217);color:light-dark(#10131a,#e6e8ec)}"
+       "svg{width:4rem;fill:light-dark(#0b4f8a,#7cb6ee)}a{color:light-dark(#0b4f8a,#7cb6ee)}h1{font-size:1.8rem;margin:1rem 0 .5rem}li{margin:.3rem 0}</style></head>\n"
        "<body>" mark-text "<h1>There is no page here</h1><p>The address may be mistyped, or the page may have moved.</p><ul>"
        (str/join (map (fn [[to t]] (str "<li><a href=\"" site-path to "\">" t "</a></li>"))
                       [["" "Lunula's front page"] ["tutorial.html" "The tutorial"] ["reference.html" "Core functions"] ["playground.html" "The playground"]]))
