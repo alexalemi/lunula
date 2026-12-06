@@ -31,4 +31,5 @@ LN_DIGESTS="$LN_CACHE/d1" ./lunula tests/data.lun >/dev/null; LN_DIGESTS="$LN_CA
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/native.py $s 25 & pids="$pids $!"; done; waitall
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/fast.py $s 40 & pids="$pids $!"; done; waitall
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/bigint.py $s 300 & pids="$pids $!"; done; waitall
+./tests/start.sh
 ./tests/aoc.sh

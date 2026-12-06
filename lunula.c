@@ -154,7 +154,7 @@ struct LnVM{
     nREPL, the notebook or with-out-str collect it; pegop: a peg operator by its symbol's number; preg: protos by id, for freeze; tzpend: a thaw cut short */
  bool gen_on;V gen_m,gen_par,gen_pro;Buf*outcap,*outstack[16];int nout;u8 pegop[4096];Proto**preg;u32 pregc,pregn;struct Tz*tzpend;
  /* compiled code: what it reaches the runtime through, the modules loaded, and lunula build's lists (the C a defc made, the files imported) */
- Rt rt;const struct LnAot*aots[64];int naots;const bool*efastset;V cmods[64];int ncmods;char*cpend;struct{char*p,*s;size_t n;}recimp[64];int nrecimp;
+ Rt rt;const struct LnAot*aots[64];int naots,natn,nathit,natstat; /* natn, nathit: functions compiled while compiled code was loaded, and those that found theirs (LN_NATSTAT, natstat) */const bool*efastset;V cmods[64];int ncmods;char*cpend;struct{char*p,*s;size_t n;}recimp[64];int nrecimp;
 };
 #if defined(LN_LIB)||defined(__EMSCRIPTEN__)
 #define VMTLS /* the embedding program's flags decide: in a shared object, -ftls-model=initial-exec saves a call at each use */
@@ -230,7 +230,7 @@ static u64 mslots(u64 lg,u32 cap){return lg?(1ull<<lg)+32+(1ull<<lg)/8:cap;}
 static size_t osize(Obj*o);
 #define PC(x) ((u32)__builtin_popcount(x))
 // sig: what a plain call must pass
-struct Proto{struct Ins*code;V*k;int nreg,npar,rest,ncap,ncode,nk;V self;V name;struct Set*own;int sig;u32 id;u8*need0;u8*dig;V(*nat)(V*,struct Frame*,V*,int);int*lines;const char*src,*src_e;struct Inl*inl;int ninl;struct Gsite*gs;int ngs;}; /* inl: the functions whose bodies were copied in (an instruction's line has one's number above bit LNB), see ctxnew; */ /* lines: the source line of each instruction (0: unknown), in src */static const u8*digest(Proto*p);static void pkeep(Proto*p){if(vm->npkept==vm->cpkept){vm->cpkept=vm->cpkept?2*vm->cpkept:256;vm->pkept=realloc(vm->pkept,sizeof*vm->pkept*vm->cpkept);}vm->pkept[vm->npkept++]=p;} /* protos live for good: kept here, where a leak checker sees them and ln_close frees them */
+struct Proto{struct Ins*code;V*k;int nreg,npar,rest,ncap,ncode,nk;V self;V name;struct Set*own;int sig;u32 id;u8*need0;u8*dig;V(*nat)(V*,struct Frame*,V*,int);int*lines;const char*src,*src_e;struct Inl*inl;int ninl;struct Gsite*gs;int ngs;u64 fk[2];}; /* fk: its key among compiled functions (fkey), 0 0 until asked; inl: the functions whose bodies were copied in (an instruction's line has one's number above bit LNB), see ctxnew; */ /* lines: the source line of each instruction (0: unknown), in src */static const u8*digest(Proto*p);static const u64*fkey(Proto*p);static void pkeep(Proto*p){if(vm->npkept==vm->cpkept){vm->cpkept=vm->cpkept?2*vm->cpkept:256;vm->pkept=realloc(vm->pkept,sizeof*vm->pkept*vm->cpkept);}vm->pkept[vm->npkept++]=p;} /* protos live for good: kept here, where a leak checker sees them and ln_close frees them */
 #define SAME(p,q) ((p)==(q)||!memcmp(digest(p),digest(q),32))
 static size_t osize(Obj*o){switch(o->type){case T_FLO:return sizeof(Flo);case T_BIG:return sizeof(Obj)+4ull*o->cap;case T_STR:return sizeof(Str)+o->cap;case T_VEC:return sizeof(Vec)+8ull*o->cap;
  case T_MAP:return sizeof(Map)+sizeof(Ent)*mslots(((Map*)o)->lg,o->cap);case T_FN:return sizeof(Fn)+8ull*o->n;case T_OP:return sizeof(Ques);case T_CACHE:case T_TAGD:return sizeof(Cache);case T_EXPR:return sizeof(Expr);case T_CONT:return sizeof(Cont)+8ull*o->n+sizeof(Frame)*o->cap;case T_OVEC:case T_OMAP:return sizeof(Ov);case T_NODE:return sizeof(Nd)+8ull*(3*PC(o->n)+PC(o->cap));default:return sizeof(Native);}}
@@ -1273,14 +1273,16 @@ static void sha256(const u8*m,size_t n,u8*out){static const u32 K[64]={0x428a2f9
  for(size_t o=0;o<L;o+=64){u32 w[64];for(int i=0;i<16;i++)w[i]=(u32)b[o+4*i]<<24|(u32)b[o+4*i+1]<<16|(u32)b[o+4*i+2]<<8|b[o+4*i+3];for(int i=16;i<64;i++)w[i]=w[i-16]+(RR(w[i-15],7)^RR(w[i-15],18)^w[i-15]>>3)+w[i-7]+(RR(w[i-2],17)^RR(w[i-2],19)^w[i-2]>>10);
   u32 v[8];memcpy(v,h,32);for(int i=0;i<64;i++){u32 t=v[7]+(RR(v[4],6)^RR(v[4],11)^RR(v[4],25))+((v[4]&v[5])^(~v[4]&v[6]))+K[i]+w[i],u=(RR(v[0],2)^RR(v[0],13)^RR(v[0],22))+((v[0]&v[1])^(v[0]&v[2])^(v[1]&v[2]));memmove(v+1,v,28);v[4]+=t;v[0]=t+u;}for(int i=0;i<8;i++)h[i]+=v[i];}
  for(int i=0;i<32;i++)out[i]=(u8)(h[i/4]>>(24-8*(i%4)));free(b);}
-static void bnum(Buf*b,i64 x){char t[32];snprintf(t,32," %lld",(long long)x);bs(b,t);}
-static bool vcanon(Buf*b,V v,Proto*self){DEEP();bool ok=true;v=flat(v);if(ISLBL(v)){bs(b,"#label");bnum(b,(i64)(v>>3));bs(b," ");return false;} /* pr has no case for one */if(!ISPTR(v)||IS(v,T_FLO)||IS(v,T_STR)||IS(v,T_BIG)){pr(b,v,true);bs(b," ");return !ISLBL(v);}
- Obj*o=OBJ(v);switch(o->type){case T_VEC:bs(b,"[");bnum(b,o->flag);bs(b," ");for(u32 i=0;i<o->n;i++)ok&=vcanon(b,VEC(v)->d[i],self);bs(b,"]");return ok;
-  case T_MAP:{bs(b,o->flag==1?"#{":"{");u64 j=0;for(u32 i=0;i<o->n;i++){Ent*e=&MAP(v)->e[vnth(v,&j)];ok&=vcanon(b,e->k,self);ok&=vcanon(b,e->v,self);}bs(b,"}");return ok;}
-  case T_FN:if(FN(v)->p==self&&!o->n){bs(b,"#self ");return true;}bs(b,"#fn");bput(b,(const char*)digest(FN(v)->p),32);for(u32 i=0;i<o->n;i++)ok&=vcanon(b,FN(v)->cap[i],self);bs(b,";");return ok;
+static void bnum(Buf*b,i64 x){char t[24],*e=t+24,*q=e;u64 u=x<0?-(u64)x:(u64)x;do*--q=(char)('0'+u%10);while(u/=10);if(x<0)*--q='-';*--q=' ';bput(b,q,(size_t)(e-q));} /* " %lld" */
+/* fk: a function inside is written as its fast key (fkey), not its digest */
+static bool vcanon_(Buf*b,V v,Proto*self,bool fk){DEEP();bool ok=true;v=flat(v);if(ISLBL(v)){bs(b,"#label");bnum(b,(i64)(v>>3));bs(b," ");return false;} /* pr has no case for one */if(!ISPTR(v)||IS(v,T_FLO)||IS(v,T_STR)||IS(v,T_BIG)){pr(b,v,true);bs(b," ");return !ISLBL(v);}
+ Obj*o=OBJ(v);switch(o->type){case T_VEC:bs(b,"[");bnum(b,o->flag);bs(b," ");for(u32 i=0;i<o->n;i++)ok&=vcanon_(b,VEC(v)->d[i],self,fk);bs(b,"]");return ok;
+  case T_MAP:{bs(b,o->flag==1?"#{":"{");u64 j=0;for(u32 i=0;i<o->n;i++){Ent*e=&MAP(v)->e[vnth(v,&j)];ok&=vcanon_(b,e->k,self,fk);ok&=vcanon_(b,e->v,self,fk);}bs(b,"}");return ok;}
+  case T_FN:if(FN(v)->p==self&&!o->n){bs(b,"#self ");return true;}bs(b,"#fn");if(fk)bput(b,(const char*)fkey(FN(v)->p),16);else bput(b,(const char*)digest(FN(v)->p),32);for(u32 i=0;i<o->n;i++)ok&=vcanon_(b,FN(v)->cap[i],self,fk);bs(b,";");return ok;
   case T_NATIVE:bs(b,"#nat ");bs(b,((Native*)o)->name);bs(b," ");return true;case T_OP:bs(b,"#op ");bs(b,nm(((Ques*)o)->sym));bs(b," ");return true;
-  case T_TAGD:bs(b,"#tag ");vcanon(b,CACHE(v)->f,self);return vcanon(b,CACHE(v)->v,self);case T_CACHE:bs(b,"#memo ");return vcanon(b,CACHE(v)->f,self);case T_EXPR:bs(b,"#later ");return vcanon(b,((Expr*)o)->form,self);}
+  case T_TAGD:bs(b,"#tag ");vcanon_(b,CACHE(v)->f,self,fk);return vcanon_(b,CACHE(v)->v,self,fk);case T_CACHE:bs(b,"#memo ");return vcanon_(b,CACHE(v)->f,self,fk);case T_EXPR:bs(b,"#later ");return vcanon_(b,((Expr*)o)->form,self,fk);}
  bs(b,"#at");bnum(b,(i64)v);return false;}
+static bool vcanon(Buf*b,V v,Proto*self){return vcanon_(b,v,self,false);}
 /* A loop's test written again at its end (jump back when it holds, else the JMP to the head): code with ENTER at the
    head has no such copy, and is the same function. Gives how many instructions the copy takes, 0 when i is none. */
 static bool pristine(int g){return (u32)g<vm->nboot&&vm->bootv&&vm->gl[g].v==vm->bootv[g];} /* the built-in the prelude gave it (or not loaded yet: both are the hole) */
@@ -1294,16 +1296,24 @@ static int gsfb(Proto*p,int pc,int from){for(int i=from;i<p->ngs;i++)if(p->gs[i]
 static int looptest(Proto*p,int i){const Ins*q=p->code+i;if(q->op<OP_JNLT||q->op>OP_JNEQI||q->k>=0)return 0;bool two=q->op>=OP_JNLTI;if(!((two?q->b:q->c)&4))return 0;
  int j=i+1+two;if(j>=p->ncode||p->code[j].op!=OP_JMP||p->code[j].k>=0)return 0;int t=j+p->code[j].k;if(t<0)return 0;if(p->code[t].op==OP_ENTER)t++;const Ins*h=p->code+t;
  if(h->op!=q->op||h->a!=q->a||(two?(h->b|4)!=q->b||h->c!=q->c||h[1].k!=q[1].k:h->b!=q->b||(h->c|4)!=q->c)||i+q->k!=t+1+two)return 0;return 1+two;}
-static const u8*digest(Proto*p){if(p->dig)return p->dig;if(p->ngs)gs_apply(p,true);Buf b={0};bput(&b,"lunula1",7);bnum(&b,p->npar);bnum(&b,p->rest);bnum(&b,p->ncap);bnum(&b,p->sig);
+/* A function's content, written out: what digest hashes. fk: the functions it makes or holds are named by their fast keys. */
+static Buf canon(Proto*p,bool fk){if(p->ngs)gs_apply(p,true);Buf b={0};bput(&b,"lunula1",7);bnum(&b,p->npar);bnum(&b,p->rest);bnum(&b,p->ncap);bnum(&b,p->sig);
  int*at=malloc(sizeof(int)*(size_t)(p->ncode+1));at[0]=0;for(int i=0;i<p->ncode;i++){int w=looptest(p,i);at[i+1]=at[i]+(p->code[i].op!=OP_ENTER&&!w);if(w==2){at[i+2]=at[i+1];i++;}} // ENTER is not part of it, nor a loop's second test
  for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;if(q->op==OP_ENTER)continue;{int w=looptest(p,i);if(w){i+=w-1;continue;}}
-  for(int gi=0;gi<p->ngs;gi++){const Gsite*g=&p->gs[gi];if(g->fb==i)bs(&b,"F");if(g->pc==i){bs(&b,"G");for(int k=0;k<g->n;k++){bs(&b,nm(vm->gl[g->g[k]].sym));bs(&b," ");if(g->k[k]>=0)vcanon(&b,p->k[g->k[k]],p);}}} /* the copies: where each starts, of what, and where its call is */
+  for(int gi=0;gi<p->ngs;gi++){const Gsite*g=&p->gs[gi];if(g->fb==i)bs(&b,"F");if(g->pc==i){bs(&b,"G");for(int k=0;k<g->n;k++){bs(&b,nm(vm->gl[g->g[k]].sym));bs(&b," ");if(g->k[k]>=0)vcanon_(&b,p->k[g->k[k]],p,fk);}}} /* the copies: where each starts, of what, and where its call is */
   bnum(&b,q->op);bnum(&b,q->a);bnum(&b,q->b);bnum(&b,q->c);bs(&b,":");switch(q->op){
-  case OP_LOADK:case OP_NATIVE:case OP_CELL:case OP_RCELL:case OP_RPUT:vcanon(&b,p->k[q->k],p);break;case OP_LOADV:vcanon(&b,(V)(i64)q->k,p);break;
-  case OP_CLOS:bput(&b,(const char*)digest((Proto*)(uintptr_t)p->k[q->k]),32);break;case OP_GET_G:case OP_DEF_G:case OP_CALLG:case OP_TCALLG:case OP_ASK:bs(&b,nm(vm->gl[q->k].sym));bs(&b," ");break;
+  case OP_LOADK:case OP_NATIVE:case OP_CELL:case OP_RCELL:case OP_RPUT:vcanon_(&b,p->k[q->k],p,fk);break;case OP_LOADV:vcanon_(&b,(V)(i64)q->k,p,fk);break;
+  case OP_CLOS:if(fk)bput(&b,(const char*)fkey((Proto*)(uintptr_t)p->k[q->k]),16);else bput(&b,(const char*)digest((Proto*)(uintptr_t)p->k[q->k]),32);break;case OP_GET_G:case OP_DEF_G:case OP_CALLG:case OP_TCALLG:case OP_ASK:bs(&b,nm(vm->gl[q->k].sym));bs(&b," ");break;
   case OP_PUSHH:{int*t=(int*)(uintptr_t)p->k[q->k];for(int j=0;j<=t[0];j++){if(j){bnum(&b,t[j]>>24);bs(&b,nm(vm->gl[t[j]&0xffffff].sym));}else bnum(&b,t[0]);}break;}
-  case OP_HALT:if(i&&q[-1].op==OP_PUSHT){bput(&b,(const char*)(uintptr_t)p->k[q->k],sizeof(Set));break;}if(kwword(p->code,i)){vcanon(&b,(V)(i64)q->k,p);break;}bnum(&b,q->k);break;case OP_JMP:case OP_JF:case OP_PUSHT:case OP_JNLT:case OP_JNLE:case OP_JNEQ:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNVEC:case OP_JNEQI:bnum(&b,at[i+q->k]-at[i]);break;default:bnum(&b,q->k);}}
- free(at);u8*d=malloc(32);sha256((const u8*)b.s,b.n,d);free(b.s);if(p->ngs)gs_apply(p,false);return p->dig=d;}
+  case OP_HALT:if(i&&q[-1].op==OP_PUSHT){bput(&b,(const char*)(uintptr_t)p->k[q->k],sizeof(Set));break;}if(kwword(p->code,i)){vcanon_(&b,(V)(i64)q->k,p,fk);break;}bnum(&b,q->k);break;case OP_JMP:case OP_JF:case OP_PUSHT:case OP_JNLT:case OP_JNLE:case OP_JNEQ:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNVEC:case OP_JNEQI:bnum(&b,at[i+q->k]-at[i]);break;default:bnum(&b,q->k);}}
+ free(at);if(p->ngs)gs_apply(p,false);return b;}
+static const u8*digest(Proto*p){if(p->dig)return p->dig;Buf b=canon(p,false);u8*d=malloc(32);sha256((const u8*)b.s,b.n,d);free(b.s);return p->dig=d;}
+/* The key compiled code is found by (natattach): 128 bits of the same content, by a hash that costs a few cycles a word.
+   SHA-256 stays what = and hash, freeze and LN_DIGESTS mean by a function; this one only pairs a function compiled as
+   a built program starts with the C its build made, where the SHA-256 of every function was a tenth of the start. */
+static void fh128(const u8*s,size_t n,u64*o){u64 a=0x9E3779B97F4A7C15ull^n,b=0xC2B2AE3D27D4EB4Full;for(;n>=8;s+=8,n-=8){u64 w;memcpy(&w,s,8);a=(a^w)*0xff51afd7ed558ccdull;a^=a>>32;b=(b^w)*0xc4ceb9fe1a85ec53ull;b=(b<<27|b>>37)+a;}
+ u64 w=0;memcpy(&w,s,n);a=(a^w)*0xff51afd7ed558ccdull;a^=a>>32;b=(b^w)*0xc4ceb9fe1a85ec53ull;b=(b<<27|b>>37)+a;o[0]=mix(a^(b>>31));o[1]=mix(b+a*0x9E3779B97F4A7C15ull)|1;} /* |1: never 0 0, which is "not asked yet" */
+static const u64*fkey(Proto*p){if(p->fk[1])return p->fk;Buf b=canon(p,true);u64 k[2];fh128((const u8*)b.s,b.n,k);free(b.s);p->fk[0]=k[0];p->fk[1]=k[1];return p->fk;}
 // Will code from here on read the function's own captures?
 static u8*need0(Proto*p){if(p->need0)return p->need0;if(p->ngs)gs_apply(p,true);u8*n=calloc(p->ncode+1,1);for(bool ch=true;ch;){ch=false;for(int i=p->ncode-1;i>=0;i--){const Ins*q=p->code+i;u8 x=q->op==OP_CAP;for(int gi=-1;(gi=gsfb(p,i,gi+1))>=0;)x|=n[p->gs[gi].fb];
   bool end=q->op==OP_RET||q->op==OP_TCALL||q->op==OP_TCALLG||(q->op==OP_APPLY&&q->b)||q->op==OP_HALT;if(q->op==OP_JMP)x|=n[i+q->k];else if(!end||(i&&p->code[i-1].op>=OP_JNLTI&&p->code[i-1].op<=OP_JNEQI)){x|=n[i+1];if(q->op==OP_JF||(q->op>=OP_JNLT&&q->op<=OP_JNEQI)||q->op==OP_PUSHT)x|=n[i+q->k];if((q->op>=OP_JNLTI&&q->op<=OP_JNEQI)||q->op==OP_PUSHT)x|=n[i+2];}
@@ -2806,8 +2816,9 @@ static void rt_take(V*r,const void*i){const Ins*ip=i;V m=B,k=C,x=NIL;
  else if(ISV(m)){if(ISINT(k)&&IVAL(k)==OBJ(m)->n)m=vpush(flatown(m),NIL);if(!ISINT(k)||IVAL(k)<0||IVAL(k)>=OBJ(m)->n)err("update: index out of range");V*s=vslot(&m,(u32)IVAL(k));B=m;x=*s;*s=HOLE;}
  else if(m!=NIL)err("update: not a collection");A=x;}
                      // protos made since the last attach, waiting for code
-static void natattach(Proto*p){const u8*d=digest(p);for(int i=vm->naots;i--;){int lo=0,hi=vm->aots[i]->n;while(lo<hi){int m=(lo+hi)/2,c=memcmp(vm->aots[i]->e[m].dig,d,32);if(!c){p->nat=vm->aots[i]->e[m].f;return;}if(c<0)lo=m+1;else hi=m;}}}
-static void natadd(Proto*p){if(nnp==cnp){cnp=cnp?cnp*2:64;nps=realloc(nps,sizeof*nps*(size_t)cnp);}nps[nnp++]=p;if(vm->naots)natattach(p);}
+static void natattach(Proto*p){const u64*d=fkey(p);for(int i=vm->naots;i--;){int lo=0,hi=vm->aots[i]->n;while(lo<hi){int m=(lo+hi)/2;const struct LnAotE*e=&vm->aots[i]->e[m];if(e->k[0]==d[0]&&e->k[1]==d[1]){p->nat=e->f;return;}if(e->k[0]<d[0]||(e->k[0]==d[0]&&e->k[1]<d[1]))lo=m+1;else hi=m;}}}
+static bool compilable(Proto*p);
+static void natadd(Proto*p){if(nnp==cnp){cnp=cnp?cnp*2:64;nps=realloc(nps,sizeof*nps*(size_t)cnp);}nps[nnp++]=p;if(vm->naots){natattach(p);if(compilable(p)){vm->natn++;vm->nathit+=p->nat!=0;if(!p->nat&&vm->natstat>1)fprintf(stderr,"native: none for %s\n",p->name==NIL?"fn":nm(p->name));}}}
 static void natload(const struct LnAot*a){rt_init();if(a->abi!=LN_ABI)err("compiled code is for another version");if(vm->naots==64)err("too many compiled modules");*a->rt=vm->rt;vm->aots[vm->naots++]=a;}
 typedef struct{u8 t[256],s[256];u8 ck;}Ctx; /* ck: the copies that start at the next instruction have been checked (echeck); 2: those its branch leads to */typedef struct{int pc;Ctx c;bool done;}Ver;
 typedef struct{Buf*b;Proto*p;Ver*v;int nv,cv;bool*join;Set*own;Proto**all;int nall;bool budget;int hpc;}Em;
@@ -3101,6 +3112,7 @@ static void efastok(Buf*b,Proto*p,int id,const bool*fast,Proto**all,int nall){bo
   for(int i=0;i<q->ngs;i++)if(lv[q->gs[i].pc])for(int k=0;k<q->gs[i].n;k++){int g=q->gs[i].g[k];if(q->gs[i].k[k]<0)bfmt(b,"if(UN(*R.gsbad)&&GLOB(%d)!=BOOTV(%d))return 0;",g,g);else bfmt(b,"{V g=GLOB(%d);if(!ISFN(g)||FNP(g)->nat!=fn%d)return 0;}",g,fzcopied(q,q->gs[i].k[k],all,nall));}free(lv);}
  bs(b,"return 1;}\n");free(seen);free(st);(void)p;(void)fast;}
 static int digcmp(const void*a,const void*b){return memcmp(digest(*(Proto*const*)a),digest(*(Proto*const*)b),32);}
+static int fkcmp(const void*a,const void*b){const u64*x=fkey((*(Proto*const*)a)),*y=fkey((*(Proto*const*)b));return x[0]!=y[0]?(x[0]<y[0]?-1:1):x[1]!=y[1]?(x[1]<y[1]?-1:1):0;}
 static void bcstr(Buf*b,const char*s,size_t n){bs(b,"\"");for(size_t i=0;i<n;i++){u8 c=(u8)s[i];char t[8];if(c=='\n'){bs(b,"\\n\"\n\"");continue;}if(c=='"'||c=='\\'||c<32||c>126||c=='?')snprintf(t,8,"\\%03o",c);else{t[0]=(char)c;t[1]=0;}bs(b,t);}bs(b,"\"");}
 static V cpart(int i,int k){return VEC(VEC(VEC(vm->cmods[i])->d[1])->d[2])->d[1+k];}
 static Buf ctext(int i){Buf b={0};bput(&b,"",0);bs(&b,rt_preamble);bs(&b,ffi_preamble);V t=cpart(i,0);bput(&b,STR(t)->s,OBJ(t)->n);return b;}
@@ -3118,7 +3130,8 @@ static Buf emitc_(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Wri
  for(int j=0,i=0;j<m0;j++){while(i<m-1&&memcmp(digest(ps[i]),digest(ps0[j]),32))i++;V nmv=ps0[j]->name;if(fast[i]&&nmv!=NIL&&!strpbrk(nm(nmv),"\n\\"))bfmt(&b,"// fast: %s\n",nm(nmv));}free(ps0); /* every function that has a fast tier, by name (none that would end the comment early or late): tests/fast.py counts the program's own */
  for(int i=0;i<m;i++)if(fast[i]){efast(&b,ps[i],i,ps,m);efastok(&b,ps[i],i,fast,ps,m);}
  vm->efastset=fast;for(int i=0;i<m;i++)eproto(&b,ps[i],i,ps,m);vm->efastset=0;free(fast);
- bs(&b,"static const struct LnAotE es[]={");for(int i=0;i<m;i++){bs(&b,"{\"");const u8*d=digest(ps[i]);for(int j=0;j<32;j++)bfmt(&b,"\\%03o",d[j]);bfmt(&b,"\",fn%d},",i);}bs(&b,"{\"\",0}};\n");
+ {struct{Proto*p;int i;}*pk=malloc(sizeof*pk*(size_t)(m+1));for(int i=0;i<m;i++){pk[i].p=ps[i];pk[i].i=i;}qsort(pk,(size_t)m,sizeof*pk,fkcmp); /* the functions stay in the order of their digests; the table is in the order of the keys natattach looks them up by */
+  bs(&b,"static const struct LnAotE es[]={");for(int i=0;i<m;i++){const u64*d=fkey(pk[i].p);bfmt(&b,"{{0x%llxull,0x%llxull},fn%d},",(unsigned long long)d[0],(unsigned long long)d[1],pk[i].i);}bs(&b,"{{0,0},0}};\n");free(pk);}
  if(src&&vm->ncmods){for(int i=0;i<vm->ncmods;i++)bfmt(&b,"extern const struct LnFn ln_fns_%d[];extern Rt*ln_rt_%d;",i,i);bs(&b,"static const struct LnC cs[]={");for(int i=0;i<vm->ncmods;i++){Buf t=ctext(i);u8 d[32];sha256((u8*)t.s,t.n,d);free(t.s);bs(&b,"{\"");for(int j=0;j<32;j++)bfmt(&b,"\\%03o",d[j]);bfmt(&b,"\",ln_fns_%d,&ln_rt_%d},",i,i);}bs(&b,"};\n");}
  if(src){bs(&b,"static const char src[]=");bcstr(&b,src,n);bs(&b,";\n");bs(&b,"const struct LnImp{const char*p,*s;unsigned long n;}ln_imports[]={");for(int i=0;i<vm->nrecimp;i++){bs(&b,"{");bcstr(&b,vm->recimp[i].p,strlen(vm->recimp[i].p));bs(&b,",");bcstr(&b,vm->recimp[i].s,vm->recimp[i].n);bfmt(&b,",%zuul},",vm->recimp[i].n);}bs(&b,"{0,0,0}};\n");
   bs(&b,"const char*const ln_names[]={");for(u32 i=0;i<vm->nnames;i++){bcstr(&b,vm->names[i].s,vm->names[i].n);bs(&b,",");}bs(&b,"0};\n"); /* every name in the order it was made: a symbol in compiled code is its number */
@@ -3252,6 +3265,7 @@ static int chk_file(const char*in){FILE*f=fopen(in,"rb");if(!f){perror(in);retur
  snprintf(vm->ldir,sizeof vm->ldir,"%s",in);char*sl=strrchr(vm->ldir,'/');if(sl)*sl=0;else snprintf(vm->ldir,sizeof vm->ldir,".");if(eval_src(b.s,b.n,&o))chk_say(vm->eline,"%s",vm->err_msg);else chk_end();fflush(stdout);return vm->chkb.n>0;}
 #ifdef LN_AOT
 extern const struct LnAot ln_aot;
+static void natstat(void){fprintf(stderr,"native: %d of %d functions compiled as the program ran found their C\n",vm->nathit,vm->natn);} /* LN_NATSTAT=1 (2: and names each that found none): such a function still runs, as bytecode, so only this shows it */
 #else
 static int compile_file(const char*in,const char*out);
 #endif
@@ -3801,7 +3815,7 @@ static int repl(void){rtty=isatty(0)&&isatty(1);if(rtty)rh_load();rnum=1;
 int main(int c,char**v){vm=vmnew();vm->cstack=(char*)__builtin_frame_address(0);boot();V o=NIL;
 #ifdef LN_AOT
  {V ca=PTR(mkvec(0));for(int i=1;i<c;i++)ca=vpush(ca,mkstr(v[i],strlen(v[i])));vm->cmd_args=immortal(ca);} /* a native program's arguments are all its own */
- vm->natmode=vm->natboot=true;natload(&ln_aot);vm->io_vis=true;if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main(); /* an error at the top level is shown as the interpreter shows it: kind, line, trace, hint */
+ vm->natmode=vm->natboot=true;natload(&ln_aot);vm->io_vis=true;{const char*e=getenv("LN_NATSTAT");if(e&&*e){vm->natstat=atoi(e);atexit(natstat);}}if(eval_src(ln_aot.src,ln_aot.nsrc,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main(); /* an error at the top level is shown as the interpreter shows it: kind, line, trace, hint */
 #else
  {V av=PTR(mkvec(0));for(int i=1;i<c;i++)av=vpush(av,mkstr(v[i],strlen(v[i])));int g=gslot(SYM("%argv"));vm->gl[g].v=immortal(av);}
  /* lunula [FILE|SUBCOMMAND] ...: a file runs; a subcommand names a tool (a file of that name runs as ./NAME or with run) */
