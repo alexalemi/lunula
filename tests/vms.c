@@ -80,4 +80,4 @@ static void cycles(void){
 int main(void){turns();cycles();
  enum{T=6};pthread_t t[T];void*r[T];for(long i=0;i<T;i++)pthread_create(&t[i],0,one,(void*)(i+1));for(int i=0;i<T;i++)pthread_join(t[i],&r[i]);for(int i=1;i<T;i++)OK(r[i]!=r[0]);
  LnVM*m=ln_open();ln_unref(m,ev(m,"(defn f [x] (+ x 41))"));pthread_t u;pthread_create(&u,0,use,m);pthread_join(u,0);OK(num(m,"f",2)==43);ln_close(m);
- if(!bad)puts("vms: ok");return bad!=0;}
+ if(!bad)puts("vms: ok");fflush(stdout);return bad!=0;}

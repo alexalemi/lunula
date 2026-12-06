@@ -37,4 +37,7 @@
 ; nothing is left behind
 (noleak (rt [1 {:a [2 "x"]} #{3}])) (noleak ((rt (let [n [1]] (fn [x] (conj n x)))) 2)) (noleak (drain (rt paused))) (noleak (kind (fn [] (thaw "LNF1garbagegarbage"))))
 (noleak (rt (%handle (hold [1] (fn [s] (swap! s conj (yield 0)))) (yield [x] k k))))
+;; two functions written alike stay two: the one thawed is the one that was frozen, by name too (an error names it)
+(defn twin-a [x] (+ x :k)) (defn twin-b [x] (+ x :k)) (def twin-fa (freeze twin-a)) (def twin-b2 (thaw (freeze twin-b)))
+(is (str twin-b2) "#fn[twin-b]") (is (str (thaw twin-fa)) "#fn[twin-a]") (is (= twin-b2 twin-b) true)
 (defn main [] (*println* "freeze: ok"))

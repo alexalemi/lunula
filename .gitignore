@@ -3,6 +3,9 @@
 /lunula-asan
 /lunula-aot.o
 /embed-test
+/vms-test
+/vms-fast
+/vms-tsan
 /web/lunula.js
 __pycache__/
 # made by tools while working

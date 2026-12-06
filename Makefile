@@ -9,7 +9,14 @@ lunula-asan: lunula.c lunula.h lunula_rt.h std.h
 	clang -std=gnu11 -DLN_VERIFY -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -o $@ lunula.c -lm
 embed-test: lunula.c lunula.h tests/embed.c std.h
 	clang -std=gnu11 -DLN_VERIFY -DLN_LIB -DLN_SWITCH -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ tests/embed.c lunula.c -lm
-test: lunula lunula-asan lunula-aot.o embed-test
+# several VMs in one process (tests/vms.c): checked, as the interpreter itself is built, and with one VM a thread under TSan
+vms-test: lunula.c lunula.h lunula_rt.h tests/vms.c std.h
+	clang -std=gnu11 -DLN_VERIFY -DLN_LIB -DLN_SWITCH -DVMS_NATIVE -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $@ tests/vms.c lunula.c -lm -lpthread
+vms-fast: lunula.c lunula.h lunula_rt.h tests/vms.c std.h
+	$(CC) $(CFLAGS) -DLN_LIB -DVMS_NATIVE -DLN_CCDEF='"$(CC)"' -o $@ tests/vms.c lunula.c -lm -lpthread
+vms-tsan: lunula.c lunula.h lunula_rt.h tests/vms.c std.h
+	clang -std=gnu11 -DLN_LIB -g -O1 -fsanitize=thread -o $@ tests/vms.c lunula.c -lm -lpthread
+test: lunula lunula-asan lunula-aot.o embed-test vms-test vms-fast vms-tsan
 	./tests/run.sh
 .PHONY: test
 lunula-aot.o: lunula.c lunula.h lunula_rt.h std.h

@@ -662,8 +662,10 @@ typedef struct Fc{struct Fc*up;Sc*sc;int nid,est;V self;Node**caps;V*capsym;int 
 static bool pristine(int g);static Node*guard(struct Gn*G,Node*b,Node*fb);
 static const char*ctxsrc(Fc*f,const char**e){int o=vm->an_line>>LNB;if(o>0&&o<=f->noinl){*e=f->oinl[o-1].p->src_e;return f->oinl[o-1].p->src;}*e=f->src0?f->src0e:vm->esrc_e;return f->src0?f->src0:vm->esrc;}
 /* a new piece of copied code in f, called from site: the body of p, or (p 0) of a fn literal written in the code analysed now. 0: no room */
+static int inlcap(int n){int c=4;while(c<n)c*=2;return c;} /* room in a list of n copies: the VM keeps each list it made (vkeep), a proto only points at one */
 static int ctxnew(Fc*f,Proto*p,bool tail,int site){if(f->noinl>=1000)return 0;if(!p){p=calloc(1,sizeof*p);p->name=NIL;p->self=NIL;p->src=ctxsrc(f,&p->src_e);}
- f->oinl=realloc(f->oinl,sizeof(struct Inl)*(size_t)(f->noinl+1));f->oinl[f->noinl]=(struct Inl){p,site,tail};return ++f->noinl;}
+ if(f->noinl==inlcap(f->noinl)||!f->oinl){struct Inl*o=vkeep(malloc(sizeof*o*(size_t)inlcap(f->noinl+1)));if(f->noinl)memcpy(o,f->oinl,sizeof*o*(size_t)f->noinl);f->oinl=o;} /* the old list stays: a copy of this Fc may still read it */
+ f->oinl[f->noinl]=(struct Inl){p,site,tail};return ++f->noinl;}
 /* a fn's own code starts at 0, in the source of the code it is written in */
 static int fcenter(Fc*f,Fc*g){g->src0=ctxsrc(f,&g->src0e);int ol=vm->an_line;vm->an_line&=LNM;return ol;}
 static Node*node(int k,int n){Node*x=anew(sizeof*x);x->k=k;x->n=n;x->fl=(u8)((vm->inpre||vm->booting?NF_PRE:0)|(vm->cold?NF_COLD:0));x->a=n?anew(n*sizeof(Node*)):0;return x;}
@@ -913,7 +915,7 @@ static Node*ncopy(Cp*c,Node*n){if(!n)return 0;if(n->k==N_CAP&&n->id>=0&&c->caps)
   case N_CALL:x->op=(u8)(x->op+c->dep);break;
   case N_CAP:case N_GUARD:case N_HANDLE:case N_DEF:if(c->perm)c->bad=true;break;
   case N_FN:if(c->perm){c->bad=true;break;}if(n->p)break; /* compiled already: the same code */
-   {Fc*g=anew(sizeof*g);*g=*n->fc;if(g->noinl){g->oinl=malloc(sizeof(struct Inl)*(size_t)g->noinl);memcpy(g->oinl,n->fc->oinl,sizeof(struct Inl)*(size_t)g->noinl);}
+   {Fc*g=anew(sizeof*g);*g=*n->fc;if(g->noinl){g->oinl=vkeep(malloc(sizeof(struct Inl)*(size_t)inlcap(g->noinl)));memcpy(g->oinl,n->fc->oinl,sizeof(struct Inl)*(size_t)g->noinl);}
     x->fc=g;Cp d={.f=g};x->body=ncopy(&d,n->body);if(n->lf){x->lf=anew(sizeof(Lf));*x->lf=*n->lf;}}break;}
  if(c->perm)x->fl=(u8)((x->fl|NF_PRE)&~NF_COLD);
  for(int i=0;i<n->n;i++)x->a[i]=ncopy(c,n->a[i]);return x;}
@@ -2355,8 +2357,8 @@ static void fzv(Fz*z,V v);
 // Code by content: a proto thawed whose digest matches one already here is that one, so thawing the same code again
 // costs nothing and links to what is live (and compiled).
 static u64 dkey(const u8*d){u64 h;memcpy(&h,d,8);return h|1;}
-static Proto*pfind(const u8*d){if(!vm->pregc)return 0;for(u32 i=(u32)dkey(d)&(vm->pregc-1);vm->preg[i];i=(i+1)&(vm->pregc-1))if(!memcmp(digest(vm->preg[i]),d,32))return vm->preg[i];return 0;}
-static void padd(Proto*p){const u8*d=digest(p);if(pfind(d))return;if(2*(vm->pregn+1)>vm->pregc){u32 oc=vm->pregc;Proto**o=vm->preg;vm->pregc=oc?oc*2:256;vm->preg=calloc(vm->pregc,sizeof*vm->preg);vm->pregn=0;for(u32 i=0;i<oc;i++)if(o[i])padd(o[i]);free(o);}
+static Proto*pfind(const u8*d,V name){if(!vm->pregc)return 0;for(u32 i=(u32)dkey(d)&(vm->pregc-1);vm->preg[i];i=(i+1)&(vm->pregc-1))if(vm->preg[i]->name==name&&!memcmp(digest(vm->preg[i]),d,32))return vm->preg[i];return 0;} /* by code and by name: two functions written alike are two, or an error's trace would name the other */
+static void padd(Proto*p){const u8*d=digest(p);if(pfind(d,p->name))return;if(2*(vm->pregn+1)>vm->pregc){u32 oc=vm->pregc;Proto**o=vm->preg;vm->pregc=oc?oc*2:256;vm->preg=calloc(vm->pregc,sizeof*vm->preg);vm->pregn=0;for(u32 i=0;i<oc;i++)if(o[i])padd(o[i]);free(o);}
  u32 i=(u32)dkey(d)&(vm->pregc-1);while(vm->preg[i])i=(i+1)&(vm->pregc-1);vm->preg[i]=p;vm->pregn++;}
 static void fzp(Fz*z,Proto*p){if(p==&unm_proto){wb(z,'u');return;}if(p==&ipu_proto){wb(z,'i');return;}
  i64 ix=pmget(z,p);if(ix>=0){wb(z,'R');wu(z,(u64)ix);return;}wb(z,'P');pmput(z,p);padd(p);
@@ -2422,7 +2424,7 @@ static Proto*twp_(Tz*z,bool nest){u8 c=rb(z);if(c=='u')return &unm_proto;if(c=='
   for(int i=0;i<p->nk;i++)if((kw[i]?kw[i]:'v')!=kr[i])bad=true;free(kw);free(kr);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;switch(q->op){case OP_JMP:case OP_JF:case OP_PUSHT:case OP_JNLT:case OP_JNLE:case OP_JNEQ:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNVEC:case OP_JNEQI:if(i+(i64)q->k<0||i+(i64)q->k>p->ncode)bad=true;break;case OP_CAP:if(q->k<-1||q->k>=p->ncap)bad=true;break;case OP_QSET:case OP_QGET:{Ins g;if(!qset(p->code,p->ncode,i,p->k,p->nk,&g)||memcmp(&g,q,sizeof g))bad=true;break;}}if(q->op==OP_JNVEC&&(q->b&~11||i+1>=p->ncode||q[1].op!=OP_HALT||((q->b&8)&&!ISKW((V)(i64)q[1].k))))bad=true;
   if(q->a>=p->nreg+2||(q->op!=OP_JNVEC&&(q->b>=p->nreg+2||q->c>=p->nreg+2))||((q->op==OP_CALL||q->op==OP_TCALL||q->op==OP_CALLG||q->op==OP_TCALLG||q->op==OP_ASK)&&q->a+q->c>=p->nreg+2)){if(getenv("LN_THAWDBG"))fprintf(stderr,"thaw reject op=%d a=%d b=%d c=%d nreg=%d\n",q->op,q->a,q->b,q->c,p->nreg);bad=true;}}
   if(bad)err("thaw: damaged bytes");}
- z->t[at]=(V)(uintptr_t)p|1;Proto*o=pfind(digest(p));
+ z->t[at]=(V)(uintptr_t)p|1;Proto*o=pfind(digest(p),p->name);
  if(!o){for(int i=0;i<p->nk;i++)if(ISPTR(p->k[i]))immortal(p->k[i]);immortal(p->name);immortal(p->self);padd(p);gs_reg(p);return p;}
  for(u32 i=at+1;i<z->n;i++){V x=z->t[i];if(IS(x,T_FN)&&FN(x)->p==p){z->t[i]=o->self;inc(o->self);dec(x);}} // the same code is here already: use it
  z->t[at]=(V)(uintptr_t)o|1;char*kind=calloc((size_t)p->nk+1,1);for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;if(q->op==OP_CLOS)kind[q->k]='p';else if(q->op==OP_PUSHH||(q->op==OP_HALT&&i&&q[-1].op==OP_PUSHT))kind[q->k]='x';}
@@ -3396,7 +3398,7 @@ void ln_close(LnVM*L){if(!L)return;for(int i=0;i<64;i++)free(L->scache[i].ix);wh
 #endif
   free(c);}
  free(L->chunk);while(L->nkmem)free(L->kmem[--L->nkmem]);free(L->kmem);for(u32 i=0;i<L->nnames;i++)free(L->names[i].s);free(L->names);free(L->ntab);
- for(u32 i=0;i<L->npkept;i++){Proto*p=L->pkept[i];free(p->code);if(p->k)free(p->k-1);free(p->lines);free(p->need0);free(p->dig);free(p->own);free(p->gs);free(p->inl);free(p);}free(L->pkept);free(L->allp);
+ for(u32 i=0;i<L->npkept;i++){Proto*p=L->pkept[i];free(p->code);if(p->k)free(p->k-1);free(p->lines);free(p->need0);free(p->dig);free(p->own);free(p->gs);free(p);}free(L->pkept);free(L->allp);
  for(u32 i=0;i<L->nhtabs;i++)free(L->htabs[i]);free(L->htabs);
  free(L->stk);free(L->frs);free(L->fr_ip);free(L->fr_K);free(L->tcs);free(L->dead);free(L->keep);free(L->gl);free(L->symglob);free(L->bootv);free(L->qst);free(L->jt);free(L->mx);free(L->pusym);free(L->hmt);free(L->gsp);free(L->nl0.a);free(L->digbuf.s);free(L->chkb.s);free(L->chkc);free(L->preg);free(L->cpend);free(L->sortbuf);
  {LnVM*o=L;__atomic_compare_exchange_n(&natvm,&o,0,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST);}if(vm==L)vm=0;free(L);}
