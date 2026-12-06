@@ -24,6 +24,7 @@
 extern "C" {
 #endif
 typedef uint64_t ln_value;
+typedef struct LnVM LnVM;
 typedef enum{LN_NIL,LN_BOOL,LN_INT,LN_FLOAT,LN_KEYWORD,LN_SYMBOL,LN_STRING,LN_VECTOR,LN_MAP,LN_FUNCTION}ln_type;
 typedef ln_value(*ln_host)(void*data,const ln_value*args,int n);   /* args borrowed; returns a reference; may ln_raise */
 #define LN_NIL_VALUE ((ln_value)6)
