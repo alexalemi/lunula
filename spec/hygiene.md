@@ -74,8 +74,7 @@ A map or set literal in a template stays one (`` `(let [{:keys [a b]} ~m] ...) `
 - A comparison with a word the compiler reads as syntax, in a form that may hold marks, is on `HB()`: `qqf`
   (`unquote`), `f_trym` and `antry` (`catch`), `hraise` (`raise` as a clause's name), `%argc`, `renm`
   (`hash-map`), and `mentionsb` for `recur`. `hyex` lists what is never marked (rules 5 and 6), `hbind` what
-  cannot be bound; `hbind` is called by `newid` and where a name is bound to a fn literal as a form
-  (`bindform` itself is called by the compiler with `fn` as a placeholder).
+  cannot be bound; `hbind` is called by `newid`, which every binding goes through.
 - A new form built in C that names a global function or macro: write `SYM("name")|HGLOB`.
 - `capture` is made a global after the prelude is read. A name interned before the prelude moves the number of
   every symbol in it, and a `LOADV` of a symbol is hashed by number.

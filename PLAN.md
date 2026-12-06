@@ -942,6 +942,106 @@ the work:
        traces equal to `LN_NOINLINE=1`'s, `tests/web.sh`, the built suites, the guides). `tests/inline.lun` has
        the new cases: a redefined program function given to `map`, `filter` and `some` by name, fns bound by
        `let` captured by literals, the wrong count, three levels of built-ins.
+   - **Stages 5 and 6: analysis copies nothing.** Done together (start 0c624f1); the pass is the one copying
+     mechanism. `lunula.c` 3899 -> 3831 lines (118 added, 186 deleted), where this
+     item expected the two stages to add about what they delete: the second analysis of the cold side and the
+     stack of functions being copied turned out to have no successor. `sizeof(Glob)` 104 -> 80.
+     - **Stage 5, a fn that `let` binds.** `anlet` makes a plain `N_LET` over the `N_FN` and writes the two
+       budgets on the fn node (`id`: the size of its form, at most 80; `argc`: 240 nodes of copies); `fcall`
+       copies the body where the local is called and the pass drops the `let` when no other reader is left. The
+       local keeps the literal under another name when it is an argument of a copy (`barg`; `(total by-row)` in
+       2025d06 lost its copy without it), and `chain` leaves out the `let` of a plain local nothing reads.
+     - **Stage 6, a function of the program.** `def` keeps a template of a small plain `defn` (`gcopyable`,
+       `tmsave` with the form's size; `Cp.perm` 2: the template holds the body's fn literals, each with a copy of
+       its `Fc`). `tcall` copies it under the conditions analysis had: only where the call is in a loop, a fn or
+       another copy, three deep, never into itself (`nest` reads the chain of trace contexts in `Fc.oinl`: no
+       stack of functions being copied), 400 form nodes a function (`Fc.gbud`), and room for its locals. The
+       layout is the old one: arguments bound outside the guard, the call behind it takes the locals and fn
+       literals written again, a trace context for the copy (`ctxnew`). Whether the call a copy stands for was in
+       tail position is now written by `gen` when it meets the copy's first node (`Inl.tail`; `incall` gives the
+       node the call's line), since the pass does not know it.
+     - **Cold code without a second analysis.** The call behind a guard was the arguments analysed again with
+       `vm->cold` set. It is now a copy of the nodes made with `Cp.cold`: `ncopy` takes the call side of every
+       guard it meets and marks what it copies `NF_COLD`. `anupdate` analyses its arguments once. `vm->cold`,
+       `coldall` and the save and restore of analysis state around `eval` are gone.
+     - **Room.** One rule for a program function: the caller's locals plus the template's `full` (the locals of
+       the function as compiled, its own copies included, written when `gen` meets its `def`) at most 150. At 250
+       `main` of 2022d20 took four more copies (608 -> 775 instructions, its C +5.1%), the case Revision 31
+       traced a slow-down to; at 150 it has 656 and the C is 2.2% smaller than before. `Fc.est` is kept for one
+       reader, the test in `tcall` that a fn literal fits at each call of its parameter: without it 13 programs
+       ran more (2022d15 +13.4%, 2025d09 +3.1%, 2016d11 +2.1%). Deleting it too passes the limits set for this work (the 21 unchanged, the 304 at
+       -0.111%), so it is a choice, taken for the 13. It is no longer read by analysis; `Glob.gnl` is gone. The copies 2022d15 and 2020d20 lost in a large `main` at stage 4 are not back (both run what they
+       ran at 0c624f1).
+     - **Deleted.** `Lf`, `lfcall`, `lfapply`, `lfval`, `Sc.lf`, `Node.lf`; `gcopy`, `pgcopy`, `newmac`, `beta_`,
+       `bindform`, `formof`, `local`, `uses`, `copyable`, `outermost`; `Cx`, `cx_find`, `cx_add`, `Fc.copying`,
+       `Fc.cx/ncx/ccx`, `Fc.depth`; `Sc.form/at/own/gc/pre` (a scope entry is a symbol, an id and the scope
+       outside) with the form branch of `lookup` and of `an_`; `OWN`, the line maps of `cpline`; `NF_NOC`; the
+       `ngstk` condition on a named fn's loop; `vm->gstk/ngstk/gnid/inpre/umx/cold/defseq/macchg/stdchg`,
+       `Glob.gsrc/seq/mseq/gnl`, `coldall`. Kept: `Fc.est` (above), `Fc.gbud`, `gcopyable`, `fsize` (the unit of
+       both budgets is still form nodes).
+     - **Instruction counts** against 0c624f1 (a counting build; outputs equal by md5). The 21 benchmarks:
+       9,903,561,968 -> 9,903,561,460, none moved by 0.001%. 304 programs (the suites, `aoc/`, `bench/`, 255 of
+       `experiments/aoc` with their inputs): 26,727,469,259 -> 26,693,299,499 (-0.128%); 263 within 0.01%, 37
+       fewer (2018d19 -10.0%, 2016d21 -7.9%, 2020d16 -4.8%; the suites -0.3 to -14%, which is compiling: nothing
+       is analysed twice), 4 more: 2019d18 +0.563% (not explained: it moves with the room limit, +0.147% at 250,
+       +0.709% at 200), 2021d16 +0.038%, 2024d16 +0.034%, 2020d14 +0.016%. `LN_NOINLINE=2`: counts equal on all
+       304 and every `LN_DIGESTS` dump identical. `LN_NOINLINE=1`: -0.0004%, one program more (2024d16 +0.034%). Plain digests: of the 8458 distinct functions
+       the 304 programs compile, 275 changed, in 78 programs.
+     - **Time** (`bench/prof/mk.sh`, `cmp.py -n 7 -c -q 1.5`, CPU ms, best; base | new):
+
+       | program | interpreted | | built | |
+       |---|---|---|---|---|
+       | 2015d10 | 550 | 550 | 480 | 450 |
+       | 2015d18 | 1260 | 1260 | 340 | 270 |
+       | 2015d20 | 1030 | 1020 | 360 | 350 |
+       | 2016d12 | 1040 | 1030 | 410 | 420 |
+       | 2016d16 | 810 | 810 | 380 | 340 |
+       | 2017d05 | 650 | 670 | 120 | 120 |
+       | 2017d15 | 1690 | 1670 | 510 | 510 |
+       | 2017d22 | 1130 | 1160 | 700 | 700 |
+       | 2018d14 | 1730 | 1630 | 540 | 550 |
+       | 2018d18 | 1470 | 1500 | 460 | 400 |
+       | 2019d16 | 720 | 710 | 230 | 230 |
+       | 2020d15 | 940 | 950 | 520 | 500 |
+       | 2020d23 | 540 | 530 | 310 | 200 |
+       | 2022d20 | 960 | 940 | 410 | 410 |
+       | 2023d17 | 500 | 510 | 420 | 410 |
+       | 2024d06 | 1110 | 1050 | 430 | 430 |
+       | fib | 340 | 330 | 60 | 50 |
+       | loop | 300 | 300 | 150 | 150 |
+       | trees | 250 | 250 | 150 | 150 |
+       | map | 230 | 210 | 140 | 130 |
+       | sieve | 410 | 400 | 150 | 150 |
+       | sum | 17660 | 17480 | 7270 | 6920 |
+
+       The clock ticks in 10 ms and the built column swings between passes with the code the same (2015d10
+       built read 420 | 460 in an earlier pass of the same two builds, 2020d23 300 | 310): the large built gains
+       are not claimed. The interpreted +3% rows of this pass (2017d05, 2017d22;
+       2017d22 read +2% in the other pass too) run the same bytecode as before, every digest equal: what
+       differs is where the interpreter's own code lies. The rows that read 3% or more slower in the
+       first pass, with 2022d20, were run again with
+       the interpreter and the programs built under four more flag sets (`-falign-loops=32`; `-falign-loops=64
+       -mbranches-within-32B-boundaries`; `-falign-functions=128`; `-falign-functions=32 -falign-loops=16`),
+       new/base interpreted and built: 2015d10 1.00 1.00 1.02 0.96 and 1.04 1.04 1.00 0.98; 2023d17 0.96 1.00
+       1.02 1.00 and 1.00 0.98 1.05 0.88; 2020d23 1.04 1.02 0.95 1.02 and 1.03 0.97 1.03 0.94; 2015d20 0.99
+       1.01 0.97 1.05 and 1.00 0.92 0.97 0.95; 2022d20 0.99 1.00 0.98 0.97 and 0.85 0.83 0.95 0.91; loop 0.93
+       0.83 1.00 1.00 and 1.00 throughout. No row is slower under every set; built 2022d20 is
+       faster under all of them. Built 2015d10 is the one to watch: 1.10 and 0.94 in the two default passes,
+       then 1.04 1.04 1.00 0.98, with two of its 121 functions changed (`main` and a fn, 50 instructions fewer
+       run) and the rest emitted in another order. Whether `LN_CFLAGS` changed the built programs was checked
+       only by their binaries differing. The emitted C of the 22 programs is 0.19% smaller in all (2022d20 -2.2%,
+       2015d18 -0.6%, the rest within 0.01% but in another order, since digests of functions with copies
+       changed); building them all took 413 s of CPU against 420.
+     - **Compiling.** Best of 9, ms, base | new: `tests/core.lun` 135.1 | 135.9, `tests/inline.lun` 48.0 | 47.2,
+       a `let` of fns nested sixty deep 4.4 | 4.3, twelve deep 3.5 | 3.3, `-e 1` 3.2 | 3.2. Peak memory of
+       `tests/core.lun` 36.9 -> 37.3 MB (the templates of program functions are kept for the VM's life).
+     - **Checks.** `make test` green. `tests/inline.lun` has the new cases (a program function with a fn literal
+       inside, a fn that `let` binds given under another name and three copies deep, redefinitions of the copied
+       functions taking effect at the next call), run plain, under ASan and with `LN_NOINLINE=1` and `=2`;
+       `tests/traces.sh` caught the tail flag of a copy whose whole body is another copy (`gen` now follows the
+       chain).
+     - **Left.** The order function and guard merging of `spec/ir.md` stage 6; `Fc.est`; form nodes as the unit
+       of the two budgets (`fsize` on the source form, where the design wanted core nodes); 2019d18.
    - **Ruling after stage 4: 5 and 6 wait.** They would leave one copying mechanism in place of two and end the room
      effects, but not a shorter file (an end near 3631 lines is the estimate), and built 2022d20 and 2023d17 read
      about 5% slower than at the start of item 3 (one pass, on a loaded machine). First the collection-speed

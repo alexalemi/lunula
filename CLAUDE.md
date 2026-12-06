@@ -101,39 +101,48 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
 - An instruction with a second word (`JNEQI`, `JNVEC`: an `OP_HALT` after it holds the constant) sits between `JNLTI` and
   `JNEQI` in `OPS`, which the code walkers test as a range. When that word is a keyword, `kwword()` says so: freeze, thaw
   and the digest then write its name, not its number.
-- `let` binding a fn literal copies it into its calls (`anlet`, `lfapply`, `lfval`, `Sc.lf`; PLAN Revision 25): the
-  name is bound to the form, a call gets the body, any other use gets a local that the `let` fills with the closure
-  afterwards. The `let` body is analysed once; keep it so (a second pass doubles at every level of nesting and expands
-  macros again). While a copied body is analysed the outermost `Fc` has `copying` set: `top()` is false
-  and macro expansions are kept by form (`cx_find`). The local's id is taken when the `let` binds: trial analyses wind `nid` back. `an_`'s frame is paid at every level of nesting and the WebAssembly engine
-  has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
-- **A built-in's body is copied by a pass over the nodes** (`pass`, `tcall`, `fcall`, `gname`; PLAN Revision 27, item 3,
-  stage 3; `spec/ir.md`), run by `compile_fn` between analysis and `live()`. `def` of one of the prelude functions in
-  `inl[]` keeps its analysed body as a template (`tmsave`, `Glob.tm`: nodes outside the arena, ids as analysed); a
-  call by name of such a global stays an `N_CALL` through analysis (`op` holds the depth of copies it stands in, `est`
-  in its `Fc` counts the locals the pass will want, so that the copies analysis makes leave room; PLAN's "Room") and the pass
-  replaces it by a copy of the template (`ncopy`, ids shifted by `Fc.nid`): an argument that is a fn literal, a
-  global or a fn that `let` binds is put where the parameter is read (`Ps.sub`, `Ps.lfn`), the others are let-bound
-  (`chain`). A fn literal is analysed once, as a closure in its own `Fc`; where the copy calls it, its body is
-  copied with each `N_CAP` replaced by the node it captured (`fcall`). A global called in a copy is the primitive or
-  native (`closed`), another template, or `gcopy` on its form (`pgcopy`). What analysis marks for the pass is in
-  `Node.fl`: `NF_PRE` (prelude text: no guard), `NF_COLD` (nothing is copied here), `NF_SIMPLE` (a fn literal that
-  can be copied), `NF_GC`, `NF_NOC`, `NF_PIPE` (a last argument that is itself such a call: put at the parameter's
-  one leading read, `Tm.once`), `NF_SUB`. `gcopy` and the fns `let` binds are still copied during analysis. `reduce` is a template like the
-  others; at a call of it the pass first tries `fuse`: `map`, `filter` and `remove` calls in its last argument
-  (up to 8, each with a function that can at most raise, `quietf`/`quiet` on nodes, and only if the folding
-  function is such too) become one fn node the pass builds (`NF_SYN`: the fold and the stage functions are its
-  captures), which `reduce`'s template is then copied with; a final `(range n)` takes a loop over the numbers
+- **Analysis copies nothing.** A name is bound to a local or a capture, never to a form (`Sc` is a symbol, an id and
+  the scope outside), and a form is analysed once, where it is written. Every copy of a function into its caller is
+  made afterwards, of nodes, by the pass below. `an_`'s frame is paid at every level of nesting and the WebAssembly
+  engine has little stack (`tests/web.sh`): keep new cases in `NI` helpers.
+- **A function's body is copied by a pass over the nodes** (`pass`, `tcall`, `fcall`, `gname`; PLAN Revision 27, item 3;
+  `spec/ir.md`), run by `compile_fn` between analysis and `live()`. `def` keeps the analysed body of a fn as a
+  template (`tmsave`, `Glob.tm`: nodes outside the arena, ids as analysed) for the prelude functions in `inl[]` and
+  for a small plain function of the program (`gcopyable`: 80 form nodes, no rest, no `recur`, no pattern or `*name*`
+  parameter, no use of its own name; such a template holds the fn literals of the body, each with a copy of its
+  `Fc`). A call by name of a global stays an `N_CALL` through
+  analysis (`op` holds the depth of copies it stands in) and the pass replaces it by a copy of the template
+  (`ncopy`, ids shifted by `Fc.nid`): an argument that is a fn literal, a global or a fn that `let` binds is put
+  where the parameter is read (`Ps.sub`, `Ps.lfn`), the others are let-bound (`chain`). A fn literal is analysed
+  once, as a closure in its own `Fc`; where a copy calls it, its body is copied with each `N_CAP` replaced by the
+  node it captured (`fcall`). A fn literal that `let` binds is a plain `N_LET` over the `N_FN`, which `anlet` marks
+  (`id`: the size of its form, at most 80; `argc`: 240 nodes of copies): the pass copies its body where the local
+  is called (`fcall` with `lf`) and drops the `let` when no other use is left. A global called in a copy is the
+  primitive or native (`closed`) or another template. A function of the program is copied (`tcall` with `pg`) only
+  where the call is in a loop, a fn or another copy, at most three deep and never into itself (`nest` reads the
+  chain of `Fc.oinl`), within 400 form nodes a function (`Fc.gbud`) and 150 locals (`Tm.full` is the count of the
+  function as compiled, its own copies included); its arguments are bound outside the guard, the call behind it
+  takes those locals, and the copy is a piece of code of its own in a trace (`ctxnew`). `Fc.est` counts the locals
+  the copies of built-ins in a fn literal will want, for the one test in `tcall` that such a literal fits at each
+  call of its parameter. What analysis marks for the pass is in `Node.fl`: `NF_PRE` (prelude text: no guard),
+  `NF_COLD` (nothing is copied here), `NF_SIMPLE` (a fn literal that can be copied), `NF_GC`, `NF_PIPE` (a last
+  argument that is itself such a call: put at the parameter's one leading read, `Tm.once`), `NF_SUB`. `reduce` is a
+  template like the others; at a call of it the pass first tries `fuse`: `map`, `filter` and `remove` calls in its
+  last argument (up to 8, each with a function that can at most raise, `quietf`/`quiet` on nodes, and only if the
+  folding function is such too) become one fn node the pass builds (`NF_SYN`: the fold and the stage functions are
+  its captures), which `reduce`'s template is then copied with; a final `(range n)` takes a loop over the numbers
   instead (`rngtm`, a template with no global, made from text at its first use). The built-ins involved cannot be
   redefined (`fixedg`), so fusion needs no guard of its own. In code marked `NF_COLD` the pass copies nothing but
-  `reduce` with a fn literal, unfused (a closure there cost built 2015d18 4.5%: PLAN Revision 27, stage 4). Do not intern a symbol while the prelude boots or in the
-  pass: keyword numbers and the digests follow the order of interning. A node the pass makes takes its line from
-  the call (`cpline`, `ctxnew`), or traces differ from `LN_NOINLINE=1`'s.
+  `reduce` with a fn literal, unfused (a closure there cost built 2015d18 4.5%: PLAN Revision 27, stage 4). Do not
+  intern a symbol while the prelude boots or in the pass: keyword numbers and the digests follow the order of
+  interning. A node the pass makes takes its line from the call (`cpline`, `ctxnew`; `incall` gives what stands for
+  a call the call's line, where `gen` learns whether the call was in tail position, `Inl.tail`), or traces differ
+  from `LN_NOINLINE=1`'s.
 - `mod`, `quot`, `rem` and the bit operations are instructions (`MOD`..`SHR`, with an immediate `MODI`..`SHRI`,
   `MULI`; the case lists `ARI3`, `ARI3I`). They compute two small ints in place and give everything else to the native
   of that name through `ari_slow`, so a change of meaning is made in the native.
 - **Every copy of a global function is guarded** (PLAN Revision 27): a small `defn` of the program copied into its
-  caller (`gcopy`, Revision 26), a built-in's body (the pass's `tcall`, `anupdate` for `(update m k inc)`). There is one mode: the compiler
+  caller and a built-in's body (the pass's `tcall`), `anupdate` for `(update m k inc)`. There is one mode: the compiler
   copies the same in every run (no optimizer flag). The guard is no instruction. The copy is the `N_IF` of an `N_GUARD` (`guard()`), `gen`
   writes a `Gsite` for it in `Proto.gs` (where the copy starts, where the call behind it is, the globals and what each
   must hold: a constant of the proto, or the built-in the prelude gave it, `pristine()`), and when `DEF_G` changes a
@@ -142,22 +151,22 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   `need0`, `digest`, freeze, the C emitter, the fast tier) must see it unpatched (`gs_apply(p,true)`, `gs_all`) and
   must know that a site's `pc` also leads to its `fb`; nothing in a copy may jump back to its first instruction
   (`hasloop` puts a no-op there); the call is laid out past the function's end (`Fc.pend`) unless the copy ends in a
-  move, which later peepholes look back at. The call is analysed with `cold` set, where nothing is copied, or the
-  calls would double at every level. Compiled C checks `*R.gsbad` and then the globals where a copy starts
+  move, which later peepholes look back at. The call is a copy of the nodes made cold (`Cp.cold`, `NF_COLD`): the copies in it are left out and
+  nothing is copied in, or the calls would double at every level. Compiled C checks `*R.gsbad` and then the globals where a copy starts
   (`echeck`), before the branch when a copy is one arm of an `if` (`Ctx.ck`), and leaves to the VM; the fast tier
   checks on entry. A new way of copying a function must put the copy behind `guard()` on every global whose
-  body or identity it relied on, with the plain call analysed cold as the other side; a built-in the prelude itself names needs none (`fixedg`, it can never be redefined), nor does the
-  prelude's own text (`booting`, `inpre`, which `Sc.pre` carries to forms bound elsewhere, like `Sc.own`).
+  body or identity it relied on, with the plain call, cold, as the other side; a built-in the prelude itself names needs none (`fixedg`, it can never be redefined), nor does the
+  prelude's own text (`booting`, `NF_PRE`).
   `LN_NOINLINE=1` turns the program's copies off: `tests/inline.lun`, `tests/traces.sh` and the fuzzers compare with it.
-  `LN_NOINLINE=2` turns every copy off, the prelude's own included (`nocopy` is tested where each path starts: `gcopy`,
-  `anupdate`, `anlet`, the pass in `compile_fn` and `tmsave` in `def`), and `tests/run.sh` runs the suites, the std tests, the guides and
+  `LN_NOINLINE=2` turns every copy off, the prelude's own included (`nocopy` is tested where each path starts: `tcall` for a
+  function of the program, `anupdate`, `anlet`, the pass in `compile_fn` and `tmsave` in `def`), and `tests/run.sh` runs the suites, the std tests, the guides and
   three built suites that way: values and errors must be the same with and without copies, traces need not. A new
   copying path must test `nocopy` too. To show that a change to the compiler leaves code alone, compare `LN_DIGESTS`
   dumps of the two builds (PLAN Revision 27, item 3). A line
-  in `Proto.lines` has the number of the copy it belongs to above bit `LNB` (mask with `LNM` to print one); `an_line`
-  carries it during analysis, and whatever analyses a form bound elsewhere (`Sc.own`) must switch it (`OWN`).
-  Anything that makes a function's analysis depend on more than its text and the globals must be added to what
-  `gcopy` refuses, or a copy will differ from the function it stands for.
+  in `Proto.lines` has the number of the copy it belongs to above bit `LNB` (mask with `LNM` to print one); the pass
+  gives it (`cpline`).
+  Anything that makes a function's analysis depend on more than its text and the globals must make `tmsave`
+  refuse it or go behind the guard, or a copy will differ from the function it stands for.
 - Compiled code has a **fast tier** (`fastshape`, `efast`, `efastok` in lunula.c, PLAN Revision 14): functions whose
   every value is an int are also plain C, and give up by rerunning the usual way. An op whose meaning changes must
   change there too. `LN_NOFAST=1` turns it off; `tests/fast.lun` and `tests/fast.py` compare it with the interpreter.

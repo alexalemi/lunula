@@ -4,8 +4,9 @@ Read from `lunula.c` at bb6d60d (branch `kernel`), before item 1 landed. Item 1 
 global is the `N_IF` of an `N_GUARD`, which is no instruction but an entry in the function's table of copies
 (`Gsite`, `Proto.gs`; a `def` that changes the global patches the copy's first instruction into a jump to the call);
 `copied()` and `used()` are how a copying path names the globals it relied on; the "copied into earlier code" error
-is gone. Stages 0 to 4 of section 4 are implemented (3 without the slimmer `Node` and the fn record; 4 with one
-fn node built by the pass for all the stages and no `eff` table); 5 and 6 are not. `copied()`, `used()` and the
+is gone. All the stages of section 4 are implemented (3 without the slimmer `Node` and the fn record; 4 with one
+fn node built by the pass for all the stages and no `eff` table; 6 without the one order function and guard
+merging): analysis copies nothing, and section 1 describes the compiler as it was before. `copied()`, `used()` and the
 wrapper that turned their marks into a guard went with stage 4: the two paths left that guard a built-in (`tcall`,
 `anupdate`) each make their own. Line counts are of the dense C.
 
@@ -241,11 +242,19 @@ second, builds alternating, since layout alone moves timings 10%.
    *Risk*: which pipelines fuse changes with the purity test (`eff` on nodes sees through copies that `pureform`
    judged by name). *Check*: `tests/effects.lun` line 76 on, `tests/inline.py`, `tests/effects.py`, the AoC
    counts; a list of pipelines in the suites that fused before and not after, or the reverse.
-5. **Let-bound fns through the pass.** `Lf`, `lfcall`, `lfapply`, `lfval`, `cx`, `Fc.copying` deleted; `anlet` is
+5. **Let-bound fns through the pass.** *Done* (PLAN Revision 27, item 3, "Stages 5 and 6"): `anlet` makes a plain
+   `N_LET` over the `N_FN` and marks it with its two budgets; the pass copies the body where the local is called
+   (`fcall`), also through another name an argument gave it (`barg`), and drops the `let` when nothing else reads
+   it. As designed: `Lf`, `lfcall`, `lfapply`, `lfval`, `cx`, `Fc.copying` deleted; `anlet` is
    a plain `let`. *Risk*: a `let` nested sixty deep and macros inside the fn (Revision 25: analysed once, expanded
    once). *Check*: `tests/core.lun` line 155 on, compile time of `tests/core.lun` and of the sixty-deep and
    twelve-deep nests, 2016d12 by instruction count. Digests expected unchanged; a gate.
-6. **Program functions through the pass; tidy.** Templates at `N_DEF`; `gcopy` and its refusals, `beta_`,
+6. **Program functions through the pass; tidy.** *Done*, without the order function and guard merging: a
+   template for a small plain `defn` (`tmsave` with a size; it holds the body's fn literals), copied by `tcall`
+   with the arguments bound outside the guard; recursion and depth are read from the chain of trace contexts
+   (`nest`); the call behind a guard is a cold copy of nodes (`Cp.cold`), so `vm->cold` and the second analysis of
+   arguments went too. `Fc.est` stays for one test (a fn literal's room at each call of its parameter): without it
+   2022d15 ran 13% more instructions. As designed: Templates at `N_DEF`; `gcopy` and its refusals, `beta_`,
    `bindform`, `formof`, `Sc.form/at/own/gc`, `OWN`, the `ngstk` condition deleted. One order function
    where `ordr`/`pure` were; guard merging if question 5 says yes; CLAUDE.md's compiler notes rewritten. *Risk*:
    trace entries of nested copies; a literal argument shared between the copy and the call. *Check*:
