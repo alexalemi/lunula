@@ -828,7 +828,7 @@ NI static Node*tcall(Ps*s,Node*h,Node*c){int g=h->id;Tm*t=s->tm?s->tm:gl[g].tm;F
  for(int i=0;i<n;i++){Node*a=known(s,c->a[i+1]);r[i]=(a->k==N_FN&&(a->fl&NF_SIMPLE))||(a->k==N_GLOBAL&&!gl[a->id].macro&&!impn(a->id))||(a->k==N_LOCAL&&s->lfn&&s->lfn[a->id])?a:0;if(own&&i)r[i]=0; /* the range loop's count is read once, whatever it is */
   if(r[i]&&a->k==N_FN&&f->nid+t->nid+nrefs(t->body,t->ids[i])*(a->fc->nid+a->fc->est)>250){if(a->fl&NF_SYN)return 0;r[i]=0;} /* no room for its body at every call, with what the pass will copy inside it (est): one closure, made before the loop, in which those copies have a function's room */
   if(r[i])fa=true;}
- if(!fa)return 0;psenv(s);if(gd)for(int i=0;i<n;i++){ca[i]=subval(s,r[i]?r[i]:c->a[i+1]);coldall(ca[i]);} /* the arguments again, for the call behind the guard: nothing is copied in them */
+ if(!fa)return 0;psenv(s);if(gd)for(int i=0;i<n;i++){ca[i]=subval(s,r[i]?r[i]:c->a[i+1]);coldall(ca[i]);ca[i]=pass(s,ca[i]);} /* the arguments again, for the call behind the guard: nothing is copied in them */
  int by=f->nid;f->nid+=t->nid;Node**in=anew((size_t)(n+1)*sizeof*in);int*ids=anew((size_t)(n+1)*sizeof*ids);
  for(int i=0;i<n;i++){int id=ids[i]=t->ids[i]+by;Node*a=c->a[i+1];in[i]=0;if(r[i])s->sub[id]=r[i];else if(i==n-1&&(fp||((a->fl&NF_PIPE)&&t->once[i]))){s->sub[id]=a;add(&s->mv,id);}else in[i]=pass(s,a);}
  Cp cp={.f=f,.by=by,.line=c->line,.dep=c->op+1};Node*b=ncopy(&cp,t->body);
@@ -874,9 +874,9 @@ NI static Tm*rngtm(void){static Tm*t;if(t)return t;const char*src="(fn [f init n
 /* (reduce f i c) where c is (map g c2), (filter p c2), (remove p c2), those nested, or at the end (range n): one loop over the innermost collection, no vector
    in between. The stages become one fn the pass makes, (fn [z y] (f z (g y))) with f and g as its captures, given to reduce's own template, which copies it
    where it calls f. Stages run item by item then, so only when none of the functions can do more than raise (quiet). */
-NI static Node*fuse(Ps*s,Node*h,Node*c){if(c->n!=4||!gl[h->id].std||strcmp(nm(gl[h->id].sym),"reduce"))return 0;int ln=c->line,ns=0,k[8],pid=-1;Node*F=known(s,c->a[1]),*st[8],*C=c->a[3],*P=0;
+NI static Node*fuse(Ps*s,Node*h,Node*c){if(c->n!=4||!gl[h->id].std||strcmp(nm(gl[h->id].sym),"reduce"))return 0;int ln=c->line,ns=0,k[8],pid=-1;Node*F=known(s,c->a[1]),*st[8],*C=c->a[3],*P=0;bool cd=c->fl&NF_COLD;if(cd&&F->k!=N_FN)return 0;
  if(!((F->k==N_FN&&(F->fl&NF_SIMPLE))||(F->k==N_GLOBAL&&!gl[F->id].macro&&!impn(F->id))||(F->k==N_LOCAL&&s->lfn&&s->lfn[F->id])))return 0;bool pf=quietf(s,0,F,0),rng=false;
- for(;;){if(C->k==N_LOCAL&&s->sub&&s->sub[C->id]&&has(&s->mv,C->id)){if(P)break;pid=C->id;P=C=s->sub[pid];} /* an argument put where a copied function reads it: looked through, once */
+ for(;;){if(cd)break;if(C->k==N_LOCAL&&s->sub&&s->sub[C->id]&&has(&s->mv,C->id)){if(P)break;pid=C->id;P=C=s->sub[pid];} /* an argument put where a copied function reads it: looked through, once */
   if(C->k!=N_CALL||C->a[0]->k!=N_GLOBAL||(C->fl&(NF_COLD|NF_NOC))||!gl[C->a[0]->id].std)break;const char*z=nm(gl[C->a[0]->id].sym);if(C->n==2&&!strcmp(z,"range")){rng=true;break;}
   int kk=!strcmp(z,"map")?1:!strcmp(z,"filter")?2:!strcmp(z,"remove")?3:0;if(!kk||C->n!=3||ns==8||!pf||!gl[C->a[0]->id].tm)break;Node*g=known(s,C->a[1]);
   if(!((g->k==N_FN&&(g->fl&NF_SIMPLE))||(g->k==N_GLOBAL&&!gl[g->id].macro&&!impn(g->id))||(g->k==N_LOCAL&&s->lfn&&s->lfn[g->id]))||!quietf(s,0,g,0))break;k[ns]=kk;st[ns++]=g;C=C->a[2];}
@@ -898,7 +898,7 @@ static Node*pass(Ps*s,Node*n){switch(n->k){
   case N_LET:{Node*a=n->a[0]=pass(s,n->a[0]),*F=a->k==N_FN?(a->lf||(a->fl&NF_SUB&&a->fl&NF_SIMPLE)?a:0):a->k==N_LOCAL&&s->lfn?s->lfn[a->id]:0;if(F){psenv(s);s->lfn[n->id]=F;} /* a fn the let binds, or another name for one */
    n->a[1]=pass(s,n->a[1]);return F&&(!F->lf||F->lf->uses)&&!nrefs(n->a[1],n->id)?n->a[1]:n;} /* every use became the fn's body: no closure is made, as when analysis copied them all */
   case N_IF:if(n->a[0]->k==N_GUARD){n->a[1]=pass(s,n->a[1]);return n;}break;
-  case N_CALL:if(!(n->fl&(NF_COLD|NF_NOC))){Node*r=incall(s,n);if(r)return r;}break;}
+  case N_CALL:if(!(n->fl&NF_NOC)){Node*r=!(n->fl&NF_COLD)?incall(s,n):n->a[0]->k==N_GLOBAL?fuse(s,n->a[0],n):0;if(r)return r;}break;} /* behind a guard, reduce with a fn literal is still a loop: it needs no guard of its own, and a closure there made built 2015d18 4.5% slower */
  for(int i=0;i<n->n;i++)n->a[i]=pass(s,n->a[i]);return n;}
 static V mktag(V t,V v){Cache*c=(Cache*)mk(sizeof(Cache),T_TAGD,0,0);c->f=t;c->v=v;return PTR(c);}
 static bool islit(V x){if(!IS(x,T_VEC))return false;if(OBJ(x)->flag>1)return true;for(u32 i=0;i<OBJ(x)->n;i++)if(islit(VEC(x)->d[i]))return true;return false;}
