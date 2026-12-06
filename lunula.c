@@ -789,7 +789,7 @@ static Node*lift(Fc*f,V x,bool tail){(void)tail;Fc*g=anew(sizeof*g);g->up=f;g->d
 // replaced by it, so (map (fn [x] ...) v) becomes one loop; stages that can do no more than raise a built-in
 // error are fused, which is why the spec leaves open which of several failing stages reports.
 static int ordr(Node*n);static u32 defseq,macchg,stdchg,umx;static int nocopy;static int gstk[4],ngstk,gnid=60;static bool gcopyable(V x,V name);static Node*gcopy(Fc*f,V x,int g,bool tail); /* defseq counts definitions; macchg, stdchg: the last that made or unmade a macro, that replaced a built-in; umx counts expansions of the program's macros; nocopy: LN_NOINLINE (1: no function of the program is copied into its callers; 2: nothing is copied at all, so every call is a call and a fn that let binds is a closure); gstk: the functions being copied */static bool booting,natmode,defsonly,natboot;static V cmods[64];static int ncmods; // what defc expanded to, while compiling a program
-static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
+static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","%mapcat1","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
 static Sc*bindform(Sc*up,V sym,V form,Sc*at){Lf*lf=0;int own=an_line>>LNB,pre=inpre;bool gc=false;for(Sc*c;ISSYM(form)&&(c=formof(at,form));){form=c->form;at=c->at;lf=c->lf;own=c->own;gc=c->gc;pre=c->pre;}Sc*c=anew(sizeof*c);*c=(Sc){sym,-1,up,form,at,lf,own,gc,pre};return c;}
@@ -951,11 +951,21 @@ NI static Node*incall(Ps*s,Node*n){Node*h=known(s,n->a[0]);bool sub=h!=n->a[0]||
  if(h->k==N_GLOBAL){Node*r=fuse(s,h,n);return r?r:sub?gname(s,h,n):tcall(s,h,n);}
  if(h->k==N_FN&&(h->fl&NF_SIMPLE)&&(sub||(h->fl&NF_SUB)))return fcall(s,h,n,false);
  if(h->k==N_LOCAL&&s->lfn&&s->lfn[h->id])return fcall(s,s->lfn[h->id],n,s->lfn[h->id]->lf!=0);return 0;}
+/* Items given, not a vector of them (PLAN Revision 31): mapcat's loop binds what the function gave and puts its items
+   after the ones so far. When that value is a vector written out, behind lets and ifs, the items are put there one by
+   one and no vector is made: (mapcat (fn [r] [(count r) (first r)]) c). catn counts the names it needs, -1: not that. */
+static bool isnat(Node*n,const char*z,int k){return n->k==N_NAT&&n->n==k&&!strcmp(((Native*)OBJ(n->v))->name,z);}
+static int catn(Node*v){if(v->k==N_VEC)return v->n<=8?v->n:-1;if(v->k==N_LET)return catn(v->a[1]);if(v->k==N_IF&&v->n==3&&v->a[0]->k!=N_GUARD){int a=catn(v->a[1]),b=catn(v->a[2]);return a<0||b<0?-1:a+b;}return -1;}
+static Node*catv(Fc*f,Node*v,int acc,V cj){if(v->k==N_LET){v->a[1]=catv(f,v->a[1],acc,cj);return v;}if(v->k==N_IF){v->a[1]=catv(f,v->a[1],acc,cj);v->a[2]=catv(f,v->a[2],acc,cj);return v;}
+ Node*r=nd(N_LOCAL,0,v->line);r->id=acc;int id=f->nid;for(int i=0;i<v->n;i++){Node*c=nd(N_NAT,2,v->line),*x=v->a[i];c->v=cj;c->a[0]=r;if(x->k!=N_LOCAL&&x->k!=N_CONST){x=nd(N_LOCAL,0,v->line);x->id=id+i;}c->a[1]=x;r=c;}
+ for(int i=v->n-1;i>=0;i--)if(v->a[i]->k!=N_LOCAL&&v->a[i]->k!=N_CONST){Node*l=nd(N_LET,2,v->line);l->id=id+i;l->a[0]=v->a[i];l->a[1]=r;r=l;}f->nid+=v->n;return r;}
+static Node*catlet(Fc*f,Node*n){Node*b=n->a[1],*t,*i;int c,g;if(b->k!=N_IF||b->n!=3||!isnat(t=b->a[0],"vector?",1)||t->a[0]->k!=N_LOCAL||t->a[0]->id!=n->id||!isnat(i=b->a[1],"%into",2)||i->a[0]->k!=N_LOCAL||i->a[0]->id==n->id||i->a[1]->k!=N_LOCAL||i->a[1]->id!=n->id)return n;
+ if((c=catn(n->a[0]))<0||f->nid+c>240||(g=gfind(SYM("conj")))<0||!IS(gl[g].v,T_NATIVE)||strcmp(((Native*)OBJ(gl[g].v))->name,"conj"))return n;return catv(f,n->a[0],i->a[0]->id,gl[g].v);}
 static Node*pass(Ps*s,Node*n){switch(n->k){
   case N_LOCAL:{Node*r=s->sub?s->sub[n->id]:0;if(!r)return n;if(has(&s->mv,n->id)){s->sub[n->id]=0;del(&s->mv,n->id);return pass(s,r);}return subval(s,r);}
   case N_CONST:case N_CAP:case N_GLOBAL:case N_GUARD:return n;
   case N_LET:{Node*a=n->a[0]=pass(s,n->a[0]),*F=a->k==N_FN?(a->lf||(a->fl&NF_SUB&&a->fl&NF_SIMPLE)?a:0):a->k==N_LOCAL&&s->lfn?s->lfn[a->id]:0;if(F){psenv(s);s->lfn[n->id]=F;} /* a fn the let binds, or another name for one */
-   n->a[1]=pass(s,n->a[1]);return F&&(!F->lf||F->lf->uses)&&!nrefs(n->a[1],n->id)?n->a[1]:n;} /* every use became the fn's body: no closure is made, as when analysis copied them all */
+   n->a[1]=pass(s,n->a[1]);return F&&(!F->lf||F->lf->uses)&&!nrefs(n->a[1],n->id)?n->a[1]:catlet(s->f,n);} /* every use became the fn's body: no closure is made, as when analysis copied them all */
   case N_IF:if(n->a[0]->k==N_GUARD){n->a[1]=pass(s,n->a[1]);return n;}break;
   case N_CALL:if(!(n->fl&NF_NOC)){Node*r=!(n->fl&NF_COLD)?incall(s,n):n->a[0]->k==N_GLOBAL?fuse(s,n->a[0],n):0;if(r)return r;}break;} /* behind a guard, reduce with a fn literal is still a loop: it needs no guard of its own, and a closure there made built 2015d18 4.5% slower */
  for(int i=0;i<n->n;i++)n->a[i]=pass(s,n->a[i]);return n;}

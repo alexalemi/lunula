@@ -43,7 +43,7 @@
 (defn kupd [g x y] (if (contains? g [x y]) (update g [x y] inc) (assoc g [x y] 0)))
 (defn kcond [g x] (let [v (get g [x :a]) w (if v (assoc g [x :a] (+ v 1)) (assoc g [x :b] 0))] [(count w) (get w [x :a]) (get w [x :b])]))
 (defn kheld [] (let [g (kgrid 500) big (reduce (fn [m i] (assoc m i i)) {} (range 100)) s (reduce (fn [d i] (kseen d (mod i 9) (mod i 4))) #{} (range 100))]
-  [(count g) (g [0 0]) (g [6 4]) (count s) (kother g {} 3) (kdel g [1 1]) (kdel big 7) (kdel big 700) (ktwice g [2 2]) (ktwice big 5) (ktwice big 500) (count (kwrong big 3 4)) ((kwrong big 3 4) 4) ((kwrong big 3 400) 400) ((kwrong g [1 1] [1 2]) [1 2]) ((knest (knest {} 1 2) 1 2) [1 2]) ((kupd (kupd (kupd {} 1 2) 1 2) 1 2) [1 2]) (kcond g 1) (kcond (assoc g [1 :a] 5) 1)]))
+                 [(count g) (g [0 0]) (g [6 4]) (count s) (kother g {} 3) (kdel g [1 1]) (kdel big 7) (kdel big 700) (ktwice g [2 2]) (ktwice big 5) (ktwice big 500) (count (kwrong big 3 4)) ((kwrong big 3 4) 4) ((kwrong big 3 400) 400) ((kwrong g [1 1] [1 2]) [1 2]) ((knest (knest {} 1 2) 1 2) [1 2]) ((kupd (kupd (kupd {} 1 2) 1 2) 1 2) [1 2]) (kcond g 1) (kcond (assoc g [1 :a] 5) 1)]))
 (is (kheld) [35 15 14 36 [{[3 1] 14} 14 14 14] [34 [15] 15] [99 [7] 7] [100 [:none] nil] [15 115 35 35] [5 105 100 100] [nil 100 100 101] 100 4 4 16 [1 1] 2 [36 nil 0] [36 6 nil]])
 (is (let [a (do (kheld) (kheld) (%live))] (kheld) (kheld) (- (%live) a)) 0)
 (defn main [] (*println* "data: ok"))

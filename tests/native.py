@@ -27,7 +27,11 @@ def hmap(d,vs): # a hashed map (more than 16 keys) with int keys: compiled code 
     return f'(+ {x} (count (assoc gs {i} 1)))'
 def vary(d,vs): # & rest and several arities called from compiled code (any count: some raise), apply, a native in tail position
     k=R.random();xs=[num(d-2,vs) for i in range(R.choice([0,1,1,2,2,3,4]))]
-    if k<.3:return f'(hv {" ".join(xs)})'
+    if k<.12: # mapcat with a vector written out: its items are put one by one
+        return f'(reduce + 0 (mapcat (fn [q] (if (< q {num(d-2,vs)}) [q (+ q {num(d-2,vs)})] (if (= q 2) [] [{num(d-2,vs)}]))) [{num(d-2,vs)} 2 {num(d-2,vs)}]))'
+    if k<.24: # a key vector read then written: built once
+        v,w=fresh(),fresh();return f'(let [{v} {num(d-2,vs)} {w} {num(d-2,vs)} m {{[1 2] 5 [{v} 2] 6}} s (get m [{v} {w}] 0)] (+ s (count (assoc m [{v} {w}] s)) (get (assoc m [{v} 2] 7) [{v} {w}] 3) (if (contains? m [{w} {v}]) (get (dissoc m [{w} {v}]) [{w} {v}] 9) 1)))'
+    if k<.4:return f'(hv {" ".join(xs)})'
     if k<.55:return f'(hm {" ".join(xs)})'
     if k<.8:return f'(apply {R.choice(["+","max","hv","hm","[1 2 3]","*"])} {" ".join(xs)} {R.choice(["[]","[1]","[2 3]","nil","(range 3)",f"[{num(d-2,vs)} {num(d-2,vs)}]"])})'
     return f'(ht {R.choice(["+","max","hv","hm","-","quot"])} {num(d-2,vs)} {num(d-2,vs)})'

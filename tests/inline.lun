@@ -232,4 +232,18 @@
 ; nothing is left behind
 (defn churn [] (do (use-third [1 2 3]) (try (use-third [1]) (catch e 0)) (try (use-third "ab") (catch e 0)) (cap 3 10) (run-judge 65 8921 50) (each-pair vector [1 2]) (hygiene 10 1) 1))
 (is (do (churn) (let [a (%live)] (churn) (churn) (- (%live) a))) 0)
+; mapcat with a fn that gives a vector written out puts the items after the ones so far, and makes no vector: the items
+; are evaluated in order, what is raised is raised, and a value that is not a vector written out goes the usual way
+(defn mc-nb [x] (mapcat (fn [d] (if (even? d) [(+ x d) (* x d) :k] (if (< d 3) [] [d]))) (range 8)))
+(defn mc-runs [c] (mapcat (fn [r] [(count r) (first r)]) (partition-by identity c)))
+(defn mc-order [c] (hold [] (fn [*st*] [(mapcat (fn [x] [(do (swap! *st* conj [:a x]) x) (do (swap! *st* conj [:b x]) (- x))]) c) @*st*])))
+(defn mc-raise [c] (try (mapcat (fn [x] [(quot 10 x) (if (= x 2) (raise :two) x)]) c) (catch e [:caught e])))
+(defn mc-mixed [c] (mapcat (fn [x] (if (odd? x) [x x] (list x))) c))
+(defn mc-held [c] (let [base [0] f (fn [x] [x base])] [(mapcat f c) (mapcat (fn [x] [base x [x]]) c)]))
+(defn mc-let [c] (mapcat (fn [s] (let [n (count s)] [s n])) c))
+(defn mc-lazy [c] (take 5 (mapcat (fn [x] [x (* 2 x)]) (iterate inc c))))
+(defn mc-nine [c] (mapcat (fn [x] [x 1 2 3 4 5 6 7 x]) c))
+(defn mc-all [] [(mc-nb 3) (mc-runs [1 1 2 3 3 3]) (mc-order [1 2]) (mc-raise [1 5]) (mc-raise [1 2 0]) (mc-raise [1 0 2]) (mc-mixed [1 2 3]) (mc-held [1 2]) (mc-let ["a" "bcd"]) (mc-lazy 4) (mc-nine [0 9]) (mapcat (fn [x] [x]) {:a 1}) (mapcat (fn [x] [x x]) #{7}) (mapcat (fn [x] [x 0]) "ab") (mapcat (fn [x] [x]) nil)])
+(is (mc-all) [[3 0 :k 5 6 :k 3 7 12 :k 5 9 18 :k 7] [2 1 1 2 3 3] [[1 -1 2 -2] [[:a 1] [:b 1] [:a 2] [:b 2]]] [10 1 2 5] [:caught :two] [:caught {:error :divide, :message "division by zero"}] [1 1 2 3 3] [[1 [0] 2 [0]] [[0] 1 [1] [0] 2 [2]]] ["a" 1 "bcd" 3] [4 8 5 10 6] [0 1 2 3 4 5 6 7 0 9 1 2 3 4 5 6 7 9] [[:a 1]] [7 7] ["a" 0 "b" 0] []])
+(is (do (mc-all) (let [a (%live)] (mc-all) (mc-all) (- (%live) a))) 0)
 (defn main [] (*println* "inline: ok"))
