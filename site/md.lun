@@ -1,0 +1,128 @@
+;; Markdown to HTML, for the site: the subset the guides in docs/ and the pages in site/ use.
+;;
+;;   (render text opts)  =>  {:html "..." :toc [[level id title] ...]}
+;;
+;; Blocks: # headings (with GitHub's ids), paragraphs, fenced code, pipe tables, nested - and 1. lists, > quotes,
+;; lines of raw HTML, and <!-- comments -->, which are dropped. Inline: `code`, **strong**, *emphasis*, [links](url).
+;; opts: :code (fn [info text] html) renders a fenced block; :link (fn [url] url) rewrites a link;
+;; :code-span (fn [text] html-or-nil) may turn a code span into something else (a link to a file, say).
+
+(defn esc [s] (peg-replace-all '(set "&<>\"") (fn [m] ({"&" "&amp;" "<" "&lt;" ">" "&gt;" "\"" "&quot;"} m)) s))
+
+(defn slug [s]
+  (str/join (peg-match '(any (+ (/ (<- (some (set " "))) "-") (<- (+ :w "-" "_")) 1)) (str/lower-case s))))
+
+;; inline text: one PEG whose captures are joined into the HTML
+(defn inline-peg [opts]
+  (let [span (fn [t] (or (and (opts :code-span) ((opts :code-span) t)) (str "<code>" (esc t) "</code>")))
+        link (fn [t u] (str "<a href=\"" (esc (if (opts :link) ((opts :link) u) u)) "\">" t "</a>"))]
+    `{:main   (% (any :item))
+      :item   (+ :code2 :code :strong :em :link :entity :plain (/ (<- 1) ~esc))
+      :plain  (<- (some (if-not (set "`*[&<>\"\\") 1)))
+      :entity (<- (* "&" (+ :a+ (* "#" :d+)) ";"))
+      :code2  (/ (* "``" (any " ") (<- (to (* (any " ") "``"))) (any " ") "``") ~span)
+      :code   (/ (* "`" (<- (to "`")) "`") ~span)
+      :strong (/ (* "**" (% (some (* (! "**") :item))) "**") ~(fn [s] (str "<strong>" s "</strong>")))
+      :em     (/ (* "*" (! (set " *")) (% (some (* (! "*") :item))) "*") ~(fn [s] (str "<em>" s "</em>")))
+      :link   (/ (* "[" (% (any (* (! "]") :item))) "](" (<- (to ")")) ")") ~link)}))
+
+(defn inline [opts s] (first (peg-match (opts :%peg) s)))
+
+;; what a line starts
+(defn indent-of [l] (first (peg-match '(* (any " ") (position)) l)))
+(defn blank? [l] (str/blank? l))
+(defn fence? [l] (peg-match '(* (any " ") "```") l))
+(defn heading [l] (peg-match `(* (/ (<- (between 1 6 "#")) ~count) (some " ") (<- (any 1))) l))
+(defn marker [l] (peg-match '(* (any " ") (+ (* (/ (<- (set "-*")) :ul) " ") (* (/ (<- :d+) :ol) "." " ")) (position)) l))
+(defn table-rule? [l] (peg-match '(* (any " ") (opt "|") (some (* (any " ") (opt ":") (some "-") (opt ":") (any " ") (opt "|"))) -1) l))
+(defn row? [l] (peg-match '(* (any " ") "|") l))
+
+;; a table row's cells: split at | outside code spans; \| is a literal bar
+(defn cells [l]
+  (let [parts (peg-match '(* (any " ") (opt "|")
+                             (any (* (<- (any (+ (* "`" (to "`") "`") (* "\\" 1) (if-not "|" 1)))) (+ "|" -1))))
+                         (str/trim l))]
+    (map (fn [c] (str/replace (str/trim c) "\\|" "|")) (if (and (> (count parts) 0) (= (last parts) "")) (butlast parts) parts))))
+
+(defn para-end? [lines i]
+  (let [l (get lines i)]
+    (or (nil? l) (blank? l) (fence? l) (heading l) (marker l) (str/starts-with? l "<!--")
+        (and (row? l) (get lines (+ i 1)) (table-rule? (lines (+ i 1)))))))
+
+;; blocks: lines i.. of a vector, HTML pieces conj'ed to out
+(defn blocks [opts lines]
+  (let [n (count lines)]
+    ((fn again [i out]
+       (if (>= i n) (str/join "\n" out)
+         (let [l (lines i)]
+           (cond
+             (blank? l) (again (+ i 1) out)
+             (str/starts-with? (str/triml l) "<!--")
+             (let [j ((fn find [j] (if (or (>= j n) (str/includes? (lines j) "-->")) j (find (+ j 1)))) i)] (again (+ j 1) out))
+             (fence? l)
+             (let [ind (indent-of l)
+                   info (str/trim (subs (str/triml l) 3))
+                   j ((fn find [j] (if (or (>= j n) (fence? (lines j))) j (find (+ j 1)))) (+ i 1))
+                   body (map (fn [x] (if (>= (indent-of x) ind) (subs x ind) (str/triml x))) (slice lines (+ i 1) j))]
+               (again (+ j 1) (conj out ((opts :code) info (str/join "\n" body)))))
+             (heading l)
+             (let [[level text] (heading l)
+                   text (str/trim text)
+                   title (inline opts text)
+                   plain (str/join (peg-match '(any (+ (* "<" (to ">") ">") (<- 1))) title))
+                   base (slug (str/replace text "`" ""))
+                   seen @*ids*
+                   id (if (seen base) (str base "-" (seen base)) base)]
+               (swap! *ids* assoc base (+ 1 (or (seen base) 0)))
+               (swap! *toc* conj [level id plain])
+               (again (+ i 1) (conj out (str "<h" level " id=\"" id "\">" title "</h" level ">"))))
+             (and (row? l) (get lines (+ i 1)) (table-rule? (lines (+ i 1))))
+             (let [j ((fn find [j] (if (and (< j n) (row? (lines j))) (find (+ j 1)) j)) (+ i 2))
+                   tr (fn [tag l] (str "<tr>" (str/join (map (fn [c] (str "<" tag ">" (inline opts c) "</" tag ">")) (cells l))) "</tr>"))
+                   head (cells l)
+                   thead (if (every? (fn [c] (= c "")) head) "" (str "<thead>" (tr "th" l) "</thead>"))]
+               (again j (conj out (str "<div class=\"tbl\"><table>" thead "<tbody>"
+                                       (str/join "\n" (map (fn [r] (tr "td" r)) (slice lines (+ i 2) j)))
+                                       "</tbody></table></div>"))))
+             (marker l)
+             (let [[kind at] (marker l)
+                   base (indent-of l)
+                   ;; the list runs while lines are blank, deeper, or items at this indent
+                   j ((fn find [j]
+                        (let [x (get lines j)]
+                          (cond (nil? x) j
+                                (blank? x) (let [y (get lines (+ j 1))] (if (and y (not (blank? y)) (or (> (indent-of y) base) (and (= (indent-of y) base) (marker y)))) (find (+ j 1)) j))
+                                (> (indent-of x) base) (find (+ j 1))
+                                (and (= (indent-of x) base) (marker x)) (find (+ j 1))
+                                :else j))) (+ i 1))
+                   ;; cut into items: each starts at a marker at the base indent
+                   starts (filter (fn [k] (and (= (indent-of (lines k)) base) (marker (lines k)))) (range i j))
+                   item (fn [a b]
+                          (let [w ((marker (lines a)) 1)
+                                ls (into [(subs (lines a) w)] (map (fn [x] (if (>= (indent-of x) w) (subs x w) (str/triml x))) (slice lines (+ a 1) b)))
+                                simple (not (some (fn [x] (or (blank? x) (fence? x) (marker x) (row? x))) (rest ls)))
+                                ;; a first paragraph, then nested blocks
+                                k ((fn find [k] (if (para-end? ls k) k (find (+ k 1)))) 1)
+                                lead (inline opts (str/join " " (map str/trim (slice ls 0 k))))
+                                more (blocks opts (slice ls k))]
+                            (str "<li>" (if simple (inline opts (str/join " " (map str/trim ls))) (str lead (if (= more "") "" (str "\n" more)))) "</li>")))
+                   items (map-indexed (fn [x a] (item a (if (< (+ x 1) (count starts)) (starts (+ x 1)) j))) starts)
+                   tag (if (= kind :ol) "ol" "ul")]
+               (again j (conj out (str "<" tag ">" (str/join "\n" items) "</" tag ">"))))
+             (str/starts-with? l "> ")
+             (let [j ((fn find [j] (if (and (< j n) (str/starts-with? (lines j) ">")) (find (+ j 1)) j)) i)]
+               (again j (conj out (str "<blockquote>" (blocks opts (map (fn [x] (str/triml (subs x 1))) (slice lines i j))) "</blockquote>"))))
+             (str/starts-with? l "<")
+             (let [j ((fn find [j] (if (or (>= j n) (blank? (lines j))) j (find (+ j 1)))) i)]
+               (again j (conj out (str/join "\n" (slice lines i j)))))
+             :else
+             (let [j ((fn find [j] (if (para-end? lines j) j (find (+ j 1)))) (+ i 1))]
+               (again j (conj out (str "<p>" (inline opts (str/join " " (map str/trim (slice lines i j)))) "</p>"))))))))
+     0 [])))
+
+(defn render [text opts]
+  (let [opts (assoc opts :%peg (inline-peg opts) :code (or (opts :code) (fn [info t] (str "<pre><code>" (esc t) "</code></pre>"))))]
+    (hold {} (fn [*ids*]
+      (hold [] (fn [*toc*]
+        (let [html (blocks opts (str/split-lines text))]
+          {:html html :toc @*toc*})))))))

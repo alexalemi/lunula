@@ -1,0 +1,49 @@
+;; Syntax colouring for Lunula source, as HTML spans: one PEG cuts the text into tokens and names each one's class.
+;; site/assets/site.js colours code the same way while it is edited (its `tokens`): change the two together.
+;;
+;;   (code src)  =>  "<span class=\"p\">(</span><span class=\"f\">defn</span> ..."
+;;
+;; Classes: c comment, r a `;; => value` comment, x a `;; raises` comment, s string, k keyword, n number or
+;; constant, f special form or definer, d the name being defined, e a name in earmuffs, t tag, p bracket.
+
+(defn esc [s] (peg-replace-all '(set "&<>\"") (fn [m] ({"&" "&amp;" "<" "&lt;" ">" "&gt;" "\"" "&quot;"} m)) s))
+(defn span [c s] (str "<span class=\"" c "\">" (esc s) "</span>"))
+
+(def forms #{"def" "defn" "defmacro" "defmethod" "defpromote" "defc" "fn" "let" "if" "loop" "recur" "quote" "do"
+             "cond" "case" "when" "when-not" "when-let" "if-let" "if-not" "match" "try" "catch" "raise" "import"
+             "for" "doseq" "dotimes" "and" "or"})
+(def definers #{"def" "defn" "defmacro" "defmethod"})
+
+(defn number? [t] (peg-match '(* (opt (set "+-")) :d) t))
+
+(defn comment [t]
+  (span (cond (peg-match '(* ";;" (any " ") "=>") t) "r"
+              (peg-match '(* ";;" (any " ") "raises") t) "x"
+              :else "c") t))
+
+;; a word is classed by its text, and by whether the word before it was a definer (kept in *prev*)
+(defn word [t]
+  (let [after-def @*prev*
+        c (cond (str/starts-with? t ":") "k"
+                (number? t) "n"
+                (contains? #{"true" "false" "nil"} t) "n"
+                (and (str/starts-with? t "#") (> (count t) 1)) "t"
+                after-def "d"
+                (peg-match '(* "*" (some (if-not "*" 1)) "*" -1) t) "e"
+                (contains? forms t) "f"
+                :else nil)]
+    (reset! *prev* (contains? definers t))
+    (if c (span c t) (esc t))))
+
+(defn grammar []
+  `{:main    (% (any :tok))
+    :tok     (+ (<- (some (set " \n\t\r,")))
+                (/ (<- (* ";" (any (if-not "\n" 1)))) ~comment)
+                (/ (<- (* "#\"" (any (if-not "\"" 1)) (+ "\"" -1))) ~(fn [t] (span "s" t)))
+                (/ (<- (* "\"" (any (+ (* "\\" 1) (if-not "\"" 1))) (+ "\"" -1))) ~(fn [t] (span "s" t)))
+                (/ (<- (set "()[]{}")) ~(fn [t] (span "p" t)))
+                (/ (<- (set "'`~@^")) ~esc)
+                (/ (<- (some (if-not (set " \n\t\r,()[]{}\";'`~@^") 1))) ~word)
+                (/ (<- 1) ~esc))})
+
+(defn code [src] (hold false (fn [*prev*] (first (peg-match (grammar) src)))))

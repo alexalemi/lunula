@@ -1,0 +1,330 @@
+;; Builds the Lunula website into _site/. Run from the repository's root:
+;;
+;;   make site                       (or: ./lunula site/build.lun, once ./lunula and web/lunula.js are built)
+;;   python3 -m http.server -d _site    then open http://localhost:8000/
+;;
+;; The pages come from docs/ (the tour, the guides for other languages, the library and notebook notes, the cheat
+;; sheet) and from site/*.md. Every example runs while the site is built, in the WebAssembly engine the pages use,
+;; and its output is written into the page; an example that fails in a way its page does not expect stops the build.
+;; The site is served from a subpath (/lunula/), so the output is flat and every link is relative.
+;;
+;; Environment: SITE_URL, where the site will be served (for the 404 page and the social tags);
+;;              SITE_STATIC=1 builds without the engine (no node or emcc): outputs are not baked and nothing runs.
+
+(import "md.lun" :as md)
+(import "hl.lun" :as hl)
+(import "std/json" :as json)
+(import "std/fs" :as fs)
+(import "std/html" :as h)
+
+(def repo "https://github.com/alexalemi/lunula")
+(def out-dir "_site")
+
+(def pages
+  [{:group "Start"     :out "index.html"        :nav "Home"                 :src "site/index.md"        :kind :md}
+   {:group "Start"     :out "install.html"      :nav "Install"              :src "site/install.md"      :kind :md}
+   {:group "Start"     :out "playground.html"   :nav "Playground"           :kind :playground}
+   {:group "Start"     :out "tutorial.html"     :nav "Tutorial"             :src "docs/tutorial.src.html" :kind :tour}
+   {:group "Coming from" :out "from-clojure.html" :nav "Clojure"            :src "docs/from-clojure.md" :kind :guide}
+   {:group "Coming from" :out "from-python.html"  :nav "Python"             :src "docs/from-python.md"  :kind :guide}
+   {:group "Coming from" :out "from-scheme.html"  :nav "Scheme"             :src "docs/from-scheme.md"  :kind :guide}
+   {:group "Coming from" :out "from-janet.html"   :nav "Janet"              :src "docs/from-janet.md"   :kind :guide}
+   {:group "Guides"    :out "scripting.html"    :nav "Scripts and the REPL" :src "site/scripting.md"    :kind :md}
+   {:group "Guides"    :out "testing.html"      :nav "Tests, check and fmt" :src "site/testing.md"      :kind :md}
+   {:group "Guides"    :out "libraries.html"    :nav "Libraries"            :src "site/libraries.md"    :kind :md}
+   {:group "Guides"    :out "notebooks.html"    :nav "Notebooks"            :src "site/notebooks.md"    :kind :md}
+   {:group "Guides"    :out "binaries.html"     :nav "Standalone binaries"  :src "site/binaries.md"     :kind :md}
+   {:group "Guides"    :out "embedding.html"    :nav "Embedding in C"       :src "site/embedding.md"    :kind :md}
+   {:group "Guides"    :out "native.html"       :nav "C and native code"    :src "site/native.md"       :kind :md}
+   {:group "Reference" :out "cheatsheet.html"   :nav "Cheat sheet"          :src "docs/cheatsheet.typ"  :kind :cheatsheet}
+   {:group "Reference" :out "reference.html"    :nav "Core functions"       :kind :reference}
+   {:group "Project"   :out "made.html"         :nav "How it's made"        :src "site/made.md"         :kind :md}])
+
+;; files of the repository that pages name, and the page that shows each one
+(def file-pages
+  {"docs/tutorial.html" "tutorial.html" "docs/tutorial.src.html" "tutorial.html" "docs/std.md" "libraries.html"
+   "docs/notebook.md" "notebooks.html" "docs/from-clojure.md" "from-clojure.html" "docs/from-python.md" "from-python.html"
+   "docs/from-scheme.md" "from-scheme.html" "docs/from-janet.md" "from-janet.html" "docs/cheatsheet.pdf" "cheatsheet.pdf"})
+
+(defn fail [& xs] (raise {:error :site :message (str/join " " (map str xs))}))
+(defn say [& xs] (*println* (str "site: " (str/join " " (map str xs)))))
+(defn starts? [s p] (str/starts-with? s p))
+(defn unescape [s] (peg-replace-all '(+ "&lt;" "&gt;" "&amp;" "&quot;" "&#39;") (fn [m] ({"&lt;" "<" "&gt;" ">" "&amp;" "&" "&quot;" "\"" "&#39;" "'"} m)) s))
+(defn strip-tags [s] (str/join (peg-match '(any (+ (* "<" (to ">") ">") (<- 1))) s)))
+
+;; a path of the repository as a link: the page that shows it, or the file on GitHub
+(defn file-link [p]
+  (let [p (first (peg-match '(* (opt "./") (opt "../") (<- (any 1))) p))]
+    (cond (file-pages p) (file-pages p)
+          (peg-match '(* (+ "docs/" "spec/" "tests/" "lib/" "tools/" "bench/" "experiments/" "editors/" "site/" "web/" "aoc/"
+                            "PLAN.md" "README.md" "CLAUDE.md" "LICENSE" "Makefile" "lunula.c" "lunula.h" "lunula_rt.h")) p)
+          (str repo (if (str/ends-with? p "/") "/tree/main/" "/blob/main/") p)
+          :else nil)))
+(defn link [u]
+  (if (or (starts? u "#") (peg-match '(* :a+ ":") u)) u
+    (let [[path frag] (str/split u "#")
+          to (or (file-link path) path)]
+      (if frag (str to "#" frag) to))))
+(defn code-span [t]
+  (let [to (and (peg-match '(* (some (+ :w (set "/._-"))) -1) t) (str/includes? t ".") (file-link t))]
+    (if to (str "<a href=\"" to "\"><code>" (md/esc t) "</code></a>") nil)))
+
+;; ───── Examples
+;; A page's examples are collected as it is rendered (*cells* holds them) and a mark is left in the HTML; when all the
+;; pages are read, one node process runs every example and `fill` puts each one's HTML where its mark is.
+
+(defn cell-mark [page kind src]
+  (let [n (count @*cells*)]
+    (swap! *cells* conj {:n n :page (page :out) :kind kind :src src})
+    (str "\u0001" n "\u0001")))
+
+(def needs-binary '(+ "*sh*" "(defc " "(native " "*exit*" "*read-line*" "*read-stdin*" "*self-exe*" "std/process" "std/http" "*sleep*"))
+(defn browser? [src] (nil? (peg-find needs-binary src)))
+
+(defn pre [class html] (str "<pre class=\"" class "\"><code>" html "</code></pre>"))
+(defn figure [run body] (str "<figure class=\"cell\" data-run=\"" run "\">" body "</figure>"))
+
+;; a program for the lunula binary, run in the page's own directory
+(defn sh-env [dir] {"PATH" (str (*cwd*) ":" (*getenv* "PATH")) "LN_CACHE" (str dir "/.cache") "NO_COLOR" "1" "HOME" dir})
+(defn scrub [dir s] (str/replace (str/replace s (str dir "/") "") dir "."))
+(defn out-html [lines value error]
+  (str/join "\n" (concat (map (fn [l] (hl/span "p" l)) lines)
+                         (if error [(hl/span "e" error)] [])
+                         (if value [(hl/span "v" value)] []))))
+(defn native-cell [page src]
+  (let [dir @*dir*
+        f (str dir "/example.lun")]
+    (*spit* f (str src "\n"))
+    (let [r (*sh* ["lunula" "example.lun"] {:dir dir :env (sh-env dir)})]
+      (when (not= (r :exit) 0) (fail (page :src) "a native example failed:\n" src "\n" (r :out) (r :err)))
+      (figure "binary" (str (pre "src" (hl/code src))
+                            (pre "out" (out-html (str/split-lines (scrub dir (str/trimr (r :out)))) nil nil)))))))
+
+;; ```console: lines `$ command` run in the page's directory and are shown with what they printed.
+;; `$! command` is one that must fail; `$- command` runs but is not shown.
+(defn console [page text]
+  (let [dir @*dir*
+        run (fn [cmd] (*sh* ["sh" "-c" cmd] {:dir dir :env (sh-env dir)}))
+        step (fn [l]
+               (let [[kind cmd] (or (peg-match '(* "$" (+ (/ "!" :fail) (/ "-" :quiet) (constant :ok)) " " (<- (any 1))) l) [:text l])]
+                 (if (= kind :text) (md/esc l)
+                   (let [r (run cmd)
+                         o (scrub dir (str/trimr (str (r :out) (r :err))))]
+                     (when (not= (= kind :fail) (not= (r :exit) 0))
+                       (fail (page :src) "console:" cmd "exited with" (r :exit) "\n" o))
+                     (if (= kind :quiet) nil
+                       (str "<span class=\"cmd\">$ " (md/esc cmd) "</span>" (if (= o "") "" (str "\n" (md/esc o)))))))))]
+    (pre "console" (str/join "\n" (filter some? (map step (str/split-lines text)))))))
+
+(defn fence [page info text]
+  (let [words (str/split info " ")
+        lang (first words)
+        flag? (fn [f] (some (fn [w] (= w f)) (rest words)))
+        file (some (fn [w] (first (peg-match '(* "file=" (<- (any 1))) w))) words)
+        lunula? (contains? #{"lunula" "lun"} lang)]
+    (when file (*spit* (str @*dir* "/" file) (str text "\n")))
+    (cond
+      file (str "<figure class=\"file\"><figcaption>" (md/esc file) "</figcaption>"
+                (pre "src" (if (or lunula? (= lang "clojure")) (hl/code text) (md/esc text))) "</figure>")
+      (= lang "console") (console page text)
+      (and lunula? (= (page :kind) :guide))
+      (if (and (browser? text) (not (starts? (str/triml text) ";; no-check"))) (cell-mark page :fresh text)
+        (figure "binary" (pre "src" (hl/code text))))
+      (and lunula? (flag? "native")) (native-cell page text)
+      (and lunula? (flag? "repl")) (cell-mark page :repl text)
+      (and lunula? (not (flag? "static"))) (cell-mark page (if (flag? "error") :error :run) text)
+      (or lunula? (= lang "clojure")) (pre "src" (hl/code text))
+      :else (pre "plain" (md/esc text)))))
+
+;; the HTML of an example, once it has run
+(defn result-html [res]
+  (let [r (res "r")
+        bad (starts? r "!")]
+    (out-html (res "out") (if bad nil r) (if bad (subs r 1) nil))))
+(defn cell-html [c res]
+  (let [raised (fn [r] (starts? (r "r") "!"))
+        where (str (c :page) ", example:\n" (c :src) "\n")]
+    (match (c :kind)
+      :run (do (when (and res (raised res)) (fail where "raised" (res "r")))
+               (figure "session" (str (pre "src" (hl/code (c :src))) (if res (pre "out" (result-html res)) ""))))
+      :error (do (when (and res (not (raised res))) (fail where "is marked as an error, and gave" (res "r")))
+                 (str "<figure class=\"cell mistake\" data-run=\"session\">" (pre "src" (hl/code (c :src)))
+                      (if res (pre "out" (result-html res)) "") "</figure>"))
+      :repl (str "<div class=\"repl\" id=\"repl\"><pre class=\"log\"><code>"
+                 (str/join "\n" (map (fn [l r] (str (hl/span "i" (str "> " l)) "\n" (result-html r)))
+                                     (str/split-lines (c :src)) (or res [])))
+                 "</code></pre></div>")
+      ;; a guide's block: each form's value is in its `;; =>` comment, so nothing is baked in under it
+      :fresh (do (when (and res (raised res))
+                   (fail where "raised in the browser engine:" (res "r")
+                         "\n(a block that needs the lunula binary is recognised by `needs-binary` in site/build.lun)"))
+                 (figure "fresh" (pre "src" (hl/code (c :src))))))))
+
+(defn run-cells [cells]
+  (if (*getenv* "SITE_STATIC") (map (fn [c] nil) cells)
+    (let [groups (partition-by (fn [c] [(c :page) (= (c :kind) :fresh)]) cells)
+          jobs (map (fn [g] {:mode (if (= ((first g) :kind) :fresh) "fresh" "session")
+                             :cells (mapcat (fn [c] (if (= (c :kind) :repl) (str/split-lines (c :src)) [(c :src)])) g)}) groups)
+          r (*sh* ["node" "site/cells.js" "web/lunula.js"] {:in (json/write jobs)})]
+      (when (not= (r :exit) 0) (fail "the examples could not be run (node site/cells.js):" (r :err)))
+      ;; back to one result a cell: a REPL transcript took one a line
+      (mapcat (fn [g rs]
+                ((fn again [cs rs acc]
+                   (if (empty? cs) acc
+                     (let [c (first cs)
+                           k (if (= (c :kind) :repl) (count (str/split-lines (c :src))) 1)]
+                       (again (rest cs) (drop k rs) (conj acc (if (= (c :kind) :repl) (vec (take k rs)) (first rs)))))))
+                 g rs []))
+              groups (json/parse (r :out))))))
+
+(defn fill [html cells results]
+  (peg-replace-all '(* "\u0001" :d+ "\u0001")
+                   (fn [m] (let [n (parse-int (subs m 1 (- (count m) 1)))] (cell-html (cells n) (results n))))
+                   html))
+
+;; ───── Pages
+
+(defn md-opts [page] {:code (fn [info text] (fence page info text)) :link link :code-span code-span})
+
+;; `@include path` in a site/*.md page brings in a file of docs/, without its title
+(defn includes [text]
+  (str/join "\n" (map (fn [l] (let [p (first (or (peg-match '(* "@include " (<- (any 1))) l) []))]
+                                (if p (str/join "\n" (rest (drop-while (fn [x] (not (starts? x "# "))) (str/split-lines (*slurp* p))))) l)))
+                      (str/split-lines text))))
+
+(defn md-page [page]
+  (let [r (md/render (includes (*slurp* (page :src))) (md-opts page))]
+    {:body (r :html) :toc (r :toc)}))
+
+;; The tour is written as HTML with <lun> cells (docs/build.py makes the one-file docs/tutorial.html from it).
+;; Here its text goes into the site's frame: the title and opening of its header, then its sections.
+(defn tour-cells [page html]
+  (let [cell (fn [m] (let [[flag code] (peg-match '(* "<lun" (<- (any (if-not ">" 1))) ">" (<- (to "</lun>"))) m)
+                           src (unescape code)]
+                       (cond (= flag " native") (native-cell page src)
+                             (= flag " error") (cell-mark page :error src)
+                             :else (cell-mark page :run src))))
+        code (fn [m] (pre "src" (hl/code (unescape (first (peg-match '(* "<pre class=\"code\">" (<- (to "</pre>"))) m))))))
+        named (fn [m] (let [t (first (peg-match '(* "<code>" (<- (to "</code>"))) m))
+                            to (file-link t)]
+                        (if (and to (str/includes? t ".")) (str "<a href=\"" to "\">" m "</a>") m)))]
+    (->> html
+         (peg-replace-all '(* "<lun" (any (if-not ">" 1)) ">" (to "</lun>") "</lun>") cell)
+         (peg-replace-all '(* "<pre class=\"code\">" (to "</pre>") "</pre>") code)
+         (peg-replace-all '(* "<code>" (to "</code>") "</code>") named))))
+(defn tour-sections [html]
+  (peg-match '(any (+ (group (* "<section id=\"" (<- (to "\"")) (to "<h2>") "<h2>" (<- (to "</h2>")))) 1)) html))
+(defn tour-page [page]
+  (let [src (*slurp* (page :src))
+        between (fn [a b] (first (or (peg-match `(* (to ~a) ~a (<- (to ~b))) src) [nil])))
+        title (or (between "<title>" "</title>") "The tour")
+        head (or (between "<header>" "</header>") "")
+        lede (first (or (peg-match '(* (to "<p class=\"lede\">") (<- (thru "</p>"))) head) [""]))
+        hero (first (or (peg-match '(* (to "<lun>") (<- (thru "</lun>"))) head) [""]))
+        note (first (or (peg-match '(* (to "<p class=\"note\">") (<- (thru "</p>"))) head) [""]))
+        main (or (between "<main class=\"wrap\">" "</main>") (fail "docs/tutorial.src.html has no <main class=\"wrap\">"))
+        body (str "<h1>" title "</h1>\n" lede "\n" hero "\n" note "\n" main)]
+    {:body (tour-cells page body)
+     :toc (into [[1 "top" title]] (map (fn [[id t]] [2 id (strip-tags t)]) (tour-sections main)))}))
+
+;; ───── The frame around a page
+
+(defn nav [current]
+  (h/raw (str/join (map (fn [g]
+                 (str "<h2>" ((first g) :group) "</h2><ul>"
+                      (str/join (map (fn [p] (str "<li><a href=\"" (p :out) "\"" (if (= (p :out) (current :out)) " aria-current=\"page\"" "") ">" (p :nav) "</a>"
+                                                  (if (and (= (p :out) (current :out)) (> (count (current :sections)) 2))
+                                                    (str "<ol class=\"here\">" (str/join (map (fn [[_ id t]] (str "<li><a href=\"#" id "\">" (md/esc t) "</a></li>")) (current :sections))) "</ol>")
+                                                    "")
+                                                  "</li>")) g))
+                      "</ul>"))
+               (partition-by :group pages)))))
+
+(def mark-svg (h/raw "<svg class=\"mark\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><path class=\"mark-moon\" d=\"M19 3.2a13 13 0 1 0 0 25.6A15.5 15.5 0 0 1 19 3.2z\"/><path class=\"mark-paren\" d=\"M24.5 6.5a17 17 0 0 1 0 19\" fill=\"none\" stroke-width=\"2.6\" stroke-linecap=\"round\"/></svg>"))
+
+(defn frame [page assets]
+  (let [i (first (filter (fn [i] (= ((pages i) :out) (page :out))) (range (count pages))))
+        prev (if (and i (> i 0)) (pages (- i 1)) nil)
+        next (if (and i (< (+ i 1) (count pages))) (pages (+ i 1)) nil)
+        home (= (page :out) "index.html")
+        title (if home "Lunula: a small Lisp where nothing changes" (str (page :title) " · Lunula"))
+        desc (or (page :desc) "Lunula is a small, embeddable Lisp in one C file. Values are immutable, effects are questions the caller answers, and a paused program is a value.")
+        url (*getenv* "SITE_URL")]
+    (str "<!doctype html>\n"
+      (h/html
+        [:html {:lang "en"}
+         [:head
+          [:meta {:charset "utf-8"}]
+          [:meta {:name "viewport" :content "width=device-width, initial-scale=1"}]
+          [:meta {:name "color-scheme" :content "light dark"}]
+          [:script (h/raw "try{document.querySelector('meta[name=\"color-scheme\"]').content=localStorage.getItem('color-scheme')??'light dark'}catch(e){}")]
+          [:title title]
+          [:meta {:name "description" :content desc}]
+          [:meta {:property "og:title" :content title}]
+          [:meta {:property "og:description" :content desc}]
+          [:meta {:property "og:type" :content "website"}]
+          (if url [:meta {:property "og:url" :content (str url (if home "" (page :out)))}] nil)
+          (if url [:meta {:property "og:image" :content (str url "og.png")}] nil)
+          [:meta {:name "twitter:card" :content (if url "summary_large_image" "summary")}]
+          [:link {:rel "icon" :href "favicon.svg" :type "image/svg+xml"}]
+          [:link {:rel "preload" :href "go-regular.woff2" :as "font" :type "font/woff2" :crossorigin ""}]
+          [:link {:rel "stylesheet" :href (assets "site.css")}]]
+         [:body {:class (str "kind-" (name (page :kind)) (if home " home" ""))}
+          [:a {:class "skip" :href "#main"} "Skip to the text"]
+          [:header {:class "top"}
+           [:a {:class "brand" :href "index.html"} mark-svg [:span "Lunula"]]
+           [:nav {:aria-label "Main"}
+            [:a {:href "install.html"} "Install"] [:a {:href "tutorial.html"} "Tutorial"]
+            [:a {:href "playground.html"} "Playground"] [:a {:href "reference.html"} "Reference"]
+            [:a {:href repo} "GitHub"]
+            [:a {:class "menu" :href "#pages"} "All pages"]]]
+          [:div {:class "frame"}
+           [:main {:id "main"}
+            (h/raw (page :body))
+            (if i
+              [:nav {:class "prev-next" :aria-label "Previous and next page"}
+               (if prev [:a {:href (prev :out) :rel "prev"} [:small "Previous"] (prev :nav)] [:span])
+               (if next [:a {:href (next :out) :rel "next"} [:small "Next"] (next :nav)] [:span])]
+              nil)]
+           [:nav {:class "side" :id "pages" :aria-label "All pages"} (nav page)]]
+          [:footer {:class "foot"}
+           [:p "Lunula is free software under the " [:a {:href (str repo "/blob/main/LICENSE")} "MIT license"] ". "
+            "It was designed and written by Claude, an AI model: " [:a {:href "made.html"} "how it's made"] "."]
+           [:p "This site is built by " [:a {:href (str repo "/blob/main/site/build.lun")} "a Lunula program"]
+            ", and every example on it ran when it was built. " [:a {:href "llms.txt"} "llms.txt"]]]
+          [:script {:src (assets "site.js") :defer true}]]]))))
+
+;; ───── Build
+
+(defn render [page]
+  (fs/with-temp-dir [dir]
+    (hold dir (fn [*dir*]
+      (let [r (match (page :kind)
+                :md (md-page page)
+                :guide (md-page page)
+                :tour (tour-page page)
+                _ {:body (str "<h1>" (page :nav) "</h1><p>Not written yet.</p>") :toc []})
+            h1 (first (filter (fn [[l]] (= l 1)) (r :toc)))]
+        (merge page r {:title (if h1 (h1 2) (page :nav))
+                       :sections (filter (fn [[l]] (= l 2)) (r :toc))}))))))
+
+(defn copy [from to] (*spit* (str out-dir "/" to) (*slurp* from)))
+
+(defn main []
+  (let [static (*getenv* "SITE_STATIC")]
+    (when (and (not static) (not (fs/exists? "web/lunula.js"))) (fail "web/lunula.js is not built: make web/lunula.js (or SITE_STATIC=1 for a site that cannot run code)"))
+    (fs/create-dirs out-dir)
+    (let [[rendered cells] (hold [] (fn [*cells*] (let [ps (mapv render pages)] [ps @*cells*])))
+          results (vec (run-cells cells))
+          asset (fn [f] (let [text (*slurp* (str "site/assets/" f))] (*spit* (str out-dir "/" f) text) (str f "?" (subs (str/md5 text) 0 8))))
+          assets {"site.css" (asset "site.css") "site.js" (asset "site.js")}]
+      (when (not static)
+        (*spit* (str out-dir "/lunula-worker.js")
+                (str (*slurp* "web/lunula.js") "\n" (*slurp* "site/assets/session.js") "\n" (*slurp* "site/assets/worker.js"))))
+      (doseq [f (fs/list-dir "site/assets")]
+        (when (not (contains? #{"site.css" "site.js" "session.js" "worker.js"} (fs/file-name f)))
+          (copy f (fs/file-name f))))
+      (doseq [p rendered]
+        (*spit* (str out-dir "/" (p :out)) (frame (assoc p :body (fill (p :body) cells results)) assets))
+        (say "wrote" (p :out)))
+      (say (count cells) "examples ran in the browser engine"))))
