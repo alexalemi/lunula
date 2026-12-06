@@ -27,6 +27,7 @@ LN_NOINLINE=2 ./lunula f.lun      # nothing is copied: every call is a call, a f
 LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compiled to out (1: stderr)
 ```
 
+- Run tests and other long jobs under `nice` (`nice -n 19 make test`): the user works on this machine.
 - Run `make test` before committing a change to `lunula.c`. A failure in `lunula-asan` is a real memory bug, even when
   `./lunula` passes.
 - When behaviour changes, the guides (`docs/from-*.md`) often state the old behaviour, and `tests/guides.sh` fails:
