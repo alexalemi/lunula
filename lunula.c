@@ -388,7 +388,8 @@ static i64 schar(V v,u32 b){ /* the character that byte b is in (or the count, a
  const u8*t=(const u8*)STR(v)->s;while(p<OBJ(v)->n){u32 q=p+clen(t,p,OBJ(v)->n);if(q>b)break;p=q;k++;}return k;}
 static i64 cpat(const u8*u,u32 n){ /* the code point of the character u starts (n bytes left) */ i64 c=u[0];int k=c>=0xf0?3:c>=0xe0?2:c>=0xc0?1:0;if(k&&(u32)k<n){c&=0x3f>>k;for(int i=1;i<=k;i++)c=c<<6|(u[i]&0x3f);}return c;}
 /* a character is a one-character string; the ASCII ones are made once and kept (not counted as live: nothing frees them) */
-static V schr(V v,i64 i){u32 b=sbyte(v,i);u8 c=(u8)STR(v)->s[b];if(c<128){if(UN(!vm->onech[c])){vm->onech[c]=mkstr((char*)&c,1);vm->n_live--;}OBJ(vm->onech[c])->rc++;return vm->onech[c];}return mkstr(STR(v)->s+b,clen((const u8*)STR(v)->s,b,OBJ(v)->n));}
+static inline V ch1(u8 c){if(UN(!vm->onech[c])){vm->onech[c]=mkstr((char*)&c,1);vm->n_live--;}OBJ(vm->onech[c])->rc++;return vm->onech[c];} /* an ASCII character as a string: one a VM, made at its first use */
+static V schr(V v,i64 i){u32 b=sbyte(v,i);u8 c=(u8)STR(v)->s[b];if(c<128)return ch1(c);return mkstr(STR(v)->s+b,clen((const u8*)STR(v)->s,b,OBJ(v)->n));}
 static Vec*mkvec(u32 n){return (Vec*)mk(sizeof(Vec)+8ull*n,T_VEC,n,n);}
 static Vec*vown(V v,u32 extra){Vec*a=VEC(v);u32 n=a->o.n;
  if(a->o.rc==1){if(n+extra>a->o.cap){u32 c=a->o.cap*2<n+extra?n+extra:a->o.cap*2;if(c<4)c=4;a=regrow(a,osize(&a->o),sizeof(Vec)+8ull*c);a->o.cap=c;}return a;}
@@ -1880,7 +1881,7 @@ NAT(f_chunk){ND;V c=a[0];Vec*r=mkvec(2); /* (%chunk c): [items more]: a sequence
  r->o.n=2;return PTR(r);}
 static V seqpeek(V s){ /* borrows s: its rest if it has been made already (owned), else HOLE */
  V f=vat(seqp(s),1);if(!IS(f,T_FN))return HOLE;Fn*fn=FN(f);for(u32 i=0;i<OBJ(f)->n;i++){V c=fn->cap[i];if(IS(c,T_CACHE)){if(OBJ(c)->n!=vm->epoch||!IS(CACHE(c)->v,T_MAP)||OBJ(CACHE(c)->v)->n!=1)return HOLE;V m=CACHE(c)->v;inc(m);V vs=mseq(m,1);V x=vat(vs,0);inc(x);dec(vs);return x;}}return HOLE;}
-NAT(f_keys){ND;return mseq(a[0],0);}NAT(f_vals){ND;return mseq(a[0],1);}NAT(f_entries){ND;if(IS(a[0],T_VEC))return a[0];if(isseq(a[0])){V r=seqvec(a[0],-1,0);dec(a[0]);return r;}if(IS(a[0],T_STR)){const unsigned char*t=(const unsigned char*)STR(a[0])->s;u32 n=OBJ(a[0])->n;V out=PTR(mkvec(0));for(u32 i=0;i<n;){u32 k=t[i]<0x80?1:t[i]>=0xF0?4:t[i]>=0xE0?3:t[i]>=0xC0?2:1;if(i+k>n)k=n-i;out=vpush(out,mkstr((const char*)t+i,k));i+=k;}dec(a[0]);return out;} /* a string is a sequence of its characters, each a string */return mseq(a[0],2);}
+NAT(f_keys){ND;return mseq(a[0],0);}NAT(f_vals){ND;return mseq(a[0],1);}NAT(f_entries){ND;if(IS(a[0],T_VEC))return a[0];if(isseq(a[0])){V r=seqvec(a[0],-1,0);dec(a[0]);return r;}if(IS(a[0],T_STR)){const unsigned char*t=(const unsigned char*)STR(a[0])->s;u32 n=OBJ(a[0])->n,m=0;Vec*o=mkvec(n);for(u32 i=0;i<n;){u32 k=t[i]<0x80?1:t[i]>=0xF0?4:t[i]>=0xE0?3:t[i]>=0xC0?2:1;if(i+k>n)k=n-i;o->d[m++]=k==1&&t[i]<0x80?ch1(t[i]):mkstr((const char*)t+i,k);i+=k;}o->o.n=m;dec(a[0]);return PTR(o);} /* a string is a sequence of its characters, each a string */return mseq(a[0],2);}
 NAT(f_str){if(n_==1){V x=a[0];if(IS(x,T_STR))return x;if(ISINT(x)){char t[24];return mkstr(t,(size_t)itoa_(IVAL(x),t));}if(x==NIL)return mkstr("",0);}
  if(n_&&IS(a[0],T_STR)&&OBJ(a[0])->rc==1){Str*s=STR(a[0]);if(s->o.flag==2)sdrop(&s->o);s->o.flag=0;for(int i=1;i<n_;i++){Buf b={0};bput(&b,"",0);if(a[i]!=NIL)pr(&b,a[i],false);u32 need=s->o.n+(u32)b.n+1;if(need>s->o.cap){u32 c=need*2;s=regrow(s,osize(&s->o),sizeof(Str)+c);s->o.cap=c;}memcpy(s->s+s->o.n,b.s,b.n+1);s->o.n+=(u32)b.n;free(b.s);dec(a[i]);a[i]=NIL;a[0]=PTR(s);}return PTR(s);}
  Buf b={0};bput(&b,"",0);for(int i=0;i<n_;i++){if(a[i]!=NIL)pr(&b,a[i],false);dec(a[i]);a[i]=NIL;}V v=mkstr(b.s,b.n);free(b.s);return v;}

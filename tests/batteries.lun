@@ -37,6 +37,10 @@
 (is (str/starts-with? (%doc-of 'let) "let: special form") true)
 (is [(try (raise 1) (catch Exception e [:got e])) (try (raise {:error :x}) (catch :default {:error k} k)) (try (raise 2) (catch E E))] [[:got 1] :x 2])
 (is [(map identity "aλb") (vec "ab") (frequencies "aba") (count "λ")] [["a" "λ" "b"] ["a" "b"] {"a" 2 "b" 1} 1])
+; a string read as a collection: its characters, the ASCII ones shared, each still a value of its own
+(is [(entries "") (entries "aé\n€") (let [v (entries "abcab")] [(assoc v 0 "z") (sort v) (conj v "a") (= (nth v 0) (nth v 3))]) (partition-all 2 "abcde") (map str "ab" "cd") (reduce str "" (reverse "héllo")) (count (entries (apply str (repeat 300 "aλ"))))]
+    [[] ["a" "é" "\n" "€"] [["z" "b" "c" "a" "b"] ["a" "a" "b" "b" "c"] ["a" "b" "c" "a" "b" "a"] true] [["a" "b"] ["c" "d"] ["e"]] ["ac" "bd"] "olléh" 600])
+(is (let [f (fn [] (count (filter (fn [c] (= c "a")) (entries (str "banana" "λ"))))) _ (f) a (%live)] [(f) (f) (- (%live) a)]) [3 3 0])
 ; strings count, index and slice by character
 (def u "aλb€c😀d")
 (is [(count u) (nth u 1) (get u 5) (get u 3) (subs u 1 4) (subs u 5) (str/index-of u "€") (str/index-of u "c" 3) (str/last-index-of u "c") (first u) (last u) (nth u 9 :no) (ord u 5) (count (str u u)) (str/bytes "aλ")]
