@@ -745,7 +745,7 @@ static int ordr(Node*n);static u32 defseq,macchg,stdchg,umx;static int nocopy;st
 static const char*chkf;static int eline,eoff;static Buf chkb;static struct Cc{int g,n,line;V v;}*chkc;static int nchkc;static void hint(Buf*b);
 #define CHK (chkf&&defsonly) /* not in a library the file imports, nor in a built-in compiled at its first use */
 #define CHKLINE ((an_line&LNM)&&!(an_line>>LNB)?(an_line&LNM):eline)
-NI static void chk_say(int line,const char*f,...){va_list a;va_start(a,f);vsnprintf(err_msg,sizeof err_msg,f,a);va_end(a);char t[1100];snprintf(t,sizeof t,"%s:%d: %s",chkf,line+eoff,err_msg);Buf b={0};bs(&b,t);hint(&b);bs(&b,"\n");if(!chkb.s||!strstr(chkb.s,b.s)){bs(&chkb,b.s);fputs(b.s,stdout);}free(b.s);} /* once: a body is analysed more than once */
+NI static void chk_say(int line,const char*f,...){char t[1100];va_list a;va_start(a,f);vsnprintf(t,sizeof err_msg,f,a);va_end(a);memcpy(err_msg,t,sizeof err_msg); /* f may print err_msg itself */snprintf(t,sizeof t,"%s:%d: %s",chkf,line+eoff,err_msg);Buf b={0};bs(&b,t);hint(&b);bs(&b,"\n");if(!chkb.s||!strstr(chkb.s,b.s)){bs(&chkb,b.s);fputs(b.s,stdout);}free(b.s);} /* once: a body is analysed more than once */
 NI static void chk_call(int g,int n){if(!(nchkc&(nchkc+1)))chkc=realloc(chkc,sizeof*chkc*(2*nchkc+2));chkc[nchkc++]=(struct Cc){g,n,CHKLINE,gl[g].v};}
 static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
@@ -3196,9 +3196,11 @@ static const char*errshow(void){Buf b={0};bs(&b,"error: ");bs(&b,err_msg);bs(&b,
  else if(esrc&&eline>0){int al=an_line>>LNB?0:an_line,el=al>=eline?al:eline; /* found while compiling: the innermost form */const char*p=esrc;for(int l=1;l<el&&p<esrc_e;p++)if(*p=='\n')l++;const char*q=p;while(q<esrc_e&&*q!='\n')q++;char t[32];snprintf(t,32,"\n %4d | ",el+eoff);bs(&b,t);bput(&b,p,(size_t)(q-p)>160?160:(size_t)(q-p));}
  hint(&b);snprintf(err_full,sizeof err_full,"%s",b.s);free(b.s);return err_full;}
 /* lunula check: an error that ended a form. A macro that read a global whose def did not run (its value is made when the program runs) says nothing of the program */
-static void chk_err(int im){char m[512];snprintf(m,sizeof m,"%s",err_msg);if(im&&!strncmp(m,"undefined: ",11))fprintf(stderr,"%s:%d: not checked: a macro here reads %s, which has its value only when the program runs\n",chkf,CHKLINE+eoff,m+11);else chk_say(CHKLINE,"%s",m);}
+static void chk_err(int im){const char*m=err_msg;if(im&&!strncmp(m,"undefined: ",11))fprintf(stderr,"%s:%d: not checked: a macro here reads %s, which has its value only when the program runs\n",chkf,CHKLINE+eoff,m+11+2*!strncmp(m+11,"./",2));else chk_say(CHKLINE,"%s",m);}
 static V chkn;static void chk_decl(V x){if(!IS(x,T_VEC))return;Vec*v=VEC(x);for(u32 i=0;i<v->o.n;i++)chk_decl(v->d[i]);if(v->o.flag==1&&v->o.n>2&&ISSYM(v->d[1])&&(HB(v->d[0])==s_def||HB(v->d[0])==SYM("defn")))gl[gslot(v->d[1])].declared=true;} /* a def anywhere in the text, quoted too: (eval '(def x 1)) defines x when the program runs */
-static void chk_end(void){for(int i=0;i<nchkc;i++){struct Cc c=chkc[i];V v=gl[c.g].v;if(c.n<0||gl[c.g].macro||(c.v!=HOLE&&c.v!=v))continue; /* judged by the one definition the call can reach */
+static void chk_end(void){int mg=gfind(SYM("./main"));
+ for(int i=nchkc;mg>=0&&i--;)if(chkc[i].g==mg&&chkc[i].n<0){for(u32 j=0;j<impn(mg);j++){V k=VEC(gl[mg].imp)->d[j],h=hostget(k);if(h==NIL)chk_say(chkc[i].line,"main needs %s, which the host does not give: bind it inside main, with (let [%s ...] ...), or check its spelling",nm(k),nm(k));dec(h);}break;} /* as the host says when it calls main */
+ for(int i=0;i<nchkc;i++){struct Cc c=chkc[i];V v=gl[c.g].v;if(c.n<0||gl[c.g].macro||(c.v!=HOLE&&c.v!=v))continue; /* judged by the one definition the call can reach */
   bool sure=true;for(int j=0;j<nchkc;j++)if(chkc[j].g==c.g&&chkc[j].n==-2)sure=false;if(!sure)continue;const char*nmg=nm(gl[c.g].sym);nmg+=2*!strncmp(nmg,"./",2);int k=(int)impn(c.g);
   if(IS(v,T_NATIVE)){Native*t=(Native*)OBJ(v);if(c.n<t->lo||(t->hi>=0&&c.n>t->hi))chk_say(c.line,"%s: wrong number of arguments (%d)",nmg,c.n);}
   else if(IS(v,T_FN)){Proto*p=FN(v)->p;if(p->sig==-2){if(!k&&!p->rest&&c.n>p->npar-1)chk_say(c.line,"%s: no arity takes %d argument%s",nmg,c.n,c.n==1?"":"s");}

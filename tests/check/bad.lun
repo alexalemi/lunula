@@ -1,0 +1,21 @@
+;; lunula check warns of each numbered line (tests/check/bad.out)
+(defn area [w h] (* w h))
+(defn say [x] (*println* x))
+(defn pad ([s] (pad s 2)) ([s n] [s n]))
+(defn total [xs]
+  (reduce + 0 (mapp inc xs)))       ; 1 undefined, with a hint
+(defn sizes [rs]
+  [(area 3)                         ; 2 too few
+   (coutn rs)                       ; 3 undefined
+   (say)                            ; 4 the *println* passed for you is not counted
+   (pad "a" 2 3)                    ; 5 no arity
+   (take 1 [2] 3)                   ; 6 a built-in
+   (forward 1 2)])                  ; 7 defined below
+(defn forward [x] x)
+(defmacro unless [c & body] `(if ~c nil (do ~@body)))
+(defn guard [x] (unless x (tmp 1)))   ; 8 undefined in a macro's argument
+(defn odd [x] (if x))                 ; 9 the compiler's own error
+(defn main [] (*println* (sizes [1]) *argv*))   ; 10 a name the host does not give
+(def limit (count (sizes [])))
+(defmacro lim [] limit)
+(defn lim2 [] (lim))                  ; not checked: limit has no value until the program runs

@@ -1,0 +1,44 @@
+;; lunula check says nothing of this file: each form is legal, and looks like something it warns of
+(import "../lib/stack.lun" :as st)
+(import "std/json" :as json)
+;; a name defined later in the file
+(defn early [x] (later x 1))
+(defn later [a b] [a b])
+;; a function that needs *println*, called above its definition: its callers pass it
+(defn shout [x] (say x))
+(defn say [x] (*println* x))
+(defn quiet [x] (let [*println* (fn [& _] nil)] (shout x)))
+;; several arities, a rest parameter, and the built-ins that take fewer arguments than they name
+(defn pad ([s] (pad s 2)) ([s n] (pad s n " ")) ([s n c] [s n c]))
+(defn sum [& xs] (reduce + 0 xs))
+(defn seqs [] [(pad "a") (pad "a" 1 "-") (sum) (sum 1 2 3) (take 2 (range)) (take 2 (repeat 1)) (st/size (st/push (st/empty-stack) 1)) (json/parse "1")])
+;; a function defined again: a call is judged by the definition it reaches, or not at all
+(defn twice [x] (* 2 x))
+(defn a1 [] (twice 1))
+(defn twice [x y] (* x y))
+(defn a2 [] (twice 1 2))
+(defn slow [n] n)
+(def slow (memoize slow))
+(def add3 (partial sum 3))
+(defn a3 [] [(slow 1) (add3) (add3 1 2)])
+;; macros: one that writes a def, one that reads a def, capture, a local a template binds
+(defmacro defconst [n v] `(def ~n ~v))
+(defconst seven 7)
+(def units '{:k 1000})
+(defmacro kilo [n] (* n (units :k)))
+(defmacro aif [c & body] `(let [~(capture 'it) ~c] (if ~(capture 'it) (do ~@body))))
+(defn a5 [x] (aif x [it seven (kilo 2)]))
+(defmethod area [#circle r] (* 3 r r))
+(defmethod area [#square s] (* s s))
+(defn a6 [] (area #circle 1))
+;; a def made when the program runs
+(eval '(defn made [x] x))
+(defn a7 [] (made 1))
+;; values that are called, a local named as a global is, a call the program expects to fail inside a quote
+(def table {:a 1})
+(defn a8 [later] [(table :a) (:a table) (later 1 2 3) (try (eval '(later)) (catch e :bad))])
+(defn shape [x] (match x #circle r r #square s s [a b] a _ nil))
+(defn main [] (*println* (seqs) (quiet 1) (a8 (fn [& r] r)) *args*))
+;; nothing at top level runs
+(*println* "lunula check does not print this")
+(*spit* "/nonexistent/lunula-check" "nor write this")

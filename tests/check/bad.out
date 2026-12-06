@@ -1,0 +1,14 @@
+tests/check/bad.lun:21: not checked: a macro here reads limit, which has its value only when the program runs
+tests/check/bad.lun:6: undefined: mapp
+  hint: did you mean `map?`, `map` or `mapv`?
+tests/check/bad.lun:9: undefined: coutn
+  hint: did you mean `count`?
+tests/check/bad.lun:16: undefined: tmp
+  hint: nothing has that name here. def it (at top level) before code that runs uses it, or bind it with let
+tests/check/bad.lun:17: if takes 2 or 3 forms
+tests/check/bad.lun:18: main needs *argv*, which the host does not give: bind it inside main, with (let [*argv* ...] ...), or check its spelling
+tests/check/bad.lun:8: area: expected 2 arguments, got 1
+tests/check/bad.lun:10: say: expected 1 arguments, got 0
+tests/check/bad.lun:11: pad: no arity takes 3 arguments
+tests/check/bad.lun:12: take: expected 2 arguments, got 3
+tests/check/bad.lun:13: forward: expected 1 arguments, got 2

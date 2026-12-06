@@ -1,0 +1,5 @@
+;; lunula check says nothing of this file either: a library, read as whoever imports it reads it
+;; a library may name its function as a built-in is named; core/NAME is the built-in
+(defn peek [h] (core/first h))
+(defn count [a b] (+ (core/count a) (core/count b)))
+(defn a4 [] [(peek [1]) (count [1] [2])])
