@@ -188,18 +188,26 @@ shared and busy, so read differences under 3% as nothing):
 | sieve | 345.5 | 347.4 | 1.01 | 146.9 | 147.8 | 1.01 |
 
 The three programs: built 0.61, 0.41 and 0.81 of what they took; interpreted 0.91, 0.50, 0.93. The sixteen and
-bench/compare are where they were, with three built outliers. 2015d20 (1.06) was 1.00 one commit earlier, with
-no change that touches it: layout. 2018d18 (1.06) gave 1.01, 0.98 and 1.05 under `-falign-loops=32`, `=64` and
-`-falign-functions=128`: layout. 2017d22 (1.04) kept its sign under all three (1.04, 1.02, 1.04) and is a real
-2-4% with `zig cc` (a `clang -O2 -march=native` build of the same C is 5% faster than before): its key is looked
-up unmade through `R.getw` and then made anyway for the `assoc`, so the lookup saves nothing and pays one more
-call. Interpreted, only the copy pass, `entries`, `type` and `parse-long` changed: 2023d17 (0.90) and 2019d16 and 2020d23
-(0.95) were not traced to one of them; 2017d22 read 1.00 in the run before this one and 1.06 here, which is the machine.
+bench/compare are where they were, with three built outliers. 2015d20 (1.06) read 1.00 and 1.01 with the
+builds one edit before and after, and nothing here touches it: layout. 2018d18 (1.06) gave 1.01, 0.98, 1.05 and
+0.98 under `-falign-loops=32`, `=64`, `-falign-functions=128` and `-mbranches-within-32B-boundaries`: layout.
+**2017d22 (1.04) is a real loss of 2 to 4% and is left open**: it kept its sign under all four flags (1.04, 1.02,
+1.04, 1.01) with `zig cc`, though a `clang -O2 -march=native` build of the same C is 5% faster than before. Its
+key is looked up unmade through `R.getw` and then made anyway for the `assoc`, so the lookup saves nothing and
+pays one more call. Two rules that make the key first were tried (see below): each brings 2017d22 back to base
+and costs p03 6%, because p03's membership test is the same shape with a store on one path only. The fix that
+wins both is a store (`assoc`, `conj`) that takes an unmade key and makes it only when it inserts.
+Interpreted, only the copy pass, `entries`, `type` and `parse-long` changed: 2023d17 (0.90) and 2019d16 and
+2020d23 (0.95) were not traced to one of them; 2017d22 read 1.00, 1.06 and 1.01 in three runs, which is the machine.
+`lunula build` of 2023d17 takes 1 to 2% longer (9.44 to 9.57 s) and its C is 3.6% bigger (4.5% for 2018d18).
 
 **What did not pay.**
 - A loop instead of `memcpy` in `rt_vec` for short vectors: 3% on p03 before 'W', nothing after. Dropped.
 - A lower `ARENA_AT` (the size at which the allocator asks for huge pages; 8 MB gave p03 5%, 4 MB 7%): a memory
   trade for one program, not taken.
+- Making a copied key before its lookup, either always (a copy stays unmade only to be taken apart) or when the
+  next reader of the original in code order needs it made: 2017d22 back to 1.00-1.02, p03 6% slower (8 of its
+  17 `R.getw` sites gone). Not kept.
 - 'W' for items that are not ints (keywords, floats, anything counted): every exit and error path would have to
   drop or make them. Not built.
 
@@ -220,7 +228,8 @@ call. Interpreted, only the copy pass, `entries`, `type` and `parse-long` change
   question for another revision.
 
 **For a later editor**: CLAUDE.md has the rules for 'W' (`waware`, `wcopy`, ints only, `rt_getw`'s stack key),
-for `R.tail` (keep it in step with `TCALL`/`APPLY`), and for adding to `Rt` (`LN_ABI`). Emitted C grew 3.5%.
+for `R.tail` (keep it in step with `TCALL`/`APPLY`), and for adding to `Rt` (`LN_ABI`, changed twice here: a branch that also changes it must take a third value). The
+tail-call tests were also built once with gcc, which has no `musttail` here (`LN_TAIL` empty): they pass.
 
 ## Revision 32 (2026-12-06, branch kernel): the VM's state in one struct
 
