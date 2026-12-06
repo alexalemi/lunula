@@ -108,8 +108,8 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
 - **A function's body is copied by a pass over the nodes** (`pass`, `tcall`, `fcall`, `gname`; PLAN Revision 27, item 3;
   `spec/ir.md`), run by `compile_fn` between analysis and `live()`. `def` keeps the analysed body of a fn as a
   template (`tmsave`, `Glob.tm`: nodes outside the arena, ids as analysed) for the prelude functions in `inl[]` and
-  for a small plain function of the program (`gcopyable`: 80 form nodes, no rest, no `recur`, no pattern or `*name*`
-  parameter, no use of its own name; such a template holds the fn literals of the body, each with a copy of its
+  for a small plain function of the program (`gcopyable`: 80 form nodes, no rest, no `recur`, no `*name*`
+  parameter, no use of its own name, a pattern parameter allowed when it does not name the function; such a template holds the fn literals of the body, each with a copy of its
   `Fc`). A call by name of a global stays an `N_CALL` through
   analysis (`op` holds the depth of copies it stands in) and the pass replaces it by a copy of the template
   (`ncopy`, ids shifted by `Fc.nid`): an argument that is a fn literal, a global or a fn that `let` binds is put
@@ -175,6 +175,12 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   listed in `ureads` (or every 'U'/'K' is spilled before it), and `uaware` names the ops that take them as they are.
   'A' is a copy not counted yet (`Ctx.s` names the register it copies): made at a `COPY` whose only use is to call
   it with one argument (`alias`), kept only across the ops `aok` lists, counted for real by `espill` before any other.
+  'W' is a vector of up to four ints that has not been made (PLAN Revision 34): its items are the C local `w_N[4]`,
+  `Ctx.s` its count, and `espill` makes it (`R.vec`). `waware` names the ops that read it as it is (count, a constant
+  index, the vector test, a drop, and the key of `get` or of a one-argument call, which `eget`/`ecoll` give to
+  `R.getw` when the other side is a map or a set); before any other op that reads the register it is made. A `COPY` of one stays unmade only when the copy's next reader is in that list (`wcopy`); otherwise the one vector is made and counted twice, or a key read and then stored would be made twice (2017d22 lost 10% to that). Only
+  ints: an item that owns something would need its count kept at every exit. `rt_getw` hands `getv` a vector on
+  the C stack, so nothing under `getv` may keep its key (the hash cache takes 64 items and more only).
 - Compiled C reads and writes a hashed map with an int key itself (`ln_getv`, `ln_massoc`, `ln_mfi`, `LnEnt`, `LnMap` in `lunula_rt.h`'s
   preamble, PLAN Revision 28): they mirror `Ent`, `Map`, the int case of `vhash` and the probe of `mfind`, and
   give everything else (other keys, packed maps, overlays, sets, a map held twice, a key not there yet) to `R.getv`
@@ -187,7 +193,11 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   only itself, and `same(x,(V)i_N)` was compiled worse inside big C functions (PLAN Revision 31). A call whose
   callee has `& rest` or several arities asks `R.vprep` (`rt_vprep`: `enter_slow`, or nothing when the count fits
   no arity and the VM must raise); an `apply` or a call of a native or collection in tail position runs through
-  `R.apply`/`R.callnat` and returns. An `apply` with code after it is left to the VM on purpose (C size). `spread`
+  `R.apply`/`R.callnat` and returns. A tail call of a function in a register, of another global, or by `apply`
+  asks `R.tail` (`rt_tail`, PLAN Revision 34), which does to the frame what the VM's `TCALL` does (arguments moved
+  down, `tcs` noted for traces, `enter_slow` for rest and arities) and names the proto whose C the caller then jumps
+  to with `LN_TAIL` (`musttail`; without it, an ordinary call, and the C stack check at entry hands a deep chain
+  to the VM). Change `TCALL`/`APPLY` in `exec` and `rt_tail` together. A new entry of `Rt` goes last in both copies of the struct in `lunula_rt.h` and in `rt_init`, with a new `LN_ABI`. An `apply` with code after it is left to the VM on purpose (C size). `spread`
   is the one place that unpacks apply's last argument, for the VM and for `rt_apply`. Whatever is emitted after
   `ecoll` must be one statement or a block: it ends on a dangling `else`.
 - A key vector is built once (`share`, after the pass): a vector of names and immediate constants that is the key of
@@ -234,7 +244,7 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   sequence made as it is read (`#seq [x next inf]`, `(type s)` :seq: `(range)`, `iterate`, `cycle`, `(repeat x)`,
   `generate`, `lazy-cons`) they return another, and `take`/`first`/`nth`/`some` read it. The natives read one on their
   slow paths (`seqvec`, `seqnext` in lunula.c); reading all of one known never to end raises :invalid. No `l` forms.
-  `map`/`mapv`/`mapcat` take several collections. Strings and maps work as collections (characters as one-character strings; `[k v]` entries).
+  `map`/`mapv`/`mapcat` take several collections. Strings and maps work as collections (characters as one-character strings; `[k v]` entries). A one-character ASCII string is one shared object a VM (`ch1`, `vm->onech`), so a string read as a collection allocates only its vector.
 - `reduce` always takes an initial value. Multi-arity `fn`/`defn` work: the compiler rewrites them (`%fn-arities` in
   the prelude) into one variadic fn that dispatches on the count; a call to its own name goes through the dispatch.
   `def` takes a symbol only (no destructuring).
