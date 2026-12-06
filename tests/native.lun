@@ -114,4 +114,51 @@
 (defn big-try [n] (try (big-sum (vec (range n))) (catch e (:error e))))
 (is [(big-sum (vec (range 1000))) (big-max 5 (vec (range 20000))) (big-try 100000) (big-try 1000000) (big-try 5000000) (try (big-idx [1 2]) (catch e (:error e))) (big-idx [2])] [499500 19999 4999950000 499999500000 :depth :arity 3])
 (is (let [a (do (big-try 1000000) (big-try 300) (%live))] (big-try 1000000) (big-try 300) (- (%live) a)) 0)
+; a vector of ints written out and only taken apart is not made in compiled code: what reads it, and every way it is needed after all
+(defn wv+ [[a b] [c d]] [(+ a c) (+ b d)])
+(defn wturn [[y x]] [(- x) y])
+(defn wsum [n z] (reduce (fn [acc i] (let [p (wv+ [i 1] [acc 2]) q (wturn p)] (+ z (nth q 1) (get q 0) (count p)))) 0 (range n)))
+(defn wesc [n k] (let [p [(+ n 1) (* n 2) (- n 3)] q [n k]]
+                   (cond (= k 0) p (= k 1) [p p] (= k 2) (conj p 4) (= k 3) (assoc {} p q) (= k 4) (get {[1 0 -3] :hit} p :miss) (= k 5) (#{[0 5]} q) (= k 6) (= p [3 4 -1])
+                         (= k 7) (str p q) (= k 8) (apply + p) (= k 9) [(first p) (last q) (nth p 2) (get p 3) (get p 3 :d) (count q)] (= k 10) (let [[a b & c] p] [a b c]) (= k 11) (p 1) (= k 12) (nth p n)
+                         (= k 13) (match p [a b] :two [1 b c] [:one b c] [a b c] [a c]) (= k 14) (match q [0 x] x [x y] (+ x y)) (= k 15) (fn [] p) (= k 16) (hash p) :else (nth p 3))))
+(defn wloop [n] (loop [i 0 p [0 0] acc []] (if (< i n) (recur (+ i 1) (wv+ p [i (- i)]) (if (odd? i) (conj acc p) acc)) [p acc])))
+(defn wmix [a b] (let [p [a b] q [(+ a 1) (+ b 1)]] (if (< (nth q 0) 3) (nth p 1) q)))
+(defn wraise [a] (let [p [(+ a 1) (+ a 2)] x (quot 10 a) q [x (nth p 0)]] (+ (nth q 0) (nth q 1) (nth p 1))))
+(defn wask [n] (yields (fn [*yield*] (let [p [(+ n 1) (+ n 2)]] (*yield* (nth p 0)) (*yield* p) (nth p 1)))))
+(defn wbig [a] (let [p [(* a 576460752303423487) (+ a 1)]] [(nth p 1) (nth p 0)]))
+(is [(wsum 5 1) (wsum 5 0.5) (map (fn [k] (try (let [x (wesc 1 k)] (if (fn? x) (x) x)) (catch {:error e} e))) (range 18))]
+    [10 7.5 [[2 2 -2] [[2 2 -2] [2 2 -2]] [2 2 -2 4] {[2 2 -2] [1 3]} :miss nil false "[2 2 -2][1 7]" 2 [2 9 -2 nil :d 2] [2 2 [-2]] 2 2 [2 -2] 15 [2 2 -2] (hash [2 2 -2]) :range]])
+(is [(wesc 0 4) (wesc 0 5) (wesc 2 6) (wesc 0 13) (wesc 0 14) (wloop 5) (wmix 1 5) (wmix 5 1) (wmix 1.5 2) (try (wmix :a 2) (catch {:error e} e)) (try (wraise 0) (catch {:error e} e)) (wraise 5) (wask 3) (wbig 2) (wbig 0)]
+    [:hit [0 5] true [:one 0 -3] 14 [[10 -10] [[0 0] [3 -3]]] 5 [6 2] 2 :type :divide 15 [4 [4 5]] [3 1152921504606846974] [1 0]])
+(is (let [f (fn [] [(wsum 50 1) (wloop 9) (map (fn [k] (try (wesc 1 k) (catch e 0))) (range 15)) (wask 2) (try (wraise 0) (catch e 0))]) a (do (f) (f) (%live))] (f) (f) (- (%live) a)) 0)
+; a function called last stays in compiled code and takes its caller's place: by name, as a value, applied; any depth; the VM's errors
+(defn tev? [n] (if (= n 0) true (tod? (- n 1)))) (defn tod? [n] (if (= n 0) false (tev? (- n 1))))
+(defn tcount [f n acc] (if (= n 0) acc (f f (- n 1) (+ acc 1)))) (defn tclo [k] (fn again [n acc] (if (= n 0) acc (tvia again (- n 1) (+ acc k))))) (defn tvia [f a b] (f a b))
+(defn tpart [n] ((partial (partial + 1) 2) n)) (defn tcomp [x] ((comp inc inc (partial * 2)) x)) (defn tap [f & xs] (apply f xs)) (defn tma ([a] [:one a]) ([a b] [:two a b])) (defn tfix [a b] (- a b))
+(defn terrs [k] (try (cond (= k 0) (tap tfix 1) (= k 1) (tap tfix 1 2 3) (= k 2) (tvia tfix 1 2) (= k 3) (tvia tma 1 2) (= k 4) (tap tma) (= k 5) (tap tma 1 2 3) (= k 6) (tvia tev? 1 2) (= k 7) (tap tap) :else (tap tap tap tfix 9 4)) (catch {:error e :message m} [e m])))
+(defn theld [] [(tev? 1000) (tcount tcount 1000 0) ((tclo 3) 500 0) (tpart 4) (tcomp 5) (map terrs (range 9))])
+(is [(tev? 1000000) (tod? 1000001) (tod? 7) (tcount tcount 2000000 0) ((tclo 3) 1000000 0) (tpart 4) (tcomp 5) (tap tap tap + 1 2)] [true true true 2000000 3000000 7 12 3])
+(is (map terrs (range 9)) [[:arity "tfix: expected 2 arguments, got 1"] [:arity "tfix: expected 2 arguments, got 3"] -1 [:two 1 2] [:arity "tma: no arity takes 0 arguments"] [:arity "tma: no arity takes 3 arguments"] [:arity "tev?: expected 1 arguments, got 2"] [:arity "tap: expected 1+ arguments, got 0"] 5])
+(is (let [a (do (theld) (theld) (%live))] (theld) (theld) (- (%live) a)) 0)
+; such a vector as the key of a read (get, a map or set called): sought as it is where a map or set is searched, made for anything else
+(def wkm (into {} (map (fn [i] [[i (* 2 i)] i]) (range 40)))) (def wks (into #{} (map (fn [i] [i (- i) 1]) (range 40)))) (def wko (assoc wkm [1 1] :one)) (def wkp {[2 4] :p [0 0] :z})
+(defn wkey [m a] (let [k [(+ a 0) (* a 2)]] [(get m k) (m k) (if (get m k) 1 0) (count k)]))
+(defn wkset [s a] (let [k [(+ a 0) (- a) 1]] [(s k) (get s k) (contains? s k)]))
+(defn wktail [m a] (m [(+ a 1) (+ a a 2)]))
+(defn wkany [m a] (try (let [k [(+ a 1) 2]] [(get m k) (get m k)]) (catch {:error e} e)))
+(defn wkcall [m a] (try (let [k [(+ a 1) 2]] (m k)) (catch {:error e} e)))
+(is [(wkey wkm 3) (wkey wkm 50) (wkey wko 3) (wkey wkp 2) (wkey wkp 3) (wkey {} 1) (wkset wks 5) (wkset wks 50) (wkset #{} 1) (wktail wkm 6) (wktail wko 0) (wktail wkp 1)]
+    [[3 3 1 2] [nil nil 0 2] [3 3 1 2] [:p :p 1 2] [nil nil 0 2] [nil nil 0 2] [[5 -5 1] [5 -5 1] true] [nil nil false] [nil nil false] 7 1 :p])
+(is [(map (fn [m] (wkany m 0)) [nil [1 2 3] "abc" 5 :k {[1 2] 7} #{[1 2]}]) (map (fn [m] (wkcall m 0)) [nil [1 2 3] "abc" 5 :k {[1 2] 7} #{[1 2]} (fn [k] (count k))])]
+    [[[nil nil] [nil nil] [nil nil] :type :type [7 7] [[1 2] [1 2]]] [:type :invalid :type :type nil 7 [1 2] 2]])
+(is (let [f (fn [] [(wkey wkm 3) (wkey wko 50) (wkset wks 5) (wktail wkm 6) (map (fn [m] [(wkany m 0) (wkcall m 0)]) [nil [1 2 3] "abc" 5 :k {[1 2] 7}])]) a (do (f) (f) (%live))] (f) (f) (- (%live) a)) 0)
+; get with a default, and a key looked up and then stored (one vector, made once, where the copy is not read unmade)
+(defn wkd [m a] (let [k [(+ a 0) (* a 2)]] [(get m k :none) (get m k) (get m [(+ a 1) (* a 2)] k)]))
+(defn wkwalk [g n] (loop [g g x 0 y 0 i 0] (if (= i n) g (let [s (get g [x y] 0)] (recur (assoc g [x y] (+ s 1)) (mod (+ x s 1) 5) (mod (+ y i) 3) (+ i 1))))))
+(defn wkanyd [m a] (try (get m [(+ a 1) 2] :d) (catch {:error e} e)))
+(is [(wkd wkm 3) (wkd wkm 50) (wkd wko 3) (wkd wkp 2) (wkd {} 1) (wkd wks 1) (wkd nil 1) (map (fn [m] (wkanyd m 0)) [nil [1 2 3] "abc" 5 :k {[1 2] 7} #{[1 2]}])]
+    [[3 3 [3 6]] [:none nil [50 100]] [3 3 [3 6]] [:p :p [2 4]] [:none nil [1 2]] [:none nil [1 2]] [:none nil [1 2]] [:d :d :d :type :type 7 [1 2]]])
+(is [(wkwalk {} 12) (count (wkwalk wkm 200))] [{[4 0] 1 [2 0] 1 [1 1] 1 [3 0] 3 [1 0] 2 [2 1] 1 [0 1] 2 [0 0] 1} 49])
+(is (let [f (fn [] [(wkd wkm 3) (wkd wko 50) (wkd nil 1) (wkwalk wkm 30) (map (fn [m] (wkanyd m 0)) [nil [1 2 3] "abc" 5 :k {[1 2] 7}])]) a (do (f) (f) (%live))] (f) (f) (- (%live) a)) 0)
 (defn main [] (*println* "native: ok"))

@@ -115,6 +115,122 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 34 (2026-12-06, branch worktree-agent-ad27565c3a21ef8a2): collection-heavy programs, built
+
+Start commit 1bd8da9. Three of the author's Advent of Code 2026 solutions (p03, p04, p05; private, run in place and
+compared by md5) were barely faster built than interpreted. Each was profiled first (a SIGPROF sampler linked into
+a `-g` build, since `perf` is not available here; hand-overs to the VM counted per site), then the causes were
+fixed in order of worth. Nothing in the language changed: same values, output, errors and traces.
+
+**What dominated, before** (built; share of samples):
+
+| program | ms | where the time went |
+|---|---|---|
+| p03: points as `[row col]` in a set, `(v+ [r c] d)` for each pair | 160 | the reduce loop 18%, first touch of 29 MB of pair vectors (memmove under `rt_vec`) 16%, `freeobj` 14%, `rt_vec` 11%, `v+` as a function called 2.6M times 9%, `getv` 6%, `vhash_` 6%. 5.2M vectors made, 4.35M freed |
+| p04: for each candidate length, `partition-all` over a 20K-character string | 600 | `freeobj` 39-52%, `f_entries` 24%, `osize`, memmove, `vown` 5-6% each: 9.7K calls of `entries` on the string made and freed 35M one-character strings. 1.79M hand-overs, 1.68M of them at the tail `apply` of an implicit-argument wrapper |
+| p05: parse numbers, a generation step, sets | 180 | `exec` 13% (538K hand-overs at `parse-long`'s `try`), the step function 10%, `rt_call` 9%, `freeobj` 8%, `f_str` 7%, `mput` 7%, `f_tagof` 3%, `intern` 2.6% (`type` interning its answer at every call), `strtoll` 2.5% |
+
+Interpreted the shapes were the same with `exec` on top (p03 75%, p05 50%; p04 15%, the rest the same strings).
+
+**What was done**, one commit each, `make test` green before each:
+
+1. *A string read as a collection shares its ASCII characters* (e8511d5). `entries` on a string makes its vector
+   at its final size and takes each ASCII character from `vm->onech` (`ch1`, the cache `schr` already had). p04
+   600 to 290 ms, both modes.
+2. *A small function whose parameters are patterns is copied into its callers* (d30cc7c). `gcopyable` refused any
+   parameter that was not a name; `fnform` has already rewritten a pattern to a name and a `let`, so the template
+   is as plain as any. `(defn v+ [[a b] [c d]] ...)` is now copied where it is called.
+3. *A vector of up to four ints is not made until something needs it* (60de7c0). Register kind 'W' in the emitter:
+   `[(+ r dr) (+ c dc)]` is the C local `w_N`, read in place by `count`, a constant index, destructuring; made by
+   `espill` before anything else. With 2, the pair `v+` takes apart is never made. p03 built 185 to 116 ms with 1-3.
+4. *A tail call of a function value stays in compiled C* (4ccf0e3). `R.tail`: what `TCALL` does to the frame, then a
+   `musttail` jump to the callee's C. p04's wrapper and every `(apply f xs)` or `(f x)` in tail position no longer
+   hand the rest of the chain to the VM. p04 built another 10%.
+5. *A vector of ints not made yet is looked up as it is* (29663b0). `R.getw`: the key of `get`, or of a map or set
+   called, is a vector on the C stack for the length of the search. p03's membership tests allocate nothing.
+6. *type gives its keyword without looking the name up* (13cb7d3). `(type x)` in a loop 25-35% faster.
+7. *parse-long is a native* (3432d8b). `(try (parse-int s) (catch e nil))` left compiled code at every call.
+   p05 built 187 to 156 ms with 6.
+8. *A copy of such a vector is made once* (0b3ab00). Found by the regression run: 2017d22 was 10%
+   slower built, because `(get grid [x y] :clean)` followed by `(assoc grid [x y] ...)` shares one key vector
+   (Revision 31) and the copy for `get` and the original were each made. A copy now stays unmade only when its next
+   reader reads it unmade (`wcopy`); `get` with a default takes an unmade key too.
+
+**Measured** (best of 5 to 7 alternated runs, ms, `cmp.py -q 1.5` and the same for the three programs; the machine was
+shared and busy, so read differences under 3% as nothing):
+
+| program | interpreted before | after | ratio | built before | after | ratio |
+|---|---|---|---|---|---|---|
+| p03 | 206.8 | 187.6 | 0.91 | 166.5 | 101.3 | 0.61 |
+| p04 | 621.0 | 311.7 | 0.50 | 612.4 | 252.9 | 0.41 |
+| p05 | 305.1 | 282.4 | 0.93 | 175.6 | 142.4 | 0.81 |
+| 2015d10 | 562.0 | 558.7 | 0.99 | 442.1 | 434.0 | 0.98 |
+| 2015d18 | 1274.8 | 1267.7 | 0.99 | 290.6 | 270.8 | 0.93 |
+| 2015d20 | 1119.9 | 1111.4 | 0.99 | 352.4 | 374.6 | 1.06 |
+| 2016d12 | 1087.6 | 1081.1 | 0.99 | 420.1 | 420.3 | 1.00 |
+| 2016d16 | 877.4 | 879.9 | 1.00 | 370.8 | 370.4 | 1.00 |
+| 2017d05 | 707.2 | 699.8 | 0.99 | 93.1 | 90.7 | 0.97 |
+| 2017d15 | 1802.2 | 1802.4 | 1.00 | 528.0 | 535.0 | 1.01 |
+| 2017d22 | 1191.6 | 1264.9 | 1.06 | 729.8 | 759.9 | 1.04 |
+| 2018d14 | 1720.8 | 1701.5 | 0.99 | 582.8 | 561.5 | 0.96 |
+| 2018d18 | 1536.1 | 1510.1 | 0.98 | 439.4 | 465.2 | 1.06 |
+| 2019d16 | 760.9 | 721.5 | 0.95 | 166.0 | 166.4 | 1.00 |
+| 2020d15 | 1099.1 | 1061.6 | 0.97 | 544.5 | 537.5 | 0.99 |
+| 2020d23 | 653.4 | 622.4 | 0.95 | 239.6 | 237.0 | 0.99 |
+| 2022d20 | 972.9 | 979.6 | 1.01 | 414.9 | 416.2 | 1.00 |
+| 2023d17 | 579.7 | 519.7 | 0.90 | 391.3 | 385.0 | 0.98 |
+| 2024d06 | 1172.0 | 1161.3 | 0.99 | 474.6 | 472.1 | 0.99 |
+| empty | 2.5 | 2.4 | 0.97 | 2.5 | 2.6 | 1.03 |
+| fib | 247.1 | 245.3 | 0.99 | 44.4 | 43.9 | 0.99 |
+| loop | 231.4 | 230.3 | 1.00 | 104.1 | 103.8 | 1.00 |
+| trees | 185.0 | 184.3 | 1.00 | 121.2 | 121.3 | 1.00 |
+| map | 167.7 | 168.3 | 1.00 | 103.5 | 102.6 | 0.99 |
+| sieve | 345.5 | 347.4 | 1.01 | 146.9 | 147.8 | 1.01 |
+
+The three programs: built 0.61, 0.41 and 0.81 of what they took; interpreted 0.91, 0.50, 0.93. The sixteen and
+bench/compare are where they were, with three built outliers. 2015d20 (1.06) read 1.00 and 1.01 with the
+builds one edit before and after, and nothing here touches it: layout. 2018d18 (1.06) gave 1.01, 0.98, 1.05 and
+0.98 under `-falign-loops=32`, `=64`, `-falign-functions=128` and `-mbranches-within-32B-boundaries`: layout.
+**2017d22 (1.04) is a real loss of 2 to 4% and is left open**: it kept its sign under all four flags (1.04, 1.02,
+1.04, 1.01) with `zig cc`, though a `clang -O2 -march=native` build of the same C is 5% faster than before. Its
+key is looked up unmade through `R.getw` and then made anyway for the `assoc`, so the lookup saves nothing and
+pays one more call. Two rules that make the key first were tried (see below): each brings 2017d22 back to base
+and costs p03 6%, because p03's membership test is the same shape with a store on one path only. The fix that
+wins both is a store (`assoc`, `conj`) that takes an unmade key and makes it only when it inserts.
+Interpreted, only the copy pass, `entries`, `type` and `parse-long` changed: 2023d17 (0.90) and 2019d16 and
+2020d23 (0.95) were not traced to one of them; 2017d22 read 1.00, 1.06 and 1.01 in three runs, which is the machine.
+`lunula build` of 2023d17 takes 1 to 2% longer (9.44 to 9.57 s) and its C is 3.6% bigger (4.5% for 2018d18).
+
+**What did not pay.**
+- A loop instead of `memcpy` in `rt_vec` for short vectors: 3% on p03 before 'W', nothing after. Dropped.
+- A lower `ARENA_AT` (the size at which the allocator asks for huge pages; 8 MB gave p03 5%, 4 MB 7%): a memory
+  trade for one program, not taken.
+- Making a copied key before its lookup, either always (a copy stays unmade only to be taken apart) or when the
+  next reader of the original in code order needs it made: 2017d22 back to 1.00-1.02, p03 6% slower (8 of its
+  17 `R.getw` sites gone). Not kept.
+- 'W' for items that are not ints (keywords, floats, anything counted): every exit and error path would have to
+  drop or make them. Not built.
+
+**What dominates now, and what going further takes.**
+- p03 (101 ms built): the loop itself 28%, `getv` 13%, `rt_vec` 13%, `vhash_` 11%, `freeobj` 11%. The vectors
+  still made are the ones the program keeps (the pairs in its result set). Next would be a set of small int
+  vectors that stores them unboxed, or hashing two ints without the general `vhash_` walk.
+- p04 (253 ms): `freeobj` 31%, `f_slice` 13%, `f_entries` 13%, memmove 9%. Each candidate length still turns the
+  20K-character string into a vector and slices it into owned pieces, 800M item counts in all. Going further
+  means a `partition-all` over a string that slices the string (substrings, no vector of characters), or
+  slices that share their parent's storage; both are new representations, not emitter work.
+- p05 (142 ms): spread thin: `rt_call` 12%, the step function 12%, `mput` 10%, `freeobj` 8%, `f_str` 7%,
+  memmove 6%. No single cause above 12%.
+- 2015d10 and 2023d17, named as limited by small vectors, did not move built (0.98 each): what they make is kept, or is
+  not a literal of ints the emitter can see. They were not profiled in this revision.
+- Rust runs these three in 4 to 9 ms. What is left is the cost of values that are counted, hashed and boxed one
+  at a time; closing more of it needs typed or unboxed collections chosen by the runtime, which is a design
+  question for another revision.
+
+**For a later editor**: CLAUDE.md has the rules for 'W' (`waware`, `wcopy`, ints only, `rt_getw`'s stack key),
+for `R.tail` (keep it in step with `TCALL`/`APPLY`), and for adding to `Rt` (`LN_ABI`, changed twice here: a branch that also changes it must take a third value). The
+tail-call tests were also built once with gcc, which has no `musttail` here (`LN_TAIL` empty): they pass.
+
 ## Revision 33 (2026-12-06): how a program starts
 
 Start commit 1bd8da9. A program made by `lunula build` started slower than the same program interpreted, and both

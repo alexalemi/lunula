@@ -1,0 +1,9 @@
+(defn step [[x y] [dx dy]]
+  [(+ x dx)
+   (quot y dy)])
+(defn walk [p ds]
+  (reduce (fn [q d]
+            (step q d))
+          p
+          ds))
+(defn main [] (walk [1 2] [[1 1] [2 0]]))

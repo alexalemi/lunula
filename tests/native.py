@@ -41,10 +41,20 @@ def vary(d,vs): # & rest and several arities called from compiled code (any coun
     if k<.6:return f'(hm {" ".join(xs)})'
     if k<.8:return f'(apply {R.choice(["+","max","hv","hm","[1 2 3]","*"])} {" ".join(xs)} {R.choice(["[]","[1]","[2 3]","nil","(range 3)",f"[{num(d-2,vs)} {num(d-2,vs)}]"])})'
     return f'(ht {R.choice(["+","max","hv","hm","-","quot"])} {num(d-2,vs)} {num(d-2,vs)})'
+def wvec(d,vs): # a vector written out and taken apart (nth, get, a pattern, count, match), through functions with pattern parameters; some escape
+    k=R.random();x,y,z=[f'({R.choice("+-*")} {num(d-2,vs)} {R.choice("123")})' if R.random()<.7 else num(d-2,vs) for _ in range(3)];v,w=fresh(),fresh();i=R.choice(["0","1","2","3","-1"]) # mostly ints the code knows: such a vector is not made until it is needed whole
+    if k<.15:return f'(let [{v} [{x} {y}]] (+ (nth {v} 0) (get {v} {i} 7) (count {v}) (nth {v} 1)))'
+    if k<.3:return f'(let [[{v} {w}] (wp [{x} {y}] [{z} 2])] (+ {v} {w}))'
+    if k<.45:return f'(let [{v} (wt (wp [{x} 1] [{y} {z}])) {w} (wp {v} {v})] (+ (nth {w} 0) (nth {v} 1) (get {w} {i} 0)))'
+    if k<.55:return f'(let [{v} [{x} {y} {z}]] (match {v} [0 q] q [1 q r] (+ q r) [q r s] (- q s)))'
+    if k<.65:return f'(let [{v} [{x} {y}]] (if {test(d-2,vs)} (nth {v} {i}) (+ (count (conj {v} 1)) (get {{[1 2] 3 [0 0] 4}} {v} 0) (if (= {v} [3 2.5]) 1 0))))'
+    if k<.75:return f'(let [{v} [{x} {y}] {w} (ask (nth {v} 0))] (+ {w} (nth {v} 1) (first {v})))'
+    if k<.85:return f'((fn again [{v} {w}] (if (< (nth {w} 0) 4) (again (+ {v} (nth {w} 1)) (wp {w} [1 {y}])) (+ {v} (nth {w} 1)))) 0 [0 {x}])'
+    return f'(let [{v} (wp [{x} {y}] [1 {z}])] (+ (quot (nth {v} 0) {R.choice(["0","1","2"])}) (nth {v} 1) (nth {v} {i})))'
 def num(d,vs):
     c=R.random()
     if d>0 and c>.2 and R.random()<.15:
-        k=R.random();return coll(d,vs) if k<.4 else hmap(d,vs) if k<.67 else vary(d,vs)
+        k=R.random();return coll(d,vs) if k<.3 else hmap(d,vs) if k<.5 else wvec(d,vs) if k<.75 else vary(d,vs)
     if d<=0 or c<.2:return R.choice(vs) if vs and R.random()<.7 else R.choice(NUM[:8] if R.random()<.8 else NUM)
     if c<.48:return f'({R.choice("+-**")} {num(d-1,vs)} {num(d-1,vs)})'.replace('**','*')
     if c<.58:
@@ -73,7 +83,7 @@ def test(d,vs):
     if c<.80:return f'(= ([1 1.0 2 :a nil "1" [1] 576460752303423488 0.5 7] {R.choice(["0","1","2","3","4","5","6","7","8","9"])}) {num(d-1,vs)})' # an element of any kind against a number the code may know is an int
     if c<.85:return f'(not {test(d-1,vs)})'
     return f'({R.choice(["and","or"])} {test(d-1,vs)} {test(d-1,vs)})'
-src=['(%defop ask [x])','(def gm (reduce (fn [m i] (assoc m (* i 3) i)) {} (range 40)))','(def gs (into #{} (range 40)))','(defn tl [n k] ((fn again [i m] (if (< i n) (let [j (mod (* i 7) k)] (again (+ i 1) (assoc m j (+ 1 (get m j 0))))) m)) 0 {}))','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (if (< x 901) (h0 (- x 7)) x))))','(defn h1 [x] ((fn again [i s] (if (< i 3) (again (+ i 1) (* s 0.5)) s)) 0 x))','(defn h2 [x] ((fn again [c x] (if (< c 4) (again (+ c 1) (+ x (+ c 1))) x)) 0 x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))','(defn hv [x & r] (if (< x 0) (+ x (count r)) (+ x (apply + r))))','(defn hm ([a] (* a 2)) ([a b] (- a b)) ([a b & c] (+ a b (count c))))','(defn ht [f a b] (f a b))','(defn hk [m x y] (let [s (get m [x y] 0)] (assoc m [x y] (+ s 1))))']
+src=['(%defop ask [x])','(defn wp [[a b] [c d]] [(+ a c) (* b d)])','(defn wt [[y x]] [(- x) y])','(def gm (reduce (fn [m i] (assoc m (* i 3) i)) {} (range 40)))','(def gs (into #{} (range 40)))','(defn tl [n k] ((fn again [i m] (if (< i n) (let [j (mod (* i 7) k)] (again (+ i 1) (assoc m j (+ 1 (get m j 0))))) m)) 0 {}))','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (if (< x 901) (h0 (- x 7)) x))))','(defn h1 [x] ((fn again [i s] (if (< i 3) (again (+ i 1) (* s 0.5)) s)) 0 x))','(defn h2 [x] ((fn again [c x] (if (< c 4) (again (+ c 1) (+ x (+ c 1))) x)) 0 x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))','(defn hv [x & r] (if (< x 0) (+ x (count r)) (+ x (apply + r))))','(defn hm ([a] (* a 2)) ([a b] (- a b)) ([a b & c] (+ a b (count c))))','(defn ht [f a b] (f a b))','(defn hk [m x y] (let [s (get m [x y] 0)] (assoc m [x y] (+ s 1))))']
 for j in range(N):
     b=num(R.randint(3,6),['a','b'])
     if len(b)>900:b='(+ a b)'
