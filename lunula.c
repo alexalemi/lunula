@@ -869,7 +869,8 @@ NI static Node*closed(int g,Node**a,int n){if(!gl[g].closed)return 0;const char*
 /* (g args), g a built-in with a template (h: the node that names it): a copy of its body, or 0 */
 NI static Node*tcall(Ps*s,Node*h,Node*c){int g=h->id;Tm*t=gl[g].tm;Fc*f=s->f;int n=c->n-1;if(!t||n!=t->npar||c->op>12||f->nid+t->nid>250)return 0;
  bool gd=!(h->fl&NF_PRE)&&!fixedg(g),fa=t->any;if(gd&&!pristine(g))return 0;Node*r[8],*ca[8];
- for(int i=0;i<n;i++){Node*a=known(s,c->a[i+1]);r[i]=(a->k==N_FN&&(a->fl&NF_SIMPLE))||(a->k==N_GLOBAL&&!gl[a->id].macro&&!impn(a->id))||(a->k==N_LOCAL&&s->lfn&&s->lfn[a->id])?a:0;if(r[i])fa=true;}
+ for(int i=0;i<n;i++){Node*a=known(s,c->a[i+1]);r[i]=(a->k==N_FN&&(a->fl&NF_SIMPLE))||(a->k==N_GLOBAL&&!gl[a->id].macro&&!impn(a->id))||(a->k==N_LOCAL&&s->lfn&&s->lfn[a->id])?a:0;if(r[i]&&a->k==N_FN&&f->nid+t->nid+nrefs(t->body,t->ids[i])*(a->fc->nid+a->fc->est)>250)r[i]=0; /* no room for its body at every call, with what the pass will copy inside it (est): one closure, made before the loop, in which those copies have a function's room */
+  if(r[i])fa=true;}
  if(!fa)return 0;psenv(s);if(gd)for(int i=0;i<n;i++){ca[i]=subval(s,r[i]?r[i]:c->a[i+1]);coldall(ca[i]);} /* the arguments again, for the call behind the guard: nothing is copied in them */
  int by=f->nid;f->nid+=t->nid;Node**in=anew((size_t)(n+1)*sizeof*in);int*ids=anew((size_t)(n+1)*sizeof*ids);
  for(int i=0;i<n;i++){int id=ids[i]=t->ids[i]+by;Node*a=c->a[i+1];in[i]=0;if(r[i])s->sub[id]=r[i];else if(i==n-1&&(a->fl&NF_PIPE)&&t->once[i]){s->sub[id]=a;add(&s->mv,id);}else in[i]=pass(s,a);}
