@@ -470,9 +470,12 @@ the work:
        Built programs were also timed under four sets of compiler flags (default, `-falign-loops=32`,
        `-falign-loops=64 -mbranches-within-32B-boundaries`, `-O3`; best of 11), to tell layout from
        code. 2018d18, whose C is equal but for the numbers of symbols: +2.7, +2.9, -1.3, +1.6%. 2022d20
-       (the open row of stage 3; its C differs in `main` only): +2.9, -1.7, -1.3, +2.7%. 2023d17 (its C
-       differs in `main`, and in the order of a closure's captures): +3.4, +0.3, +0.3, +3.1%. So these
-       follow the layout. **Built 2015d18 did not**: with a plain call of `reduce` behind the guard of
+       (the open row of stage 3; its C differs in `main` only): +2.9, -1.7, -1.3, +2.7%. So these two
+       follow the layout. **Built 2023d17 is an open row**: +3.4, +0.3, +0.3, +3.1% there, and +2.6, +1.4,
+       +1.9, +2.4% in an earlier pass of the same four: never faster, inside the band the program with equal
+       C moves in, and not shown to be layout. Its C differs in `main` and in the order in which one closure
+       takes its five captures (the same moves and one `clos`, and the closure reads them at other
+       indices); its instruction count is equal. **Built 2015d18 was slower, and is not now**: with a plain call of `reduce` behind the guard of
        `(sum (for ...))` in `step` it was +4.5, +6.4, +4.8, +3.8%, at an equal instruction count; with the
        loop kept there, as analysis-time copies had left it, -3.7, +2.1, +3.4, -1.3%. Why the code behind a
        guard that is never taken costs 4% in C was not found (the function's C has the same checks; the
@@ -486,15 +489,18 @@ the work:
        370; built: 93 of 305, 484 and 777 (290 of the new are two programs whose built dump of the stage 3
        build timed out). By what the function is, plain: 337 anonymous fns, 45 `main`s, 96 macros (`and`,
        `or`, `%try`, `%for`, `match`, `if-let`), 46 named functions of programs (36 names in 30 programs).
-       The kinds: (a) numbers of symbols: `inreduce` interned the names of its text templates (`%F`, `%y0`,
-       ...) at the first `reduce` it copied, and no longer does, so symbols and gensyms made after have
-       other numbers; the built C of 2018d18 and 2016d16 is equal but for these. (b) fn literals given to
+       The kinds: (a) the macros, as in stage 3: expansions that hold gensym'd names, whose counter runs
+       differently (taken from stage 3's reading; not read again). In built C only, numbers of symbols:
+       `inreduce` interned the names of its text templates (`%F`, `%y0`, ...) at the first `reduce` it
+       copied, and no longer does; the C of 2018d18 and 2016d16 is equal but for these, and their plain
+       digests are equal. (b) fn literals given to
        `reduce`: analysed once as a closure and compiled only if a use needs the value, as stage 3 did
        for the other built-ins; the order of a closure's captures can differ (2023d17). (c) the call behind
        a guard holds `reduce` copied by the pass, not what analysis had put there (stages are not fused
        in it). (d) functions where a copy is now made or not: the room effects above, a program
-       function given to `reduce` by name, the four pipelines that newly fuse. Samples of each were read;
-       not every function was.
+       function given to `reduce` by name, the four pipelines that newly fuse. Read: `nbr-sum` of `aoc/2015d18` in bytecode and the two functions of 2023d17 in C; for 2016d21,
+       2020d20, 2022d15, 2022d20 and 2017d22 only which functions differ and how long they are; the rest is
+       by kind of name, not by reading.
      - **Behaviour.** No difference from stage 3's build was found: values, errors and traces agree in the
        suites and the fuzzers, and the 303 programs print the same. Unchanged, and still different from `LN_NOINLINE=2`: in a
        fused pipeline the fold sees item 1 before the stage sees item 2, so when both raise, the error
@@ -504,7 +510,7 @@ the work:
      - **Checks.** `make test` green. `tests/inline.lun` has the fusion cases: three kinds of stage, a
        `range` source, a stage with an effect and a fold with one (not fused: the order of the printing is
        the plain calls'), the wrong count for the fold, an error in a stage, keywords and built-ins as stage
-       functions.
+       functions; and a function with `reduce` and `for` under `sum`, run before and after `sum` is redefined.
      - **Where this leaves the size, and stages 5 and 6.** Stages 3 and 4 moved two of the four copying
        paths to the pass and the file is 68 lines longer than before them. What is left to delete, counted
        in the file as it is: stage 5 (`anlet`'s bookkeeping, `lfapply`, `lfcall`, `lfval`, `cx`, `copyable`,

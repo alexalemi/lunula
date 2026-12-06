@@ -187,7 +187,11 @@
 (is (dec 1) 101)
 (is (try (r-nth [:a :b :c] 2) (catch {:error k} k)) :range)
 (is (r-all) [[101 102 103] 309 {:k 101} 510 [9 209 6] [210 220] 2 105])
+; behind the guard of a built-in, reduce with a fn literal is still a loop: the same items once sum is another function
+(defn r-fb [xs k] [(sum (for [x xs y [1 2]] (* x y k))) (sum (reduce (fn [a x] (conj a (+ x k))) [] xs)) (sum (for [x xs :when (odd? x)] (sum (for [y (range x)] (+ y k)))))])
+(is (r-fb [1 2 3] 10) [180 36 43])
 (defn sum [xs] [:sum (count xs)])
+(is (r-fb [1 2 3] 10) [[:sum 6] [:sum 3] [:sum 2]])
 (defn r-hof [f xs] [:hof (f 0)])
 (is (take 6 (r-all)) [[101 102 103] 309 {:k 101} 510 [[:sum 2] [:sum 2] [:sum 4]] [:hof 100]])
 (def dec (fn [x] (- x 1)))
