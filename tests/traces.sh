@@ -10,7 +10,7 @@ for f in t*.lun; do
   grep -q '^error: ' "$d/want" || { echo "traces: FAIL $f raised nothing"; cat "$d/want"; exit 1; }
   cmp -s "$d/want" "$d/got" || { echo "traces: FAIL $f"; diff "$d/want" "$d/got"; exit 1; }
 done
-for f in t2.lun t9.lun t12.lun; do
+for f in t2.lun t9.lun t12.lun t17.lun; do
   LN_NOINLINE=1 ../../lunula "$f" > "$d/want" 2>&1
   ../../lunula build "$f" "$d/p" > /dev/null 2>&1 || { echo "traces: FAIL building $f"; exit 1; }
   "$d/p" > "$d/got" 2>&1

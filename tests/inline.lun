@@ -270,4 +270,16 @@
 (defn pf-a [[x y]] (+ x y 1))
 (defn pf-c [n] (reduce (fn [s i] (+ s (pf-a [i i]))) 0 (range n)))
 (is (pf-c 3) 9)
+; a function whose parameters are patterns is copied like any other: the pattern is a let of gets around the body
+(defn pv+ [[va vb] [wa wb]] [(+ va wa) (+ vb wb)])
+(defn parea [{:keys [w h] :or {h 2}}] (* w h))
+(defn prest [[a & more] {:k k :as m}] [a more k (count m)])
+(defn psum [ps] (reduce (fn [acc p] (pv+ acc (pv+ p [(parea {:w (nth p 0)}) (parea {:w 1 :h (nth p 1)})]))) [0 0] ps))
+(is [(psum [[1 2] [3 4]]) (map (fn [x] (prest x {:k x})) [[1 2 3] [] nil]) (map (fn [x] (kind (fn [] (pv+ x [1 1])))) [[1 2 3] [] nil {0 5 1 6} 7])]
+    [[12 12] [[1 [2 3] [1 2 3] 1] [nil [] [] 1] [nil [] nil 1]] [[2 3] :type :type [6 7] :type]])
+(is [(msg (fn [] (psum [[1 2] 3]))) (msg (fn [] (psum [[1 :a]])))] ["nth: not a vector" "*: not a number: :a"])
+(defn pv+ [[va vb] [wa wb]] [(- va wa) (- vb wb)])
+(is (psum [[1 2] [3 4]]) [4 0])
+(defn pv+ [a b] (conj a (count b)))
+(is (psum [[1 2]]) [0 0 3])
 (defn main [] (*println* "inline: ok"))

@@ -856,7 +856,7 @@ static bool pristine(int g);
 static int fsize(V x){x=flat(x);int n=1;if(IS(x,T_VEC))for(u32 i=0;i<OBJ(x)->n;i++)n+=fsize(VEC(x)->d[i]);return n;}
 static Node*guard(struct Gn*G,Node*b,Node*fb){Node*gd=node(N_GUARD,0);gd->ids=(int*)G;Node*r=node(N_IF,3);r->a[0]=gd;r->a[1]=b;r->a[2]=fb;return r;}
 /* a fn form small and plain enough that calls of its name get its body: no rest, no recur, no pattern or *name* among its parameters, no use of its own name */
-NI static bool gcopyable(V x,V name){if(!isfn(x)||fsize(x)>80)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(!ISSYM(p->d[i])||p->d[i]==name||isear(p->d[i]))return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],name))return false;return true;}
+NI static bool gcopyable(V x,V name){if(!isfn(x)||fsize(x)>80)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(ISSYM(p->d[i])?p->d[i]==name||isear(p->d[i]):!ISPTR(p->d[i])||mentions(p->d[i],name))return false; /* a pattern is a let of gets around the body by the time it is analysed */for(u32 i=2;i<OBJ(x)->n;i++)if(mentions(VEC(x)->d[i],name))return false;return true;}
 /* ───── The pass (spec/ir.md): every copy of a function into its caller is made here, of nodes, between analysis and live().
    A template (Tm) is a function's body as analysed, kept when its def is analysed: of the built-ins of inl[], and of the small plain
    functions of a program (gcopyable). A call of it by name gets a copy (ncopy), with fresh locals, behind a guard when the name can
