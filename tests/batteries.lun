@@ -72,6 +72,8 @@
 (defn %bad-in-hold [x] (+ x nil))
 (is (let [f (fn [] (map type [1 1.5 :k 's nil true false "s" '(1) [1] #{1} {1 2} (range) (fn [] 1) inc 100000000000000000000000 #a 1 (conj [1] 2) (assoc {1 2} 3 4)]))] [(f) (= (f) (f))])
     [[:int :float :keyword :symbol :nil :bool :bool :string :list :vector :set :map :seq :fn :fn :int :tagged :vector :map] true])
+(is [(map parse-long ["12" " 7 " "-3" "x" "" "1.5" "12x" "99999999999999999999999"]) (map parse-long [5 nil [1] :k 1.5])]
+    [[12 7 -3 nil nil nil nil 99999999999999999999999] [nil nil nil nil nil]])
 (defn main []
   (is [(< -1 (rand-int 10) 10) (sort (shuffle (range 5))) (parse-long "12") (parse-long "x") (parse-double "2.5")] [true [0 1 2 3 4] 12 nil 2.5])
   (is [(with-out-str (prn [1 "a"]) (*print* 1 "a") (*print* (format "|%d" 3)))] ["[1 \"a\"]\n1 a|3"])
