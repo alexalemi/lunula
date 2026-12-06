@@ -348,7 +348,12 @@ static Map*mrehash(Map*m,u64 lg,u32 cap,bool consume){u64 S=mslots(m->lg,m->o.n)
  q->o.n=m->o.n;q->o.flag=m->o.flag;if(consume)dealloc(m,osize(&m->o));return q;}
 static Map*mown(V v){Map*m=MAP(v);if(m->o.rc==1)return m;n_copies++;Map*q=mrehash(m,m->lg,m->o.cap,false);dec(v);return q;}
 static Map*mdel(Map*m,V k);
-static Map*mput(Map*m,V k,V v){u64 h=vhash(k);Ent*e=mfind(m,h,k);      // m unique; k, v owned
+/* The entry the last get found in a hashed or packed map, kept by address only: a put into the map at that address next
+   looks there first, and when the entry is one of the map's and holds the key, no hash and no search are needed. */
+static Map*lastm;static Ent*laste;
+static Map*mput(Map*m,V k,V v){Ent*e=laste;      // m unique; k, v owned
+ if(lastm==m&&e<m->e+mslots(m->lg,m->o.n)&&e->h&&!nlbl&&!lbl_moved&&veq(e->k,k)){dec(k);V o=e->v;e->v=v;dec(o);return m;}
+ u64 h=vhash(k);e=mfind(m,h,k);
  if(e){dec(k);V o=e->v;e->v=v;dec(o);return m;}
  if(!m->lg){if(m->o.n==m->o.cap){if(m->o.n<16)m=mrehash(m,0,m->o.cap?m->o.cap*2:4,true);else m=mrehash(m,5,0,true);}}
  else if((u64)(m->o.n+1)*3>(2ull<<m->lg))m=mrehash(m,m->lg+1,0,true);
@@ -790,7 +795,7 @@ static const char*chkf;static int eline,eoff;static Buf chkb;static struct Cc{in
 #define CHKLINE ((an_line&LNM)&&!(an_line>>LNB)?(an_line&LNM):eline)
 NI static void chk_say(int line,const char*f,...){char t[1100];va_list a;va_start(a,f);vsnprintf(t,sizeof err_msg,f,a);va_end(a);memcpy(err_msg,t,sizeof err_msg); /* f may print err_msg itself */snprintf(t,sizeof t,"%s:%d: %s",chkf,line+eoff,err_msg);Buf b={0};bs(&b,t);hint(&b);bs(&b,"\n");if(!chkb.s||!strstr(chkb.s,b.s)){bs(&chkb,b.s);fputs(b.s,stdout);}free(b.s);} /* once: a body is analysed more than once */
 NI static void chk_call(int g,int n){if(!(nchkc&(nchkc+1)))chkc=realloc(chkc,sizeof*chkc*(2*nchkc+2));inc(gl[g].v);chkc[nchkc++]=(struct Cc){g,n,CHKLINE,gl[g].v};} /* held: its address is compared at the end */
-static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
+static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","%mapcat1","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static Sc*formof(Sc*c,V s){for(;c&&c->sym;c=c->up)if(c->sym==s)return c->id<0?c:0;return 0;}
 static bool local(Fc*f,Sc*c,V s){for(;c;c=c->up){if(!c->sym)return false;if(c->sym==s)return true;}return f->self==s||(f->up&&local(f->up,f->up->sc,s));}
 static Sc*bindform(Sc*up,V sym,V form,Sc*at){Lf*lf=0;int own=an_line>>LNB,pre=inpre;bool gc=false;for(Sc*c;ISSYM(form)&&(c=formof(at,form));){form=c->form;at=c->at;lf=c->lf;own=c->own;gc=c->gc;pre=c->pre;}Sc*c=anew(sizeof*c);*c=(Sc){sym,-1,up,form,at,lf,own,gc,pre};return c;}
@@ -883,7 +888,9 @@ NI static Node*closed(int g,Node**a,int n){if(!gl[g].closed)return 0;const char*
   if(n==prims[i].ar){Node*p=node(N_PRIM,n);p->op=(u8)op;memcpy(p->a,a,sizeof*a*(size_t)n);return p;}break;}
  if(IS(gl[g].v,T_NATIVE)){Native*nt=(Native*)OBJ(gl[g].v);if(n<nt->lo||(nt->hi>=0&&n>nt->hi))return 0;Node*r=node(N_NAT,n);r->v=gl[g].v;if(n)memcpy(r->a,a,sizeof*a*(size_t)n);return r;}return 0;}
 /* (g args), g a built-in with a template (h: the node that names it): a copy of its body, or 0 */
+static int catn(Node*v);
 NI static Node*tcall(Ps*s,Node*h,Node*c){int g=h->id;Tm*t=s->tm?s->tm:gl[g].tm;Fc*f=s->f;int n=c->n-1;bool own=s->tm,fp=s->force;s->tm=0;s->force=false;if(!t||n!=t->npar||c->op>12||f->nid+t->nid>250)return 0;
+ if(n==2&&!own&&!strcmp(nm(gl[g].sym),"%mapcat1")){Node*a=known(s,c->a[1]);if(booting||a->k!=N_FN||!a->body||catn(a->body)<0)return 0;} /* mapcat's loop is copied only where it will put items one by one, and not into the built-ins (it doubled the C of the one that expands match): elsewhere the call is as good and smaller */
  bool gd=!own&&!(h->fl&NF_PRE)&&!fixedg(g),fa=t->any;if(gd&&!pristine(g))return 0;Node*r[8],*ca[8];
  for(int i=0;i<n;i++){Node*a=known(s,c->a[i+1]);r[i]=(a->k==N_FN&&(a->fl&NF_SIMPLE))||(a->k==N_GLOBAL&&!gl[a->id].macro&&!impn(a->id))||(a->k==N_LOCAL&&s->lfn&&s->lfn[a->id])?a:0;if(own&&i)r[i]=0; /* the range loop's count is read once, whatever it is */
   if(r[i]&&a->k==N_FN&&f->nid+t->nid+nrefs(t->body,t->ids[i])*(a->fc->nid+a->fc->est)>250){if(a->fl&NF_SYN)return 0;r[i]=0;} /* no room for its body at every call, with what the pass will copy inside it (est): one closure, made before the loop, in which those copies have a function's room */
@@ -952,11 +959,21 @@ NI static Node*incall(Ps*s,Node*n){Node*h=known(s,n->a[0]);bool sub=h!=n->a[0]||
  if(h->k==N_GLOBAL){Node*r=fuse(s,h,n);return r?r:sub?gname(s,h,n):tcall(s,h,n);}
  if(h->k==N_FN&&(h->fl&NF_SIMPLE)&&(sub||(h->fl&NF_SUB)))return fcall(s,h,n,false);
  if(h->k==N_LOCAL&&s->lfn&&s->lfn[h->id])return fcall(s,s->lfn[h->id],n,s->lfn[h->id]->lf!=0);return 0;}
+/* Items given, not a vector of them (PLAN Revision 31): mapcat's loop binds what the function gave and puts its items
+   after the ones so far. When that value is a vector written out, behind lets and ifs, the items are put there one by
+   one and no vector is made: (mapcat (fn [r] [(count r) (first r)]) c). catn counts the names it needs, -1: not that. */
+static bool isnat(Node*n,const char*z,int k){return n->k==N_NAT&&n->n==k&&!strcmp(((Native*)OBJ(n->v))->name,z);}
+static int catn(Node*v){if(v->k==N_VEC)return v->n<=8?v->n:-1;if(v->k==N_LET)return catn(v->a[1]);if(v->k==N_IF&&v->n==3&&v->a[0]->k!=N_GUARD){int a=catn(v->a[1]),b=catn(v->a[2]);return a<0||b<0?-1:a+b;}return -1;}
+static Node*catv(Fc*f,Node*v,int acc,V cj){if(v->k==N_LET){v->a[1]=catv(f,v->a[1],acc,cj);return v;}if(v->k==N_IF){v->a[1]=catv(f,v->a[1],acc,cj);v->a[2]=catv(f,v->a[2],acc,cj);return v;}
+ Node*r=nd(N_LOCAL,0,v->line);r->id=acc;int id=f->nid;for(int i=0;i<v->n;i++){Node*c=nd(N_NAT,2,v->line),*x=v->a[i];c->v=cj;c->a[0]=r;if(x->k!=N_LOCAL&&x->k!=N_CONST){x=nd(N_LOCAL,0,v->line);x->id=id+i;}c->a[1]=x;r=c;}
+ for(int i=v->n-1;i>=0;i--)if(v->a[i]->k!=N_LOCAL&&v->a[i]->k!=N_CONST){Node*l=nd(N_LET,2,v->line);l->id=id+i;l->a[0]=v->a[i];l->a[1]=r;r=l;}f->nid+=v->n;return r;}
+static Node*catlet(Fc*f,Node*n){Node*b=n->a[1],*t,*i;int c,g;if(b->k!=N_IF||b->n!=3||!isnat(t=b->a[0],"vector?",1)||t->a[0]->k!=N_LOCAL||t->a[0]->id!=n->id||!isnat(i=b->a[1],"%into",2)||i->a[0]->k!=N_LOCAL||i->a[0]->id==n->id||i->a[1]->k!=N_LOCAL||i->a[1]->id!=n->id)return n;
+ if((c=catn(n->a[0]))<0||f->nid+c>240||(g=gfind(SYM("conj")))<0||!IS(gl[g].v,T_NATIVE)||strcmp(((Native*)OBJ(gl[g].v))->name,"conj"))return n;return catv(f,n->a[0],i->a[0]->id,gl[g].v);}
 static Node*pass(Ps*s,Node*n){switch(n->k){
   case N_LOCAL:{Node*r=s->sub?s->sub[n->id]:0;if(!r)return n;if(has(&s->mv,n->id)){s->sub[n->id]=0;del(&s->mv,n->id);return pass(s,r);}return subval(s,r);}
   case N_CONST:case N_CAP:case N_GLOBAL:case N_GUARD:return n;
   case N_LET:{Node*a=n->a[0]=pass(s,n->a[0]),*F=a->k==N_FN?(a->lf||(a->fl&NF_SUB&&a->fl&NF_SIMPLE)?a:0):a->k==N_LOCAL&&s->lfn?s->lfn[a->id]:0;if(F){psenv(s);s->lfn[n->id]=F;} /* a fn the let binds, or another name for one */
-   n->a[1]=pass(s,n->a[1]);return F&&(!F->lf||F->lf->uses)&&!nrefs(n->a[1],n->id)?n->a[1]:n;} /* every use became the fn's body: no closure is made, as when analysis copied them all */
+   n->a[1]=pass(s,n->a[1]);return F&&(!F->lf||F->lf->uses)&&!nrefs(n->a[1],n->id)?n->a[1]:catlet(s->f,n);} /* every use became the fn's body: no closure is made, as when analysis copied them all */
   case N_IF:if(n->a[0]->k==N_GUARD){n->a[1]=pass(s,n->a[1]);return n;}break;
   case N_CALL:if(!(n->fl&NF_NOC)){Node*r=!(n->fl&NF_COLD)?incall(s,n):n->a[0]->k==N_GLOBAL?fuse(s,n->a[0],n):0;if(r)return r;}break;} /* behind a guard, reduce with a fn literal is still a loop: it needs no guard of its own, and a closure there made built 2015d18 4.5% slower */
  for(int i=0;i<n->n;i++)n->a[i]=pass(s,n->a[i]);return n;}
@@ -1351,8 +1368,21 @@ static u32 proto_id;static void natadd(Proto*p);static Proto**allp;static u32 na
 static int digson;static Buf digbuf;static void digline(Proto*p){const u8*d=digest(p);bs(&digbuf,p->name!=NIL?nm(p->name):"fn");bs(&digbuf," ");for(int j=0;j<32;j++){char h[3]={"0123456789abcdef"[d[j]>>4],"0123456789abcdef"[d[j]&15],0};bs(&digbuf,h);}bs(&digbuf,"\n");}
 static void digdump(void){const char*e=getenv("LN_DIGESTS");if(!e||!digbuf.n)return;int fd=strcmp(e,"1")?open(e,O_WRONLY|O_CREAT|O_APPEND,0644):2;if(fd>=0){if(write(fd,digbuf.s,digbuf.n)<0){}if(fd!=2)close(fd);}digbuf.n=0;}
 
+/* A key built once (PLAN Revision 31): a vector of names and constants that is the key of a read in a let's value or an
+   if's test, and is written again as a key in what follows, is bound to a local there and both use it:
+   (let [s (get m [x y])] ... (assoc m [x y] v)) builds one [x y]. Names never change, so the two are equal. Only places
+   that read with the vector or store it count (kpos); where one stores it as an item (conj) or gives it to a function,
+   there is now one vector where there were two, and a later update in place of either copies its few items first. */
+static bool kvec(Node*v){if(v->k!=N_VEC||!v->n||v->n>8)return false;bool l=false;for(int i=0;i<v->n;i++){Node*x=v->a[i];if(x->k==N_LOCAL)l=true;else if(x->k!=N_CONST||ISPTR(x->v))return false;}return l;}
+static bool ksame(Node*a,Node*b){if(b->k!=N_VEC||a->n!=b->n)return false;for(int i=0;i<a->n;i++){Node*x=a->a[i],*y=b->a[i];if(x->k!=y->k||(x->k==N_LOCAL?x->id!=y->id:x->v!=y->v))return false;}return true;}
+static int kpos(Node*n){if(n->k==N_UPDATE||(n->k==N_CALL&&n->argc==2&&n->n==2&&n->a[0]->k==N_LOCAL))return 1;if(n->k!=N_NAT||n->n<2)return -1;const char*z=((Native*)OBJ(n->v))->name;return !strcmp(z,"get")||!strcmp(z,"assoc")||!strcmp(z,"dissoc")||!strcmp(z,"contains?")||!strcmp(z,"conj")?1:-1;}
+static int kuse(Node*n,Node*v,int id){if(!n)return 0;int c=0,p=kpos(n);for(int i=0;i<n->n;i++)if(i==p&&n->a[i]&&ksame(v,n->a[i])){Node*l=node(N_LOCAL,0);l->id=id;l->line=n->a[i]->line;n->a[i]=l;c++;}else c+=kuse(n->a[i],v,id);return c;}
+static Node*share(Fc*f,Node*n){if(!n)return n;DEEP();Node*r=n;
+ if((n->k==N_LET||n->k==N_IF)&&f->nid<250&&n->a[0]){Node*h=n->a[0];int p=kpos(h);if(p>=0&&kvec(h->a[p])){Node*v=h->a[p];int id=f->nid,c=0;for(int i=1;i<n->n;i++)c+=kuse(n->a[i],v,id);
+   if(c){f->nid++;Node*u=node(N_LOCAL,0);u->id=id;u->line=v->line;h->a[p]=u;r=node(N_LET,2);r->id=id;r->a[0]=v;r->a[1]=n;}}}
+ for(int i=0;i<n->n;i++)n->a[i]=share(f,n->a[i]);return r;}
 static Proto*compile_fn(Fc*f,Node*b,int npar,int rest,V name,int*ids){
- Fc*sf=curf;curf=f;if(nocopy<2){Ps ps={.f=f};int oal=an_line;b=pass(&ps,b);an_line=oal;}
+ Fc*sf=curf;curf=f;if(nocopy<2){Ps ps={.f=f};int oal=an_line;b=pass(&ps,b);an_line=oal;b=share(f,b);}
  Set s={{0}};
  live(b,&s);f->top=1;if(natmode&&(!booting||natboot))emit(f,OP_ENTER,0,0,0,0);for(int i=0;i<npar;i++)f->reg[ids[i]]=push(f);
  for(int i=0;i<npar;i++)if(!has(&s,ids[i]))emit(f,OP_DROP,f->reg[ids[i]],0,0,0);
@@ -1476,6 +1506,7 @@ NI static bool eq_d(V a,V b,int fl){bool c=veq(a,b);if(fl&1)dec(a);if(fl&2)dec(b
 #define EQFAST(a,b,fl) ((IDEQ(a)||IDEQ(b))?({bool c_=(a)==(b);if((fl)&1)dec(a);if((fl)&2)dec(b);c_;}):eq_d(a,b,fl))
 static V getv(V m,V k,V d){ // borrowed; result owned
  if(IS(m,T_MAP)&&!MAP(m)->lg&&IDEQ(k)){Ent*e=MAP(m)->e;V r=d;for(u32 i=OBJ(m)->n;i--;e++)if(e->k==k){r=e->v;break;}inc(r);return r;} /* a packed map and a key equal only to itself: by key, no hash */
+ if(IS(m,T_MAP)){Ent*e=mfind(MAP(m),vhash(k),k);V r=d;if(e){r=e->v;lastm=MAP(m);laste=e;}inc(r);return r;}
  if(ISM(m)){V r=mget(m,vhash(k),k);if(r==TOMB)r=d;inc(r);return r;}
  if(ISV(m)&&ISINT(k)&&IVAL(k)>=0&&IVAL(k)<OBJ(m)->n){V r=vat(m,(u32)IVAL(k));inc(r);return r;}
  if(IS(m,T_STR)){if(ISINT(k)&&IVAL(k)>=0&&IVAL(k)<scount(m))return schr(m,IVAL(k));inc(d);return d;} /* by character, as nth, count and subs are */
@@ -1545,6 +1576,8 @@ NI static Proto*enter_slow(V*r,int n,V f){
   int k=n<m?n:m;memmove(r+2,r+1,8ull*k);r[1]=INT(n);for(int i=k;i<m;i++)r[2+i]=NIL;if(p->rest)r[2+m]=rv;return p;}
  if(p->rest?n<p->npar:n!=p->npar){V alt=arity_alt(f,n);if(alt!=HOLE){r[0]=call(alt,r+1,n);OBJ(f)->rc--;return 0;}arity(p,n);}if(!p->rest)return p;
  Vec*v=mkvec(n-p->npar);memcpy(v->d,r+1+p->npar,8ull*(n-p->npar));for(int i=p->npar;i<n;i++)r[1+i]=NIL;r[1+p->npar]=PTR(v);return p;}
+/* apply: the last of the n arguments at q[1..n] is a collection, and its items take its place; the new count */
+NI static int spread(V*q,int n){V x=q[n]=flatown(q[n]);if(x!=NIL&&!IS(x,T_VEC)){if(isseq(x)){V y=seqvec(x,-1,"apply");dec(x);x=q[n]=y;}else if(IS(x,T_MAP))x=q[n]=mseq(x,2);else if(IS(x,T_STR)){V t[1]={x};x=q[n]=f_entries(t,1);}else err("apply: the last argument is not a collection");}int m=x==NIL?0:(int)OBJ(x)->n;if(UN(q+n+m+1200>stk_end))err("stack overflow");for(int i=0;i<m;i++){V y=VEC(x)->d[i];inc(y);q[n+i]=y;}if(!m)q[n]=NIL;dec(x);xq=q+n+1;xn=m-1;return n+m-1;}
 #define CHECK(p,rr) if(UN((rr)+(p)->nreg+600>stk_end||fs+4>fr_end)){SV;err("stack overflow");}
 #define SV do{*(const Ins*volatile*)&cur.ip=ip;*(V*volatile*)&cur.r=r;*(Frame*volatile*)&cur.fs=fs;*(V*volatile*)&cur.K=K;}while(0)
 #define LD (ip=cur.ip,r=cur.r,fs=cur.fs,K=cur.K)
@@ -1752,7 +1785,7 @@ O(PUSHH)MARK(++hids?hids:++hids);ip++;NEXT;END
 O(WITH){u32 l=(u32)(++labels&0x3fffffff)+16;A=LBL(l);MARK(l);}ip++;NEXT;END
 O(POPH)fs--;mtop=fs->prev;ip++;NEXT;END
 O(UNM){if(UN(ip==ipu_code+1)){SV;ipret(fs);}mtop=fs->prev;fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;}NEXT;END
-O(APPLY){V*q=r+ip->a;int n=ip->c;SV;V x=q[n]=flatown(q[n]);if(x!=NIL&&!IS(x,T_VEC)){if(isseq(x)){V y=seqvec(x,-1,"apply");dec(x);x=q[n]=y;}else if(IS(x,T_MAP))x=q[n]=mseq(x,2);else if(IS(x,T_STR)){V t[1]={x};x=q[n]=f_entries(t,1);}else err("apply: the last argument is not a collection");}int m=x==NIL?0:(int)OBJ(x)->n;if(UN(q+n+m+1200>stk_end))err("stack overflow");for(int i=0;i<m;i++){V y=VEC(x)->d[i];inc(y);q[n+i]=y;}if(!m)q[n]=NIL;dec(x);xq=q+n+1;xn=m-1;n+=m-1;V f=q[0];
+O(APPLY){V*q=r+ip->a;int n=ip->c;SV;n=spread(q,n);V f=q[0];
  if(ip->b){Proto*p;if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);xn=0;if(UN(p==SPECIAL)){perform(q,n,true);LD;NEXT;}if(!p){dec(r[0]);V v=q[0];fs--;r[0]=v;ip=fs->ip;r=fs->r;K=(V*)fs->p;NEXT;}n=p->npar+p->rest;}else p=FN(f)->p;
   xn=0;CHECK(p,r);if(!p->ncap)OBJ(f)->rc--;dec(r[0]);r[0]=p->ncap?f:0;for(int i=1;i<=n;i++)r[i]=q[i];tcs[fs-frs]=(struct Tc){ip,p->k};K=p->k;ip=p->code;NEXT;} /* a tail apply: as TCALL */
  Proto*p;if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);if(!p){xn=0;ip++;NEXT;}if(UN(p==SPECIAL)){perform(q,n,false);xn=0;LD;NEXT;}}else p=FN(f)->p;
@@ -2797,14 +2830,19 @@ static const char prelude[]=
 // interpreter goes on from that instruction. So effects and errors are the interpreter's alone.
 // The code is versioned by what is known: x is an int here, a float there.
 #include "lunula_rt.h"
-static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static V rt_clos(void*p,V*a,int n);static V rt_vec(V*a,int n);
+static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static void*rt_vprep(V f,V*q,int n);static bool rt_apply(V*q,int n);static V rt_clos(void*p,V*a,int n);static V rt_vec(V*a,int n);
 static V rt_call(void*t,V*a,int n){return ncall(t,a,n);}static i64 rt_count(V v){return countv(v);}static i64 countve(V v);static i64 rt_counte(V v){return countve(v);}static void rt_free(void*o){freeobj(o);}
 static Rt rt;static V rt_massoc(V m,V k,V v){if(ISSET(m))err("assoc: a set takes conj, not assoc");if(IS(m,T_MAP)&&OBJ(m)->rc==1)return PTR(mput(MAP(m),k,v));return mset(m,k,v);} /* m a map; all owned */
-static void rt_init(void){if(rt.flo)return;rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&cur,(void*)&gl,stk_end,fr_end,&cstack,mkstr,mkint,err,impure,rt_massoc,&rt_top,&rt_topf,rt_counte,&bootv,&gsbad};}
+static void rt_init(void){if(rt.flo)return;rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&cur,(void*)&gl,stk_end,fr_end,&cstack,mkstr,mkint,err,impure,rt_massoc,&rt_top,&rt_topf,rt_counte,&bootv,&gsbad,rt_vprep,rt_apply};}
 static V rt_clos(void*p,V*a,int n){Fn*f=(Fn*)mk(sizeof(Fn)+8ull*(u32)n,T_FN,(u32)n,0);f->p=p;for(int i=0;i<n;i++)f->cap[i]=a[i];return PTR(f);}
 static V rt_vec(V*a,int n){Vec*v=mkvec((u32)n);memcpy(v->d,a,8ull*(u32)n);return PTR(v);}
 static bool rt_callnat(V*q,int n){V f=q[0];if(ISV(f)||ISKW(f)||ISM(f)){enter_slow(q,n,f);return true;} /* a vector, keyword, map or set called: as the VM does it */
  if(!IS(f,T_NATIVE))return false;Native*t=(Native*)OBJ(f);if(n<t->lo||(t->hi>=0&&n>t->hi))return false;q[0]=ncall(t,q+1,n);OBJ(f)->rc--;return true;}
+/* A function with & rest or several arities, called from compiled code with n arguments at q[1..n]: they are packed as the VM
+   packs them, and the caller then enters its C as it enters any other. 0: no such function, no C, or a count the VM must refuse. */
+static void*rt_vprep(V f,V*q,int n){Proto*p=FN(f)->p;if(p->sig>=0||!p->nat||(p->sig==-1?n<p->npar:!p->rest&&n>p->npar-1))return 0;return enter_slow(q,n,f);}
+/* apply in compiled code, when what is applied is a native or a collection: the answer is in q[0]. A function is the VM's. */
+static bool rt_apply(V*q,int n){V f=q[0];if(!IS(f,T_NATIVE)&&!ISV(f)&&!ISKW(f)&&!ISM(f))return false;n=spread(q,n);if(q+n+8>rt_top)rt_top=q+n+8;enter_slow(q,n,f);xn=0;return true;}
 static void rt_take(V*r,const void*i){const Ins*ip=i;V m=B,k=C,x=NIL;
  if(ISM(m)){u64 h=vhash(k);if(IS(m,T_MAP)&&OBJ(m)->rc==1){Ent*e=mfind(MAP(m),h,k);if(e){x=e->v;e->v=HOLE;}}
   else if(mget(m,h,k)!=TOMB){bool had;inc(k);V*s=mslot(&m,h,k,&had);B=m;x=*s;*s=HOLE;}}
@@ -2857,6 +2895,7 @@ static const char*cc2[]={"<","<=","=="};
 // a two-way test: leaves the truth in t. kind 0 lt 1 le 2 eq. A register or (b<0) the int k. Returns false when the block ended.
 static bool etest(Em*e,int pc,Ctx*c,int kind,int a,int b,i64 k,int fl){char t1[40],t2[40];char ta=c->t[a],tb=b<0?'I':c->t[b];
  if(kind==2){if(ta=='I'&&tb=='I'){if(b<0&&fl&2)EM("t=0;");else if(b<0)EM("t=i_%d==%lldll;",a,(long long)k*8);else EM("t=i_%d==i_%d;",a,b);return true;}
+  if((!ta&&tb=='I'&&!(b<0&&fl&2))||(ta=='I'&&!tb)){int u=ta?b:a;EM("{V x=r[%d];if(UN(ISEXPR(x))){",u);eexit(e,pc,*c);if(ta)EM("}t=x==(V)i_%d;",a);else if(b<0)EM("}t=x==(V)%lldll;",(long long)k*8);else EM("}t=x==(V)i_%d;",b);if(fl&(ta?2:1))EM("dec(x);");EM("}");return true;} /* an int equals only itself: same() need not be asked, and the C compiler need not guess what y is */
   EM("{V x=%s,y=",evl(c,a,t1));if(b<0)EM("(V)%lldll",(long long)(fl&2?k:k*8));else EM("%s",evl(c,b,t2));EM(";if(UN(ISEXPR(x)||ISEXPR(y))){");if(ta=='F')EM("dec(x);");if(tb=='F')EM("dec(y);");eexit(e,pc,*c);EM("}t=same(x,y);");if((fl&1&&!ta)||ta=='F')EM("dec(x);");if((b>=0&&fl&2&&!tb)||tb=='F')EM("dec(y);");EM("}");return true;}
  if(ta=='I'&&tb=='I'){if(b<0)EM("t=i_%d%s%lldll;",a,cc2[kind],(long long)k*8);else EM("t=i_%d%si_%d;",a,cc2[kind],b);return true;}
  if(ta=='F'&&tb=='F'){EM("t=f_%d%sf_%d;",a,cc2[kind],b);return true;}
@@ -3008,11 +3047,12 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
    bool cf=cc==1&&(!g||({V f=gl[q->k].v;ISV(f)||ISM(f);})),aa=!g&&c.t[a]=='A';int sa=c.s[a]; /* a collection is likely here: tried first, the index still unboxed */
    if(aa)c.t[a]=0;for(int i=g?1:0;i<=cc;i++)if(!cf||i!=1)espill(e,a+i,&c);EM("{V f=");if(g)EM("GLOB(%d)",q->k);else EM(aa&&c.t[sa]=='U'?"u_%d":"r[%d]",aa?sa:a);EM(";Pr*p;");if(cf)ecoll(e,&c,a,aa?c.t[sa]=='U'?3:1:g);
    if(aa)EM("{r[%d]=f;inc(f);",a); /* not a collection after all (or an index that raises): the copy is made, and the usual way takes it */
-   EM("if(LIKELY(ISFN(f)&&(p=FNP(f))->sig==%d&&p->nat)){",cc);esee(e,pc,&c);EM("fs->ip=code+%d;fs->r=r;fs->p=K;",pc+1);
+   EM("{");esee(e,pc,&c);EM("if(LIKELY(ISFN(f)&&(LIKELY((p=FNP(f))->sig==%d)||(p=R.vprep(f,r+%d,%d)))&&p->nat)){",cc,a,cc);EM("fs->ip=code+%d;fs->r=r;fs->p=K;",pc+1); /* vprep: & rest or several arities, the arguments packed */
    if(g)EM("if(p->ncap){inc(f);r[%d]=f;}else r[%d]=0;",a,a);else EM("if(!p->ncap){((Obj*)(f-2))->rc--;r[%d]=0;}",a);
    EM("V v=");if(me>=0)EM("p->nat==fn%d?fn%d(r+%d,fs+1,p->k,0):",me,me,a);EM("p->nat(r+%d,fs+1,p->k,0);",a);eafter(e,pc,a,&c);EM("}else ");
-   if(g){if(cc==1&&!cf)ecoll(e,&c,a,true);EM("{");Ctx x=c;eexit(e,pc,x);EM("}}");if(cc==1)EM("}");}else{EM("{");esee(e,pc,&c);EM("*R.top=r+%d;*R.topf=fs;if(!R.callnat(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);EM("}}");if(cf)EM("}");if(aa)EM("}");}c.t[a]=0;break;}
-  case OP_TCALL:{if(cc!=1){eexit(e,pc,c);EM("\n");return;}bool aa=c.t[a]=='A';int sa=c.s[a];if(aa)c.t[a]=0;espill(e,a,&c);EM(aa&&c.t[sa]=='U'?"{V f=u_%d;":"{V f=r[%d];",aa?sa:a);ecoll(e,&c,a,aa?c.t[sa]=='U'?3:1:0);EM("{");if(aa)EM("r[%d]=f;inc(f);",a);eexit(e,pc,c);EM("}}}{V v=r[%d];",a);if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");return;} /* a collection in tail position; a function is the VM's to enter */
+   if(g){if(cc==1&&!cf)ecoll(e,&c,a,true);EM("{");Ctx x=c;eexit(e,pc,x);EM("}}}");if(cc==1)EM("}");}else{EM("{*R.top=r+%d;*R.topf=fs;if(!R.callnat(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);EM("}}}");if(cf)EM("}");if(aa)EM("}");}c.t[a]=0;break;}
+  case OP_TCALL:{bool aa=cc==1&&c.t[a]=='A';int sa=c.s[a];if(aa)c.t[a]=0;for(int i=0;i<=cc;i++)if(cc!=1||!i)espill(e,a+i,&c);if(cc==1){EM(aa&&c.t[sa]=='U'?"{V f=u_%d;":"{V f=r[%d];",aa?sa:a);ecoll(e,&c,a,aa?c.t[sa]=='U'?3:1:0);}else EM("{{");EM("{");if(aa)EM("r[%d]=f;inc(f);",a);if(cc==1)espill(e,a+1,&c);esee(e,pc,&c);EM("*R.top=r+%d;*R.topf=fs;if(!R.callnat(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);EM("}}}{V v=r[%d];",a);if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");return;} /* a collection or a native in tail position; a function is the VM's to enter */
+  case OP_APPLY:if(!b){eexit(e,pc,c);EM("\n");return;}for(int i=0;i<=cc;i++)espill(e,a+i,&c);esee(e,pc,&c);EM("*R.top=r+%d;*R.topf=fs;if(!R.apply(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);if(b){EM("{V v=r[%d];",a);if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");return;}c.t[a]=0;break; /* a native or a collection applied last in the function; a function is the VM's, and so is an apply with code after it (compiling what follows made the C 2% longer for no call it saved) */
   case OP_TCALLG:{V f=gl[q->k].v;if(p->ncap||p->rest||!IS(f,T_FN)||FN(f)->p!=p||cc!=p->npar){eexit(e,pc,c);EM("\n");return;}
    EM("{V f=GLOB(%d);if(UN(!ISFN(f)||FNP(f)!=(Pr*)K[-1]))",q->k);eexit(e,pc,c);EM("}");Ctx x;memset(&x,0,sizeof x);for(int i=1;i<=cc;i++){char t=c.t[a+i];if(t=='I')EM("i_%d=i_%d;",i,a+i);else if(t=='F')EM("f_%d=f_%d;",i,a+i);else EM("r[%d]=r[%d];",i,a+i);x.t[i]=(u8)t;}EM("{");ego(e,0,x,true);return;}
   case OP_RET:if(p->ncap||c.t[a]!='I'){EM("{V v=%s;",evl(&c,a,t1));if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");}else EM("return (V)i_%d;\n",a);return;

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Many live versions of big vectors and maps, written in random order; a Python model is the oracle.
 Vector items are runs of ints and runs of vectors, so the block scans of counts and frees see both kinds of block.
-Exercises overlays: shared writes, dropped bases (fold-in), credits (re-flattening), pop then push."""
+Exercises overlays: shared writes, dropped bases (fold-in), credits (re-flattening), pop then push; and a read of a
+key followed by a write of it or of another key."""
 import random,subprocess,sys,os
 R=random.Random(int(sys.argv[1]) if len(sys.argv)>1 else 1);root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src=['(def fails 0)','(defn chk [name a b] (if (= a b) nil (do (*println* "BAD" name) (raise :bad))))',
-'(defn step [vs o] (let [[k src dst a c] o b (if (= 0 (mod c 3)) c [c]) x (nth vs src) y (if (= k 0) (assoc x a b) (if (= k 1) (conj x b) (if (= k 2) (if (< 0 (count x)) (pop x) x) (if (= k 3) (dissoc x a) (if (= k 4) (update x a conj b) (if (= k 5) (do (pr-str x) (assoc x a b)) (if (= k 7) (into (slice x 0 a) (slice x a (count x))) (if (= k 6) ((fn again [i x] (if (< i 300) (again (+ i 1) (assoc x (mod (* i 7) a) [i])) x)) 0 x) x))))))))] (assoc vs dst y)))',
+'(defn step [vs o] (let [[k src dst a c] o b (if (= 0 (mod c 3)) c [c]) x (nth vs src) y (if (= k 0) (assoc x a b) (if (= k 1) (conj x b) (if (= k 2) (if (< 0 (count x)) (pop x) x) (if (= k 3) (dissoc x a) (if (= k 4) (update x a conj b) (if (= k 5) (do (pr-str x) (assoc x a b)) (if (= k 7) (into (slice x 0 a) (slice x a (count x))) (if (= k 6) ((fn again [i x] (if (< i 300) (again (+ i 1) (assoc x (mod (* i 7) a) [i])) x)) 0 x) (if (= k 8) (let [g (get x a 0)] (assoc x (if (= 0 (mod c 2)) a c) (if (= g 0) b g))) x)))))))))] (assoc vs dst y)))',
 '(defn apply-ops [vs ops] ((fn again [i vs] (if (< i (count ops)) (again (+ i 1) (step vs (nth ops i))) vs)) 0 vs))']
 for t in range(30):
     isv=t%2==0; n=R.choice([60,70,200,1000]); W=R.choice([2,4,8])
@@ -14,7 +15,7 @@ for t in range(30):
     vs=[base.copy() for _ in range(W)]; ops=[]
     for _ in range(300):
         s,d=R.randrange(W),R.randrange(W); x=vs[s]; c=x.copy()
-        k=R.choice([0,0,0,1,1,2,2,2,2,5,6,7] if isv else [0,0,0,3,3,3,5,6]); b=R.randrange(1000)
+        k=R.choice([0,0,0,1,1,2,2,2,2,5,6,7] if isv else [0,0,0,3,3,3,5,6,8,8,8]); b=R.randrange(1000)
         if isv:
             if k in(0,5) and not x: continue
             a=R.randrange(len(x)) if x else 0
@@ -31,6 +32,8 @@ for t in range(30):
             a=R.randrange(n*2)
             if k in(0,5): c[a]=val(b)
             elif k==3: c.pop(a,None)
+            elif k==8: # read a, then write a or another key: the put looks first at the entry the get found, in a map that may be shared
+                g=c.get(a,0); c[a if b%2==0 else b]=val(b) if g==0 else g
             else:
                 a=150
                 for i in range(300): c[i*7%a]=[i]

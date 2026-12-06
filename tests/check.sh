@@ -1,6 +1,6 @@
 #!/bin/sh
 # lunula check (spec/check.md): what it says of tests/check/bad.lun, nothing of ok.lun and lib.lun, and of the
-# suites, the libraries and the tools only the three calls the suites make wrong on purpose
+# suites, the libraries and the tools only the five calls the suites make wrong on purpose
 cd "$(dirname "$0")/.."
 fail() { echo "check: FAIL: $1"; exit 1; }
 for b in ./lunula ./lunula-asan; do
@@ -13,5 +13,7 @@ done
 o=$(./lunula check tests/*.lun tests/lib/*.lun tests/std/*.lun lib/std/*.lun tools/*.lun aoc/*.lun bench/*.lun 2>&1 | sed 's/:[0-9]*:/:/')
 [ "$o" = "tests/batteries.lun: %ar: no arity takes 3 arguments
 tests/effects.lun: big: expected 1 arguments, got 0
-tests/implicit.lun: greet: expected 1 arguments, got 0" ] || fail "the suites: $o"
+tests/implicit.lun: greet: expected 1 arguments, got 0
+tests/native.lun: va: expected 1+ arguments, got 0
+tests/native.lun: mb: no arity takes 4 arguments" ] || fail "the suites: $o"
 echo "check: ok"

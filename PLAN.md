@@ -115,6 +115,175 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 31 (2026-12-06, branch kernel): a slow-down traced, calls that stay compiled, keys built once
+
+Start commit 39274af. Four things, in the order they were asked: a built 2022d20 and 2023d17 that had become 5%
+slower between 112f0cb and f3d88f0; calls of functions with `& rest` or several arities, which left compiled C;
+small vectors as map keys (2017d22); and 2015d10's `mapcat`. The language is unchanged.
+
+**How it was measured.** `perf` is not available here, and gprof's `-pg` build hid the difference looked for, so
+a sampler was written for the purpose (a `SIGPROF` handler loaded with `LD_PRELOAD` into the unmodified binary,
+addresses resolved against its symbols). Times are CPU time from `wait4`, all runs printed sorted; on a quiet machine
+they repeat within 1-2 ms, on a busy one they mean nothing, so runs waited for quiet. `bench/prof/cmp.py` now
+alternates which build runs first (after its wait for calm the first run was always the slower, which made every A
+column 10-25% worse) and no longer divides by a CPU time of zero.
+
+### 1. The slow-down
+
+Each commit on the way was built whole (`mk.sh`) and both programs timed (ms, median of 5-7):
+
+| commit | 112f0cb | 9aa6394 | 74282ca | d8de996 | 5065b11 | e99ae61 | f3d88f0 |
+|---|---|---|---|---|---|---|---|
+| 2022d20 | 697 | 722 | 716 | 724 | 741 | 740 | 740 |
+| 2023d17 | 385 | 391 | 393 | 397 | 402 | 404 | 400 |
+
+**2022d20 has a cause in the code.** Its time is one loop, `index-of` over a vector of ints, 119M steps. Through
+d8de996 that loop is compiled inside `mix`'s C function (860 lines, 27 registers); from 5065b11 (stage 4 of Revision
+27's pass: `reduce` copied by the pass, then `mix` copied into `main`, twice) it sits in `main`'s (2427 lines, 42
+registers). The emitted C of the loop is the same shape in both and both are about 45 instructions a step, but the
+test `(= x item)` was emitted as `same(x,(V)i_N)`, and in the big function clang compiles that generic call with one
+more tag test and a taken branch pair: it cannot tell that the second argument is an int. Alignment was ruled out
+by experiment, not assumed: under six flag sets (the default, `-falign-loops=32`, `=64`,
+`-mbranches-within-32B-boundaries`, `-falign-functions=32 -falign-loops=16`, `-falign-functions=128`) f3d88f0 was
+slower than 112f0cb every time (+39, +18, +15, +17, +38, +40 ms), while the flags themselves moved either build
+between 700 and 780. (d8de996 against 112f0cb changes sign with the flags: stage 3's 25 ms is layout.)
+**The fix is in the emitter** (`etest`): when one side of `=` is a register known to hold an int, the other is
+compared with `==` after the one check that it is no pointer and no expression still to be finished; an int equals
+only itself, so `same` has nothing to add, and the C compiler no longer has anything to guess. By hand first (the
+emitted C edited): 112f0cb 700 -> 595, f3d88f0 739 -> 610 under every flag set. In the tree: 598 -> 400 ms. This is
+also the `index-of` loop of the fourth item.
+
+**2023d17 has none.** The emitted C at the two ends has the same shape: nine functions differ, in capture indices
+and symbol numbers only, and the hot function's machine code is instruction for instruction the same, the same
+size to the byte. Not the order of the functions (they are emitted in digest order, so any change reshuffles all of
+them: four random orders of each build gave 386 +-1 and 399 +-1), not address randomisation, not the size of the
+environment, not where the heap starts. The sampler puts +9 ms in the emitted functions, +6 in the VM and -4 in
+the runtime. Across the six flag sets the difference is +12, -4, +4, -5, -7, +2 ms: its sign flips, and a one-line
+edit in `boot` (unrelated, a `malloc`) moved the *older* build from 381 to 393. So: where the program's and the
+runtime's code land in memory, worth 3%, moved by any edit anywhere. Nothing was changed for it and nothing should
+be; a 3% step on one program is not evidence of a regression unless it survives a change of alignment flags.
+The 4% that never-run code behind a guard cost 2015d18 (Revision 27) was not looked at again in the time allowed.
+A conjecture only, from the 2022d20 case: a hot loop that ends up in a larger C function is compiled a little
+worse, and there the whole difference was one generic call. The version budget and register typing played no part
+in 2022d20 or 2023d17; for 2015d18 they are untested.
+
+### 2. Calls of functions with `& rest` or several arities
+
+2023d17 handed over to the interpreter 2.45M times: `(range a b)` (several arities) and the closure `(fnil conj [])`
+gives `update` (`& rest`, then `apply`). Compiled C called a function only when its `sig` was the argument count.
+Now (`rt_vprep`, `rt_apply`, `Rt` and `LN_ABI` changed with them):
+- a call whose callee has `& rest` or several arities asks `R.vprep`, which packs the rest or picks the arity
+  (`enter_slow`, what the VM does) and gives back the function to run, or nothing when the count fits none (the VM
+  then raises as it always did);
+- `(apply f ...)` last in a function, with a native or a collection as `f`, spreads its last argument (`spread`,
+  taken out of the VM's `APPLY` for both) and calls it;
+- a tail call of a native or a collection with any number of arguments calls it (`R.callnat`) and returns.
+
+2023d17: 2,451,295 hand-overs -> 61; 400 -> 350-362 ms when it was built (ms clock, medians; the table below has
+the final tree on the 10 ms clock). An `apply` with code after it stays the VM's: compiling it made
+the C of the programs 2% longer (what follows the call is then compiled too, in every typing) and saved no call in
+any benchmark.
+
+### 3. Small vectors as map keys
+
+2017d22 as built at the start, 900 ms: `vhash_` 219, the emitted function 192, `mget` 117, `veq_` 83, `getv` 79,
+`memcpy` 73, `mput` 44, `freeobj` 40, `rt_vec` 37. Each step reads `(get grid [x y])` and then writes
+`(assoc grid [x y] s)`: two vectors made, two hashes, two searches. Bounds by hand first:
+
+| what | by hand | built? |
+|---|---|---|
+| the key built once (source edited) | 893 -> 786 | yes: `share` |
+| a put that starts at the entry the last get found (runtime) | 900 -> 820 | yes: `lastm`/`laste` |
+| the same in compiled C's int-key path (`ln_getv`/`ln_massoc`, on `map`) | 99 -> 89 with no check at all (measured); with the check it needs, 3-5% is expected, not measured | no |
+| the hash kept in the vector | no room in the header without growing every vector | no |
+| a cheaper hash for short int vectors | hash values cannot change (maps print in hash order); the short path of Revision 28 is what the same values allow | no |
+
+- **`share`** (after the pass, before `live`; the interpreter gets it too): a vector written out from names and
+  immediate constants that is the key of a read (`get`, `contains?`, `assoc`, `dissoc`, `conj`, `update`, a local
+  called with it) in a `let`'s value or an `if`'s test, and is written again as a key in what follows, is bound once
+  and both places use it. Names do not change, so the two vectors were equal. What is given up: where one of the
+  places stores the vector as an item (`conj` onto a vector) or gives it to a function, there is one vector where
+  there were two, and a later update in place of either copies it first (8 items at most, against one vector not
+  made). No benchmark does that; it was not measured.
+- **The entry the last get found**: `getv` on a map records the map's address and the entry's; `mput` on a map at
+  that address looks there first, and when the address is inside the table, the entry is in use and its key equals
+  the new key, replaces the value with no hash and no search. Only addresses are kept, nothing is held: the map may
+  be gone, replaced or rehashed, and the three checks are what make a stale pair harmless (an entry in use of this
+  map that holds the key is the key's entry).
+
+Together 2017d22: 900 -> 725 ms built, 1310 -> 1200 interpreted.
+
+### 4. `mapcat` over a vector written out
+
+2015d10 is `(mapcat (fn [run] [(count run) (first run)]) (partition-by identity ds))`: 11M two-item vectors made to
+be copied and dropped. By hand (a `reduce` with two `conj`): 595 -> 405 ms. Built as two small things in the pass:
+`%mapcat1`, mapcat's loop for one collection, joins the built-ins the pass copies into callers, and where the
+copied loop binds what the function gave and that value is a vector written out, behind any lets and ifs
+(`catlet`), its items are `conj`ed one by one in order and no vector is made. 597 -> 414 ms built, 740 -> 530
+interpreted. The loop is copied only into the program's own functions and only when the function is a literal whose
+body ends in such vectors: copied everywhere, it also rewrote the built-in that expands `match`, whose C doubled
+(86 -> 164 KB) and made `lunula build` of the programs carrying it 18% slower.
+
+### Results
+
+CPU ms, best of 6, the two builds run alternately (`cmp.py -c`; its clock ticks in 10 ms), 39274af against this revision:
+
+| program | interpreted before | after | | built before | after | |
+|---|---|---|---|---|---|---|
+| 2015d10 | 710 | 520 | 0.73 | 580 | 400 | 0.69 |
+| 2015d18 | 1240 | 1230 | 0.99 | 260 | 260 | 1.00 |
+| 2015d20 | 1040 | 1040 | 1.00 | 310 | 320 | 1.03 |
+| 2016d12 | 1080 | 1110 | 1.03 | 390 | 400 | 1.03 |
+| 2016d16 | 820 | 820 | 1.00 | 340 | 340 | 1.00 |
+| 2017d05 | 670 | 650 | 0.97 | 80 | 80 | 1.00 |
+| 2017d15 | 1740 | 1750 | 1.01 | 520 | 510 | 0.98 |
+| 2017d22 | 1250 | 1210 | 0.97 | 850 | 720 | 0.85 |
+| 2018d14 | 1750 | 1730 | 0.99 | 560 | 580 | 1.04 |
+| 2018d18 | 1480 | 1550 | 1.05 | 420 | 420 | 1.00 |
+| 2019d16 | 700 | 680 | 0.97 | 150 | 150 | 1.00 |
+| 2020d15 | 940 | 960 | 1.02 | 540 | 490 | 0.91 |
+| 2020d23 | 560 | 560 | 1.00 | 230 | 210 | 0.91 |
+| 2022d20 | 990 | 990 | 1.00 | 580 | 420 | 0.72 |
+| 2023d17 | 540 | 530 | 0.98 | 390 | 360 | 0.92 |
+| 2024d06 | 1110 | 1070 | 0.96 | 450 | 440 | 0.98 |
+| fib | 230 | 240 | 1.04 | 40 | 40 | 1.00 |
+| loop | 210 | 210 | 1.00 | 100 | 100 | 1.00 |
+| trees | 170 | 170 | 1.00 | 100 | 110 | 1.10 |
+| map | 150 | 150 | 1.00 | 90 | 90 | 1.00 |
+| sieve | 320 | 320 | 1.00 | 130 | 140 | 1.08 |
+
+The four programs worked on: 2022d20 built 0.72, 2015d10 0.69 (0.73 interpreted), 2017d22 0.85, 2023d17 0.92; 2020d15
+and 2020d23 (0.91) gain from the calls that no longer leave. The rows above 1.00 were timed again with a finer clock
+(ms, sorted runs): 2018d14 563-568 against 581-584, 2016d12 402-407 against 411-419, trees 110-114 against 113-118,
+sieve 138-143 against 139-142, 2015d20 329-340 against 334-344. For the two largest, the six flag sets of section 1:
+2018d14 is faster after under four of the six (+15, -21, -16, -27, -13, +2 ms), 2016d12 mixed (+6, -2, +15, +7, +7,
+-17): layout again, not code. `trees` is not layout: 2 ms slower under each of the six (115-119 against 117-121),
+with nothing on its path changed but the test in front of each call, which now also names `R.vprep`. Telling the C
+compiler which side of that test is likely got half back (114 -> 115 ms, 1%); the table was made just before that
+change. Startup: `empty` runs in 3-4 ms built and 3-5 interpreted, before and after. Interpreted, the rows off 1.00 are the clock: 2018d18 1504-1568 against 1515-1581,
+fib 242-246 against 243-244, 2016d12 1088-1147 against 1075-1116.
+
+`lunula build` of all 22 benchmark programs: 392 -> 394 s of CPU; their C, 9.08 -> 9.16 MB.
+
+### Tests
+
+`tests/native.lun`: an int compared with every kind of value; calls with `& rest` and several arities at every
+count, `apply`, natives in tail position, what they raise, and that nothing is left alive. `tests/data.lun`: a key
+read then written, then written under another key, into another map, after a `dissoc`, in a map held twice.
+`tests/inline.lun`: `mapcat` with vectors written out behind ifs and lets, order of evaluation, raising,
+non-vectors. Fuzzers: `tests/native.py` (mixed compares, `vary`: variadic calls, apply, tail natives, mapcat, keys
+read then written), `tests/maps.py` (read k then write k or another key, or remove one and write a third; vector
+keys), `tests/versions.py` (the same against maps held several times). `native.py`'s helper `h0` now ends on a
+NaN: the new random stream found a seed where it recursed for ever in the interpreter too.
+
+### Left
+
+- 2017d22 is still hash and compare: `getv` 184, the emitted function 167, `vhash_` 115, `veq_` 108 of 737 ms.
+  The hash of a two-int vector is four `mix`es, fixed by the print order of maps.
+- `share` sees one function's nodes: a key built in a caller and again in a callee that was not copied is built
+  twice.
+- The layout sensitivity (3% from an unrelated edit) is the floor under any claim smaller than that.
+
 ## Revision 30 (2026-12-06, branch kernel): `lunula check`
 
 Revision 27, item 8 took a checker "as a tool, not a type system". Built; what it does, what it leaves out and

@@ -158,6 +158,26 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   purpose: one copy a site made `lunula build` 8% slower. Anything new in the preamble takes an `ln_`/`Ln` name
   (`defc` code sees it). In the runtime, `getv` on
   a packed map (16 keys or fewer) compares keys without hashing when the key is one equal only to itself (`IDEQ`).
+- Compiled C compares with `==` when one side of `=` is a register known to hold an int (`etest`): an int equals
+  only itself, and `same(x,(V)i_N)` was compiled worse inside big C functions (PLAN Revision 31). A call whose
+  callee has `& rest` or several arities asks `R.vprep` (`rt_vprep`: `enter_slow`, or nothing when the count fits
+  no arity and the VM must raise); an `apply` or a call of a native or collection in tail position runs through
+  `R.apply`/`R.callnat` and returns. An `apply` with code after it is left to the VM on purpose (C size). `spread`
+  is the one place that unpacks apply's last argument, for the VM and for `rt_apply`. Whatever is emitted after
+  `ecoll` must be one statement or a block: it ends on a dangling `else`.
+- A key vector is built once (`share`, after the pass): a vector of names and immediate constants that is the key of
+  a read in a `let`'s value or an `if`'s test and a key again in what follows. A native that takes a key in its
+  second argument and should take part is named in `kpos`. Where a place stores the vector as an item or gives it to a function there is one vector
+  where there were two (a later in-place update copies it first). `getv` records the entry it found (`lastm`, `laste`:
+  addresses only, nothing held) and `mput` tries it first; it is trusted only when it lies in the table, is in use
+  and its key equals the new one, so whatever moves or clears entries needs no notice, but an entry in use must
+  always have a nonzero `h` and a live key.
+- `mapcat` with a function that gives a vector written out makes no vector (`catlet`, `catv` in the pass): the pass
+  copies `%mapcat1` into the program's functions for that case only (`tcall`), and the shape `catlet` looks for is
+  `%mapcat1`'s own `(let [%y (%f %x)] (if (vector? %y) (%into %acc %y) ...))`: change one with the other.
+- Timing built programs: functions are emitted in digest order, so any edit moves all of them, and where code lands
+  is worth up to 3% on a program (PLAN Revision 31). A step that small counts only if it keeps its sign across
+  alignment flags (`-falign-loops=32`, `=64`, `-mbranches-within-32B-boundaries`, `-falign-functions=128`).
 - `lunula build` and the program it builds also give the prelude functions they load `ENTER` and native code
   (`natboot`). A function must hash the same with and without `ENTER`: `digest` skips it and a loop's second test
   (`looptest`); `tests/native` runs core, data, batteries and seq built, which is what checks the prelude's C.

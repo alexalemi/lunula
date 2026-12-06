@@ -38,8 +38,8 @@ for p in progs:
         best=[1e9,1e9];h=[None,None]
         for i in range(n):
             calm()
-            for j in (0,1):
+            for j in ((0,1),(1,0))[i%2]: # which runs first alternates: after a wait for calm the first run is the slower
                 t,hh,rc=run(cmd(dirs[j],p,m));best[j]=min(best[j],t);h[j]=(hh,rc)
         flag='' if h[0]==h[1] and h[0][1]==0 else ' DIFF!'
-        row+=f' {best[0]*1000:8.1f} {best[1]*1000:8.1f} {best[1]/best[0]:5.2f}{flag}'
+        row+=f' {best[0]*1000:8.1f} {best[1]*1000:8.1f} {best[1]/max(best[0],1e-9):5.2f}{flag}'
     print(row,flush=True)
