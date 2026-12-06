@@ -858,6 +858,7 @@ typedef struct Ps{Fc*f;Node**sub,**lfn;Set mv;}Ps;
 static Node*pass(Ps*s,Node*n);
 static void psenv(Ps*s){if(!s->sub){s->sub=anew(512*sizeof(Node*));s->lfn=s->sub+256;}}
 static Node*subval(Ps*s,Node*r){Cp d={.f=s->f};Node*x=ncopy(&d,r);if(x->k==N_FN)x->fl|=NF_SUB;return x;}
+static void coldall(Node*n){if(!n)return;n->fl|=NF_COLD;for(int i=0;i<n->n;i++)coldall(n->a[i]);if(n->k==N_FN&&!n->p)coldall(n->body);}
 static Node*known(Ps*s,Node*a){return a->k==N_LOCAL&&s->sub&&s->sub[a->id]&&!has(&s->mv,a->id)?s->sub[a->id]:a;}
 /* a call by name of a closed global, its arguments analysed: the primitive or the native, as an_ chooses them; 0 for a count they do not take (the call then raises when run) */
 NI static Node*closed(int g,Node**a,int n){if(!gl[g].closed)return 0;const char*h=nm(gl[g].sym);
@@ -867,15 +868,15 @@ NI static Node*closed(int g,Node**a,int n){if(!gl[g].closed)return 0;const char*
  if(IS(gl[g].v,T_NATIVE)){Native*nt=(Native*)OBJ(gl[g].v);if(n<nt->lo||(nt->hi>=0&&n>nt->hi))return 0;Node*r=node(N_NAT,n);r->v=gl[g].v;if(n)memcpy(r->a,a,sizeof*a*(size_t)n);return r;}return 0;}
 /* (g args), g a built-in with a template (h: the node that names it): a copy of its body, or 0 */
 NI static Node*tcall(Ps*s,Node*h,Node*c){int g=h->id;Tm*t=gl[g].tm;Fc*f=s->f;int n=c->n-1;if(!t||n!=t->npar||c->op>12||f->nid+t->nid>250)return 0;
- bool gd=!(h->fl&NF_PRE)&&!fixedg(g),fa=t->any;if(gd&&!pristine(g))return 0;Node*r[8];
+ bool gd=!(h->fl&NF_PRE)&&!fixedg(g),fa=t->any;if(gd&&!pristine(g))return 0;Node*r[8],*ca[8];
  for(int i=0;i<n;i++){Node*a=known(s,c->a[i+1]);r[i]=(a->k==N_FN&&(a->fl&NF_SIMPLE))||(a->k==N_GLOBAL&&!gl[a->id].macro&&!impn(a->id))||(a->k==N_LOCAL&&s->lfn&&s->lfn[a->id])?a:0;if(r[i])fa=true;}
- if(!fa)return 0;psenv(s);int by=f->nid;f->nid+=t->nid;Node**in=anew((size_t)(n+1)*sizeof*in);int*ids=anew((size_t)(n+1)*sizeof*ids);
- for(int i=0;i<n;i++){int id=ids[i]=t->ids[i]+by;Node*a=c->a[i+1];in[i]=0;if(r[i])s->sub[id]=r[i];else if(i==n-1&&(a->fl&NF_PIPE)&&t->once[i]&&!gd){s->sub[id]=a;add(&s->mv,id);}else in[i]=pass(s,a);}
+ if(!fa)return 0;psenv(s);if(gd)for(int i=0;i<n;i++){ca[i]=subval(s,r[i]?r[i]:c->a[i+1]);coldall(ca[i]);} /* the arguments again, for the call behind the guard: nothing is copied in them */
+ int by=f->nid;f->nid+=t->nid;Node**in=anew((size_t)(n+1)*sizeof*in);int*ids=anew((size_t)(n+1)*sizeof*ids);
+ for(int i=0;i<n;i++){int id=ids[i]=t->ids[i]+by;Node*a=c->a[i+1];in[i]=0;if(r[i])s->sub[id]=r[i];else if(i==n-1&&(a->fl&NF_PIPE)&&t->once[i]){s->sub[id]=a;add(&s->mv,id);}else in[i]=pass(s,a);}
  Cp cp={.f=f,.by=by,.line=c->line,.dep=c->op+1};Node*b=ncopy(&cp,t->body);
  if(t->rest){Node*l=node(N_LET,2);l->id=t->ids[n]+by;l->a[0]=node(N_VEC,0);l->a[1]=b;l->line=l->a[0]->line=c->line;b=l;} /* the rest, empty */
  b=pass(s,b);
- if(gd){struct Gn*G=anew(sizeof*G);G->n=1;G->g[0]=g;G->v[0]=0;Node*fb=node(N_CALL,n+1);fb->argc=n+1;fb->fl|=NF_COLD;fb->line=c->line;fb->a[0]=subval(s,h); /* the call, should the name hold another function: of the same values */
-  for(int i=0;i<n;i++){if(r[i])fb->a[i+1]=subval(s,r[i]);else{Node*l=fb->a[i+1]=node(N_LOCAL,0);l->id=ids[i];l->line=c->line;}}b=guard(G,b,fb);b->line=c->line;b->a[0]->op=1;} /* op: the copy begins after its arguments, so only a loop at its very start needs the no-op (loop1st) */
+ if(gd){struct Gn*G=anew(sizeof*G);G->n=1;G->g[0]=g;G->v[0]=0;Node*fb=node(N_CALL,n+1);fb->argc=n+1;fb->fl|=NF_COLD;fb->line=c->line;fb->a[0]=subval(s,h);for(int i=0;i<n;i++)fb->a[i+1]=ca[i];b=guard(G,chain(f,in,ids,n,b),fb);b->line=c->line;return b;} /* the call, should the name hold another function: the copy is all of the call, its arguments included, as the copies analysis makes are */
  return chain(f,in,ids,n,b);}
 /* (F args), F a fn literal (lf: one that let binds, within what its let allows): its body, the captures as they were where it was written */
 NI static Node*fcall(Ps*s,Node*F,Node*c,bool lf){Fc*f=s->f,*g=F->fc;int n=c->n-1;if(F->p||n!=F->npar||F->rest||f->nid+g->nid>250)return 0;
@@ -1090,8 +1091,6 @@ static V f_vis(V*,int),f_vat(V*,int),f_isvec(V*,int),f_vtag(V*,int),f_vtagp(V*,i
 static bool idword(V v){return v==NIL||v==TRUE||v==FALSE||(ISKW(v)&&v<(1ull<<31));} /* equal only to itself, and fits an instruction's k */
 static bool hasloop(Node*n){if(!n)return false;if(n->k==N_LOOP)return true;for(int i=0;i<n->n;i++)if(hasloop(n->a[i]))return true;return false;}
 /* may the first instruction n compiles to be a loop's head? (asked after live()) */
-static bool loop1st(Node*n){for(;;)switch(n->k){case N_CONST:case N_LOCAL:case N_CAP:case N_GLOBAL:return false;case N_DO:if(!n->n)return false;n=n->a[0];break;
-  case N_LET:if(n->a[0]->k==N_LOCAL&&n->a[0]->last){if(n->dropv)return false;n=n->a[1];}else n=n->a[0];break;default:return hasloop(n);}}
 static int cjump(Fc*f,Node*t){ // emit a jump taken when t is false; returns its index
 
  if(t->k==N_NAT){Nat fn=((Native*)OBJ(t->v))->f;int kd=fn==f_isvec?0:fn==f_vis?1:fn==f_vat?2:fn==f_vtag?3:fn==f_vtagp?4:-1; /* is it a vector, of so many items, with this keyword first: one instruction */
@@ -1118,7 +1117,7 @@ static void gen_(Fc*f,Node*n,int dst,bool tail){int sv=f->top;switch(n->k){
  case N_GLOBAL:emit(f,OP_GET_G,dst,0,0,n->id);break;
  case N_IF:{Node*t=n->a[0];int js[16],nj=0;Set*ds[16];
   if(t->k==N_GUARD){struct Gn*G=(struct Gn*)t->ids;int gi=f->ngs++;f->gs=realloc(f->gs,sizeof(Gsite)*(size_t)f->ngs);Gsite gs={0};gs.n=G->n;for(int i=0;i<G->n;i++){gs.g[i]=G->g[i];gs.k[i]=G->v[i]?kadd(f,G->v[i]):-1;}gs.pc=f->n;
-   if(t->op?loop1st(n->a[1]):hasloop(n->a[1]))emit(f,OP_JMP,0,0,0,1); /* the copy's first instruction is what is replaced when the global changes: nothing inside may jump back to it */
+   if(hasloop(n->a[1]))emit(f,OP_JMP,0,0,0,1); /* the copy's first instruction is what is replaced when the global changes: nothing inside may jump back to it */
    drops(f,&n->d0);gen(f,n->a[1],dst,tail);if(f->n==gs.pc)emit(f,OP_JMP,0,0,0,1);
    /* The call goes after the function's last instruction (compile_fn), so the copy costs no jump: unless the copy leaves by itself,
       or ends in a plain move, which the code that comes next may look back at and take away (N_NAT, N_CALL: QGET, QSET). */
