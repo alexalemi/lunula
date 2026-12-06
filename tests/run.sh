@@ -10,7 +10,7 @@ for b in ./lunula ./lunula-asan 'env LN_NOINLINE=1 ./lunula'; do $b tests/inline
 for b in ./lunula ./lunula-asan; do for t in core notes effects ideas peg data state freeze import batteries kernel implicit fast generic seq bigint inline hygiene; do LN_NOINLINE=2 $b tests/$t.lun >/dev/null; done; done; LN_NOINLINE=2 ./tests/std.sh >/dev/null; LN_NOINLINE=2 ./tests/guides.sh >/dev/null; LN_NOINLINE=2 LN_EAGER=1 ./lunula -e 1 >/dev/null; echo "noinline 2: ok"
 LN_NOINPLACE=1 ./lunula tests/kernel.lun; LN_NOINPLACE=1 ./lunula tests/state.lun; LN_EAGER=1 ./lunula -e 1 >/dev/null
 ./embed-test
-./tests/nrepl.sh; ./tests/test.sh; ./tests/host.sh; ./tests/notebook.sh; ./tests/std.sh; ./tests/guides.sh; ./tests/fmt.sh; ./tests/repl.sh; ./tests/web.sh
+./tests/nrepl.sh; ./tests/test.sh; ./tests/host.sh; ./tests/notebook.sh; ./tests/std.sh; ./tests/guides.sh; ./tests/fmt.sh; ./tests/check.sh; ./tests/repl.sh; ./tests/web.sh
 ./lunula --help | grep -q 'lunula notebook' && ./lunula -h | grep -q 'environment:' && echo 'help: ok' || { echo 'help: FAIL'; exit 1; }
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/thaw.py $s 300 & pids="$pids $!"; done; waitall
 for s in ${SEEDS:-1 2 3 4 5 6}; do python3 tests/fuzz.py $s 400; done

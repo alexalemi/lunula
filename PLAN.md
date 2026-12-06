@@ -115,6 +115,43 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 30 (2026-12-06, branch kernel): `lunula check`
+
+Revision 27, item 8 took a checker "as a tool, not a type system". Built; what it does, what it leaves out and
+the measurements are in `spec/check.md`, the tests are `tests/check.sh`.
+
+- **Ruling: it is the compiler, told not to stop.** The compiler already refuses an undefined name when it
+  compiles the form that holds it (a name is known if it is a local, a global with a value, or a `def`/`defn` of
+  the file, which `eval_src` declares before the first form). Running a file shows the first; `lunula build`'s
+  mode (`defsonly`: analyse everything, run only definitions) never asked. Check is that mode with the error
+  turned into a line of output, so there is no second analyser and a warning is what running would have said.
+  Calls are noted where analysis makes the node and judged at the end of the file against the function's
+  `Proto`, as `enter_slow` judges them.
+- **Ruling: only what is sure.** A check people learn to ignore is worthless. A call is judged only when the
+  global holds one known function: not when its last `def` did not run (`(def f (memoize f))`), not when it was
+  redefined between the call and the end. Over the repository's 392 files it gives three warnings, all three
+  true (suites calling with a wrong count on purpose); in a mutation test it found 320 of 322 wrong counts and
+  320 of 322 undefined names put in, the rest being inside macro templates.
+- **Ruling: `match` is left out.** Tags are open: a tag exists by being written or made from data, and nothing
+  declares a closed set, so "misses a tag" has nothing to be measured against but the tags a file happens to
+  mention. A declared closed set would be a language change; not proposed here.
+- **Macros** are expanded, which runs them, as compiling does. Top-level `def`s of literals and functions run
+  (the `simpledef` of `lunula build`); a macro that needs a computed `def` cannot be expanded, and its form is
+  skipped with a note on stderr that is not a warning. **Imports** run as imports do (no I/O). **`*names*`** in
+  functions are parameters; `main`'s are compared with what the host gives. **Names defined later** are
+  declared by the scan `eval_src` already has; check extends it to a `def` anywhere in the text, so that
+  `(eval '(def x 1))` at top level is no false warning. **`capture`** needs nothing: expansion is the real one.
+- **Ruling: a file may be a library.** A library can define `peek` or `count`; a program cannot, and nothing in
+  a file says which it is. A top-level definition named as a built-in is read as its importer reads it (`renm`,
+  prefix `./`); no other name is renamed, because a macro that takes a name apart would then expand differently
+  than in the program. A program that redefines a closed built-in gets no warning; it fails at once when run.
+- **Cost:** 35 lines of `lunula.c` added, 9 changed; nothing on any path when not checking but one test in
+  `eval_src`'s error handler and one `&&` at each of three places in analysis.
+- **Open:** warnings come in two groups (compile-time, then counts) instead of sorted by line. A `def` of a map
+  or vector literal does not run under `defsonly`, so a macro reading one is "not checked"; widening `simpledef`
+  would change `lunula build` too. A lower bound for functions of several arities needs the arities kept.
+  Editors: the output is the `file:line: message` that `:make`/quickfix read; nothing is wired up.
+
 ## Revision 29 (2026-12-05, branch kernel): macro hygiene
 
 Revision 27, item 8 took hygiene on. Done; the rules, the code and the measurements are in `spec/hygiene.md`, the
@@ -757,7 +794,7 @@ the work:
      gives 2, not 11, and the copies of prelude functions are safe only because the prelude names its parameters
      `%x`. The cheapest real fix in the review.
    - **Taken as a tool, not a type system:** a `lunula check` that warns of undefined names, wrong arities and
-     `match` forms that miss a tag, which the compiler never depends on. Not designed.
+     `match` forms that miss a tag, which the compiler never depends on. Built in Revision 30, without `match`.
    - **Later, as an experiment:** a shared bit on objects handed to another thread, so graphs are shared without
      copying, against one heap per VM with values moved or copied (section 1). It puts a test on every count, and E4
      has counting at 4-13% already. After `LnVM` (item 2), when threads are being built.

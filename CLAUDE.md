@@ -20,6 +20,7 @@ make test                # everything: ASan build, embed test, fuzzers, native c
 ./lunula test tests/std    # std library tests: files of (test expr expected); --accept fills them in
 ./tests/guides.sh        # checks every example in docs/from-*.md against the real output
 ./tests/notebook.sh      # the notebook tool
+./lunula check f.lun     # undefined names and wrong numbers of arguments, without running (spec/check.md)
 LN_EAGER=1 ./lunula -e 1 # load the whole prelude now: shows prelude errors the lazy loader hides
 LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function
 LN_NOINLINE=2 ./lunula f.lun      # nothing is copied: every call is a call, a fn that let binds is a closure
@@ -172,6 +173,12 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   is found by the whole word (`lookup`), a global by `HB`. A form built in C that names a global function or macro
   writes `SYM("name")|HGLOB`, or a user's local of that name captures it. Anything that calls a function to
   rewrite forms goes through `hexpand`. Do not intern a new name before the prelude is read (see `capture` in `boot`).
+- **`lunula check`** (`spec/check.md`, PLAN Revision 30) is the compiler run as `lunula build` runs it (`defsonly`)
+  with `chkf` set (`CHK`): the one `undefined` error of `an_` and the making of an `N_CALL` of a global report to
+  `chk_say`/`chk_call`, `eval_src` goes on after a form's error, `chk_end` judges the calls. It must stay a reader
+  of what the compiler does: nothing in compiling or running may come to depend on it. A new compile-time error
+  needs nothing; a new way to define a global, or to call one by name without that `N_CALL`, needs a look there.
+  It warns only of what is sure (`tests/check.sh` holds the suites and libraries to three known warnings).
 - **The prelude** (C strings in the Prelude section) is loaded lazily. A definition can only use what is defined
   above it, and the early part has no destructuring and few macros. Private helpers start with `%`. Check with
   `LN_EAGER=1`.

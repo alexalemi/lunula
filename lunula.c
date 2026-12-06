@@ -2156,11 +2156,6 @@ static V renm(V x,V names){DEEP();if(ISSYM(x)){V y=mget(names,vhash(x),x);if(y!=
     inc(k);w=vpush(w,k);w=vpush(w,keep);i++;continue;}w=vpush(w,renm(k,names));}
   return w;}
  Vec*w=mkvec(v->o.n);w->o.flag=v->o.flag;w->o.pad=v->o.pad; /* keeps its line */for(u32 i=0;i<v->o.n;i++)w->d[i]=renm(v->d[i],names);return PTR(w);}
-/* the names a library file defines at top level, each with the prefix al/ it has for whoever imports it */
-static V libnames(V fs,const char*al){V names=PTR(mknew(0,4));static const char*defs[]={"def","defn","defmacro","%defop","defc","native",0};
- for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<2||!ISSYM(VEC(x)->d[0])||!ISSYM(VEC(x)->d[1]))continue;bool isd=false;for(int j=0;defs[j];j++)if(VEC(x)->d[0]==SYM(defs[j]))isd=true;if(VEC(x)->d[0]==SYM("defmethod")){int g0=gfind(VEC(x)->d[1]);isd=!strchr(nm(VEC(x)->d[1]),'/')&&!(g0>=0&&gl[g0].v!=HOLE&&(gl[g0].std||gl[g0].closed));} /* a generic function of its own is the library's name; a method of a built-in one, or of another library's (a/f), is not */if(!isd)continue;
-  char q[512];snprintf(q,sizeof q,"%s/%s",al,nm(VEC(x)->d[1]));names=mset(names,VEC(x)->d[1],SYM(q));V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_def||h==s_defop){int g_=gslot(SYM(q));gl[g_].declared=true;}} /* later definitions can be named early, as in a file */
- return names;}
 NAT(f_import){ND;if(!IS(a[0],T_STR))err("import takes a path");const char*p=STR(a[0])->s;char full[2048];if(*p=='/')snprintf(full,sizeof full,"%s",p);else snprintf(full,sizeof full,"%s/%s",ldir,p);Buf b={0};bput(&b,"",0);
  if(!strncmp(p,"std/",4)){const char*nm_=p+4;size_t nl=strlen(nm_);if(nl>4&&!strcmp(nm_+nl-4,".lun"))nl-=4;int i=0;for(;stdlibs[i].name;i++)if(strlen(stdlibs[i].name)==nl&&!strncmp(stdlibs[i].name,nm_,nl))break;
   if(!stdlibs[i].name){free(b.s);Buf q={0};bput(&q,"",0);for(int j=0;stdlibs[j].name;j++){bs(&q," std/");bs(&q,stdlibs[j].name);}static char m[1024];snprintf(m,sizeof m,"%s",q.s?q.s:"");free(q.s);err("import: there is no %.100s in the standard library; it has:%s",p,m);}
@@ -2179,7 +2174,9 @@ NAT(f_import){ND;if(!IS(a[0],T_STR))err("import takes a path");const char*p=STR(
  if(mget(imported,vhash(k),k)!=TOMB){dec(k);free(b.s);dec(a[0]);dec(a[1]);dec(a[2]);return SYM(al);}
  Rd r={b.s,b.s+b.n,1};V fs=PTR(mkvec(0));int*fl=0,nfl=0;for(;;){ws(&r);if(r.p>=r.e)break;fl=realloc(fl,sizeof(int)*(nfl+1));fl[nfl++]=r.line;fs=vpush(fs,rd(&r));}
  if(nsrcs<64){srcs[nsrcs].s=b.s;srcs[nsrcs].e=b.s+b.n;srcs[nsrcs].name=strdup(p);nsrcs++;}const char*os_=esrc,*oe_=esrc_e;int oel=eline,oeo=eoff;esrc=b.s;esrc_e=b.s+b.n;eoff=0;
- V names=libnames(fs,al);
+ V names=PTR(mknew(0,4));static const char*defs[]={"def","defn","defmacro","%defop","defc","native",0};
+ for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<2||!ISSYM(VEC(x)->d[0])||!ISSYM(VEC(x)->d[1]))continue;bool isd=false;for(int j=0;defs[j];j++)if(VEC(x)->d[0]==SYM(defs[j]))isd=true;if(VEC(x)->d[0]==SYM("defmethod")){int g0=gfind(VEC(x)->d[1]);isd=!strchr(nm(VEC(x)->d[1]),'/')&&!(g0>=0&&gl[g0].v!=HOLE&&(gl[g0].std||gl[g0].closed));} /* a generic function of its own is the library's name; a method of a built-in one, or of another library's (a/f), is not */if(!isd)continue;
+  char q[512];snprintf(q,sizeof q,"%s/%s",al,nm(VEC(x)->d[1]));names=mset(names,VEC(x)->d[1],SYM(q));V h=VEC(x)->d[0];if(h==SYM("defn")||h==s_def||h==s_defop){int g_=gslot(SYM(q));gl[g_].declared=true;}} /* later definitions can be named early, as in a file */
  char sv[1024];memcpy(sv,ldir,sizeof sv);{char*sl=strrchr(full,'/');if(sl)snprintf(ldir,sizeof ldir,"%.*s",(int)(sl-full),full);}
  {bool ov=io_vis;io_vis=false;jmp_buf jb,*oj=err_jb;bool ods0=defsonly;if(setjmp(jb)){defsonly=ods0;err_jb=oj;io_vis=ov;memcpy(ldir,sv,sizeof sv);if(!eloc_set&&!(ntrc&&trc[0].p->src==esrc)){eloc_set=true;eloc_s=esrc;eloc_e=esrc_e;eloc_line=(an_line>>LNB?0:an_line)>=eline?an_line&LNM:eline;eloc_name=srcname(esrc);}esrc=os_;esrc_e=oe_;eline=oel;eoff=oeo;free(fl);longjmp(*err_jb,1);}err_jb=&jb; /* a library has no io: its code takes io from its caller */
   bool ods=defsonly;defsonly=false; /* a library's top level runs while a program is compiled too: its macros may read its defs, and it cannot do I/O */
@@ -3241,8 +3238,12 @@ static const char*errshow(void){Buf b={0};bs(&b,"error: ");bs(&b,err_msg);bs(&b,
  hint(&b);snprintf(err_full,sizeof err_full,"%s",b.s);free(b.s);return err_full;}
 /* lunula check: an error that ended a form. A macro that read a global whose def did not run (its value is made when the program runs) says nothing of the program */
 static void chk_err(int im){const char*m=err_msg;if(im&&!strncmp(m,"undefined: ",11))fprintf(stderr,"%s:%d: not checked: a macro here reads %s, which has its value only when the program runs\n",chkf,CHKLINE+eoff,m+11+2*!strncmp(m+11,"./",2));else chk_say(CHKLINE,"%s",m);}
-static V chkn;static void chk_decl(V x){if(!IS(x,T_VEC))return;Vec*v=VEC(x);for(u32 i=0;i<v->o.n;i++)chk_decl(v->d[i]);if(v->o.flag==1&&v->o.n>2&&ISSYM(v->d[1])&&(HB(v->d[0])==s_def||HB(v->d[0])==SYM("defn")))gl[gslot(v->d[1])].declared=true;} /* a def anywhere in the text, quoted too: (eval '(def x 1)) defines x when the program runs */
-static void chk_end(void){int mg=gfind(SYM("./main"));
+/* a def anywhere in the text declares its name, quoted too: (eval '(def x 1)) defines x when the program runs. A file may be a library, which can name what it defines as a built-in is named:
+   such a name is read as whoever imports the file reads it, with a prefix, and no other is (a macro may take a name apart) */
+static V chkn;static void chk_decl(V x,bool top){if(!IS(x,T_VEC))return;Vec*v=VEC(x);V h=v->o.n>2&&v->o.flag==1?HB(v->d[0]):NIL,m=h!=NIL?v->d[1]:NIL;
+ if(ISSYM(m)&&(h==s_def||h==SYM("defn")||h==s_defmacro)){int g=gfind(m);if(top&&g>=0&&(gl[g].v!=HOLE||gl[g].lazy!=NIL)&&!strchr(nm(m),'/')){char q[300];snprintf(q,sizeof q,"./%s",nm(m));m=SYM(q);chkn=mset(chkn,v->d[1],m);}if(h!=s_defmacro){g=gslot(m);gl[g].declared=true;}}
+ for(u32 i=0;i<v->o.n;i++)chk_decl(v->d[i],false);}
+static void chk_end(void){int mg=gfind(SYM("main"));
  for(int i=nchkc;mg>=0&&i--;)if(chkc[i].g==mg&&chkc[i].n<0){for(u32 j=0;j<impn(mg);j++){V k=VEC(gl[mg].imp)->d[j],h=hostget(k);if(h==NIL)chk_say(chkc[i].line,"main needs %s, which the host does not give: bind it inside main, with (let [%s ...] ...), or check its spelling",nm(k),nm(k));dec(h);}break;} /* as the host says when it calls main */
  for(int i=0;i<nchkc;i++){struct Cc c=chkc[i];V v=gl[c.g].v;if(c.n<0||gl[c.g].macro||(c.v!=HOLE&&c.v!=v))continue; /* judged by the one definition the call can reach */
   bool sure=true;for(int j=0;j<nchkc;j++)if(chkc[j].g==c.g&&chkc[j].n==-2)sure=false;if(!sure)continue;const char*nmg=nm(gl[c.g].sym);nmg+=2*!strncmp(nmg,"./",2);int k=(int)impn(c.g);
@@ -3255,7 +3256,7 @@ static int eval_src(const char*src0,size_t n,V*out){char*src=malloc(n+1);memcpy(
  if(setjmp(jb)){int im=in_macro;err_jb=old;draining=false;in_macro=0;nqst=0;rd_pct=0;arena=afree(sa);curf=0;if(CHK&&ci&&edepth==1){nlbl=lbl_moved=0;errtext();chk_err(im);err_jb=&jb;goto more;} /* lunula check: the error ends its form, not the file */dec(fsv);dec(lastv);nlbl=lbl_moved=0;errtext();free(lines);if(--edepth>0){esrc=osrc;esrc_e=osrc_e;eline=oline;}return 1;}err_jb=&jb;
  V fs=PTR(mkvec(0));fsv=fs;for(;;){ws(&r);if(r.p>=r.e)break;eline=r.line;{int*l2=realloc(lines,sizeof(int)*(nlines+1));l2[nlines]=r.line;lines=l2;nlines=nlines+1;}fs=vpush(fs,rd(&r));fsv=fs;}
  V sd=SYM("defn");for(u32 i=0;i<OBJ(fs)->n;i++){V x=VEC(fs)->d[i];if(IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->n>2){V h=VEC(x)->d[0],m=VEC(x)->d[1];if(ISSYM(m)&&(h==sd||h==s_def||h==s_defop)){int g=gslot(m);gl[g].declared=true;}}}  // later definitions in this source can be named early
- if(CHK&&edepth==1){chk_decl(fs);chkn=immortal(libnames(fs,"."));}
+ if(CHK&&edepth==1){chkn=PTR(mknew(0,4));for(u32 i=0;i<OBJ(fs)->n;i++)chk_decl(VEC(fs)->d[i],true);immortal(chkn);}
  more:fs=fsv;last=lastv;while(ci<OBJ(fs)->n){u32 i=ci++;eline=lines[i];an_line=0;if(booting&&!bootv)pumark(VEC(fs)->d[i]);if(lazydef(VEC(fs)->d[i]))continue;V y=eval(CHK&&edepth==1?immortal(renm(VEC(fs)->d[i],chkn)):VEC(fs)->d[i]);dec(last);last=y;lastv=y;}
  fsv=lastv=NIL;free(lines);dec(fs);err_jb=old;*out=last;esrc=osrc;esrc_e=osrc_e;eline=oline;edepth--;return 0;}
 static int chk_file(const char*in){FILE*f=fopen(in,"rb");if(!f){perror(in);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);V o;chkf=in;defsonly=io_vis=true;nocopy=2; /* no copies: every call by name is a call, on its own line */
@@ -3500,6 +3501,8 @@ static const char usage[]=
 "                               --accept fills in missing expected values, --accept-all also replaces wrong ones\n"
 "  lunula fmt [--check] [FILE ...]\n"
 "                               lay out source: indentation and spacing only (stdin to stdout with no FILE)\n"
+"  lunula check FILE ...        without running them: names nothing defines, calls with a number of arguments the\n"
+"                               function does not take, and what the compiler refuses, as file:line: message\n"
 "  lunula notebook FILE.lun [-o OUT.html | --serve [PORT]]\n"
 "                               a notebook: ;; prose and code cells as a page, or served live\n"
 "  lunula nrepl [PORT]          an nREPL server on 127.0.0.1 (Conjure, CIDER, Calva); writes .nrepl-port\n"
