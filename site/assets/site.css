@@ -1,14 +1,13 @@
 /* The Lunula site, in the notebook's colours (tools/notebook-page.html).
    Colour: white paper, ink, prussian blue for the moon, links and values, carmine for errors and focus; night #0f1217.
-   Type: Go for text and Go Mono for code, both by Bigelow & Holmes (go-fonts-license.txt).
+   Type: Go for text (go-fonts-license.txt) and JetBrains Mono, as in notebooks, for code (jetbrains-mono-license.txt).
    Layout: a column of pages at the left, one reading column; on a phone the pages follow the text. */
 
 @font-face { font-family: Go; src: url(go-regular.woff2) format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: Go; src: url(go-italic.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: Go; src: url(go-medium.woff2) format("woff2"); font-weight: 500; font-display: swap; }
 @font-face { font-family: Go; src: url(go-bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Go Mono"; src: url(go-mono.woff2) format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Go Mono"; src: url(go-mono-bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(jetbrains-mono.woff2) format("woff2"); font-weight: 400; font-display: swap; }
 
 :root {
   color-scheme: light dark;
@@ -30,7 +29,7 @@
   --c-earmuff: var(--ink);
   --c-tag: var(--c-keyword);
   --text: Go, "Lucida Grande", "Lucida Sans Unicode", "Segoe UI", system-ui, sans-serif;
-  --mono: "Go Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --side: 15.5rem;
   --measure: 44rem;
 }

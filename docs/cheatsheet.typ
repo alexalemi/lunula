@@ -1,4 +1,4 @@
-// Lunula cheat sheet: two pages, front and back. Build: typst compile docs/cheatsheet.typ (make docs/cheatsheet.pdf).
+// Lunula cheat sheet: two pages, front and back. Build: typst compile --font-path docs/fonts docs/cheatsheet.typ (make docs/cheatsheet.pdf).
 // Every ```lunula block is checked against the real binary by tests/guides.sh: `form ;; => value`.
 
 // The colours, fonts and code colouring are the website's (site/assets/site.css, site/hl.lun).
@@ -20,7 +20,7 @@
 #set par(leading: 0.4em, spacing: 0.5em, justify: false)
 #set list(indent: 0pt, body-indent: 0.4em, spacing: 0.4em, marker: text(fill: blue)[•])
 
-#let mono = "Go Mono"
+#let mono = "JetBrains Mono"
 #show raw: set text(font: mono, size: 7.25pt, features: (calt: 0, liga: 0))
 #show raw.where(block: false, lang: none): it => box(fill: cell, inset: (x: 1.5pt), outset: (y: 1.4pt), radius: 1.5pt, it)
 // one line of code, coloured as the website colours it

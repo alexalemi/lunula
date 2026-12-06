@@ -68,4 +68,4 @@ The ports, the script that checks that they print the same answers and times the
 
 ## This site
 
-The site is built by a Lunula program, [`site/build.lun`](site/build.lun): a Markdown renderer and a syntax highlighter written as PEGs, about 800 lines in all. It reads the same files the repository documents itself with, runs every example, and writes these pages. The fonts are Go and Go Mono, by Bigelow & Holmes, under [their license](go-fonts-license.txt). The pages make no requests to anyone else.
+The site is built by a Lunula program, [`site/build.lun`](site/build.lun): a Markdown renderer and a syntax highlighter written as PEGs, about 800 lines in all. It reads the same files the repository documents itself with, runs every example, and writes these pages. The fonts are Go, by Bigelow & Holmes ([license](go-fonts-license.txt)), and JetBrains Mono ([license](jetbrains-mono-license.txt)). The pages make no requests to anyone else.
