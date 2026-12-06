@@ -187,7 +187,11 @@
 (is (dec 1) 101)
 (is (try (r-nth [:a :b :c] 2) (catch {:error k} k)) :range)
 (is (r-all) [[101 102 103] 309 {:k 101} 510 [9 209 6] [210 220] 2 105])
+; behind the guard of a built-in, reduce with a fn literal is still a loop: the same items once sum is another function
+(defn r-fb [xs k] [(sum (for [x xs y [1 2]] (* x y k))) (sum (reduce (fn [a x] (conj a (+ x k))) [] xs)) (sum (for [x xs :when (odd? x)] (sum (for [y (range x)] (+ y k)))))])
+(is (r-fb [1 2 3] 10) [180 36 43])
 (defn sum [xs] [:sum (count xs)])
+(is (r-fb [1 2 3] 10) [[:sum 6] [:sum 3] [:sum 2]])
 (defn r-hof [f xs] [:hof (f 0)])
 (is (take 6 (r-all)) [[101 102 103] 309 {:k 101} 510 [[:sum 2] [:sum 2] [:sum 4]] [:hof 100]])
 (def dec (fn [x] (- x 1)))
@@ -212,6 +216,18 @@
 (is (p-use [1 2 3]) [[2 4 6] [2 3] 4])
 (defn p-deep [vs] (map (fn [v] (apply + (map (fn [x] (count (filter (fn [y] (< y x)) v))) v))) vs))
 (is (p-deep [[1 2 3] [5 4] []]) [3 1 0])
+
+; reduce over map, filter, remove and range is one loop when no stage can do more than raise; else each stage runs through first
+(is (reduce + 0 (map inc (filter odd? (remove zero? [0 1 2 3])))) 6)
+(is (reduce (fn [a i] (conj a i)) [] (range 3)) [0 1 2])
+(is (reduce (fn [a x] (+ a x)) 0 (map (fn [x] (* x x)) (filter even? (range 7)))) 56)
+(is (with-out-str (reduce + 0 (map (fn [x] (*print* "m" x) x) (filter (fn [x] (*print* "f" x) true) [1 2])))) "f 1f 2m 1m 2")
+(is (with-out-str (reduce (fn [a x] (*print* "r" x) (+ a x)) 0 (map (fn [x] (*print* "m" x) x) [1 2]))) "m 1m 2r 1r 2")
+(is (kind (fn [] (reduce (fn [a] a) 0 (map inc [1])))) :arity)
+(is (kind (fn [] (reduce + 0 (map (fn [x] (nth [1] x)) [0 1])))) :range)
+(is (let [f (fn [a x] (+ a x)) g (fn [x] (* 2 x)) h g] (reduce f 0 (map h (range 4)))) 12)
+(is (reduce + 0 (map :a (filter :a [{:a 1} {:b 2} {:a 3}]))) 4)
+(is (reduce conj [] (map first (remove empty? [[1] [] [2 3]]))) [1 2])
 
 ; nothing is left behind
 (defn churn [] (do (use-third [1 2 3]) (try (use-third [1]) (catch e 0)) (try (use-third "ab") (catch e 0)) (cap 3 10) (run-judge 65 8921 50) (each-pair vector [1 2]) (hygiene 10 1) 1))

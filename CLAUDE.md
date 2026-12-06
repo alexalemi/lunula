@@ -84,15 +84,21 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   native (`closed`), another template, or `gcopy` on its form (`pgcopy`). What analysis marks for the pass is in
   `Node.fl`: `NF_PRE` (prelude text: no guard), `NF_COLD` (nothing is copied here), `NF_SIMPLE` (a fn literal that
   can be copied), `NF_GC`, `NF_NOC`, `NF_PIPE` (a last argument that is itself such a call: put at the parameter's
-  one leading read, `Tm.once`), `NF_SUB`. `reduce` alone is still copied during analysis (`inlinecall` is
-  `inreduce`), as are `gcopy` and the fns `let` binds. Do not intern a symbol while the prelude boots or in the
+  one leading read, `Tm.once`), `NF_SUB`. `gcopy` and the fns `let` binds are still copied during analysis. `reduce` is a template like the
+  others; at a call of it the pass first tries `fuse`: `map`, `filter` and `remove` calls in its last argument
+  (up to 8, each with a function that can at most raise, `quietf`/`quiet` on nodes, and only if the folding
+  function is such too) become one fn node the pass builds (`NF_SYN`: the fold and the stage functions are its
+  captures), which `reduce`'s template is then copied with; a final `(range n)` takes a loop over the numbers
+  instead (`rngtm`, a template with no global, made from text at its first use). The built-ins involved cannot be
+  redefined (`fixedg`), so fusion needs no guard of its own. In code marked `NF_COLD` the pass copies nothing but
+  `reduce` with a fn literal, unfused (a closure there cost built 2015d18 4.5%: PLAN Revision 27, stage 4). Do not intern a symbol while the prelude boots or in the
   pass: keyword numbers and the digests follow the order of interning. A node the pass makes takes its line from
   the call (`cpline`, `ctxnew`), or traces differ from `LN_NOINLINE=1`'s.
 - `mod`, `quot`, `rem` and the bit operations are instructions (`MOD`..`SHR`, with an immediate `MODI`..`SHRI`,
   `MULI`; the case lists `ARI3`, `ARI3I`). They compute two small ints in place and give everything else to the native
   of that name through `ari_slow`, so a change of meaning is made in the native.
 - **Every copy of a global function is guarded** (PLAN Revision 27): a small `defn` of the program copied into its
-  caller (`gcopy`, Revision 26), a built-in's body (the pass's `tcall`, `inreduce`, `updby`). There is one mode: the compiler
+  caller (`gcopy`, Revision 26), a built-in's body (the pass's `tcall`, `anupdate` for `(update m k inc)`). There is one mode: the compiler
   copies the same in every run (no optimizer flag). The guard is no instruction. The copy is the `N_IF` of an `N_GUARD` (`guard()`), `gen`
   writes a `Gsite` for it in `Proto.gs` (where the copy starts, where the call behind it is, the globals and what each
   must hold: a constant of the proto, or the built-in the prelude gave it, `pristine()`), and when `DEF_G` changes a
@@ -104,13 +110,12 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   move, which later peepholes look back at. The call is analysed with `cold` set, where nothing is copied, or the
   calls would double at every level. Compiled C checks `*R.gsbad` and then the globals where a copy starts
   (`echeck`), before the branch when a copy is one arm of an `if` (`Ctx.ck`), and leaves to the VM; the fast tier
-  checks on entry. A new way of copying a function must call `copied(g)` (or `used(name)`) for every global whose
-  body or identity it relied on, inside the call-site wrapper in `an_` that turns the marks into the guard
-  (`gwrap`); a built-in the prelude itself names needs none (`fixedg`, it can never be redefined), nor does the
+  checks on entry. A new way of copying a function must put the copy behind `guard()` on every global whose
+  body or identity it relied on, with the plain call analysed cold as the other side; a built-in the prelude itself names needs none (`fixedg`, it can never be redefined), nor does the
   prelude's own text (`booting`, `inpre`, which `Sc.pre` carries to forms bound elsewhere, like `Sc.own`).
   `LN_NOINLINE=1` turns the program's copies off: `tests/inline.lun`, `tests/traces.sh` and the fuzzers compare with it.
   `LN_NOINLINE=2` turns every copy off, the prelude's own included (`nocopy` is tested where each path starts: `gcopy`,
-  the call of `copycall`, `anupdate`, `anlet`, the pass in `compile_fn` and `tmsave` in `def`), and `tests/run.sh` runs the suites, the std tests, the guides and
+  `anupdate`, `anlet`, the pass in `compile_fn` and `tmsave` in `def`), and `tests/run.sh` runs the suites, the std tests, the guides and
   three built suites that way: values and errors must be the same with and without copies, traces need not. A new
   copying path must test `nocopy` too. To show that a change to the compiler leaves code alone, compare `LN_DIGESTS`
   dumps of the two builds (PLAN Revision 27, item 3). A line
