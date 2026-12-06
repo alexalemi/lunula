@@ -130,7 +130,7 @@ struct LnVM{
  V trc_of;struct{Proto*p;int line,n;}trc[12];int ntrc,trc_more,erring;const char*seq_reading;V pend;i64 pend_floor,last_floor;bool pend_set;
  /* scratch of equality and hash (labels met), and caches by address: a string's character offsets, the map entry last read, hashes of big values,
     one-character strings, methods found; budget, depth_: reaches; qkeys, sortbuf: sort; rnd: *rand* */
- int nlbl,lbl_moved;bool fncmp;u32 lbl_a[256],lbl_b[256];SC scache[64];Map*lastm;Ent*laste;struct{V v;u64 h;}hcache[256];V onech[128];struct Gc{V op,k[4],f;int n;}gcache[1024];
+ int nlbl,lbl_moved;bool fncmp;u32 lbl_a[256],lbl_b[256];SC scache[64];Map*lastm;Ent*laste;struct{V v;u64 h;}hcache[256];V onech[128],tykw[15];struct Gc{V op,k[4],f;int n;}gcache[1024];
  int budget,depth_;V*qkeys,*sortbuf;bool rnd_on;u64 rnd_st;
  /* reader. rd_pct, rd_rest: inside #(), the highest % argument seen plus 1; rd_nolines: read-string, read-forms read data, whose lines are not the
     program's; jt: the (test ...) forms lunula test judges */
@@ -2089,7 +2089,9 @@ NAT(f_apropos){ND;if(!IS(a[0],T_STR))err("apropos: takes a string");V out=PTR(mk
  dec(a[0]);V t[1]={out};return f_sort(t,1);}
 NAT(f_digest){ND;Buf b={0};if(!vcanon(&b,a[0],0)){free(b.s);err("digest: a paused program has no lasting identity");}u8 d[32];sha256((u8*)b.s,b.n,d);free(b.s);char t[65];for(int i=0;i<32;i++)snprintf(t+2*i,3,"%02x",d[i]);dec(a[0]);return mkstr(t,64);}
 NAT(f_native);NAT(f_cload);NAT(f_islater){ND;bool b=IS(a[0],T_EXPR)&&OBJ(a[0])->n==LATER_N;dec(a[0]);return BOOL(b);}
-NAT(f_type){ND;V v=a[0];const char*s=ISINTY(v)?"int":ISFLO(v)?"float":ISKW(v)?"keyword":ISSYM(v)?"symbol":v==NIL?"nil":v==TRUE||v==FALSE?"bool":0;if(!s)switch(OBJ(v)->type){case T_STR:s="string";break;case T_VEC:s=OBJ(v)->flag?"list":"vector";break;case T_OVEC:s="vector";break;case T_OMAP:case T_MAP:s=ISSET(v)?"set":"map";break;case T_EXPR:s="later";break;case T_TAGD:s=isseq(v)?"seq":"tagged";break;case T_CACHE:s="fn";break;default:s="fn";}V r=(V)((u64)intern(s,strlen(s))<<3|3);dec(v);return r;}
+NAT(f_type){ND;V v=a[0];static const char*const ty[]={"int","float","keyword","symbol","nil","bool","string","list","vector","set","map","later","seq","tagged","fn"};int i=ISINTY(v)?0:ISFLO(v)?1:ISKW(v)?2:ISSYM(v)?3:v==NIL?4:v==TRUE||v==FALSE?5:-1;
+ if(i<0)switch(OBJ(v)->type){case T_STR:i=6;break;case T_VEC:i=OBJ(v)->flag?7:8;break;case T_OVEC:i=8;break;case T_OMAP:case T_MAP:i=ISSET(v)?9:10;break;case T_EXPR:i=11;break;case T_TAGD:i=isseq(v)?12:13;break;default:i=14;}
+ if(UN(!vm->tykw[i]))vm->tykw[i]=(V)((u64)intern(ty[i],strlen(ty[i]))<<3|3);dec(v);return vm->tykw[i];} /* the keyword is looked up once a VM, at the first value of that type (generic functions and match ask for a type at every call) */
 NAT(f_raise){ND;V v=a[0];a[0]=NIL;throwx(v,NOFLOOR,false);return NIL;}
 NAT(f_copies){(void)a;ND;impure("%copies");return INT(vm->n_copies);}NAT(f_live){(void)a;ND;impure("%live");return INT(vm->n_live);}
 NAT(f_refs){ND;impure("%refs");i64 c=ISPTR(a[0])?(OBJ(a[0])->rc&(IMMORTAL-1)):0;dec(a[0]);return INT(c);}
