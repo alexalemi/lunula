@@ -348,7 +348,12 @@ static Map*mrehash(Map*m,u64 lg,u32 cap,bool consume){u64 S=mslots(m->lg,m->o.n)
  q->o.n=m->o.n;q->o.flag=m->o.flag;if(consume)dealloc(m,osize(&m->o));return q;}
 static Map*mown(V v){Map*m=MAP(v);if(m->o.rc==1)return m;n_copies++;Map*q=mrehash(m,m->lg,m->o.cap,false);dec(v);return q;}
 static Map*mdel(Map*m,V k);
-static Map*mput(Map*m,V k,V v){u64 h=vhash(k);Ent*e=mfind(m,h,k);      // m unique; k, v owned
+/* The entry the last get found in a hashed or packed map, kept by address only: a put into the map at that address next
+   looks there first, and when the entry is one of the map's and holds the key, no hash and no search are needed. */
+static Map*lastm;static Ent*laste;
+static Map*mput(Map*m,V k,V v){Ent*e=laste;      // m unique; k, v owned
+ if(lastm==m&&e<m->e+mslots(m->lg,m->o.n)&&e->h&&!nlbl&&!lbl_moved&&veq(e->k,k)){dec(k);V o=e->v;e->v=v;dec(o);return m;}
+ u64 h=vhash(k);e=mfind(m,h,k);
  if(e){dec(k);V o=e->v;e->v=v;dec(o);return m;}
  if(!m->lg){if(m->o.n==m->o.cap){if(m->o.n<16)m=mrehash(m,0,m->o.cap?m->o.cap*2:4,true);else m=mrehash(m,5,0,true);}}
  else if((u64)(m->o.n+1)*3>(2ull<<m->lg))m=mrehash(m,m->lg+1,0,true);
@@ -1345,8 +1350,20 @@ static u32 proto_id;static void natadd(Proto*p);static Proto**allp;static u32 na
 static int digson;static Buf digbuf;static void digline(Proto*p){const u8*d=digest(p);bs(&digbuf,p->name!=NIL?nm(p->name):"fn");bs(&digbuf," ");for(int j=0;j<32;j++){char h[3]={"0123456789abcdef"[d[j]>>4],"0123456789abcdef"[d[j]&15],0};bs(&digbuf,h);}bs(&digbuf,"\n");}
 static void digdump(void){const char*e=getenv("LN_DIGESTS");if(!e||!digbuf.n)return;int fd=strcmp(e,"1")?open(e,O_WRONLY|O_CREAT|O_APPEND,0644):2;if(fd>=0){if(write(fd,digbuf.s,digbuf.n)<0){}if(fd!=2)close(fd);}digbuf.n=0;}
 
+/* A key built once (PLAN Revision 31): a vector of names and constants that is the key of a read in a let's value or an
+   if's test, and is written again as a key in what follows, is bound to a local there and both use it:
+   (let [s (get m [x y])] ... (assoc m [x y] v)) builds one [x y]. Names never change, so the two are equal; only places
+   that read or store the vector count (kpos), so no update in place is lost. */
+static bool kvec(Node*v){if(v->k!=N_VEC||!v->n||v->n>8)return false;bool l=false;for(int i=0;i<v->n;i++){Node*x=v->a[i];if(x->k==N_LOCAL)l=true;else if(x->k!=N_CONST||ISPTR(x->v))return false;}return l;}
+static bool ksame(Node*a,Node*b){if(b->k!=N_VEC||a->n!=b->n)return false;for(int i=0;i<a->n;i++){Node*x=a->a[i],*y=b->a[i];if(x->k!=y->k||(x->k==N_LOCAL?x->id!=y->id:x->v!=y->v))return false;}return true;}
+static int kpos(Node*n){if(n->k==N_UPDATE||(n->k==N_CALL&&n->argc==2&&n->n==2&&n->a[0]->k==N_LOCAL))return 1;if(n->k!=N_NAT||n->n<2)return -1;const char*z=((Native*)OBJ(n->v))->name;return !strcmp(z,"get")||!strcmp(z,"assoc")||!strcmp(z,"dissoc")||!strcmp(z,"contains?")||!strcmp(z,"conj")?1:-1;}
+static int kuse(Node*n,Node*v,int id){if(!n)return 0;int c=0,p=kpos(n);for(int i=0;i<n->n;i++)if(i==p&&n->a[i]&&ksame(v,n->a[i])){Node*l=node(N_LOCAL,0);l->id=id;l->line=n->a[i]->line;n->a[i]=l;c++;}else c+=kuse(n->a[i],v,id);return c;}
+static Node*share(Fc*f,Node*n){if(!n)return n;DEEP();Node*r=n;
+ if((n->k==N_LET||n->k==N_IF)&&f->nid<250&&n->a[0]){Node*h=n->a[0];int p=kpos(h);if(p>=0&&kvec(h->a[p])){Node*v=h->a[p];int id=f->nid,c=0;for(int i=1;i<n->n;i++)c+=kuse(n->a[i],v,id);
+   if(c){f->nid++;Node*u=node(N_LOCAL,0);u->id=id;u->line=v->line;h->a[p]=u;r=node(N_LET,2);r->id=id;r->a[0]=v;r->a[1]=n;}}}
+ for(int i=0;i<n->n;i++)n->a[i]=share(f,n->a[i]);return r;}
 static Proto*compile_fn(Fc*f,Node*b,int npar,int rest,V name,int*ids){
- Fc*sf=curf;curf=f;if(nocopy<2){Ps ps={.f=f};int oal=an_line;b=pass(&ps,b);an_line=oal;}
+ Fc*sf=curf;curf=f;if(nocopy<2){Ps ps={.f=f};int oal=an_line;b=pass(&ps,b);an_line=oal;b=share(f,b);}
  Set s={{0}};
  live(b,&s);f->top=1;if(natmode&&(!booting||natboot))emit(f,OP_ENTER,0,0,0,0);for(int i=0;i<npar;i++)f->reg[ids[i]]=push(f);
  for(int i=0;i<npar;i++)if(!has(&s,ids[i]))emit(f,OP_DROP,f->reg[ids[i]],0,0,0);
@@ -1470,6 +1487,7 @@ NI static bool eq_d(V a,V b,int fl){bool c=veq(a,b);if(fl&1)dec(a);if(fl&2)dec(b
 #define EQFAST(a,b,fl) ((IDEQ(a)||IDEQ(b))?({bool c_=(a)==(b);if((fl)&1)dec(a);if((fl)&2)dec(b);c_;}):eq_d(a,b,fl))
 static V getv(V m,V k,V d){ // borrowed; result owned
  if(IS(m,T_MAP)&&!MAP(m)->lg&&IDEQ(k)){Ent*e=MAP(m)->e;V r=d;for(u32 i=OBJ(m)->n;i--;e++)if(e->k==k){r=e->v;break;}inc(r);return r;} /* a packed map and a key equal only to itself: by key, no hash */
+ if(IS(m,T_MAP)){Ent*e=mfind(MAP(m),vhash(k),k);V r=d;if(e){r=e->v;lastm=MAP(m);laste=e;}inc(r);return r;}
  if(ISM(m)){V r=mget(m,vhash(k),k);if(r==TOMB)r=d;inc(r);return r;}
  if(ISV(m)&&ISINT(k)&&IVAL(k)>=0&&IVAL(k)<OBJ(m)->n){V r=vat(m,(u32)IVAL(k));inc(r);return r;}
  if(IS(m,T_STR)){if(ISINT(k)&&IVAL(k)>=0&&IVAL(k)<scount(m))return schr(m,IVAL(k));inc(d);return d;} /* by character, as nth, count and subs are */

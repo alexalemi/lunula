@@ -30,4 +30,20 @@
 (defn grow [n] ((fn again [i v] (if (< i n) (again (+ i 1) (conj v i)) v)) 0 []))
 (is (let [v (grow 1200000) w (slice v 600000) s (mapv (fn [i] [i]) (range 300000))] [(count v) (v 1199999) (w 0) (count w) (first (s 299999)) (sum (map first s))]) [1200000 1199999 600000 600000 299999 44999850000])
 (is (let [a (do (grow 10) (%live))] (count (grow 1200000)) (- (%live) a)) 0)
+; a vector of names that is the key of a read and of a write after it is built once, and a put looks first at the entry
+; the last get found: the same key, another key, another map, a key removed in between, a map held twice
+(defn kstep [g x y] (let [s (get g [x y] 0)] (assoc g [x y] (+ s 1))))
+(defn kgrid [n] (reduce (fn [g i] (kstep g (mod i 7) (mod i 5))) {} (range n)))
+(defn kseen [d r c] (if (d [r c 0]) d (conj d [r c 0])))
+(defn kother [g h k] (let [s (get g [k 1] :none)] [(assoc h [k 1] s) ((assoc g [k 2] s) [k 2]) (get g [k 1]) s]))
+(defn kdel [g k] (let [s (get g k :none) g2 (dissoc g k)] [(count g2) (get (assoc g2 k [s]) k) (get g k)]))
+(defn ktwice [g k] (let [s (get g k 0) w (assoc g k (+ s 100))] [(get g k) (get w k) (count g) (count w)]))
+(defn kwrong [g a b] (let [s (get g a 0)] (assoc g b (+ s 1))))
+(defn knest [g x y] (assoc g [x y] (conj (get g [x y] []) x)))
+(defn kupd [g x y] (if (contains? g [x y]) (update g [x y] inc) (assoc g [x y] 0)))
+(defn kcond [g x] (let [v (get g [x :a]) w (if v (assoc g [x :a] (+ v 1)) (assoc g [x :b] 0))] [(count w) (get w [x :a]) (get w [x :b])]))
+(defn kheld [] (let [g (kgrid 500) big (reduce (fn [m i] (assoc m i i)) {} (range 100)) s (reduce (fn [d i] (kseen d (mod i 9) (mod i 4))) #{} (range 100))]
+  [(count g) (g [0 0]) (g [6 4]) (count s) (kother g {} 3) (kdel g [1 1]) (kdel big 7) (kdel big 700) (ktwice g [2 2]) (ktwice big 5) (ktwice big 500) (count (kwrong big 3 4)) ((kwrong big 3 4) 4) ((kwrong big 3 400) 400) ((kwrong g [1 1] [1 2]) [1 2]) ((knest (knest {} 1 2) 1 2) [1 2]) ((kupd (kupd (kupd {} 1 2) 1 2) 1 2) [1 2]) (kcond g 1) (kcond (assoc g [1 :a] 5) 1)]))
+(is (kheld) [35 15 14 36 [{[3 1] 14} 14 14 14] [34 [15] 15] [99 [7] 7] [100 [:none] nil] [15 115 35 35] [5 105 100 100] [nil 100 100 101] 100 4 4 16 [1 1] 2 [36 nil 0] [36 6 nil]])
+(is (let [a (do (kheld) (kheld) (%live))] (kheld) (kheld) (- (%live) a)) 0)
 (defn main [] (*println* "data: ok"))
