@@ -260,7 +260,7 @@ There are no atoms or refs: nothing changes. State that a computation keeps as i
 held by **`hold`**, a piece like `escape`: `(hold init (fn [*st*]
 body...))` runs body, where `@*st*` (or `(*st*)`) is what it holds and `(reset! *st* v)`, `(swap! *st* f args...)` or `(*st* v)` replace it.
 `*st*` is a question to that `hold`, answered in place without pausing anything: a
-`swap!` takes about 200 nanoseconds, the time of some thirty plain calls. An earmuffed name is passed for you to the functions that use it, like
+`swap!` takes 200 to 300 nanoseconds. An earmuffed name is passed for you to the functions that use it, like
 `*println*`:
 
 ```lunula

@@ -18,7 +18,7 @@ A small, embeddable, fast Lisp where every value is immutable. It is one C file.
 ## Build and run
 
 ```sh
-make                 # ./lunula, built with zig cc; make CC=clang or CC=gcc uses another C compiler
+make lunula          # ./lunula, built with zig cc; make lunula CC=clang (or CC=gcc) uses another C compiler
 make test            # the full suite (ASan, fuzzers, native code; about 6 minutes)
 make install         # ~/.local/bin/lunula, the runtime for lunula build, and the Neovim files (PREFIX=... to change)
 

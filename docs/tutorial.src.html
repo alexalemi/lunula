@@ -292,6 +292,9 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun error>(reduce + 0 (range))</lun>
 <p>Looking a missing key up in a map gives <code>nil</code>. Indexing past the end of a vector is an error, because it is almost always a bug:</p>
 <lun error>(nth [:new :full] 5)</lun>
+<p>There are many more small functions of this kind than a tour can show. A few that people look for: <code>distinct</code> drops repeats, <code>interpose</code> puts a separator between items, <code>butlast</code> and <code>take-nth</code> pick items, <code>min</code> and <code>max</code> take numbers, <code>zero?</code>, <code>pos?</code> and <code>neg?</code> test them, <code>parse-int</code> reads an integer in any base, and the <code>bit-</code> functions work on integers of any size. <code>(apropos "bit-")</code> lists those, and <code>doc</code> describes each:</p>
+<lun>[(distinct [1 2 1 3 2]) (interpose :and [1 2 3]) (butlast [1 2 3]) (take-nth 2 (range 7))
+ (min 3 1 2) (map zero? [0 1]) (parse-int "ff" 16) (bit-and 12 10) (bit-shift-left 1 70)]</lun>
 <h3 class="try">Try it</h3>
 <p>Give the words in this vector that have more than four letters, in capitals. Hint: <code>filter</code>, then <code>map</code> with <code>str/upper-case</code>.</p>
 <lun>(let [words ["new" "waxing" "full" "waning" "crescent"]]
@@ -520,7 +523,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 
 <section id="state" tabindex="-1">
 <h2>11. State: hold</h2>
-<p class="lead"><code>hold</code> keeps a value for the function it calls, a piece like <code>escape</code> and <code>yields</code>. Asking it is a question answered in place, without pausing anything: a <code>swap!</code> takes about 200 nanoseconds, the time of some thirty plain calls.</p>
+<p class="lead"><code>hold</code> keeps a value for the function it calls, a piece like <code>escape</code> and <code>yields</code>. Asking it is a question answered in place, without pausing anything: a <code>swap!</code> takes 200 to 300 nanoseconds.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Names never change, so a function cannot keep a counter in a name. Some computations need a value that changes as they go: a count, a log, a table of results. <code>(hold init (fn [*st*] body…))</code> calls the function with a name for the state. In the body, <code>@*st*</code> (short for <code>(deref *st*)</code>) reads what it holds, <code>(reset! *st* v)</code> replaces it, and <code>(swap! *st* f args…)</code> replaces it with <code>(f current args…)</code>. Being earmuffed, <code>*st*</code> is passed for you to the functions that use it, so a function's implicit names show which state it uses.</p>
 <p>The state lives exactly as long as the function runs, and nothing outside can see it. There are no global variables, atoms or refs.</p></div>
@@ -679,7 +682,8 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <h3>Errors that help</h3>
 <p>Every error prints its message, its kind in brackets (the <code>:error</code> value you can <code>catch</code> on), the source line, and a hint when there is a likely fix, such as a near-miss name:</p>
 <lun error>(fliter odd? [1 2 3])</lun>
-<p><code>doc</code> says what a name is (chapter 4), and <code>macroexpand</code> shows what a macro writes (chapter 6).</p>
+<p><code>doc</code> says what a name is (chapter 4), and <code>macroexpand</code> shows what a macro writes (chapter 6). To look at a value in the middle of an expression, wrap it: <code>(dbg expr)</code> prints the expression and its value on standard error and gives the value, so the code around it runs as before.</p>
+<lun>(reduce + 0 (dbg (map inc [1 2 3])))</lun>
 <h3>Checking without running</h3>
 <p>Running a program finds a misspelt name only when it reaches the code that holds it, and the first error ends the run. <code>lunula check file.lun</code> reads the whole program without running it and reports every name that nothing defines, every call with a number of arguments the function does not take, and whatever else the compiler refuses. Given this file:</p>
 <pre class="code">(defn area [w h] (* w h))

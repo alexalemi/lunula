@@ -305,9 +305,12 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 34" id="cell-34">(nth [:new :full] 5)</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: nth: index 5 out of range (count 2) [:range]
     1 | (nth [:new :full] 5)
   in a fn, line 1</span></output></div>
+<p>There are many more small functions of this kind than a tour can show. A few that people look for: <code>distinct</code> drops repeats, <code>interpose</code> puts a separator between items, <code>butlast</code> and <code>take-nth</code> pick items, <code>min</code> and <code>max</code> take numbers, <code>zero?</code>, <code>pos?</code> and <code>neg?</code> test them, <code>parse-int</code> reads an integer in any base, and the <code>bit-</code> functions work on integers of any size. <code>(apropos "bit-")</code> lists those, and <code>doc</code> describes each:</p>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 35" id="cell-35">[(distinct [1 2 1 3 2]) (interpose :and [1 2 3]) (butlast [1 2 3]) (take-nth 2 (range 7))
+ (min 3 1 2) (map zero? [0 1]) (parse-int "ff" 16) (bit-and 12 10) (bit-shift-left 1 70)]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[[1 2 3] [1 :and 2 :and 3] [1 2] [0 2 4 6] 1 [true false] 255 8 1180591620717411303424]</span></output></div>
 <h3 class="try">Try it</h3>
 <p>Give the words in this vector that have more than four letters, in capitals. Hint: <code>filter</code>, then <code>map</code> with <code>str/upper-case</code>.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 35" id="cell-35">(let [words ["new" "waxing" "full" "waning" "crescent"]]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 36" id="cell-36">(let [words ["new" "waxing" "full" "waning" "crescent"]]
   words)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[&quot;new&quot; &quot;waxing&quot; &quot;full&quot; &quot;waning&quot; &quot;crescent&quot;]</span></output></div>
 </section>
 
@@ -316,40 +319,40 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead">A Lunula program is made of the same lists, vectors and symbols it computes with. A macro is a function that writes code.</p>
 <div class="idea"><strong>The idea</strong>
 <p>When Lunula reads <code>(+ 2 3 4)</code>, it first builds a list of four items: the symbol <code>+</code> and three numbers. Only then does it run that list as a call. <code>quote</code>, written <code>'</code>, stops at the first step and gives you the list itself. Because code is ordinary data, a program can take code apart and build new code with the functions it already knows.</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 36" id="cell-36">(let [form '(+ 2 3 4)]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 37" id="cell-37">(let [form '(+ 2 3 4)]
   [(first form) (rest form) (eval form) (eval (apply list '* (rest form)))])</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[+ (2 3 4) 9 24]</span></output></div>
 <p>A <em>macro</em> is a function that runs when code is compiled. It receives the code of its arguments, not their values, and returns new code that is compiled in its place. <code>defn</code>, <code>when</code>, <code>cond</code>, <code>and</code>, <code>or</code>, <code>for</code> and <code>match</code> are all macros written in Lunula. So are <code>do</code>, <code>try</code> and the backquote template below.</p>
 <p>Writing code with <code>list</code> quickly gets awkward, so there is a template syntax. A backquote <code>`</code> quotes a template. Inside it, <code>~x</code> inserts the value of <code>x</code>, and <code>~@xs</code> splices the items of a list into the template:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 37" id="cell-37">(defmacro unless [test &amp; body] `(if ~test nil (do ~@body)))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 38" id="cell-38">(defmacro unless [test &amp; body] `(if ~test nil (do ~@body)))
 (defmacro swap-args [[f a b]] (list f b a))
 [(unless false :ran) (unless true :ran) (swap-args (- 1 10))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[:ran nil 9]</span></output></div>
 <p>To see what a macro does, ask for its expansion. <code>macroexpand-1</code> expands the outer form once; <code>macroexpand</code> repeats until the outer form is no longer a macro call. <code>doc</code> (chapter 4) knows macros too:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 38" id="cell-38">[(macroexpand-1 '(unless false (*println* "a") 1))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 39" id="cell-39">[(macroexpand-1 '(unless false (*println* "a") 1))
  (macroexpand '(when ok (*println* "b")))
  (macroexpand-1 '(do a b))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[(if false nil (do (*println* &quot;a&quot;) 1)) (if ok (do (*println* &quot;b&quot;))) (let [] a b)]</span></output></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 39" id="cell-39">(doc when)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 40" id="cell-40">(doc when)
 (doc unless)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">when: (when test body...): body when test is true, else nil</span>
 <span class="p">unless: a macro of 1 or more forms</span>
 <span class="v">nil</span></output></div>
 <h3>A name a macro writes is its own</h3>
 <p>A macro often needs a local name for its own use. In many Lisps that is a trap. <code>my-or</code> below binds <code>x</code>, and here the code it is given also says <code>x</code>. If those were one name, the macro's <code>x</code> would hide the caller's, and the answer would be <code>nil</code>. In Lunula a name that a macro writes belongs to the macro: it neither hides nor is hidden by a name in the code the macro was given. Macros with this property are called <em>hygienic</em>. The answer is 5, and you never have to invent odd names to be safe:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 40" id="cell-40">(defmacro my-or [a b] `(let [x ~a] (if x x ~b)))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 41" id="cell-41">(defmacro my-or [a b] `(let [x ~a] (if x x ~b)))
 (let [x 5] (my-or nil x))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">5</span></output></div>
 <p>It holds in the other direction too. A name the macro writes and does not bind means the global of that name (or the special form, or the macro), even where the caller has a local called the same. Below, <code>pair</code> still reaches the function <code>list</code>:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 41" id="cell-41">(defmacro pair [x] `(list ~x ~x))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 42" id="cell-42">(defmacro pair [x] `(list ~x ~x))
 (let [list 5] (pair 1))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">(1 1)</span></output></div>
 <p>The rule is the same however the macro builds its code, with a template or with <code>list</code> and <code>quote</code>. An expansion is printed as plain names, so in the one below the macro's <code>x</code> and the caller's look alike, though the compiler keeps them apart:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 42" id="cell-42">(macroexpand-1 '(my-or nil x))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">(let [x nil] (if x x x))</span></output></div>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 43" id="cell-43">(macroexpand-1 '(my-or nil x))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">(let [x nil] (if x x x))</span></output></div>
 <p>Sometimes a macro means to bind a name for the code it is given: <code>aif</code> below lets its branches say <code>it</code> for the value of the test. Write such a name as <code>(capture 'it)</code>, which is the name as the macro's user wrote it. Without <code>capture</code>, the caller's <code>it</code> would be an undefined name:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 43" id="cell-43">(defmacro aif [test then else]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 44" id="cell-44">(defmacro aif [test then else]
   `(let [~(capture 'it) ~test] (if ~(capture 'it) ~then ~else)))
 (aif (+ 2 3) (* it 2) 0)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">10</span></output></div>
 <p>Names in earmuffs (chapter 9) need no <code>capture</code>: they are passed by name, so a macro that binds <code>*out*</code> binds it for its body. One thing is given up for all this: <code>quote</code>, <code>if</code>, <code>let</code>, <code>fn</code>, <code>def</code> and <code>defmacro</code> cannot be names of locals.</p>
-<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 44" id="cell-44">(let [if 1] if)</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: if is a special form: it cannot be the name of a local [:type]
+<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 45" id="cell-45">(let [if 1] if)</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: if is a special form: it cannot be the name of a local [:type]
     1 | (let [if 1] if)</span></output></div>
 <h3 class="try">Try it</h3>
 <p>Write a macro <code>(twice e)</code> that runs <code>e</code> two times, so that <code>(twice (*println* "hi"))</code> prints two lines.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 45" id="cell-45">(defmacro twice [e] e)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 46" id="cell-46">(defmacro twice [e] e)
 (twice (*println* "hi"))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">hi</span>
 <span class="v">nil</span></output></div>
 </section>
@@ -359,39 +362,39 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead">A tag says what a value means. <code>match</code> takes values apart by shape. A contract checks a shape where data crosses a boundary.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Data is <em>open</em>: a map may carry more keys than any one function cares about, and that is fine. What you need is a way to say what a piece of data <em>is</em>, and a way to check it where it matters, without declaring a class for everything. A tag, written <code>#name</code> in front of any value, gives the value a kind. <code>match</code> selects code by shape and tag. A contract is a description of a shape, and it is ordinary data too.</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="6" aria-label="Lunula code, example 46" id="cell-46">(defn area [s]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="6" aria-label="Lunula code, example 47" id="cell-47">(defn area [s]
   (match s
     #circle r          (* 3.14159 r r)
     #rect {:w w :h h}  (* w h)
     _                  :unknown))
 (map area [#circle 1 #rect {:w 2 :h 3} :blob])</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[3.14159 6 :unknown]</span></output></div>
 <p><code>match</code> tries each pattern in turn. A symbol matches anything and names it, <code>_</code> matches anything without naming it, and literals must be equal. <code>(pattern :when test)</code> matches when the pattern does and the test, which sees its names, is true. Vectors, maps and tags match by structure:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 47" id="cell-47">[(match [:move 3 4] [:move x y] (+ x y) [:stop] 0)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 48" id="cell-48">[(match [:move 3 4] [:move x y] (+ x y) [:stop] 0)
  (match 5 0 :zero n (* n 10))
  (match -2 (n :when (neg? n)) :negative n :other)
  [(tag #point [1 2]) (untag #point [1 2])]]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[7 50 :negative [point [1 2]]]</span></output></div>
 <p><code>ensure</code> returns the value if it fits the contract, and raises an error otherwise. The error says where in the value the problem is (<code>:path</code>) and who is to blame:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 48" id="cell-48">[(ensure {:x :int :tags [:keyword]} {:x 1 :tags [:a :b] :extra "fine"})
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 49" id="cell-49">[(ensure {:x :int :tags [:keyword]} {:x 1 :tags [:a :b] :extra "fine"})
  (try (ensure {:x :int :tags [:keyword]} {:x 1 :tags [:a "b"]})
    (catch e [(e :path) (e :message)]))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[{:tags [:a :b], :x 1, :extra &quot;fine&quot;} [[:tags 1] &quot;expected :keyword, got \&quot;b\&quot; at [:tags 1]&quot;]]</span></output></div>
 <p>A contract on a function wraps it. Bad arguments blame the caller, and a bad result blames the function:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 49" id="cell-49">(def half (ensure [:=&gt; [:int] :int] (fn [x] (quot x 2))))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 50" id="cell-50">(def half (ensure [:=&gt; [:int] :int] (fn [x] (quot x 2))))
 [(half 10) (try (half "ten") (catch e (e :blame)))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[5 :caller]</span></output></div>
-<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 50" id="cell-50">(ensure [:int] [1 2 "3"])</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: expected :int, got &quot;3&quot; at [2] [:contract]
+<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 51" id="cell-51">(ensure [:int] [1 2 "3"])</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: expected :int, got &quot;3&quot; at [2] [:contract]
     1 | (ensure [:int] [1 2 &quot;3&quot;])</span></output></div>
 <p><code>match</code> is closed: every case is in one place. To let other code add cases, make a <em>generic function</em> with <code>defmethod</code>. Each method names the kinds it takes (a tag, or a type like <code>:int</code>), and a call runs the method that fits its arguments most specifically, looking at all of them:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="5" aria-label="Lunula code, example 51" id="cell-51">(defmethod perimeter [#circle r] (* 2 3.14159 r))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="5" aria-label="Lunula code, example 52" id="cell-52">(defmethod perimeter [#circle r] (* 2 3.14159 r))
 (defmethod perimeter [#rect {:w w :h h}] (* 2 (+ w h)))
 (defmethod meet [#ship a b] :ship-meets-anything)
 (defmethod meet [#ship a #rock b] :ship-meets-rock)
 [(map perimeter [#circle 1 #rect {:w 2 :h 3}]) (meet #ship 1 :x) (meet #ship 1 #rock 2)]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[[6.28318 10] :ship-meets-anything :ship-meets-rock]</span></output></div>
 <p>The arithmetic is generic too. <code>+</code>, <code>*</code>, <code>&lt;</code>, <code>sqrt</code> and the other numeric functions take methods for your own kinds (never for plain numbers, so <code>(+ 1 2)</code> means the same in every program), and <code>defpromote</code> says how to turn one kind into another when two meet. The standard library's exact fractions, <code>std/ratio</code>, are made this way:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 52" id="cell-52">(defmethod + [#v2 [a b] #v2 [c d]] #v2 [(+ a c) (+ b d)])
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 53" id="cell-53">(defmethod + [#v2 [a b] #v2 [c d]] #v2 [(+ a c) (+ b d)])
 (defpromote :int :v2 (fn [n] #v2 [n n]))
 [(+ #v2 [1 2] #v2 [3 4]) (+ 10 #v2 [1 2]) (reduce + #v2 [0 0] [#v2 [1 1] #v2 [2 2]])]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[#v2 [4 6] #v2 [11 12] #v2 [3 3]]</span></output></div>
 <h3 class="try">Try it</h3>
 <p>Add a <code>#square</code> case to <code>area</code> (a square with side <code>s</code>) and call it on <code>#square 3</code>.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 53" id="cell-53">(area #square 3)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">:unknown</span></output></div>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 54" id="cell-54">(area #square 3)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">:unknown</span></output></div>
 </section>
 
 <section id="pegs" tabindex="-1">
@@ -399,16 +402,16 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead">A parsing expression grammar is a pattern made of data. It reads more easily than a regular expression, and it can match nested structure, which a regular expression cannot.</p>
 <div class="idea"><strong>The idea</strong>
 <p>A PEG matches text from left to right. Each pattern either matches and moves forward, or fails. <code>(* a b)</code> means a then b. <code>(+ a b)</code> means a, or else b (the first choice that works wins, so a PEG is never ambiguous). <code>(any a)</code> means zero or more and <code>(some a)</code> one or more. <code>:d</code>, <code>:a</code>, <code>:w</code> and <code>:s</code> match one digit, letter, word character or space. <code>:d+</code> means one or more digits. <code>(&lt;- p)</code> captures the text that <code>p</code> matched. A grammar is a map of named rules, starting at <code>:main</code>. The vocabulary follows Janet's.</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 54" id="cell-54">[(peg-match '(&lt;- :d+) "123abc")
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 55" id="cell-55">[(peg-match '(&lt;- :d+) "123abc")
  (peg-match '(* (&lt;- :d+) -1) "123abc")
  (peg-match '(some (* (&lt;- :a+) (any :s))) "waxing gibbous moon")
  (peg-replace-all '(&lt;- :d+) "#" "a1b22c333")]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[[&quot;123&quot;] nil [&quot;waxing&quot; &quot;gibbous&quot; &quot;moon&quot;] &quot;a#b#c#&quot;]</span></output></div>
 <p>In the second pattern, <code>-1</code> means "the end of the text". It fails because "abc" is left over, so the result is <code>nil</code>. A grammar with named rules:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 55" id="cell-55">(peg-match '{:main (* :pair (any (* "," :pair)))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 56" id="cell-56">(peg-match '{:main (* :pair (any (* "," :pair)))
              :pair (group (* (&lt;- :w+) "=" (number :d+)))}
            "a=1,b=22,c=333")</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[[&quot;a&quot; 1] [&quot;b&quot; 22] [&quot;c&quot; 333]]</span></output></div>
 <p><code>(tagged name p)</code> captures what <code>p</code> captured, or the text it matched, as a tagged value (chapter 7). A grammar's results then go straight into <code>match</code>:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="7" aria-label="Lunula code, example 56" id="cell-56">(defn token-size [token]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="7" aria-label="Lunula code, example 57" id="cell-57">(defn token-size [token]
   (match token
     #num n   n
     #word w  (count w)))
@@ -416,7 +419,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
                         "moon 42 gibbous")]
   [tokens (map token-size tokens)])</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[[#word &quot;moon&quot; #num 42 #word &quot;gibbous&quot;] [4 42 7]]</span></output></div>
 <p>Because a grammar is data, a backquote template can put real functions into it. <code>(/ p f)</code> passes what <code>p</code> captured to <code>f</code>. Here is a four-function calculator:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="10" aria-label="Lunula code, example 57" id="cell-57">(defn fold [a &amp; xs]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="10" aria-label="Lunula code, example 58" id="cell-58">(defn fold [a &amp; xs]
   ((fn again [a i]
      (if (&lt; i (count xs)) (again ((xs i) a (xs (+ i 1))) (+ i 2)) a))
    a 0))
@@ -428,7 +431,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 (peg-match calc "2 * (3 + 4) - 10/5")</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[12]</span></output></div>
 <h3 class="try">Try it</h3>
 <p><code>peg-find-all</code> gives the position of every place a pattern matches, skipping past each match. Change the pattern so that it finds only the words of five or more letters. <code>(at-least n p)</code> matches <code>p</code> at least <code>n</code> times.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 58" id="cell-58">(peg-find-all '(some :a) "the moon is waxing tonight")</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[0 4 9 12 19]</span></output></div>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 59" id="cell-59">(peg-find-all '(some :a) "the moon is waxing tonight")</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[0 4 9 12 19]</span></output></div>
 </section>
 
 <section id="implicit" tabindex="-1">
@@ -437,21 +440,21 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <div class="idea"><strong>The idea</strong>
 <p>A function's result depends only on its arguments and what it captured (chapter 4). So how does a program print, read a file or ask the time? The outside world is arguments too: <code>(*println* "hi")</code> writes a line, <code>(*slurp* p)</code> reads a file. The <em>host</em>, the program that runs yours (the <code>lunula</code> command, an app that embeds Lunula, this page), is the outermost answer to these names. It gives them to the top level of your program and to <code>main</code>.</p>
 <p>Passing <code>*println*</code> by hand to every function that prints, and to every function that calls one, would be tiresome. So a name in earmuffs is an <em>implicit argument</em>. A function that uses <code>*println*</code>, or calls a function that does, takes it as a parameter without your writing it, and every call passes it along:</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 59" id="cell-59">(defn report [x] (*println* "the value is" x) x)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 60" id="cell-60">(defn report [x] (*println* "the value is" x) x)
 (report 42)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">the value is 42</span>
 <span class="v">42</span></output></div>
 <p>Any earmuffed name works the same way. <code>let</code> gives it a value for the code inside. Below, <code>greet</code> asks <code>*ask*</code> a question, and each caller answers differently:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 60" id="cell-60">(defn greet [] (str "Hello, " (*ask* "name?") "!"))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 61" id="cell-61">(defn greet [] (str "Hello, " (*ask* "name?") "!"))
 [(let [*ask* (fn [q] "Ada")] (greet))
  (let [*ask* (fn [q] "Grace")] (greet))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[&quot;Hello, Ada!&quot; &quot;Hello, Grace!&quot;]</span></output></div>
 <p><code>doc</code> says what a function is passed for you:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 61" id="cell-61">(doc greet)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">greet: a function of 0 arguments; passed for you: *ask*</span>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 62" id="cell-62">(doc greet)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">greet: a function of 0 arguments; passed for you: *ask*</span>
 <span class="v">nil</span></output></div>
 <p>Code that calls <code>greet</code> with no <code>*ask*</code> in reach is an error, found before it runs:</p>
-<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 62" id="cell-62">(greet)</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: *ask* is not given here. It is an argument passed for you: bind it, as in (let [*ask* ...] ...) [:type]
+<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 63" id="cell-63">(greet)</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: *ask* is not given here. It is an argument passed for you: bind it, as in (let [*ask* ...] ...) [:type]
     1 | (greet)</span></output></div>
 <p>This is dependency injection with no framework, and testing with no mocks. <code>with-out-str</code> runs its body with a <code>*print*</code> and <code>*println*</code> that keep what is written, and gives it back as a string; a test can answer <code>*slurp*</code> itself:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 63" id="cell-63">(defn word-count [path] (count (str/split (*slurp* path) " ")))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 64" id="cell-64">(defn word-count [path] (count (str/split (*slurp* path) " ")))
 [(with-out-str (report 1) (report 2))
  (let [*slurp* (fn [p] "three little words")] (word-count "/any/file.txt"))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[&quot;the value is 1\nthe value is 2\n&quot; 3]</span></output></div>
 <p>What the host gives:</p>
@@ -470,7 +473,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>Clojure's <code>*out*</code> is a dynamic variable: it is looked up when the code runs, so a function's behaviour depends on whoever happens to be calling it. An implicit argument is lexical: it is a parameter, written down once by the earmuffs, and it is visible in <code>doc</code>. A function that keeps another function keeps the value it had when it was made, like any other captured name.</p></div>
 <h3 class="try">Try it</h3>
 <p>Write <code>(defn note [msg] …)</code> that calls <code>*log*</code> with the message, and run it with a <code>*log*</code> that prints it in capitals (<code>str/upper-case</code>).</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 64" id="cell-64">(defn note [msg] msg)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 65" id="cell-65">(defn note [msg] msg)
 (note "full moon")</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">&quot;full moon&quot;</span></output></div>
 </section>
 
@@ -480,7 +483,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <div class="idea"><strong>The idea</strong>
 <p>An implicit argument answers at once. Sometimes the caller wants more: to stop the code that asked, or to run the rest of it later, or twice. <code>(run f)</code> calls <code>(f q)</code>. When <code>f</code> calls <code>(q args…)</code>, the run pauses and its caller receives <code>k</code>, <em>the rest of <code>f</code></em> from the point where it asked, as a function. Calling <code>(k answer)</code> carries on with that answer. This paused rest of a program is called a <em>continuation</em>.</p>
 <p><code>run</code> returns <code>r</code>, a function of what to do next: <code>(r done ask)</code> is <code>(done v)</code> if <code>f</code> finished with <code>v</code>, and <code>(ask k args…)</code> if it asked. <code>(k answer)</code> gives the next <code>r</code>.</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 65" id="cell-65">(def r (run (fn [q] (+ 1 (q :a-number)))))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 66" id="cell-66">(def r (run (fn [q] (+ 1 (q :a-number)))))
 (r (fn [v] [:done v])
    (fn [k x] ((k 10) (fn [v] [:done v]) (fn [k2 y] :asked-again))))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[:done 11]</span></output></div>
 <p>What the caller does with <code>k</code> covers a great deal of programming:</p>
@@ -490,7 +493,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <li><strong>Call <code>k</code> more than once</strong>: the rest of the program runs once for each answer. This is a search.</li>
 </ul>
 <p>An early exit from a search through a collection: the caller of the run never resumes it.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 66" id="cell-66">(defn find-first [pred xs]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 67" id="cell-67">(defn find-first [pred xs]
   ((run (fn [found] (doseq [x xs] (when (pred x) (found x))) nil))
    identity (fn [k x] x)))
 [(find-first even? [1 3 4 5 6]) (find-first even? [1 3])]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[4 nil]</span></output></div>
@@ -505,7 +508,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <tr><td>State</td><td><code>@*st*</code>, <code>(swap! *st* f)</code></td><td><code>(hold v (fn [*st*] …))</code></td><td>the body's value (chapter 11)</td></tr>
 <tr><td>The world</td><td><code>(*println* x)</code>, <code>(*slurp* p)</code>, <code>(*getenv* k)</code>…</td><td>the host, around everything (chapter 9)</td><td>whatever the host does</td></tr>
 </tbody></table></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="9" aria-label="Lunula code, example 67" id="cell-67">(defn find-neg [xs] (doseq [x xs] (when (neg? x) (*return* x))) :none)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="9" aria-label="Lunula code, example 68" id="cell-68">(defn find-neg [xs] (doseq [x xs] (when (neg? x) (*return* x))) :none)
 (defn count-to [n]
   ((fn again [i] (when (&lt;= i n) (*yield* (* i i)) (again (+ i 1)))) 1))
 (defn coin [] (*choose* [:heads :tails]))
@@ -515,41 +518,41 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
  (all-results (fn [*choose*] [(coin) (coin)]))
  (first-result (fn [*choose*] (let [a (*choose* [1 2 3]) b (*choose* [1 2 3])] (if (= 5 (+ a b)) [a b] (*choose* [])))))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[-1 [1 4 9 16 25] [1 4 9] [[:heads :heads] [:heads :tails] [:tails :heads] [:tails :tails]] [2 3]]</span></output></div>
 <p>A coroutine is a run stepped by hand: <code>step</code> below gives what it yielded and the rest of it, <code>k</code>, which you resume with the answer to that <code>*yield*</code>. Resume the same one twice and it carries on twice:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="5" aria-label="Lunula code, example 68" id="cell-68">(defn ticker [] (let [a (*yield* 1) b (*yield* (+ a 1))] [:sum (+ a b)]))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="5" aria-label="Lunula code, example 69" id="cell-69">(defn ticker [] (let [a (*yield* 1) b (*yield* (+ a 1))] [:sum (+ a b)]))
 (defn step [r] (r (fn [v] [:done v]) (fn [k x] [:yield x k])))
 (let [[_ x next] (step (run (fn [*yield*] (ticker))))
       [_ y last] (step (next 10))]
   [x y (step (last 20)) (nth (step (next 100)) 1)])</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[1 11 [:done [:sum 30]] 101]</span></output></div>
 <p>Each is a few lines over <code>run</code>, and <code>answer</code> is the most general: it answers every question of a run with a function. When none of these fits, write your own caller of <code>run</code>.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 69" id="cell-69">(answer (run (fn [q] (+ (q 1) (q 2)))) (fn [x] (* x 10)))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">30</span></output></div>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 70" id="cell-70">(answer (run (fn [q] (+ (q 1) (q 2)))) (fn [x] (* x 10)))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">30</span></output></div>
 <p>A question belongs to the run that gave its <code>q</code>, however deep in the code it is asked, and a run in between does not see it.</p>
 <h3>Errors: <code>raise</code> and <code>try</code></h3>
 <p>An error is not a question: nothing can answer it and carry on. <code>raise</code> stops the code with any value, and <code>try</code> catches it by pattern, like <code>match</code>. Built-in errors are maps with an <code>:error</code> kind and a <code>:message</code>:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 70" id="cell-70">[(try (raise {:error :mine :why 42}) (catch {:error :mine :why w} w))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 71" id="cell-71">[(try (raise {:error :mine :why 42}) (catch {:error :mine :why w} w))
  (try (+ 1 :a) (catch e (e :error)))
  (try (nth [1 2] 5) (catch e (e :message)))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[42 :type &quot;nth: index 5 out of range (count 2)&quot;]</span></output></div>
 <p>A run also tells its caller about an error that ended <code>f</code>: <code>(r done ask failed)</code> is <code>(failed e)</code>.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 71" id="cell-71">((run (fn [q] (+ 1 (raise :oops)))) identity identity (fn [e] [:failed e]))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[:failed :oops]</span></output></div>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 72" id="cell-72">((run (fn [q] (+ 1 (raise :oops)))) identity identity (fn [e] [:failed e]))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[:failed :oops]</span></output></div>
 <p>There is no <code>finally</code>: a program holds nothing that needs cleaning up. To do something after a body however it ends, catch the error, do it, and raise it again.</p>
-<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 72" id="cell-72">(try 1 (finally (*println* "cleanup")))</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: finally: Lunula has no finally. A program holds nothing that needs cleaning up; to do something after body however it ends, catch the error, do it, and raise it again [:syntax]
+<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 73" id="cell-73">(try 1 (finally (*println* "cleanup")))</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: finally: Lunula has no finally. A program holds nothing that needs cleaning up; to do something after body however it ends, catch the error, do it, and raise it again [:syntax]
     1 | (try 1 (finally (*println* &quot;cleanup&quot;)))</span></output></div>
 <h3 class="try">Try it</h3>
 <p>Use <code>all-results</code> to find every pair <code>[a b]</code>, with each from 1 to 5, whose sum is 6. <code>(*choose* [])</code> gives up on a branch.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 73" id="cell-73">(all-results (fn [*choose*]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 74" id="cell-74">(all-results (fn [*choose*]
   (let [a (*choose* [1 2 3 4 5])]
     a)))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[1 2 3 4 5]</span></output></div>
 </section>
 
 <section id="state" tabindex="-1">
 <h2>11. State: hold</h2>
-<p class="lead"><code>hold</code> keeps a value for the function it calls, a piece like <code>escape</code> and <code>yields</code>. Asking it is a question answered in place, without pausing anything: a <code>swap!</code> takes about 200 nanoseconds, the time of some thirty plain calls.</p>
+<p class="lead"><code>hold</code> keeps a value for the function it calls, a piece like <code>escape</code> and <code>yields</code>. Asking it is a question answered in place, without pausing anything: a <code>swap!</code> takes 200 to 300 nanoseconds.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Names never change, so a function cannot keep a counter in a name. Some computations need a value that changes as they go: a count, a log, a table of results. <code>(hold init (fn [*st*] body…))</code> calls the function with a name for the state. In the body, <code>@*st*</code> (short for <code>(deref *st*)</code>) reads what it holds, <code>(reset! *st* v)</code> replaces it, and <code>(swap! *st* f args…)</code> replaces it with <code>(f current args…)</code>. Being earmuffed, <code>*st*</code> is passed for you to the functions that use it, so a function's implicit names show which state it uses.</p>
 <p>The state lives exactly as long as the function runs, and nothing outside can see it. There are no global variables, atoms or refs.</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 74" id="cell-74">(defn next-id [] (swap! *ids* inc))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 75" id="cell-75">(defn next-id [] (swap! *ids* inc))
 (hold 0 (fn [*ids*] [(next-id) (next-id) (next-id)]))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[1 2 3]</span></output></div>
 <p>A bank account. Note how <code>withdraw</code> checks before it changes anything, so a failed withdrawal leaves the balance as it was. Since the state is an ordinary value, saving it and putting it back is a rollback:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="12" aria-label="Lunula code, example 75" id="cell-75">(defn withdraw [amount]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="12" aria-label="Lunula code, example 76" id="cell-76">(defn withdraw [amount]
   (if (&gt; amount (@*account* :balance))
     (raise {:error :funds :message "Insufficient funds"})
     (swap! *account* update :balance - amount)))
@@ -562,22 +565,22 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
       (reset! *account* before)
       [failed after @*account*]))))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[&quot;Insufficient funds&quot; {:balance 20} {:balance 70}]</span></output></div>
 <p>While <code>swap!</code> runs, the state and the update both hold the value, so the update copies what it changes (chapter 3). For a small vector or map (64 items or fewer) that is the whole value; a larger one is not copied flat. State that grows a vector to 10,000 items copies it while it is small, then not again:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 76" id="cell-76">(hold [] (fn [*seen*]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 77" id="cell-77">(hold [] (fn [*seen*]
   (let [c (%copies)]
     (dotimes [i 10000] (swap! *seen* conj i))
     [(count @*seen*) :copies (- (%copies) c)])))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[10000 :copies 65]</span></output></div>
 <h3>Searches fork the state</h3>
 <p>When a run's caller calls <code>k</code> twice, as <code>all-results</code> does, a <code>hold</code> inside the run is part of the paused program, so each branch gets its own. Below, one branch withdraws 10 and the other 60, and each sees only its own withdrawal:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 77" id="cell-77">(all-results (fn [*choose*]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 78" id="cell-78">(all-results (fn [*choose*]
   (hold {:balance 100} (fn [*account*]
     (withdraw (*choose* [10 60]))
     (@*account* :balance)))))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[90 40]</span></output></div>
 <p>A <code>hold</code> outside the run is shared by the branches, one after the other: the second sees the first's withdrawal, 100 − 10 − 60 = 30.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 78" id="cell-78">(hold {:balance 100} (fn [*account*]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 79" id="cell-79">(hold {:balance 100} (fn [*account*]
   [(all-results (fn [*choose*] (withdraw (*choose* [10 60])) (@*account* :balance)))
    @*account*]))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[[90 30] {:balance 30}]</span></output></div>
 <p>A function that keeps <code>*st*</code> and is called after its <code>hold</code> has ended has no one to answer it:</p>
-<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 79" id="cell-79">(def counter (hold 0 (fn [n] (fn [] (swap! n inc)))))
+<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 80" id="cell-80">(def counter (hold 0 (fn [n] (fn [] (swap! n inc)))))
 (counter)</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: no handler for this question: the run it belongs to is not around it (it was kept after that run ended) [:unhandled]
     1 | (def counter (hold 0 (fn [n] (fn [] (swap! n inc)))))
   in a fn, line 1
@@ -585,7 +588,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
   hint: a question is answered by the run that gave it: call it while that run, answer, yields, all-results or hold is around</span></output></div>
 <h3 class="try">Try it</h3>
 <p>Write <code>(note! x)</code>, which adds <code>x</code> to a vector kept in <code>*notes*</code>, call it three times, and give the notes.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 80" id="cell-80">(hold [] (fn [*notes*]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 81" id="cell-81">(hold [] (fn [*notes*]
   @*notes*))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[]</span></output></div>
 </section>
 
@@ -594,21 +597,21 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead">A cache keeps a value only when computing it asked nothing of the code around it. Then a cached answer is always the right answer.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Caching a function's results is only correct if the function always gives the same answer for the same arguments and does nothing else that matters. A cached call is skipped, and anything it would have done is skipped with it. Lunula checks this as it goes: if computing a value asked the host anything (<code>*println*</code>, <code>*slurp*</code>...), or asked a question answered outside the computation (a run's, or the state of a <code>hold</code> around it), the value is not kept, and the next call computes it again. State the computation makes for itself, with a <code>hold</code> of its own, does not count.</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 81" id="cell-81">(def fib (memoize (fn [n] (if (&lt; n 2) n (+ (fib (- n 1)) (fib (- n 2)))))))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 82" id="cell-82">(def fib (memoize (fn [n] (if (&lt; n 2) n (+ (fib (- n 1)) (fib (- n 2)))))))
 (fib 80)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">23416728348467685</span></output></div>
 <p>A function that prints is not cached, because a cached call would not print. So it prints each time, and nothing is quietly lost:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 82" id="cell-82">(def noisy-square (memoize (fn [x] (*println* "computing" x) (* x x))))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 83" id="cell-83">(def noisy-square (memoize (fn [x] (*println* "computing" x) (* x x))))
 [(noisy-square 4) (noisy-square 4)]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">computing 4</span>
 <span class="p">computing 4</span>
 <span class="v">[16 16]</span></output></div>
 <p>A memoized function of no arguments is a delayed value: <code>(memoize (fn [] e))</code> computes <code>e</code> the first time it is called, then remembers it. The sequences of chapter 5 are made of these. <code>(lazy-cons x more)</code> makes your own: <code>more</code> is worked out when it is first read, once. Here are all the Fibonacci numbers and all the primes, of which we take ten each:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 83" id="cell-83">(defn fibs [a b] (lazy-cons a (fibs b (+ a b))))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 84" id="cell-84">(defn fibs [a b] (lazy-cons a (fibs b (+ a b))))
 (defn sieve [s]
   (lazy-cons (first s) (sieve (filter #(&gt; (mod % (first s)) 0) (rest s)))))
 [(take 10 (fibs 0 1)) (take 10 (sieve (iterate inc 2)))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[[0 1 1 2 3 5 8 13 21 34] [2 3 5 7 11 13 17 19 23 29]]</span></output></div>
 <h3 class="try">Try it</h3>
 <p>Memoize a function that counts the ways to climb <code>n</code> stairs taking 1 or 2 steps at a time, and compute it for 70.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 84" id="cell-84">(def ways (memoize (fn [n] (if (&lt; n 2) 1 (+ (ways (- n 1)) (ways (- n 2)))))))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 85" id="cell-85">(def ways (memoize (fn [n] (if (&lt; n 2) 1 (+ (ways (- n 1)) (ways (- n 2)))))))
 (ways 10)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">89</span></output></div>
 </section>
 
@@ -617,11 +620,11 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead">Two continuations are equal when everything they will still use is equal. So a search can use them as keys in a table.</p>
 <div class="idea"><strong>The idea</strong>
 <p>The <code>k</code> a run gives its caller is a value like any other. You can keep it and call it later, as many times as you like:</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 85" id="cell-85">(def saved ((run (fn [q] (+ 1 (q :x)))) identity (fn [k x] k)))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">nil</span></output></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 86" id="cell-86">[((saved 1) identity identity) ((saved 100) identity identity)]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[2 101]</span></output></div>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 86" id="cell-86">(def saved ((run (fn [q] (+ 1 (q :x)))) identity (fn [k x] k)))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">nil</span></output></div>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 87" id="cell-87">[((saved 1) identity identity) ((saved 100) identity identity)]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[2 101]</span></output></div>
 <p>Because values never change, a continuation is determined by where it is in the code and the values its remaining code will use. Lunula compares continuations by exactly that. Two searches that reach the same point with the same state are paused at <em>equal</em> continuations, even if they got there by different routes.</p>
 <p>That gives dynamic programming for free. The walk below takes steps right or up across a grid, as <code>*flip*</code> says, and gives 0 if it overshoots. <code>count-paths</code> tries both directions at each step and adds up the paths, keeping a table keyed by <code>k</code>, so it never explores the same future twice:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="14" aria-label="Lunula code, example 87" id="cell-87">(defn walk [n]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="14" aria-label="Lunula code, example 88" id="cell-88">(defn walk [n]
   ((fn again [x y]
      (cond (and (= x n) (= y n)) 1
            (or (&gt; x n) (&gt; y n)) 0
@@ -637,7 +640,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 (map paths [1 2 3 10 16])</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[2 6 20 184756 601080390]</span></output></div>
 <p>Without the table, <code>(paths 16)</code> would run the walk once per path, six hundred million times. With it, each point of the grid is explored once. The walk itself contains no recurrence and no table: the caller of the run added them from outside.</p>
 <p>The same idea plays games. The player just plays. The caller tries every move and remembers positions it has already solved:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="15" aria-label="Lunula code, example 88" id="cell-88">(defn moves [heaps] (for [i (range (count heaps)) n (range (heaps i))] (assoc heaps i n)))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="15" aria-label="Lunula code, example 89" id="cell-89">(defn moves [heaps] (for [i (range (count heaps)) n (range (heaps i))] (assoc heaps i n)))
 (defn nim [heaps]
   ((fn again [turn ms]
      (if (&gt; (count ms) 0)
@@ -655,7 +658,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="note">Each result is [winner, positions solved]. A winner of 1 means the first player wins.</p>
 <h3 class="try">Try it</h3>
 <p>Remove the table from <code>count-paths</code> (always compute the sum) and time <code>(paths 10)</code> against the version above. Do not try 16!</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 89" id="cell-89">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 0.445 ms</span>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 90" id="cell-90">(time (paths 10))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">Elapsed: 0.529 ms</span>
 <span class="v">184756</span></output></div>
 </section>
 
@@ -664,7 +667,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead">Two things are the same when they contain the same things, not when they live at the same address.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Because values never change, there is no reason to care where a value is stored. Lunula compares everything by content, functions included. A function's content is its code plus the values it captured, so two functions written separately with the same code and equal captured values are equal, even with different parameter names. <code>digest</code> gives the SHA-256 hash of a value's canonical form. It is the same on every machine and every run, so it can name a value: in a cache, on disk or across a network.</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 90" id="cell-90">[(= (fn [x] (+ x 1)) (fn [y] (+ y 1)))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 91" id="cell-91">[(= (fn [x] (+ x 1)) (fn [y] (+ y 1)))
  (= (adder 1) (adder 1))
  (= (adder 1) (adder 2))
  (digest [1 2 3])]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[true true false &quot;4185d3ae23ca8344f195c4942685b848544697ac8c41112348da833a3ae0e08e&quot;]</span></output></div>
@@ -676,31 +679,31 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead"><code>(freeze v)</code> turns any value into a string of bytes, and <code>(thaw s)</code> turns them back. "Any value" includes functions and paused programs.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Most languages can save data but not code in the middle of running. In Lunula everything is a value, and a value is fully described by what it contains. A function is its code plus the values it copied when it was made (chapter 4). Nothing else hides behind it: it has no pointers to anything that might change later. So saving a function means saving its code and those values. A paused program (chapter 13) is likewise its position in the code plus the values it will still use. Capture by value is what makes all of this possible.</p></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 91" id="cell-91">(def add10 (adder 10))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 92" id="cell-92">(def add10 (adder 10))
 (def bytes (freeze add10))
 (def back (thaw bytes))
 [(back 5) (count bytes) (= back add10) (= (digest back) (digest add10))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[15 67 true true]</span></output></div>
 <p>Identity survives the round trip. The thawed function is equal to the original and has the same digest, because identity comes from content (chapter 14). If the code being thawed is already loaded, the live code is reused rather than loaded twice. Parts that were shared stay shared: a vector that appears twice is stored once.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 92" id="cell-92">(let [big (into [] (range 1000))]
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 93" id="cell-93">(let [big (into [] (range 1000))]
   [(count (freeze big)) (count (freeze [big big]))])</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[8584 8590]</span></output></div>
 <h3>A paused program, frozen</h3>
 <p>Here the caller of a run freezes the rest of the program instead of answering. The frozen bytes can be thawed and resumed later, any number of times, in this session or in another process on another machine:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 93" id="cell-93">(def frozen
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 94" id="cell-94">(def frozen
   ((run (fn [q] (str "Hello, " (q "name?") "!")))
    identity (fn [k question] (freeze k))))
 (defn finish [r] (r identity (fn [k &amp; _] :asked-again)))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">nil</span></output></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 94" id="cell-94">[(finish ((thaw frozen) "Ada")) (finish ((thaw frozen) "Grace"))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[&quot;Hello, Ada!&quot; &quot;Hello, Grace!&quot;]</span></output></div>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 95" id="cell-95">[(finish ((thaw frozen) "Ada")) (finish ((thaw frozen) "Grace"))]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[&quot;Hello, Ada!&quot; &quot;Hello, Grace!&quot;]</span></output></div>
 <p>To keep frozen bytes, write them to a file with <code>*spit*</code> and read them back with <code>*slurp*</code>. These are the host's (chapter 9), so a program that embeds Lunula decides where files go. In this page, files live only in the page's memory.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 95" id="cell-95">(*spit* "greeting.frozen" frozen)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 96" id="cell-96">(*spit* "greeting.frozen" frozen)
 (finish ((thaw (*slurp* "greeting.frozen")) "Ada"))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">&quot;Hello, Ada!&quot;</span></output></div>
 <p>Frozen bytes carry a checksum, so damage is caught rather than half-thawed:</p>
-<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 96" id="cell-96">(let [s (freeze [1 2 3])] (thaw (str (subs s 0 (- (count s) 1)) "x")))</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: thaw: the bytes are damaged (checksum) [:invalid]
+<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 97" id="cell-97">(let [s (freeze [1 2 3])] (thaw (str (subs s 0 (- (count s) 1)) "x")))</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: thaw: the bytes are damaged (checksum) [:invalid]
     1 | (let [s (freeze [1 2 3])] (thaw (str (subs s 0 (- (count s) 1)) &quot;x&quot;)))
   in a fn, line 1</span></output></div>
 <p class="note">Thawed bytes can contain code, and thawing runs that code when you call it. Thaw only bytes you made, or that come from someone you trust, just as you would only run their programs.</p>
 <h3 class="try">Try it</h3>
 <p>Freeze a memoized function after calling it, thaw it, and check that it still gives the same answers.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 97" id="cell-97">(def sq (memoize (fn [n] (* n n))))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 98" id="cell-98">(def sq (memoize (fn [n] (* n n))))
 (sq 4)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">16</span></output></div>
 </section>
 
@@ -709,10 +712,12 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p class="lead">What an error shows, what can be found without running, how tests are written, and editor support.</p>
 <h3>Errors that help</h3>
 <p>Every error prints its message, its kind in brackets (the <code>:error</code> value you can <code>catch</code> on), the source line, and a hint when there is a likely fix, such as a near-miss name:</p>
-<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 98" id="cell-98">(fliter odd? [1 2 3])</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: undefined: fliter [:undefined]
+<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 99" id="cell-99">(fliter odd? [1 2 3])</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: undefined: fliter [:undefined]
     1 | (fliter odd? [1 2 3])
   hint: did you mean `filter`?</span></output></div>
-<p><code>doc</code> says what a name is (chapter 4), and <code>macroexpand</code> shows what a macro writes (chapter 6).</p>
+<p><code>doc</code> says what a name is (chapter 4), and <code>macroexpand</code> shows what a macro writes (chapter 6). To look at a value in the middle of an expression, wrap it: <code>(dbg expr)</code> prints the expression and its value on standard error and gives the value, so the code around it runs as before.</p>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 100" id="cell-100">(reduce + 0 (dbg (map inc [1 2 3])))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">dbg (map inc [1 2 3]) =&gt; [2 3 4]</span>
+<span class="v">9</span></output></div>
 <h3>Checking without running</h3>
 <p>Running a program finds a misspelt name only when it reaches the code that holds it, and the first error ends the run. <code>lunula check file.lun</code> reads the whole program without running it and reports every name that nothing defines, every call with a number of arguments the function does not take, and whatever else the compiler refuses. Given this file:</p>
 <pre class="code">(defn area [w h] (* w h))
@@ -728,9 +733,9 @@ shapes.lun:3: area: expected 2 arguments, got 1</pre>
 <p><code>lunula fmt file.lun</code> lays a file out: indentation, spacing inside brackets, closing brackets gathered on the last line. It changes whitespace only and checks that the file still reads as the same code; <code>--check</code> only names the files it would change.</p>
 <h3>Snapshot tests</h3>
 <p><code>(test expr expected)</code> checks a value and raises an error when it differs. <code>(test expr)</code> with no expected value just gives the value as printed, so you can write the test first and fill in the answer later:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 99" id="cell-99">(defn twice [x] (* 2 x))
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 101" id="cell-101">(defn twice [x] (* 2 x))
 [(test (twice 21)) (test (map twice [1 2]) [2 4])]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[&quot;42&quot; nil]</span></output></div>
-<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 100" id="cell-100">(test (twice 2) 5)</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: test failed: (twice 2)
+<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 102" id="cell-102">(test (twice 2) 5)</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: test failed: (twice 2)
   got  4
   want 5 [:test]
     1 | (test (twice 2) 5)
@@ -766,32 +771,32 @@ shapes.lun:3: area: expected 2 arguments, got 1</pre>
 <div class="idea"><strong>The idea</strong>
 <p>Library systems usually grow a registry, version ranges and a solver that picks versions for you, and with them a whole class of problems: two libraries that need different versions of a third, or an upgrade nobody asked for. Lunula keeps two simple rules instead. First, <em>you name what you import</em>: every top-level name of the file gets your prefix, so two libraries can never collide, and two versions of one library can live side by side under different prefixes. Second, <em>you can pin content, not version numbers</em>: <code>:sha256</code> names the exact bytes you reviewed, and an import of anything else fails. This is the idea behind Go's <code>go.sum</code>, Zig's package hashes and Unison's content-addressed code. Lunula has no registry and does no version solving: a library is a file, and you get one by any means you like.</p></div>
 <p>This page has no files of its own, but <code>*spit*</code> writes into the page's memory, which is enough to try it. First write a small library:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 101" id="cell-101">(*spit* "stack.lun" ";; a tiny stack library
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="4" aria-label="Lunula code, example 103" id="cell-103">(*spit* "stack.lun" ";; a tiny stack library
 (defn empty-stack [] [])
 (defn push [s x] (conj s x))
 (defn top [s] (s (- (count s) 1)))")</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">nil</span></output></div>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 102" id="cell-102">(import "stack.lun" :as st)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 104" id="cell-104">(import "stack.lun" :as st)
 (st/top (st/push (st/push (st/empty-stack) 1) 2))</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">2</span></output></div>
 <p>The library's <code>push</code> does not clash with one of your own:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 103" id="cell-103">(defn push [x] [:mine x])
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 105" id="cell-105">(defn push [x] [:mine x])
 [(push 5) (st/push [] 5)]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[[:mine 5] [5]]</span></output></div>
 <p>Importing the same content under the same name again does nothing, so a file that many others import runs once. The same file under another prefix is a separate copy, whose functions are equal to the first copy's, since identity comes from content (chapter 14):</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 104" id="cell-104">(import "stack.lun" :as st)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="3" aria-label="Lunula code, example 106" id="cell-106">(import "stack.lun" :as st)
 (import "stack.lun" :as other)
 [(other/push [] 1) (= st/push other/push)]</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">[[1] true]</span></output></div>
 <p>Paths are relative to the file that does the importing. <code>:as</code> and <code>:sha256</code> are the only options, and anything else after the path is refused. To pin a library, run <code>lunula hash lib.lun</code>, which prints its hash, and put that hash in the import. If the file changes, the import fails and tells you the new hash, so you can review the change before you accept it:</p>
 <pre class="code">(import "lib/stack.lun" :as st
         :sha256 "dd2241fabec98f0cc05e9effa52e9cb435ec4132e1567e0123a5835f2657ec21")</pre>
-<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 105" id="cell-105">(import "stack.lun" :as pinned :sha256 "00")</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: import: ./stack.lun is not the version you pinned: its sha256 is 47c5c428e2a5c63f267daed3fe7eb8871c19c9ad9795d2355af6fb4f5225564b [:invalid]
+<div class="cell mistake"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 107" id="cell-107">(import "stack.lun" :as pinned :sha256 "00")</textarea><div class="bar"><span class="hint">A mistake on purpose: read the error, then fix it</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="e">error: import: ./stack.lun is not the version you pinned: its sha256 is 47c5c428e2a5c63f267daed3fe7eb8871c19c9ad9795d2355af6fb4f5225564b [:invalid]
     1 | (import &quot;stack.lun&quot; :as pinned :sha256 &quot;00&quot;)
   in a fn, line 1</span></output></div>
 <h3 class="try">Try it</h3>
 <p>Write a second version of the library, with a <code>size</code> function, to <code>"stack2.lun"</code>, and import it as <code>st2</code> next to <code>st</code>.</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 106" id="cell-106">(doc st/push)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">st/push: a function of 2 arguments</span>
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="1" aria-label="Lunula code, example 108" id="cell-108">(doc st/push)</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="p">st/push: a function of 2 arguments</span>
 <span class="v">nil</span></output></div>
 <h3>The standard library</h3>
 <p>Some libraries come with Lunula, built into the binary: <code>(import "std/json" :as json)</code> needs no file. They are <code>std/json</code>, <code>std/heap</code> (a priority queue), <code>std/comb</code> (permutations and combinations), <code>std/fs</code> (files and paths), <code>std/process</code> (running programs), <code>std/cli</code> (command-line options), <code>std/http</code> (a server with a router, and a client), <code>std/csv</code>, <code>std/base64</code>, <code>std/html</code> (pages written as vectors), <code>std/time</code> and <code>std/ratio</code> (exact fractions). Each is an ordinary Lunula file in <code>lib/std/</code>, imported under the prefix you choose like any other. The ones that only compute also work in this page:</p>
-<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 107" id="cell-107">(import "std/json" :as json)
+<div class="cell"><textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="2" aria-label="Lunula code, example 109" id="cell-109">(import "std/json" :as json)
 (json/parse "{\"name\": \"Ada\", \"langs\": [\"lisp\", \"c\"]}")</textarea><div class="bar"><span class="hint">Ctrl+Enter runs</span><button class="run" type="button">Run</button></div><output aria-live="polite"><span class="v">{&quot;langs&quot; [&quot;lisp&quot; &quot;c&quot;], &quot;name&quot; &quot;Ada&quot;}</span></output></div>
 <p>See <code>docs/std.md</code> for all of them. For scripts, the host gives <code>*args*</code>, <code>*getenv*</code>, <code>*sh*</code> to run a program, and <code>*stat*</code>, <code>*list-dir*</code>, <code>*mkdir*</code> and <code>*rm*</code> for files (chapter 9).</p>
 </section>
@@ -801,7 +806,7 @@ shapes.lun:3: area: expected 2 arguments, got 1</pre>
 <p class="note">These cells need a C compiler, so they cannot run in a browser. The outputs shown were produced by the <code>lunula</code> binary.</p>
 <div class="idea"><strong>The idea</strong>
 <p>A small language should not have to rewrite the world's libraries. <code>defc</code> takes C prototypes as text, parses them with a PEG (chapter 8), writes the glue code, compiles it with the system compiler and loads the result. Numbers, booleans, strings, numeric arrays and output pointers are converted; anything else is refused with a clear error. A call to a function declared <code>:pure</code> does not count as asking the outside, so <code>memoize</code> keeps what it computes.</p></div>
-<div class="cell native"><textarea readonly spellcheck="false" rows="8" aria-label="Lunula code, example 108" id="cell-108">(defc "-lm" :pure "double hypot(double x, double y);")
+<div class="cell native"><textarea readonly spellcheck="false" rows="8" aria-label="Lunula code, example 110" id="cell-110">(defc "-lm" :pure "double hypot(double x, double y);")
 (defc "int scale(const double* xs, int n, double k, double* out);"
       "int scale(const double* xs, int n, double k, double* out) {
          for (int i = 0; i &lt; n; i++) out[i] = k * xs[i];
@@ -811,7 +816,7 @@ shapes.lun:3: area: expected 2 arguments, got 1</pre>
   (*println* (scale [1.0 2.0 3.0] 3 2.0 [0.0 0.0 0.0])))</textarea><div class="bar"><span class="hint">Runs with the lunula binary, not in the browser</span></div><output aria-live="polite"><span class="p">5.0</span>
 <span class="p">[3 [2.0 4.0 6.0]]</span></output></div>
 <p><code>native</code> compiles a function to C and loads it. The compiled function is equal to the interpreted one, because they have the same content:</p>
-<div class="cell native"><textarea readonly spellcheck="false" rows="3" aria-label="Lunula code, example 109" id="cell-109">(defn huber [x] (if (&lt; (abs x) 1) (* 0.5 x x) (- (abs x) 0.5)))
+<div class="cell native"><textarea readonly spellcheck="false" rows="3" aria-label="Lunula code, example 111" id="cell-111">(defn huber [x] (if (&lt; (abs x) 1) (* 0.5 x x) (- (abs x) 0.5)))
 (def fast (native huber))
 (defn main [] (*println* (map fast [-3 -0.5 0 0.5 3]) (= fast huber)))</textarea><div class="bar"><span class="hint">Runs with the lunula binary, not in the browser</span></div><output aria-live="polite"><span class="p">[2.5 0.125 0.0 0.125 2.5] true</span></output></div>
 <p><code>lunula build program.lun out</code> builds a standalone executable. Each function becomes a C function with integers and doubles in unboxed locals. Anything the compiled code does not handle hands over to the interpreter at that exact instruction, so a program behaves the same either way. A function whose every value is an int, and which calls only such functions, is also written as plain C with no frames at all. It cannot ask anything or allocate, so when it meets something it does not handle (an overflow, a division by zero, a stack too deep) it gives up, and the function runs again the usual way: running it twice cannot be seen. That is the fib row. Whole-process times on one machine, start-up (under 2 ms) included:</p>
