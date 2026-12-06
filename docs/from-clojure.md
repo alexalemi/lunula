@@ -260,7 +260,7 @@ There are no atoms or refs: nothing changes. State that a computation keeps as i
 held by **`hold`**, a piece like `escape`: `(hold init (fn [*st*]
 body...))` runs body, where `@*st*` (or `(*st*)`) is what it holds and `(reset! *st* v)`, `(swap! *st* f args...)` or `(*st* v)` replace it.
 `*st*` is a question to that `hold`, answered in place without pausing anything: a
-`swap!` takes a few hundred nanoseconds, about ten plain calls. An earmuffed name is passed for you to the functions that use it, like
+`swap!` takes 200 to 300 nanoseconds. An earmuffed name is passed for you to the functions that use it, like
 `*println*`:
 
 ```lunula
@@ -549,6 +549,8 @@ one again, so `=` and hashing never see the difference). Bit operations take int
 | `lunula nrepl [port]` | nREPL for Conjure, CIDER or Calva; writes `.nrepl-port` |
 | `deftest`, `is`, `are`, `testing` | `(test expr expected)` at the top level of a `*_test.lun` file (or in a `let` or function); `lunula test --accept` fills in expected values (`--accept-all` also corrects them), like a REPL-driven test |
 | `lunula test [dir]` | `clojure -X:test`; runs `*_test.lun`, `*-test.lun`, `test_*.lun`, each in its own process |
+| `lunula check file.lun` | clj-kondo's first job: undefined names and calls with a wrong number of arguments, found without running, as `file:line: message` |
+| `lunula fmt [--check] file.lun` | cljfmt: indentation and spacing by the Clojure style guide; whitespace only |
 | `lunula notebook file.lun --serve` | Clerk: `;;` comments as prose, live page |
 | `(doc name)`, `macroexpand-1`, `macroexpand` | the same; `doc` shows a `defn` docstring, or the arity |
 
@@ -699,25 +701,25 @@ one again, so `=` and hashing never see the difference). Bit operations take int
 
 ## Speed
 
-From `bench/compare/README.md` (measured 2026-12-03; whole-process wall time in ms,
-startup included; "warm" times `(run)` inside one JVM after warmup):
+From `bench/compare/README.md` (the Lunula rows measured 2026-12-06, the others 2026-12-03, on one machine;
+whole-process wall time in ms, startup included; "warm" times `(run)` inside one JVM after warmup):
 
 | ms | startup | fib 35 | loop | trees | map | sieve |
 |---|---|---|---|---|---|---|
-| lunula | 1.4 | 225 | 266 | 176 | 169 | 362 |
-| lunula build | 1.7 | 41 | 109 | 119 | 133 | 172 |
+| lunula | 1.7 | 233 | 216 | 178 | 156 | 318 |
+| lunula build | 1.7 | 41 | 102 | 111 | 96 | 137 |
 | babashka | 8.7 | 1968 | 3517 | 916 | 1428 | 2843 |
 | Clojure JVM, whole process | 636 | 648 | 722 | 722 | 1164 | 2421 |
 | Clojure JVM, warm | 0 | 40 | 109 | 60 | 543 | 1380 |
 
-Against babashka, the interpreter is 5–13× faster. Against a warm JVM it loses on numeric code
+Against babashka, the interpreter is 5–16× faster. Against a warm JVM it loses on numeric code
 (fib, loop, trees) and wins where the JVM must go through persistent collections or
 transients (map, sieve). For scripts and short processes, startup dominates.
 
 ## Where to go next
 
 - Tour §3–4 (names and functions), §9–13 (implicit names, runs, state,
-  `memoize`, paused programs), §15 (freezing), §17 (libraries), §19 (the six
+  `memoize`, paused programs), §15 (freezing), §17 (libraries), §19 (the eight
   special forms).
 - `spec/holds.md` for in-place updates, and `PLAN.md` for the decisions behind them.
 - `docs/std.md`: the standard library built into the binary (json, fs, process, cli, http, csv, time and more), each imported as `(import "std/NAME" :as x)`.

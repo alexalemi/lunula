@@ -30,7 +30,7 @@ A cell shows what it printed first, then its value or its error. A value of `nil
 
 ## Snapshot tests
 
-`(test expr expected)` in a cell shows a verdict under it: ✓ when `expr` gives `expected`, ✗ with what it got and what was expected, and ○ with the value when `expected` is not written yet (`lunula --judge` fills those in). The header sums them up, for example "Tests: 3 passed, 1 failed." A failing test does not stop the notebook.
+`(test expr expected)` in a cell shows a verdict under it: ✓ when `expr` gives `expected`, ✗ with what it got and what was expected, and ○ with the value when `expected` is not written yet (`lunula test --accept notes.lun` fills those in). The header sums them up, for example "Tests: 3 passed, 1 failed." A failing test does not stop the notebook.
 
 ## The page
 

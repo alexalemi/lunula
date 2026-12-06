@@ -18,13 +18,14 @@ A small, embeddable, fast Lisp where every value is immutable. It is one C file.
 ## Build and run
 
 ```sh
-make                 # ./lunula (needs a C compiler; clang or gcc)
-make test            # the full suite (ASan, fuzzers, native code)
+make lunula          # ./lunula, built with zig cc; make lunula CC=clang (or CC=gcc) uses another C compiler
+make test            # the full suite (ASan, fuzzers, native code; about 6 minutes)
 make install         # ~/.local/bin/lunula, the runtime for lunula build, and the Neovim files (PREFIX=... to change)
 
 lunula               # the REPL
 lunula file.lun      # run a file
 lunula eval '(+ 1 2)'   # run a string (also -e)
+lunula check file.lun   # undefined names and wrong numbers of arguments, without running
 lunula build file.lun out   # compile to a native program
 lunula help          # every subcommand and environment variable
 ```
@@ -61,7 +62,7 @@ Commands start with a comma, as in Racket and Guile:
 | `(freeze v)` / `(thaw b)` | Any value as bytes, including functions and paused programs. |
 | `(*slurp* path)`, `(*spit* path x)`, `(*spit* path x :append true)` | Read and write a whole file. They ask the host, so an embedding app decides what a program may touch. |
 | `comp`, `partial`, `juxt`, `complement`, `constantly`, `fnil`; `(sort-by keyfn comparator coll)` | Clojure's function builders, and sorts that take a comparator (a number like `compare`, or a boolean like `>`). Maps sort as their `[k v]` entries. `(*exit* code)` ends a script. |
-| `(doc name)`, `macroexpand-1`, `macroexpand` | Look things up from the REPL. `defn` takes a docstring. |
+| `(doc name)`, `(apropos "text")`, `macroexpand-1`, `macroexpand` | Look things up from the REPL: what a name is, the names that contain some text, what a macro call becomes. `(defn f "doc" [x] ...)` gives a function a docstring, which `doc` prints. |
 | `*args*`, `(*sh* ["prog" "arg"] opts)`, `*getenv*`, `*stat*`, `*list-dir*`, ... | Scripting: the arguments after the script, programs, the environment and the file system. |
 
 **Neovim:**
@@ -81,10 +82,13 @@ Commands start with a comma, as in Racket and Guile:
 - `std/cli`: command-line options, help text and subcommands
 - `std/http`: an HTTP server with a router, and a client
 - `std/csv`, `std/base64`, `std/html` (hiccup-style), `std/time` (UTC dates, ISO 8601, strftime)
+- `std/comb` (permutations and combinations), `std/heap` (a priority queue), `std/ratio` (exact fractions)
 
 ## Learn it
 
 `docs/tutorial.html` is the tour. It explains each idea and has a live REPL in every example. The page is self-contained: open it in a browser. `make docs/tutorial.html` rebuilds it, which needs emscripten.
+
+`docs/cheatsheet.pdf` is the language on two pages (`make docs/cheatsheet.pdf` rebuilds it, which needs typst).
 
 Coming from another Lisp or from Python? [docs/from-clojure.md](docs/from-clojure.md), [docs/from-scheme.md](docs/from-scheme.md), [docs/from-janet.md](docs/from-janet.md) and [docs/from-python.md](docs/from-python.md) say what carries over, what differs and what is missing. Every example in them is checked by `make test`.
 
@@ -92,4 +96,8 @@ Coming from another Lisp or from Python? [docs/from-clojure.md](docs/from-clojur
 
 ## Embedding
 
-See `lunula.h`. `ln_open()` gives an interpreter (`LnVM*`) and every other function takes it; host functions answer ops, so the host decides what I/O a program may do. A process can hold several, each with its own definitions and memory, and `ln_close` frees one. One thread at a time uses an interpreter; different interpreters can run on different threads at once. `tests/embed.c` and `tests/vms.c` are worked examples.
+See `lunula.h`, and compile `lunula.c` with `-DLN_LIB` into your program. `ln_open()` gives an interpreter (`LnVM*`) and every other function takes it: `ln_eval(vm, src, len, &out)` runs code, `ln_call_global(vm, "main", args, n, &out)` calls a function. `ln_defop(vm, "name", n, fn, data)` makes your C function the answer to `*name*`, or replaces what `*println*`, `*slurp*` and the rest do, so the host decides what I/O a program may do. A process can hold several interpreters, each with its own definitions and memory, and `ln_close` frees one. One thread at a time uses an interpreter; different interpreters can run on different threads at once. A value belongs to the interpreter that made it. The tour (chapter 18) has a short host; `tests/embed.c` and `tests/vms.c` are longer ones.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

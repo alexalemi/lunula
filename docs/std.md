@@ -44,7 +44,7 @@ implicit arguments, so no call writes them. A test can answer them itself, with
 - `encode` and `decode` are other names for `write` and `parse`.
 - `read-file` and `write-file` read and write JSON files.
 
-On a 1 MB document, parsing takes 80 to 95 ms and writing about 80 ms.
+On a 1 MB document, parsing and writing each take a little over 100 ms.
 
 ```clojure
 (json/parse "{\"a\": {\"b\": [1, null]}}" {:keywordize true})   ; {:a {:b [1 nil]}}
@@ -118,8 +118,9 @@ The spec maps each option to a map of:
 
 `{:restrict true}` rejects unknown options. `{:args->opts [:file]}` names positional arguments.
 
+- `(parse-opts args spec)` gives just the options map.
 - `(help spec)` formats the options as aligned help text. Give the spec as a vector of pairs to keep its order.
-- `(dispatch table args)` runs subcommands. `table` holds entries like `{:cmds ["remote" "add"] :fn f :spec {...} :desc "..."}`.
+- `(dispatch table args)` runs subcommands. `table` holds entries like `{:cmds ["remote" "add"] :fn f :spec {...} :desc "..."}`. `(commands table)` lists them with their `:desc`, one a line, for help text.
 
 ```clojure
 (def spec {:port {:coerce :long :default 80 :alias :p :desc "port to listen on"}})
@@ -134,6 +135,7 @@ The server:
 - A request is `{:method :uri :path :query-string :query :headers :body}`.
 - A handler answers a response map or a string. Response helpers: `response`, `html`, `text`, `json`, `redirect`, `not-found`, `bad-request`.
 - `(files root)` serves static files.
+- `(request "/users/7?x=1")` makes a request map (a `:get`; a second argument gives another method), so a handler can be tested by calling it: `((router routes) (request "/users/7"))`.
 - Also: `url-encode`, `url-decode`, `parse-query`, `query-string`, `mime-type`.
 
 The client is `get`, `post`, `put`, `patch`, `delete`, `head` and `send`. It takes the options `:headers`, `:query`, `:body`, `:timeout`, `:follow` and `:throw`, and gives `{:status :headers :body}` with lower-case header names. It raises `{:error :http}` for a status of 400 or more unless `{:throw false}`. It runs `curl`.
