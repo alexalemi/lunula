@@ -25,9 +25,16 @@ def hmap(d,vs): # a hashed map (more than 16 keys) with int keys: compiled code 
     if k<.8:return f'(get (assoc (tl {R.choice(["5","40"])} 23) {i} {x}) {i} 0)'
     if k<.9:return f'(count (assoc (tl 40 23) {i} [{x}]))'
     return f'(+ {x} (count (assoc gs {i} 1)))'
+def vary(d,vs): # & rest and several arities called from compiled code (any count: some raise), apply, a native in tail position
+    k=R.random();xs=[num(d-2,vs) for i in range(R.choice([0,1,1,2,2,3,4]))]
+    if k<.3:return f'(hv {" ".join(xs)})'
+    if k<.55:return f'(hm {" ".join(xs)})'
+    if k<.8:return f'(apply {R.choice(["+","max","hv","hm","[1 2 3]","*"])} {" ".join(xs)} {R.choice(["[]","[1]","[2 3]","nil","(range 3)",f"[{num(d-2,vs)} {num(d-2,vs)}]"])})'
+    return f'(ht {R.choice(["+","max","hv","hm","-","quot"])} {num(d-2,vs)} {num(d-2,vs)})'
 def num(d,vs):
     c=R.random()
-    if d>0 and c>.2 and R.random()<.1:return coll(d,vs) if R.random()<.6 else hmap(d,vs)
+    if d>0 and c>.2 and R.random()<.15:
+        k=R.random();return coll(d,vs) if k<.4 else hmap(d,vs) if k<.67 else vary(d,vs)
     if d<=0 or c<.2:return R.choice(vs) if vs and R.random()<.7 else R.choice(NUM[:8] if R.random()<.8 else NUM)
     if c<.48:return f'({R.choice("+-**")} {num(d-1,vs)} {num(d-1,vs)})'.replace('**','*')
     if c<.58:
@@ -56,7 +63,7 @@ def test(d,vs):
     if c<.80:return f'(= ([1 1.0 2 :a nil "1" [1] 576460752303423488 0.5 7] {R.choice(["0","1","2","3","4","5","6","7","8","9"])}) {num(d-1,vs)})' # an element of any kind against a number the code may know is an int
     if c<.85:return f'(not {test(d-1,vs)})'
     return f'({R.choice(["and","or"])} {test(d-1,vs)} {test(d-1,vs)})'
-src=['(%defop ask [x])','(def gm (reduce (fn [m i] (assoc m (* i 3) i)) {} (range 40)))','(def gs (into #{} (range 40)))','(defn tl [n k] ((fn again [i m] (if (< i n) (let [j (mod (* i 7) k)] (again (+ i 1) (assoc m j (+ 1 (get m j 0))))) m)) 0 {}))','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (h0 (- x 7)))))','(defn h1 [x] ((fn again [i s] (if (< i 3) (again (+ i 1) (* s 0.5)) s)) 0 x))','(defn h2 [x] ((fn again [c x] (if (< c 4) (again (+ c 1) (+ x (+ c 1))) x)) 0 x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))']
+src=['(%defop ask [x])','(def gm (reduce (fn [m i] (assoc m (* i 3) i)) {} (range 40)))','(def gs (into #{} (range 40)))','(defn tl [n k] ((fn again [i m] (if (< i n) (let [j (mod (* i 7) k)] (again (+ i 1) (assoc m j (+ 1 (get m j 0))))) m)) 0 {}))','(defn h0 [x] (if (< x 10) (+ x 1) (if (> x 900) x (h0 (- x 7)))))','(defn h1 [x] ((fn again [i s] (if (< i 3) (again (+ i 1) (* s 0.5)) s)) 0 x))','(defn h2 [x] ((fn again [c x] (if (< c 4) (again (+ c 1) (+ x (+ c 1))) x)) 0 x))','(defn h3 [n] (if (< n 2) n (if (< n 12) (+ (h3 (- n 1)) (h3 (- n 2))) 5)))','(defn hv [x & r] (if (< x 0) (+ x (count r)) (+ x (apply + r))))','(defn hm ([a] (* a 2)) ([a b] (- a b)) ([a b & c] (+ a b (count c))))','(defn ht [f a b] (f a b))']
 for j in range(N):
     b=num(R.randint(3,6),['a','b'])
     if len(b)>900:b='(+ a b)'

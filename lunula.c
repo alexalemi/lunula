@@ -1539,6 +1539,8 @@ NI static Proto*enter_slow(V*r,int n,V f){
   int k=n<m?n:m;memmove(r+2,r+1,8ull*k);r[1]=INT(n);for(int i=k;i<m;i++)r[2+i]=NIL;if(p->rest)r[2+m]=rv;return p;}
  if(p->rest?n<p->npar:n!=p->npar){V alt=arity_alt(f,n);if(alt!=HOLE){r[0]=call(alt,r+1,n);OBJ(f)->rc--;return 0;}arity(p,n);}if(!p->rest)return p;
  Vec*v=mkvec(n-p->npar);memcpy(v->d,r+1+p->npar,8ull*(n-p->npar));for(int i=p->npar;i<n;i++)r[1+i]=NIL;r[1+p->npar]=PTR(v);return p;}
+/* apply: the last of the n arguments at q[1..n] is a collection, and its items take its place; the new count */
+NI static int spread(V*q,int n){V x=q[n]=flatown(q[n]);if(x!=NIL&&!IS(x,T_VEC)){if(isseq(x)){V y=seqvec(x,-1,"apply");dec(x);x=q[n]=y;}else if(IS(x,T_MAP))x=q[n]=mseq(x,2);else if(IS(x,T_STR)){V t[1]={x};x=q[n]=f_entries(t,1);}else err("apply: the last argument is not a collection");}int m=x==NIL?0:(int)OBJ(x)->n;if(UN(q+n+m+1200>stk_end))err("stack overflow");for(int i=0;i<m;i++){V y=VEC(x)->d[i];inc(y);q[n+i]=y;}if(!m)q[n]=NIL;dec(x);xq=q+n+1;xn=m-1;return n+m-1;}
 #define CHECK(p,rr) if(UN((rr)+(p)->nreg+600>stk_end||fs+4>fr_end)){SV;err("stack overflow");}
 #define SV do{*(const Ins*volatile*)&cur.ip=ip;*(V*volatile*)&cur.r=r;*(Frame*volatile*)&cur.fs=fs;*(V*volatile*)&cur.K=K;}while(0)
 #define LD (ip=cur.ip,r=cur.r,fs=cur.fs,K=cur.K)
@@ -1746,7 +1748,7 @@ O(PUSHH)MARK(++hids?hids:++hids);ip++;NEXT;END
 O(WITH){u32 l=(u32)(++labels&0x3fffffff)+16;A=LBL(l);MARK(l);}ip++;NEXT;END
 O(POPH)fs--;mtop=fs->prev;ip++;NEXT;END
 O(UNM){if(UN(ip==ipu_code+1)){SV;ipret(fs);}mtop=fs->prev;fs--;ip=fs->ip;r=fs->r;K=(V*)fs->p;}NEXT;END
-O(APPLY){V*q=r+ip->a;int n=ip->c;SV;V x=q[n]=flatown(q[n]);if(x!=NIL&&!IS(x,T_VEC)){if(isseq(x)){V y=seqvec(x,-1,"apply");dec(x);x=q[n]=y;}else if(IS(x,T_MAP))x=q[n]=mseq(x,2);else if(IS(x,T_STR)){V t[1]={x};x=q[n]=f_entries(t,1);}else err("apply: the last argument is not a collection");}int m=x==NIL?0:(int)OBJ(x)->n;if(UN(q+n+m+1200>stk_end))err("stack overflow");for(int i=0;i<m;i++){V y=VEC(x)->d[i];inc(y);q[n+i]=y;}if(!m)q[n]=NIL;dec(x);xq=q+n+1;xn=m-1;n+=m-1;V f=q[0];
+O(APPLY){V*q=r+ip->a;int n=ip->c;SV;n=spread(q,n);V f=q[0];
  if(ip->b){Proto*p;if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);xn=0;if(UN(p==SPECIAL)){perform(q,n,true);LD;NEXT;}if(!p){dec(r[0]);V v=q[0];fs--;r[0]=v;ip=fs->ip;r=fs->r;K=(V*)fs->p;NEXT;}n=p->npar+p->rest;}else p=FN(f)->p;
   xn=0;CHECK(p,r);if(!p->ncap)OBJ(f)->rc--;dec(r[0]);r[0]=p->ncap?f:0;for(int i=1;i<=n;i++)r[i]=q[i];tcs[fs-frs]=(struct Tc){ip,p->k};K=p->k;ip=p->code;NEXT;} /* a tail apply: as TCALL */
  Proto*p;if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);if(!p){xn=0;ip++;NEXT;}if(UN(p==SPECIAL)){perform(q,n,false);xn=0;LD;NEXT;}}else p=FN(f)->p;
@@ -2791,14 +2793,19 @@ static const char prelude[]=
 // interpreter goes on from that instruction. So effects and errors are the interpreter's alone.
 // The code is versioned by what is known: x is an int here, a float there.
 #include "lunula_rt.h"
-static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static V rt_clos(void*p,V*a,int n);static V rt_vec(V*a,int n);
+static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static void*rt_vprep(V f,V*q,int n);static bool rt_apply(V*q,int n);static V rt_clos(void*p,V*a,int n);static V rt_vec(V*a,int n);
 static V rt_call(void*t,V*a,int n){return ncall(t,a,n);}static i64 rt_count(V v){return countv(v);}static i64 countve(V v);static i64 rt_counte(V v){return countve(v);}static void rt_free(void*o){freeobj(o);}
 static Rt rt;static V rt_massoc(V m,V k,V v){if(ISSET(m))err("assoc: a set takes conj, not assoc");if(IS(m,T_MAP)&&OBJ(m)->rc==1)return PTR(mput(MAP(m),k,v));return mset(m,k,v);} /* m a map; all owned */
-static void rt_init(void){if(rt.flo)return;rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&cur,(void*)&gl,stk_end,fr_end,&cstack,mkstr,mkint,err,impure,rt_massoc,&rt_top,&rt_topf,rt_counte,&bootv,&gsbad};}
+static void rt_init(void){if(rt.flo)return;rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&cur,(void*)&gl,stk_end,fr_end,&cstack,mkstr,mkint,err,impure,rt_massoc,&rt_top,&rt_topf,rt_counte,&bootv,&gsbad,rt_vprep,rt_apply};}
 static V rt_clos(void*p,V*a,int n){Fn*f=(Fn*)mk(sizeof(Fn)+8ull*(u32)n,T_FN,(u32)n,0);f->p=p;for(int i=0;i<n;i++)f->cap[i]=a[i];return PTR(f);}
 static V rt_vec(V*a,int n){Vec*v=mkvec((u32)n);memcpy(v->d,a,8ull*(u32)n);return PTR(v);}
 static bool rt_callnat(V*q,int n){V f=q[0];if(ISV(f)||ISKW(f)||ISM(f)){enter_slow(q,n,f);return true;} /* a vector, keyword, map or set called: as the VM does it */
  if(!IS(f,T_NATIVE))return false;Native*t=(Native*)OBJ(f);if(n<t->lo||(t->hi>=0&&n>t->hi))return false;q[0]=ncall(t,q+1,n);OBJ(f)->rc--;return true;}
+/* A function with & rest or several arities, called from compiled code with n arguments at q[1..n]: they are packed as the VM
+   packs them, and the caller then enters its C as it enters any other. 0: no such function, no C, or a count the VM must refuse. */
+static void*rt_vprep(V f,V*q,int n){Proto*p=FN(f)->p;if(p->sig>=0||!p->nat||(p->sig==-1?n<p->npar:!p->rest&&n>p->npar-1))return 0;return enter_slow(q,n,f);}
+/* apply in compiled code, when what is applied is a native or a collection: the answer is in q[0]. A function is the VM's. */
+static bool rt_apply(V*q,int n){V f=q[0];if(!IS(f,T_NATIVE)&&!ISV(f)&&!ISKW(f)&&!ISM(f))return false;n=spread(q,n);if(q+n+8>rt_top)rt_top=q+n+8;enter_slow(q,n,f);xn=0;return true;}
 static void rt_take(V*r,const void*i){const Ins*ip=i;V m=B,k=C,x=NIL;
  if(ISM(m)){u64 h=vhash(k);if(IS(m,T_MAP)&&OBJ(m)->rc==1){Ent*e=mfind(MAP(m),h,k);if(e){x=e->v;e->v=HOLE;}}
   else if(mget(m,h,k)!=TOMB){bool had;inc(k);V*s=mslot(&m,h,k,&had);B=m;x=*s;*s=HOLE;}}
@@ -3003,11 +3010,12 @@ static void eblock(Em*e,int vi){int pc=e->v[vi].pc;Ctx c=e->v[vi].c;Proto*p=e->p
    bool cf=cc==1&&(!g||({V f=gl[q->k].v;ISV(f)||ISM(f);})),aa=!g&&c.t[a]=='A';int sa=c.s[a]; /* a collection is likely here: tried first, the index still unboxed */
    if(aa)c.t[a]=0;for(int i=g?1:0;i<=cc;i++)if(!cf||i!=1)espill(e,a+i,&c);EM("{V f=");if(g)EM("GLOB(%d)",q->k);else EM(aa&&c.t[sa]=='U'?"u_%d":"r[%d]",aa?sa:a);EM(";Pr*p;");if(cf)ecoll(e,&c,a,aa?c.t[sa]=='U'?3:1:g);
    if(aa)EM("{r[%d]=f;inc(f);",a); /* not a collection after all (or an index that raises): the copy is made, and the usual way takes it */
-   EM("if(LIKELY(ISFN(f)&&(p=FNP(f))->sig==%d&&p->nat)){",cc);esee(e,pc,&c);EM("fs->ip=code+%d;fs->r=r;fs->p=K;",pc+1);
+   EM("{");esee(e,pc,&c);EM("if(LIKELY(ISFN(f)&&((p=FNP(f))->sig==%d||(p=R.vprep(f,r+%d,%d)))&&p->nat)){",cc,a,cc);EM("fs->ip=code+%d;fs->r=r;fs->p=K;",pc+1); /* vprep: & rest or several arities, the arguments packed */
    if(g)EM("if(p->ncap){inc(f);r[%d]=f;}else r[%d]=0;",a,a);else EM("if(!p->ncap){((Obj*)(f-2))->rc--;r[%d]=0;}",a);
    EM("V v=");if(me>=0)EM("p->nat==fn%d?fn%d(r+%d,fs+1,p->k,0):",me,me,a);EM("p->nat(r+%d,fs+1,p->k,0);",a);eafter(e,pc,a,&c);EM("}else ");
-   if(g){if(cc==1&&!cf)ecoll(e,&c,a,true);EM("{");Ctx x=c;eexit(e,pc,x);EM("}}");if(cc==1)EM("}");}else{EM("{");esee(e,pc,&c);EM("*R.top=r+%d;*R.topf=fs;if(!R.callnat(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);EM("}}");if(cf)EM("}");if(aa)EM("}");}c.t[a]=0;break;}
-  case OP_TCALL:{if(cc!=1){eexit(e,pc,c);EM("\n");return;}bool aa=c.t[a]=='A';int sa=c.s[a];if(aa)c.t[a]=0;espill(e,a,&c);EM(aa&&c.t[sa]=='U'?"{V f=u_%d;":"{V f=r[%d];",aa?sa:a);ecoll(e,&c,a,aa?c.t[sa]=='U'?3:1:0);EM("{");if(aa)EM("r[%d]=f;inc(f);",a);eexit(e,pc,c);EM("}}}{V v=r[%d];",a);if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");return;} /* a collection in tail position; a function is the VM's to enter */
+   if(g){if(cc==1&&!cf)ecoll(e,&c,a,true);EM("{");Ctx x=c;eexit(e,pc,x);EM("}}}");if(cc==1)EM("}");}else{EM("{*R.top=r+%d;*R.topf=fs;if(!R.callnat(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);EM("}}}");if(cf)EM("}");if(aa)EM("}");}c.t[a]=0;break;}
+  case OP_TCALL:{bool aa=cc==1&&c.t[a]=='A';int sa=c.s[a];if(aa)c.t[a]=0;for(int i=0;i<=cc;i++)if(cc!=1||!i)espill(e,a+i,&c);if(cc==1){EM(aa&&c.t[sa]=='U'?"{V f=u_%d;":"{V f=r[%d];",aa?sa:a);ecoll(e,&c,a,aa?c.t[sa]=='U'?3:1:0);}else EM("{{");EM("{");if(aa)EM("r[%d]=f;inc(f);",a);if(cc==1)espill(e,a+1,&c);esee(e,pc,&c);EM("*R.top=r+%d;*R.topf=fs;if(!R.callnat(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);EM("}}}{V v=r[%d];",a);if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");return;} /* a collection or a native in tail position; a function is the VM's to enter */
+  case OP_APPLY:for(int i=0;i<=cc;i++)espill(e,a+i,&c);esee(e,pc,&c);EM("*R.top=r+%d;*R.topf=fs;if(!R.apply(r+%d,%d))",p->nreg,a,cc);eexit(e,pc,c);if(b){EM("{V v=r[%d];",a);if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");return;}c.t[a]=0;break; /* a native or a collection applied; a function is the VM's */
   case OP_TCALLG:{V f=gl[q->k].v;if(p->ncap||p->rest||!IS(f,T_FN)||FN(f)->p!=p||cc!=p->npar){eexit(e,pc,c);EM("\n");return;}
    EM("{V f=GLOB(%d);if(UN(!ISFN(f)||FNP(f)!=(Pr*)K[-1]))",q->k);eexit(e,pc,c);EM("}");Ctx x;memset(&x,0,sizeof x);for(int i=1;i<=cc;i++){char t=c.t[a+i];if(t=='I')EM("i_%d=i_%d;",i,a+i);else if(t=='F')EM("f_%d=f_%d;",i,a+i);else EM("r[%d]=r[%d];",i,a+i);x.t[i]=(u8)t;}EM("{");ego(e,0,x,true);return;}
   case OP_RET:if(p->ncap||c.t[a]!='I'){EM("{V v=%s;",evl(&c,a,t1));if(p->ncap)EM("dec(r[0]);");EM("return v;}\n");}else EM("return (V)i_%d;\n",a);return;
