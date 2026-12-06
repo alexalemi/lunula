@@ -128,6 +128,9 @@ static void*cls[NCLS]; static char*bump,*bump_end;
    then on it grows by aligned 4 MB pieces). Smaller programs are as they were. PLAN Revision 28. */
 #if defined(__linux__)&&defined(MADV_HUGEPAGE)&&!NOPOOL
 #define HUGE_AT ((size_t)4<<20)
+#ifndef ARENA_AT
+#define ARENA_AT HUGE_AT
+#endif
 #if defined(__GLIBC__)
 #define HUGEMAP 1
 #endif
@@ -143,7 +146,7 @@ NI static void huge(void*p,size_t n){static uintptr_t pg;if(!pg)pg=(uintptr_t)sy
 NI static void*bumpmore(size_t b){static size_t tot;size_t n=1<<18;void*p=0;
 #ifdef HUGEMAP
  if(!tot){mallopt(M_MMAP_THRESHOLD,(int)HUGE_AT);mallopt(M_TRIM_THRESHOLD,32<<20);} /* a block of HUGE_AT or more is always a mapping of its own (malloc's own threshold moves, up to 32 MB) */
- if(tot>=HUGE_AT){size_t A=(size_t)2<<20;char*m=mmap(0,HUGE_AT+A,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+ if(tot>=ARENA_AT){size_t A=(size_t)2<<20;char*m=mmap(0,HUGE_AT+A,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
   if(m!=MAP_FAILED){char*q=(char*)(((uintptr_t)m+A-1)&~(uintptr_t)(A-1));if(q>m)munmap(m,(size_t)(q-m));if(q<m+A)munmap(q+HUGE_AT,(size_t)(m+A-q));madvise(q,HUGE_AT,MADV_HUGEPAGE);p=q;n=HUGE_AT;}}
 #endif
  if(!p)p=malloc(n);if(!p)err("out of memory");tot+=n;bump=p;bump_end=bump+n;bump+=b;return p;}
@@ -167,7 +170,7 @@ static Obj**dead;static size_t ndead,cdead;static bool draining;
 static inline void inc(V v){if(ISPTR(v))OBJ(v)->rc++;}
 /* Most big vectors hold no pointers (ints, keywords, nil): a block of items is tested with one pass the C compiler
    turns into wide compares, and only a block that holds a pointer is walked item by item. */
-static inline bool anyptr(const V*d,size_t n){u64 m=0;for(size_t i=0;i<n;i++)m|=(u64)((d[i]&7)==2);return m!=0;}
+static inline bool anyptr(const V*d,size_t n){if(n<16)return true; /* a short vector, or the last few: walked as before */u64 m=0;for(size_t i=0;i<n;i++)m|=(u64)((d[i]&7)==2);return m!=0;}
 static inline void incs(const V*d,size_t n){for(size_t i=0;i<n;i+=64){size_t e=n-i<64?n-i:64;if(anyptr(d+i,e))for(size_t j=0;j<e;j++)inc(d[i+j]);}}
 NI static void freeobj(Obj*o);static void sdrop(Obj*o);
 static void trc_keep(V v);static inline void dec(V v){if(ISPTR(v)&&UN(--OBJ(v)->rc==0))freeobj(OBJ(v));}
