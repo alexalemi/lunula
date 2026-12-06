@@ -14,3 +14,4 @@ __pycache__/
 /std.h
 /stdgen
 .kfuzz*.lun
+/.claude/
