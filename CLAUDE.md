@@ -144,7 +144,7 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   listed in `ureads` (or every 'U'/'K' is spilled before it), and `uaware` names the ops that take them as they are.
   'A' is a copy not counted yet (`Ctx.s` names the register it copies): made at a `COPY` whose only use is to call
   it with one argument (`alias`), kept only across the ops `aok` lists, counted for real by `espill` before any other.
-- Compiled C reads and writes a hashed map with an int key itself (`getv`, `massoc`, `mfi` in `lunula_rt.h`'s
+- Compiled C reads and writes a hashed map with an int key itself (`ln_getv`, `ln_massoc`, `ln_mfi`, `LnEnt`, `LnMap` in `lunula_rt.h`'s
   preamble, PLAN Revision 28): they mirror `Ent`, `Map`, the int case of `vhash` and the probe of `mfind`, and
   give everything else (other keys, packed maps, overlays, sets, a map held twice, a key not there yet) to `R.getv`
   and `R.massoc`. Change the map's layout, its probing or the hash of an int and these change with it;

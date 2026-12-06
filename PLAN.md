@@ -191,11 +191,11 @@ by hand: 0.45 -> 0.42 s.
    shared vector and `ovapply`'s flat copy test 64 items for a pointer in one pass (clang makes it wide compares)
    and walk only a block that has one; a short vector and the last few items are walked as before. `ovapply` and
    `into` copy with `memcpy` first.
-3. **Maps with int keys in compiled C** (`getv`, `massoc`, `mfi` in the preamble of `lunula_rt.h`): `get`, `(m k)`
+3. **Maps with int keys in compiled C** (`ln_getv`, `ln_massoc`, `ln_mfi` in the preamble of `lunula_rt.h`): `get`, `(m k)`
    and the other reads find an int key of a hashed map with the probe inline; `assoc` replaces the value in place
    when the map is hashed, not a set, held once and has the key. Everything else is the runtime's as before.
    `Rt` is unchanged, so cached native code still loads.
-4. **A packed map is searched by key** (`getv`): 16 entries or fewer and a key equal only to itself (int, keyword,
+4. **A packed map is searched by key** (`getv` in lunula.c): 16 entries or fewer and a key equal only to itself (int, keyword,
    nil, boolean): no hash is computed. The interpreter gains it too (`(turns s)` in 2017d22).
 
 Programs cannot tell: no value, hash, print order, digest, error or copy count moves (`%copies` and `%live` count
