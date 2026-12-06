@@ -124,12 +124,12 @@ static void*cls[NCLS]; static char*bump,*bump_end;
 #endif
 /* Memory by the hundred megabytes is paid for in page faults (2016 day 16 built: 0.43 s of its 0.72 in the kernel, for
    582 MB). Where Linux gives 2 MB pages to memory that asks (transparent_hugepage/enabled is "madvise", the usual
-   setting), ask: for a block of HUGE_AT or more, and for the small objects' arena once it has passed that much (from
+   setting), ask: for a block of HUGE_AT or more, and for the small objects' arena once it has passed ARENA_AT (from
    then on it grows by aligned 4 MB pieces). Smaller programs are as they were. PLAN Revision 28. */
 #if defined(__linux__)&&!defined(__EMSCRIPTEN__)&&defined(MADV_HUGEPAGE)&&!NOPOOL
 #define HUGE_AT ((size_t)4<<20)
 #ifndef ARENA_AT
-#define ARENA_AT HUGE_AT
+#define ARENA_AT ((size_t)32<<20) /* later than the big blocks: a program whose small objects fit a few megabytes (bench/compare/trees) ran 2% slower with them in 2 MB pages */
 #endif
 #if defined(__GLIBC__)
 #define HUGEMAP 1
@@ -172,14 +172,15 @@ static Obj**dead;static size_t ndead,cdead;static bool draining;
 static inline void inc(V v){if(ISPTR(v))OBJ(v)->rc++;}
 /* Most big vectors hold no pointers (ints, keywords, nil): a block of items is tested with one pass the C compiler
    turns into wide compares, and only a block that holds a pointer is walked item by item. */
-static inline bool anyptr(const V*d,size_t n){if(n<16)return true; /* a short vector, or the last few: walked as before */u64 m=0;for(size_t i=0;i<n;i++)m|=(u64)((d[i]&7)==2);return m!=0;}
-static inline void incs(const V*d,size_t n){for(size_t i=0;i<n;i+=64){size_t e=n-i<64?n-i:64;if(anyptr(d+i,e))for(size_t j=0;j<e;j++)inc(d[i+j]);}}
+static inline bool anyptr(const V*d,size_t n){u64 m=0;for(size_t i=0;i<n;i++)m|=(u64)((d[i]&7)==2);return m!=0;}
+static inline void incs(const V*d,size_t n){size_t i=0;for(;i+64<=n;i+=64)if(anyptr(d+i,64))for(size_t j=0;j<64;j++)inc(d[i+j]);for(;i<n;i++)inc(d[i]);} /* the last few, or a short vector: item by item */
 NI static void freeobj(Obj*o);static void sdrop(Obj*o);
 static void trc_keep(V v);static inline void dec(V v){if(ISPTR(v)&&UN(--OBJ(v)->rc==0))freeobj(OBJ(v));}
 static void trc_keep(V v){if(ISPTR(v))OBJ(v)->rc++;if(ISPTR(trc_of))dec(trc_of);trc_of=v;} /* kept alive, so its address means this error */
 static void freeobj(Obj*o){
  if(o->type==T_VEC){Vec*v=(Vec*)o;u32 n=o->n; /* a vector's items are dropped here; only those nothing else holds wait in dead */
-  for(u32 b=0;b<n;b+=64){u32 e=n-b<64?n:b+64;if(anyptr(v->d+b,e-b))for(u32 i=b;i<e;i++){V x=v->d[i];if(ISPTR(x)&&--OBJ(x)->rc==0){if(UN(ndead==cdead)){cdead=cdead?cdead*2:256;dead=realloc(dead,cdead*sizeof*dead);}dead[ndead++]=OBJ(x);}}}
+  u32 i=0;while(i<n){u32 e=n;if(n-i>=64){if(!anyptr(v->d+i,64)){i+=64;continue;}e=i+64;} /* a block of 64 with no pointer in it is passed over; the last few items, or a short vector, are walked */
+   for(;i<e;i++){V x=v->d[i];if(ISPTR(x)&&--OBJ(x)->rc==0){if(UN(ndead==cdead)){cdead=cdead?cdead*2:256;dead=realloc(dead,cdead*sizeof*dead);}dead[ndead++]=OBJ(x);}}}
   dealloc(o,sizeof(Vec)+8ull*o->cap);if(!ndead||draining)return;}
  else{if(ndead==cdead){cdead=cdead?cdead*2:256;dead=realloc(dead,cdead*sizeof*dead);}
   dead[ndead++]=o;if(draining)return;}
