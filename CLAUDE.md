@@ -90,7 +90,8 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   function is such too) become one fn node the pass builds (`NF_SYN`: the fold and the stage functions are its
   captures), which `reduce`'s template is then copied with; a final `(range n)` takes a loop over the numbers
   instead (`rngtm`, a template with no global, made from text at its first use). The built-ins involved cannot be
-  redefined (`fixedg`), so fusion needs no guard of its own. Do not intern a symbol while the prelude boots or in the
+  redefined (`fixedg`), so fusion needs no guard of its own. In code marked `NF_COLD` the pass copies nothing but
+  `reduce` with a fn literal, unfused (a closure there cost built 2015d18 4.5%: PLAN Revision 27, stage 4). Do not intern a symbol while the prelude boots or in the
   pass: keyword numbers and the digests follow the order of interning. A node the pass makes takes its line from
   the call (`cpline`, `ctxnew`), or traces differ from `LN_NOINLINE=1`'s.
 - `mod`, `quot`, `rem` and the bit operations are instructions (`MOD`..`SHR`, with an immediate `MODI`..`SHRI`,

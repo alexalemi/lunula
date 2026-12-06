@@ -412,6 +412,113 @@ the work:
        traces equal to `LN_NOINLINE=1`'s, `tests/web.sh`, the built suites, the guides). `tests/inline.lun` has
        the new cases: a redefined program function given to `map`, `filter` and `some` by name, fns bound by
        `let` captured by literals, the wrong count, three levels of built-ins.
+   - **Stage 4, fusion as node rewrites.** Done; `reduce` goes through the pass like the other built-ins and
+     nothing copies a built-in during analysis any more.
+     - **What was built.** `reduce` has a template. At a call of it the pass first tries `fuse`: it peels
+       `map`, `filter` and `remove` calls off the last argument (up to 8, looking once through an argument a
+       copied function reads once), and a final `(range n)`, while the folding function and each stage's
+       function can at most raise (`quietf`, `quiet`: on nodes, through fn literals, their captures and fns
+       that `let` binds, with the list of built-ins taken as quiet kept). The stages become one fn node the pass
+       builds, `(fn [acc x] ...)` with the fold and the stage functions as its captures (`NF_SYN`); `reduce`'s
+       template is copied with it, and its body with the captures put at their calls, as for any literal. A
+       `range` source takes a loop over the numbers: a template with no global, analysed from text in C at its
+       first use (`rngtm`), not the prelude function the design named, which would intern a name at boot and
+       move every digest. A collection that is itself a call goes where `reduce` reads it, with no local.
+       The design's one rewrite per stage (`(reduce f i (map g c))` to `(reduce F i c)`, applied again) is
+       done in one step, since the result is the same node; there is no `eff` table, `quiet` answers the one
+       question fusion asks. None of `reduce map filter remove range` can be redefined, so fusion has no guard.
+       Behind a guard (the plain call a redefinition falls back to) nothing is copied, except `reduce` with a
+       fn literal, which is still a loop there: see the built 2015d18 row below.
+     - **What was deleted.** `inreduce`, `inlinecall`, `copycall`, `form()` and the text templates, `pureform`,
+       `purefn`, `hides`, `gcall`, `intact`, `gsym`, `updby`, and the list of globals a copy took with its
+       wrapper (`gacc`, `gbase`, `gact`, `gbad`, `copied`, `used`, `gwrap`): `anupdate`, the one caller left,
+       makes its own guard. `lunula.c` is 3711 -> 3699 lines (59 added, 71 removed), 516,179 -> 514,967 bytes;
+       against the start of item 3, +68 lines (3631) and +10,238 bytes (504,729).
+     - **Which pipelines fuse.** Over 274 programs (the suites, `bench/`, `aoc/`, `examples/`, the 255 of
+       `experiments/aoc`), by line, stages and source: 75 before, 79 after, none lost. New: 2022d16 line 36
+       and 2025d09 line 49 (a `range` source; why analysis had not fused them was not looked into), and in the suite a
+       stage function reached through a second `let` name (`(let [g (fn ..) h g] (reduce f 0 (map h xs)))`).
+     - **Instruction counts**, stage 3's commit against this one, outputs equal by md5. `bench/compare`: fib,
+       loop, map, sieve, trees equal to the instruction. The 16 AoC programs: fifteen equal, 2017d22 -1 (of
+       382,909,081). Over the 303 programs: 26,907,287,607 -> 26,847,849,615 (-0.22%); 282 within 0.01%, 18
+       fewer, 3 more. 2016d21 +8.7% (7451 of 85 thousand): 7330 of them while compiling (with `main`
+       replaced the counts are 23,348 and 30,678): `scramble` and `unscramble`, given to `reduce` by name, are
+       now copied into `main` like a function given to `map`, and their `match` forms are expanded again for
+       the copy. 2022d15 +2.0% (1644 of 82 thousand, at run time: 593 more calls) and 2020d20 +0.12% (8652
+       more calls): in both a fn that had been copied in a large `main` is now called; read from the opcode
+       counts, and not confirmed by an experiment, the cause is room: the `for` loops of `main` are
+       `reduce` calls that analysis used to refuse past 100 locals and the pass now copies up to 250, and
+       their literals count in `Fc.est`, so a later copy (`some`'s literal; a fn bound by `let`) finds none.
+     - **Wall time**, builds alternating. The machine was shared with another agent's builds while these
+       ran, and a program whose bytecode and C are equal in both builds moved by up to 10% between passes
+       (interpreted 2018d18: +0.9, -1.0, +9.8%), so the tables say less than the counts. Interpreted, best
+       of 7, ms, before/after: fib 243/242, loop 223/221, trees 180/179, map 163/163, sieve 365/364, 2015d10
+       859/859, 2015d18 1337/1298, 2015d20 1084/1103, 2016d12 1157/1100, 2016d16 1220/1224, 2017d05 692/688,
+       2017d15 1844/1867, 2017d22 1401/1369, 2018d14 1892/1882, 2018d18 1705/1873, 2019d16 762/759, 2020d15
+       1162/1181, 2020d23 721/768, 2022d20 1265/1255, 2023d17 593/586, 2024d06 1144/1185. Built: fib 43/43,
+       loop 102/102, trees 113/113, map 136/136, sieve 171/170, 2015d10 714/715, 2015d18 279/274, 2015d20
+       349/372, 2016d12 411/408, 2016d16 718/716, 2017d05 89/90, 2017d15 529/529, 2017d22 981/976, 2018d14
+       675/672, 2018d18 559/552, 2019d16 173/172, 2020d15 718/719, 2020d23 349/354, 2022d20 761/780, 2023d17
+       408/428, 2024d06 482/480. The rows that stood out, again, best of 9, with the load average at 6 to 10 (2020d23 has equal bytecode, and its C differs in 8 lines):
+       | | interpreted before | after | | built before | after | |
+       |---|---|---|---|---|---|---|
+       | 2015d20 | 1350 | 1190 | -11.9% | 385 | 386 | +0.3% |
+       | 2018d18 | 1658 | 1671 | +0.8% | 451 | 468 | +3.7% |
+       | 2020d23 | 770 | 822 | +6.8% | 343 | 360 | +5.2% |
+       | 2023d17 | 609 | 608 | -0.2% | 514 | 482 | -6.2% |
+       | 2024d06 | 1257 | 1287 | +2.4% | 514 | 515 | +0.1% |
+       Built programs were also timed under four sets of compiler flags (default, `-falign-loops=32`,
+       `-falign-loops=64 -mbranches-within-32B-boundaries`, `-O3`; best of 11), to tell layout from
+       code. 2018d18, whose C is equal but for the numbers of symbols: +2.7, +2.9, -1.3, +1.6%. 2022d20
+       (the open row of stage 3; its C differs in `main` only): +2.9, -1.7, -1.3, +2.7%. 2023d17 (its C
+       differs in `main`, and in the order of a closure's captures): +3.4, +0.3, +0.3, +3.1%. So these
+       follow the layout. **Built 2015d18 did not**: with a plain call of `reduce` behind the guard of
+       `(sum (for ...))` in `step` it was +4.5, +6.4, +4.8, +3.8%, at an equal instruction count; with the
+       loop kept there, as analysis-time copies had left it, -3.7, +2.1, +3.4, -1.3%. Why the code behind a
+       guard that is never taken costs 4% in C was not found (the function's C has the same checks; the
+       registers of the hot loop differ); the loop is kept there for `reduce` with a fn literal.
+     - **Compile time**, alternating, best of 30, ms: `tests/core.lun` 141.1/139.8, `-e 1` 1.6/1.8 (1.9/1.9 and
+       1.8/1.7 in two earlier passes), `LN_EAGER=1 -e 1` 9.5/9.1, `tests/inline.lun` 46.0/45.8. `tests/web.sh`
+       passes.
+     - **Digests.** `LN_NOINLINE=2`: unchanged but for `tests/inline.lun`, which has ten tests more (43 lines).
+       The prelude loaded eagerly: unchanged in every mode (754 lines plain). Plain: 105 of 318 programs have
+       a function that differs, 542 lines of 65,417 gone and 551 new; `LN_NOINLINE=1`: 95 programs, 442 and
+       370; built: 93 of 305, 484 and 777 (290 of the new are two programs whose built dump of the stage 3
+       build timed out). By what the function is, plain: 337 anonymous fns, 45 `main`s, 96 macros (`and`,
+       `or`, `%try`, `%for`, `match`, `if-let`), 46 named functions of programs (36 names in 30 programs).
+       The kinds: (a) numbers of symbols: `inreduce` interned the names of its text templates (`%F`, `%y0`,
+       ...) at the first `reduce` it copied, and no longer does, so symbols and gensyms made after have
+       other numbers; the built C of 2018d18 and 2016d16 is equal but for these. (b) fn literals given to
+       `reduce`: analysed once as a closure and compiled only if a use needs the value, as stage 3 did
+       for the other built-ins; the order of a closure's captures can differ (2023d17). (c) the call behind
+       a guard holds `reduce` copied by the pass, not what analysis had put there (stages are not fused
+       in it). (d) functions where a copy is now made or not: the room effects above, a program
+       function given to `reduce` by name, the four pipelines that newly fuse. Samples of each were read;
+       not every function was.
+     - **Behaviour.** No difference from stage 3's build was found: values, errors and traces agree in the
+       suites and the fuzzers, and the 303 programs print the same. Unchanged, and still different from `LN_NOINLINE=2`: in a
+       fused pipeline the fold sees item 1 before the stage sees item 2, so when both raise, the error
+       reported is the fold's, where the plain calls report the stage's (`(reduce (fn [a x] (+ a (quot 1 (-
+       x 1)))) 0 (filter (fn [x] (pos? (nth [1 1] x))) [1 2 3]))` is `:divide` fused and `:range` in mode 2).
+       The count of `(range n)` is read once, also when it is a global's name.
+     - **Checks.** `make test` green. `tests/inline.lun` has the fusion cases: three kinds of stage, a
+       `range` source, a stage with an effect and a fold with one (not fused: the order of the printing is
+       the plain calls'), the wrong count for the fold, an error in a stage, keywords and built-ins as stage
+       functions.
+     - **Where this leaves the size, and stages 5 and 6.** Stages 3 and 4 moved two of the four copying
+       paths to the pass and the file is 68 lines longer than before them. What is left to delete, counted
+       in the file as it is: stage 5 (`anlet`'s bookkeeping, `lfapply`, `lfcall`, `lfval`, `cx`, `copyable`,
+       `fsize`, `uses`, `Lf`) about 15 lines; stage 6 (`gcopy`, `gcopyable`, `beta_`, `bindform`, `formof`,
+       `local`, `pgcopy`, `ctxnew`, `gstk`, the `Sc` fields, `Fc.est`, `Glob.gnl`) about 35. Each needs new
+       code in the pass (a template that holds fn literals, which `tmsave` refuses today; the budgets `Lf` and
+       `gcopy` enforce; trace entries for nested copies), and stages 3 and 4 show what that costs: about
+       as much as is deleted. So the file should end near 3631, within some 30 lines either way; clearly
+       below it is not expected. The room rules: `Fc.est` and `Glob.gnl` exist only because analysis-time
+       copies and the pass take a function's locals at different times; they have users until `gcopy` and
+       `Lf` move, and go with stage 6, not before. The test in `tcall` that a literal's body fits at every
+       call is the budget itself (250 locals) and stays. What 5 and 6 would buy is one mechanism in place
+       of two and the end of the room effects seen in 2020d20 and 2022d15, not fewer lines.
+
 4. **Sequences stay values** (Revision 20): a sequence read as it goes compares, hashes and prints as a collection. No
    separate stream type; transducer-style fusion may come later as an optimization users cannot see.
 5. **Implicit `*names*` and handlers stay two mechanisms.** The first is lexical (what a function needs travels with
