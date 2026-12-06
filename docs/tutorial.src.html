@@ -217,12 +217,18 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 [(add10 5) (map (adder 1) [1 2 3])]</lun>
 <div class="idea"><strong>The idea: a function keeps what it names</strong>
 <p>The inner function mentions <code>n</code>, which belongs to <code>adder</code>. When the inner function is made, it keeps <code>n</code>'s value. It <em>captures</em> it. Since names never change, that value is <code>n</code> for good.</p>
-<p>So <em>a function's result depends only on its captured values and its arguments</em>. Calling a function cannot quietly change something elsewhere, so you can call it twice, cache it, run it in a search or save it to disk (chapter 15), and it behaves the same way each time. When a computation does need a value that changes as it goes, it binds a <a href="#state">cell</a> to a name, as in chapter 11.</p></div>
-<p>A function can take different numbers of arguments, each with its own body:</p>
+<p>So <em>a function's result depends only on its captured values and its arguments</em>. Calling a function cannot quietly change something elsewhere, so you can call it twice, cache it, run it in a search or save it to disk (chapter 15), and it behaves the same way each time. When a computation does need a value that changes as it goes, it keeps one with <a href="#state"><code>hold</code></a>, as in chapter 11.</p></div>
+<p>A function can take different numbers of arguments, each with its own body. A string before the parameters is the function's <em>docstring</em>: a note for whoever uses it.</p>
 <lun>(defn area
+  "The area of a w by h rectangle, or of a square of side w."
   ([w] (area w w))
   ([w h] (* w h)))
 [(area 3) (area 3 4)]</lun>
+<p><code>(doc name)</code> prints what a name is: your docstring, or for a function without one how many arguments it takes. It knows every built-in too, and <code>(apropos "text")</code> lists the names that contain some text, for when you half remember one:</p>
+<lun>(doc area)
+(doc adder)
+(doc reduce)
+(apropos "partition")</lun>
 <p>A <code>fn</code> can be given a name so that it can call itself. A call to itself that is not the last thing it does, like the one inside <code>*</code> below, is ordinary recursion: it waits for the result and uses stack, which is fine to depths of about a hundred thousand calls:</p>
 <lun>((fn fact [n] (if (&lt; n 2) 1 (* n (fact (- n 1))))) 15)</lun>
 <p>A call in the last position needs no stack, however deep it goes. Inside a <code>defn</code>, the name is the global, so <code>(def f (memoize f))</code> (chapter 12) caches the recursive calls too:</p>
@@ -254,9 +260,28 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
  (sort-by second > phases)
  (map (juxt identity (comp inc inc)) [1 2])
  (some-> phases :full (* 2))]</lun>
-<p>Equal maps print, hash and iterate in the same order, however they were built. Any value can be a key, including vectors, maps and functions:</p>
+<h3>Maps are walked as <code>[key value]</code> pairs</h3>
+<p>To the sequence functions a map is a collection of <em>entries</em>, each a two-item vector <code>[key value]</code>. So the function you give <code>map</code>, <code>filter</code> or <code>reduce</code> over a map receives one entry, and the pattern <code>[k v]</code> (chapter 2) takes it apart on the spot; <code>for</code> and <code>doseq</code> bind entries the same way. What comes back is a vector, since <code>map</code> and <code>filter</code> always give one from a collection. <code>(into {} entries)</code> makes a map of entries again, so <code>into</code> around <code>filter</code> or <code>map</code> is how you get a map from a map:</p>
+<lun>[(first phases)
+ (map (fn [[k v]] (str (name k) " on day " v)) phases)
+ (into {} (filter (fn [[k v]] (&gt; v 5)) phases))
+ (into {} (map (fn [[k v]] [k (* v 24)]) phases))
+ (for [[k v] phases :when (&lt; v 10)] k)
+ (reduce (fn [total [k v]] (+ total v)) 0 phases)]</lun>
+<p>A map prints, hashes and is walked in an order that comes from its keys' hashes, not the order you wrote them in. Equal maps agree on it, however they were built; when the order matters, sort. Any value can be a key, including vectors, maps and functions:</p>
 <lun>(let [m (into {} (map (fn [w] [w (count w)]) ["new" "crescent" "gibbous"]))]
-  [(keys m) (m "crescent") (dissoc m "new") ({[1 2] :pair} [1 2]) (get m "full" :none)])</lun>
+  [(keys m) (vals m) (m "crescent") (dissoc m "new") ({[1 2] :pair} [1 2]) (get m "full" :none)])</lun>
+<h3>Sets</h3>
+<p>A set, written <code>#{…}</code>, holds each member once, in no order of yours. <code>conj</code> adds a member and <code>disj</code> removes one. Calling a set with a value gives the value back if it is a member and <code>nil</code> if not, so a set is itself a test you can hand to <code>filter</code> or <code>some</code>. <code>union</code>, <code>intersection</code> and <code>difference</code> combine sets, <code>subset?</code> and <code>superset?</code> compare them, and <code>(set coll)</code> makes one from any collection, which drops the repeats:</p>
+<lun>(let [seen #{:new :full}
+      more #{:full :waning}]
+  [(conj seen :waxing) (disj seen :new)
+   (seen :full) (seen :dark) (contains? seen :new)
+   (union seen more) (intersection seen more) (difference seen more)
+   (subset? #{:full} seen)
+   (set [3 1 3 2 1])
+   (filter #{:new :full} [:new :waxing :full :new])])</lun>
+<h3>Sequences that never end</h3>
 <p>The same functions take sequences that never end. <code>(range)</code> counts up forever, <code>iterate</code> applies a function again and again, <code>cycle</code> repeats a collection. Their items are worked out only as they are read, so you build the whole sequence and then <code>take</code> what you need. Whatever the input, you write the same <code>map</code>, <code>filter</code> and <code>take</code>; mixed with a collection, the result is as long as the collection:</p>
 <lun>[(take 5 (iterate #(* 2 %) 1))
  (take 3 (map #(* % %) (filter odd? (range))))
@@ -268,7 +293,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>Looking a missing key up in a map gives <code>nil</code>. Indexing past the end of a vector is an error, because it is almost always a bug:</p>
 <lun error>(nth [:new :full] 5)</lun>
 <h3 class="try">Try it</h3>
-<p>Give the words in this vector that have more than four letters, in capitals. Hint: <code>filter</code>, then <code>map</code> with <code>upper-case</code>, or your own function.</p>
+<p>Give the words in this vector that have more than four letters, in capitals. Hint: <code>filter</code>, then <code>map</code> with <code>str/upper-case</code>.</p>
 <lun>(let [words ["new" "waxing" "full" "waning" "crescent"]]
   words)</lun>
 </section>
@@ -285,19 +310,27 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(defmacro unless [test &amp; body] `(if ~test nil (do ~@body)))
 (defmacro swap-args [[f a b]] (list f b a))
 [(unless false :ran) (unless true :ran) (swap-args (- 1 10))]</lun>
-<p>A classic mistake: a macro that makes a local name can capture a name from the code it is given. Here <code>bad-or</code>'s own <code>x</code> hides the caller's <code>x</code>, so the answer is <code>nil</code> instead of 5:</p>
-<p>To see what a macro does, ask for its expansion. <code>macroexpand-1</code> expands the outer form once; <code>macroexpand</code> repeats until the outer form is no longer a macro call. <code>doc</code> tells you what any global is:</p>
+<p>To see what a macro does, ask for its expansion. <code>macroexpand-1</code> expands the outer form once; <code>macroexpand</code> repeats until the outer form is no longer a macro call. <code>doc</code> (chapter 4) knows macros too:</p>
 <lun>[(macroexpand-1 '(unless false (*println* "a") 1))
  (macroexpand '(when ok (*println* "b")))
  (macroexpand-1 '(do a b))]</lun>
-<lun>(doc filter)
-(doc when)
+<lun>(doc when)
 (doc unless)</lun>
-<lun>(defmacro bad-or [a b] `(let [x ~a] (if x x ~b)))
-(let [x 5] (bad-or nil x))</lun>
-<p>The fix is to end the name with <code>#</code>. Inside a template, <code>x#</code> becomes a fresh name that cannot clash with anything:</p>
-<lun>(defmacro good-or [a b] `(let [x# ~a] (if x# x# ~b)))
-(let [x 5] (good-or nil x))</lun>
+<h3>A name a macro writes is its own</h3>
+<p>A macro often needs a local name for its own use. In many Lisps that is a trap. <code>my-or</code> below binds <code>x</code>, and here the code it is given also says <code>x</code>. If those were one name, the macro's <code>x</code> would hide the caller's, and the answer would be <code>nil</code>. In Lunula a name that a macro writes belongs to the macro: it neither hides nor is hidden by a name in the code the macro was given. Macros with this property are called <em>hygienic</em>. The answer is 5, and you never have to invent odd names to be safe:</p>
+<lun>(defmacro my-or [a b] `(let [x ~a] (if x x ~b)))
+(let [x 5] (my-or nil x))</lun>
+<p>It holds in the other direction too. A name the macro writes and does not bind means the global of that name (or the special form, or the macro), even where the caller has a local called the same. Below, <code>pair</code> still reaches the function <code>list</code>:</p>
+<lun>(defmacro pair [x] `(list ~x ~x))
+(let [list 5] (pair 1))</lun>
+<p>The rule is the same however the macro builds its code, with a template or with <code>list</code> and <code>quote</code>. An expansion is printed as plain names, so in the one below the macro's <code>x</code> and the caller's look alike, though the compiler keeps them apart:</p>
+<lun>(macroexpand-1 '(my-or nil x))</lun>
+<p>Now and then a macro means to bind a name for the code it is given: <code>aif</code> below lets its branches say <code>it</code> for the value of the test. Write such a name as <code>(capture 'it)</code>, which is the name as the macro's user wrote it. Without <code>capture</code>, the caller's <code>it</code> would be an undefined name:</p>
+<lun>(defmacro aif [test then else]
+  `(let [~(capture 'it) ~test] (if ~(capture 'it) ~then ~else)))
+(aif (+ 2 3) (* it 2) 0)</lun>
+<p>Names in earmuffs (chapter 9) need no <code>capture</code>: they are passed by name, so a macro that binds <code>*out*</code> binds it for its body. One thing is given up for all this: <code>quote</code>, <code>if</code>, <code>let</code>, <code>fn</code>, <code>def</code> and <code>defmacro</code> cannot be names of locals.</p>
+<lun error>(let [if 1] if)</lun>
 <h3 class="try">Try it</h3>
 <p>Write a macro <code>(twice e)</code> that runs <code>e</code> two times, so that <code>(twice (*println* "hi"))</code> prints two lines.</p>
 <lun>(defmacro twice [e] e)
@@ -356,6 +389,14 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(peg-match '{:main (* :pair (any (* "," :pair)))
              :pair (group (* (&lt;- :w+) "=" (number :d+)))}
            "a=1,b=22,c=333")</lun>
+<p><code>(tagged name p)</code> captures what <code>p</code> captured, or the text it matched, as a tagged value (chapter 7). A grammar's results then go straight into <code>match</code>:</p>
+<lun>(defn token-size [token]
+  (match token
+    #num n   n
+    #word w  (count w)))
+(let [tokens (peg-match '(some (+ (tagged num (number :d+)) (tagged word :a+) :s))
+                        "moon 42 gibbous")]
+  [tokens (map token-size tokens)])</lun>
 <p>Because a grammar is data, a backquote template can put real functions into it. <code>(/ p f)</code> passes what <code>p</code> captured to <code>f</code>. Here is a four-function calculator:</p>
 <lun>(defn fold [a &amp; xs]
   ((fn again [a i]
@@ -479,7 +520,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 
 <section id="state" tabindex="-1">
 <h2>11. State: hold</h2>
-<p class="lead"><code>hold</code> keeps a value for the function it calls, a piece like <code>escape</code> and <code>yields</code>. Asking it is a question answered in place, without pausing anything: a <code>swap!</code> takes a few hundred nanoseconds, about ten plain calls.</p>
+<p class="lead"><code>hold</code> keeps a value for the function it calls, a piece like <code>escape</code> and <code>yields</code>. Asking it is a question answered in place, without pausing anything: a <code>swap!</code> takes about 200 nanoseconds, the time of some thirty plain calls.</p>
 <div class="idea"><strong>The idea</strong>
 <p>Names never change, so a function cannot keep a counter in a name. Some computations need a value that changes as they go: a count, a log, a table of results. <code>(hold init (fn [*st*] body…))</code> calls the function with a name for the state. In the body, <code>@*st*</code> (short for <code>(deref *st*)</code>) reads what it holds, <code>(reset! *st* v)</code> replaces it, and <code>(swap! *st* f args…)</code> replaces it with <code>(f current args…)</code>. Being earmuffed, <code>*st*</code> is passed for you to the functions that use it, so a function's implicit names show which state it uses.</p>
 <p>The state lives exactly as long as the function runs, and nothing outside can see it. There are no global variables, atoms or refs.</p></div>
@@ -526,7 +567,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <h2>12. <code>memoize</code></h2>
 <p class="lead">A cache keeps a value only when computing it asked nothing of the code around it. Then a cached answer is always the right answer.</p>
 <div class="idea"><strong>The idea</strong>
-<p>Caching a function's results is only correct if the function always gives the same answer for the same arguments and does nothing else that matters. A cached call is skipped, and anything it would have done is skipped with it. Lunula checks this as it goes: if computing a value asked the host anything (<code>*println*</code>, <code>*slurp*</code>...), or asked a question answered outside the computation (a run's, or a cell's outside it), the value is not kept, and the next call computes it again. A state the computation makes for itself does not count.</p></div>
+<p>Caching a function's results is only correct if the function always gives the same answer for the same arguments and does nothing else that matters. A cached call is skipped, and anything it would have done is skipped with it. Lunula checks this as it goes: if computing a value asked the host anything (<code>*println*</code>, <code>*slurp*</code>...), or asked a question answered outside the computation (a run's, or the state of a <code>hold</code> around it), the value is not kept, and the next call computes it again. State the computation makes for itself, with a <code>hold</code> of its own, does not count.</p></div>
 <lun>(def fib (memoize (fn [n] (if (&lt; n 2) n (+ (fib (- n 1)) (fib (- n 2)))))))
 (fib 80)</lun>
 <p>A function that prints is not cached, because a cached call would not print. So it prints each time, and nothing is quietly lost:</p>
@@ -633,12 +674,25 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 </section>
 
 <section id="tools" tabindex="-1">
-<h2>16. Tools: errors, tests, editors, notebooks</h2>
-<p class="lead">What an error shows, how tests are written, and editor support.</p>
+<h2>16. Tools: errors, checks, tests, editors, notebooks</h2>
+<p class="lead">What an error shows, what can be found without running, how tests are written, and editor support.</p>
 <h3>Errors that help</h3>
 <p>Every error prints its message, its kind in brackets (the <code>:error</code> value you can <code>catch</code> on), the source line, and a hint when there is a likely fix, such as a near-miss name:</p>
 <lun error>(fliter odd? [1 2 3])</lun>
-<p><code>doc</code> says what a name is, and <code>macroexpand</code> shows what a macro writes (chapter 6).</p>
+<p><code>doc</code> says what a name is (chapter 4), and <code>macroexpand</code> shows what a macro writes (chapter 6).</p>
+<h3>Checking without running</h3>
+<p>Running a program finds a misspelt name only when it reaches the code that holds it, and the first error ends the run. <code>lunula check file.lun</code> reads the whole program without running it and reports every name that nothing defines, every call with a number of arguments the function does not take, and whatever else the compiler refuses. Given this file:</p>
+<pre class="code">(defn area [w h] (* w h))
+(defn report [shape]
+  (*println* "area:" (area (shape :w)))
+  (*println* "sides:" (cuont shape)))
+(defn main [] (report {:w 2 :h 3}))</pre>
+<p><code>lunula check shapes.lun</code> prints:</p>
+<pre class="code">shapes.lun:4: undefined: cuont
+  hint: did you mean `count`?
+shapes.lun:3: area: expected 2 arguments, got 1</pre>
+<p>Macros are expanded and imports are read, as when compiling; nothing else runs. It warns only of what is sure: it knows nothing of types, and says nothing about a function it cannot see. The exit status is 1 when there is a warning, so it fits a commit hook or CI, and the <code>file:line: message</code> lines are what editors read.</p>
+<p><code>lunula fmt file.lun</code> lays a file out: indentation, spacing inside brackets, closing brackets gathered on the last line. It changes whitespace only and checks that the file still reads as the same code; <code>--check</code> only names the files it would change.</p>
 <h3>Snapshot tests</h3>
 <p><code>(test expr expected)</code> checks a value and raises an error when it differs. <code>(test expr)</code> with no expected value just gives the value as printed, so you can write the test first and fill in the answer later:</p>
 <lun>(defn twice [x] (* 2 x))
@@ -654,13 +708,15 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 (test (twice 2) 4)</pre>
 <p>Read the diff before accepting: a changed value is either a fix you meant or a bug you did not.</p>
 <h3>Test suites</h3>
-<p>There is one kind of test. A test file is a file of <code>(test …)</code> forms, named <code>*_test.lun</code>: set things up with ordinary code at the top, and use <code>let</code> to share values between tests. <code>lunula test</code> runs every test file under <code>tests/</code> (or the files and folders named), each in its own process, and keeps what the tests print, showing it only for a file that failed. A test can be in a function, too, and checks each time the function is called. An expected error is written <code>(raises :kind)</code>:</p>
+<p>There is one kind of test. A test file is a file of <code>(test …)</code> forms, named <code>*_test.lun</code>, <code>*-test.lun</code> or <code>test_*.lun</code>: set things up with ordinary code at the top, and use <code>let</code> to share values between tests. <code>lunula test</code> runs every test file under <code>tests/</code> (or the files and folders named), each in its own process, and keeps what the tests print, showing it only for a file that failed. A test can be in a function, too, and checks each time the function is called. An expected error is written <code>(raises :kind)</code>:</p>
 <pre class="code">(test (+ 2 2) 4)
-(test (/ 1 0) (raises :divide))
+(test (quot 1 0) (raises :divide))
 (let [xs (range 10)]
   (test (count xs) 10)
   (test (reduce + 0 xs) 45))</pre>
 <p>The exit status says whether everything passed, for use in CI.</p>
+<h3>The REPL</h3>
+<p><code>lunula</code> with no arguments is an interactive prompt, a REPL, with a line editor that colours code, completes names with Tab, shows matching brackets and keeps its history between sessions. Prompts are numbered: <code>*1</code>, <code>*2</code> and <code>*3</code> are the last three values, <code>*e</code> the last error, and <code>(In 3)</code> and <code>(Out 3)</code> what you typed at <code>3&gt;</code> and its value. Commands start with a comma: <code>,time code</code>, <code>,edit name</code> to change a definition in your editor, <code>,load file</code>, <code>,help</code> for the rest.</p>
 <h3>Editors: Neovim and Conjure</h3>
 <p><code>make install</code> installs <code>lunula</code> under <code>~/.local</code> (or <code>PREFIX</code>), along with Neovim support: syntax highlighting, Lisp-style indentation and a filetype for <code>.lun</code> files. <code>lunula nrepl</code> runs an nREPL server, the protocol Clojure editors speak. If you use <a href="https://github.com/Olical/conjure">Conjure</a>, the Neovim files register Lunula with Conjure's Clojure nREPL client and start the server for you: evaluate a form, a selection or the whole buffer from the editor and see the results inline. <code>&lt;localleader&gt;tj</code> (<code>:LunulaTest</code>) runs the buffer's tests and marks each one passed, failed (with what it got) or not yet filled in; <code>ta</code> fills in the missing answers, <code>tA</code> also replaces wrong ones, and <code>tr</code> goes through them one by one.</p>
 <h3>Notebooks</h3>
@@ -686,7 +742,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun>(import "stack.lun" :as st)
 (import "stack.lun" :as other)
 [(other/push [] 1) (= st/push other/push)]</lun>
-<p>Paths are relative to the file that does the importing. To pin a library, run <code>lunula hash lib.lun</code>, which prints its hash, and put that hash in the import. If the file changes, the import fails and tells you the new hash, so you can review the change before you accept it:</p>
+<p>Paths are relative to the file that does the importing. <code>:as</code> and <code>:sha256</code> are the only options, and anything else after the path is refused. To pin a library, run <code>lunula hash lib.lun</code>, which prints its hash, and put that hash in the import. If the file changes, the import fails and tells you the new hash, so you can review the change before you accept it:</p>
 <pre class="code">(import "lib/stack.lun" :as st
         :sha256 "dd2241fabec98f0cc05e9effa52e9cb435ec4132e1567e0123a5835f2657ec21")</pre>
 <lun error>(import "stack.lun" :as pinned :sha256 "00")</lun>
@@ -694,7 +750,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <p>Write a second version of the library, with a <code>size</code> function, to <code>"stack2.lun"</code>, and import it as <code>st2</code> next to <code>st</code>.</p>
 <lun>(doc st/push)</lun>
 <h3>The standard library</h3>
-<p>Some libraries come with Lunula, built into the binary: <code>(import "std/json" :as json)</code> needs no file. They are <code>std/json</code>, <code>std/heap</code> (a priority queue), <code>std/comb</code> (permutations and combinations), <code>std/fs</code> (files and paths), <code>std/process</code> (running programs), <code>std/cli</code> (command-line options), <code>std/http</code> (a server with a router, and a client), <code>std/csv</code>, <code>std/base64</code>, <code>std/html</code> (pages written as vectors) and <code>std/time</code>. Each is an ordinary Lunula file in <code>lib/std/</code>, imported under the prefix you choose like any other. The ones that only compute also work in this page:</p>
+<p>Some libraries come with Lunula, built into the binary: <code>(import "std/json" :as json)</code> needs no file. They are <code>std/json</code>, <code>std/heap</code> (a priority queue), <code>std/comb</code> (permutations and combinations), <code>std/fs</code> (files and paths), <code>std/process</code> (running programs), <code>std/cli</code> (command-line options), <code>std/http</code> (a server with a router, and a client), <code>std/csv</code>, <code>std/base64</code>, <code>std/html</code> (pages written as vectors), <code>std/time</code> and <code>std/ratio</code> (exact fractions). Each is an ordinary Lunula file in <code>lib/std/</code>, imported under the prefix you choose like any other. The ones that only compute also work in this page:</p>
 <lun>(import "std/json" :as json)
 (json/parse "{\"name\": \"Ada\", \"langs\": [\"lisp\", \"c\"]}")</lun>
 <p>See <code>docs/std.md</code> for all of them. For scripts, the host gives <code>*args*</code>, <code>*getenv*</code>, <code>*sh*</code> to run a program, and <code>*stat*</code>, <code>*list-dir*</code>, <code>*mkdir*</code> and <code>*rm*</code> for files (chapter 9).</p>
@@ -717,20 +773,44 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <lun native>(defn huber [x] (if (&lt; (abs x) 1) (* 0.5 x x) (- (abs x) 0.5)))
 (def fast (native huber))
 (defn main [] (*println* (map fast [-3 -0.5 0 0.5 3]) (= fast huber)))</lun>
-<p><code>lunula build program.lun out</code> builds a standalone executable. Each function becomes a C function with integers and doubles in unboxed locals. Anything the compiled code does not handle hands over to the interpreter at that exact instruction, so a program behaves the same either way. A function whose every value is an int, and which calls only such functions, is also written as plain C with no frames at all. It cannot ask anything or allocate, so when it meets something it does not handle (an overflow, a division by zero, a stack too deep) it gives up, and the function runs again the usual way: running it twice cannot be seen. That is the fib row. Whole-process times on one machine:</p>
+<p><code>lunula build program.lun out</code> builds a standalone executable. Each function becomes a C function with integers and doubles in unboxed locals. Anything the compiled code does not handle hands over to the interpreter at that exact instruction, so a program behaves the same either way. A function whose every value is an int, and which calls only such functions, is also written as plain C with no frames at all. It cannot ask anything or allocate, so when it meets something it does not handle (an overflow, a division by zero, a stack too deep) it gives up, and the function runs again the usual way: running it twice cannot be seen. That is the fib row. Whole-process times on one machine, start-up (under 2 ms) included:</p>
 <div class="tbl"><table>
 <thead><tr><th>Benchmark</th><th class="n">Interpreter</th><th class="n">Compiled</th></tr></thead>
 <tbody>
-<tr><td>fib 32, naive recursion</td><td class="n">55 ms</td><td class="n">11 ms</td></tr>
-<tr><td>sieve of primes</td><td class="n">64 ms</td><td class="n">24 ms</td></tr>
-<tr><td>binary trees</td><td class="n">177 ms</td><td class="n">120 ms</td></tr>
-<tr><td>static dispatch loop</td><td class="n">248 ms</td><td class="n">89 ms</td></tr>
+<tr><td>fib 32, naive recursion</td><td class="n">57 ms</td><td class="n">12 ms</td></tr>
+<tr><td>sieve of primes below two million</td><td class="n">59 ms</td><td class="n">19 ms</td></tr>
+<tr><td>binary trees: build and count, 40 times</td><td class="n">179 ms</td><td class="n">113 ms</td></tr>
+<tr><td>an expression tree, evaluated a million times</td><td class="n">196 ms</td><td class="n">90 ms</td></tr>
 </tbody></table></div>
-<p class="note">For scale: the same fib 32 written in C with clang -O2 takes 6 ms.</p>
+<p class="note">For scale: the same fib 32 written in C with clang -O2 takes 5 ms. The programs are <code>bench/fib.lun</code>, <code>sieve.lun</code>, <code>trees.lun</code> and <code>static.lun</code>.</p>
+<p>What compiling gains depends on where a program spends its time. Arithmetic, calls and loops gain most, as fib does. Code that mostly builds and drops small collections gains least, as the trees do, because that work is done by the same runtime either way. On sixteen Advent of Code puzzles (<code>bench/aoc</code>) the built program is faster on every one, by 1.3 to 7.8 times, and takes about a third of the interpreter's time overall.</p>
+<h3>Lunula inside a C program</h3>
+<p>The other direction is as short. <code>lunula.h</code> is the whole embedding interface: <code>ln_open()</code> makes an interpreter, an <code>LnVM</code>, and every other function takes it. A program can hold several, each with its own definitions and memory; one thread at a time uses an interpreter, and different interpreters can run on different threads at once. The host answers the names in earmuffs (chapter 9), so it decides what a script may do. Here <code>ln_defop</code> gives scripts a <code>*celsius*</code> to ask:</p>
+<pre class="code">#include "lunula.h"
+#include &lt;stdio.h&gt;
+#include &lt;string.h&gt;
+
+/* answers (*celsius* "kitchen") */
+static ln_value celsius(LnVM *vm, void *data, const ln_value *args, int n) {
+  return ln_float(vm, strcmp(ln_as_string(vm, args[0], 0), "kitchen") ? 18.5 : 21.0);
+}
+
+int main(void) {
+  LnVM *vm = ln_open();
+  ln_defop(vm, "celsius", 1, celsius, 0);
+  const char *src = "(defn warm? [room] (&gt; (*celsius* room) 20))";
+  if (ln_eval(vm, src, strlen(src), 0)) { puts(ln_error_text(vm)); return 1; }
+  ln_value room = ln_string(vm, "kitchen", 7), r;
+  if (ln_call_global(vm, "warm?", &amp;room, 1, &amp;r)) { puts(ln_error_text(vm)); return 1; }
+  printf("warm? %s\n", ln_truthy(vm, r) ? "yes" : "no");   /* warm? yes */
+  ln_unref(vm, r);
+  ln_close(vm);
+}</pre>
+<p>Build it with <code>cc -DLN_LIB host.c lunula.c -lm</code>. <code>ln_eval</code> runs code, <code>ln_call_global</code> calls a function by name and passes it the host's names it needs, and <code>ln_close</code> frees the interpreter and every value of it. The comment at the top of <code>lunula.h</code> says who owns each value.</p>
 </section>
 
 <section id="forms" tabindex="-1">
-<h2>19. Reference: the six special forms</h2>
+<h2>19. Reference: the eight special forms</h2>
 <p class="lead">A special form is one the compiler handles itself, because it cannot be written as a function: it controls whether and when its parts run, or it creates names. Lunula has eight. Everything else is a function or a macro written in Lunula.</p>
 <div class="idea"><strong>Why <code>let</code> is special, and <code>loop</code> costs nothing</strong>
 <p>Since names never change, <code>(let [x v] body)</code> means exactly <code>((fn [x] body) v)</code>. It is built in so that the compiler can give its names registers directly, and so that an error in one points at the <code>let</code> you wrote. A <code>loop</code> is a <code>let</code> whose names <code>recur</code> may give new values, and the compiler turns <code>recur</code> into a jump. A named function calling itself in tail position compiles to the same jump: when an immediately applied <code>fn</code> calls its name only in tail position, as in <code>((fn again [i] …) 0)</code>, no closure is made at all.</p></div>
@@ -768,7 +848,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <dt>(defmacro name [params…] body…)</dt>
 <dd><p>Defines a macro: a function from code to code, run when a call to it is compiled. Parameters can be patterns.</p>
 <p><code>(defmacro unless [t &amp; body] `(if ~t nil (do ~@body)))</code>.</p>
-<p class="gotcha">A macro must be defined before code that uses it is compiled, so define it in an earlier top-level form. Check one with <code>macroexpand-1</code>.</p></dd>
+<p class="gotcha">A macro must be defined before code that uses it is compiled, so define it in an earlier top-level form. A name the macro writes is its own (chapter 6); <code>(capture 'name)</code> is one the caller's code sees. Check a macro with <code>macroexpand-1</code>.</p></dd>
 
 </dl>
 <h3>The macros the compiler is built on</h3>
@@ -777,7 +857,7 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <thead><tr><th>Macro</th><th>Meaning</th><th>Expands to</th></tr></thead>
 <tbody>
 <tr><td><code>(do e…)</code></td><td>Run each expression, give the last</td><td><code>(let [] e…)</code></td></tr>
-<tr><td><code>`x</code> <code>~e</code> <code>~@e</code></td><td>A code template (chapter 6); <code>x#</code> makes a fresh name</td><td>Calls that build the list</td></tr>
+<tr><td><code>`x</code> <code>~e</code> <code>~@e</code></td><td>A code template (chapter 6); a name written in it is the macro's own</td><td>Calls that build the list</td></tr>
 <tr><td><code>(try body… (catch pattern e…)…)</code></td><td>Catch errors</td><td>A form of the compiler's own, <code>%handle</code></td></tr>
 <tr><td><code>(hold v (fn [*st*] body…))</code></td><td>Keep state for the body (chapter 11)</td><td>A <code>run</code> answered in place</td></tr>
 <tr><td><code>defn</code> <code>when</code> <code>cond</code> <code>and</code> <code>or</code> <code>for</code> <code>match</code> <code>with-out-str</code> <code>import</code> <code>defc</code></td><td>The rest of the everyday language</td><td>Use <code>macroexpand</code> to see</td></tr>
@@ -806,20 +886,23 @@ dl.ref .gotcha{font-size:15px;color:var(--mute)}
 <div class="tbl"><table>
 <thead><tr><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>lunula</code></td><td>Interactive prompt</td></tr>
-<tr><td><code>lunula file.lun</code></td><td>Run a program</td></tr>
-<tr><td><code>lunula build file.lun</code></td><td>Print the C for a program's functions</td></tr>
-<tr><td><code>lunula build file.lun out</code></td><td>Build a standalone executable</td></tr>
-<tr><td><code>lunula test [--accept] [path …]</code></td><td>Run the <code>(test …)</code> forms of test files; <code>--accept</code> fills in missing expected values, <code>--accept-all</code> also replaces wrong ones</td></tr>
-<tr><td><code>lunula nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
-<tr><td><code>lunula test [path …]</code></td><td>Run the <code>*_test.lun</code>, <code>*-test.lun</code> and <code>test_*.lun</code> files under <code>tests/</code> (or the paths given)</td></tr>
-<tr><td><code>lunula hash file.lun</code></td><td>Print the hash to pin an import with</td></tr>
+<tr><td><code>lunula</code></td><td>The REPL, an interactive prompt (chapter 16); also <code>lunula repl</code></td></tr>
+<tr><td><code>lunula file.lun [args]</code></td><td>Run a program: its definitions, then <code>(main)</code> when it defines <code>main</code>. <code>*args*</code> holds the arguments. <code>lunula run file</code> is the same, for a file named like a subcommand</td></tr>
+<tr><td><code>lunula eval '(+ 1 2)'</code></td><td>Run code and print the last value (also <code>-e</code>); <code>lunula -</code> runs the code on standard input</td></tr>
+<tr><td><code>lunula check file.lun …</code></td><td>Without running: undefined names and calls with a wrong number of arguments (chapter 16)</td></tr>
+<tr><td><code>lunula test [--accept] [path …]</code></td><td>Run the <code>(test …)</code> forms of the <code>*_test.lun</code>, <code>*-test.lun</code> and <code>test_*.lun</code> files under <code>tests/</code> (or the paths given); <code>--accept</code> fills in missing expected values, <code>--accept-all</code> also replaces wrong ones</td></tr>
+<tr><td><code>lunula fmt [--check] [file …]</code></td><td>Lay out source: whitespace only (standard input to standard output with no file)</td></tr>
+<tr><td><code>lunula build file.lun out</code></td><td>Build a standalone executable; without <code>out</code>, print the C for the program's functions</td></tr>
 <tr><td><code>lunula notebook notes.lun -o notes.html</code></td><td>Make a notebook page; <code>--serve</code> keeps it live</td></tr>
-<tr><td><code>make install</code></td><td>Install the binary, its C sources and the Neovim syntax files under <code>~/.local</code> (or <code>PREFIX</code>)</td></tr>
+<tr><td><code>lunula nrepl [port]</code></td><td>Serve an nREPL session, for Conjure and other editors</td></tr>
+<tr><td><code>lunula hash file.lun</code></td><td>Print the hash to pin an import with</td></tr>
+<tr><td><code>lunula help</code></td><td>Every subcommand and environment variable</td></tr>
+<tr><td><code>make install</code></td><td>Install the binary, its C sources and the Neovim files under <code>~/.local</code> (or <code>PREFIX</code>)</td></tr>
 <tr><td><code>LN_CC</code>, <code>LN_CFLAGS</code></td><td>Compiler and flags for <code>native</code>, <code>defc</code> and <code>lunula build</code></td></tr>
-<tr><td><code>LN_CACHE</code></td><td>Where built libraries are kept, keyed by the SHA-256 of their source (default <code>~/.cache/lunula</code>)</td></tr>
+<tr><td><code>LN_CACHE</code></td><td>Where native code is kept, keyed by content (default <code>~/.cache/lunula</code>)</td></tr>
+<tr><td><code>LN_HOME</code></td><td>Where <code>lunula build</code> finds <code>lunula.c</code> (default: next to the binary, or <code>../share/lunula</code>)</td></tr>
 </tbody></table></div>
-<p>The interpreter is one C file of about 3,300 lines plus a small header for embedding.</p>
+<p>The interpreter is one C file of about 3,800 (long) lines, plus a small header for embedding.</p>
 </section>
 </main>
 <footer><div class="wrap">Lunula tour. This page runs the interpreter in a Web Worker; a cell that runs longer than eight seconds is stopped and the session restarted.</div></footer>

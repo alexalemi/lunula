@@ -9,7 +9,7 @@
 #let red = rgb("#c1121f")
 #let wash = rgb("#e8f0f8")
 
-#set document(title: "Lunula cheat sheet", author: "Lunula", date: datetime(year: 2026, month: 12, day: 4))
+#set document(title: "Lunula cheat sheet", author: "Lunula", date: datetime(year: 2026, month: 12, day: 6))
 #set page(paper: "us-letter", flipped: true, margin: (x: 0.38in, top: 0.34in, bottom: 0.3in), columns: 3)
 #set columns(gutter: 0.22in)
 #set text(font: "Inter", size: 7.9pt, fill: ink, hyphenate: false)
@@ -64,6 +64,7 @@
   [`lunula run f.lun`], [the same, for any file name],
   [`lunula eval '(+ 1 2)'`], [print a value (also `-e`); `lunula -` reads stdin],
   [`lunula build f.lun out`], [a native program, through C],
+  [`lunula check f.lun`], [undefined names, wrong arity],
   [`lunula test [--accept]`], [run `*_test.lun`, `test_*.lun` files; fill in answers],
   [`lunula fmt [--check]`], [lay out source (whitespace only)],
   [`lunula notebook f.lun`], [`;;` prose + cells as a page (`--serve`)],
@@ -107,7 +108,7 @@ Tab completes names; ↑ recalls history (kept between sessions); Ctrl-A/E/K/U/W
 (->> [1 2 3] (map inc) (reduce + 0))         ;; => 9
 [((comp inc inc) 1) ((partial + 10) 1)]      ;; => [3 11]
 ```
-`def` takes a symbol; a global can be named before it is defined. Also `->`, `juxt`, `fnil`, `defmacro` with `~` and `~@`.]
+`(doc sq)` shows the docstring. A global can be named before it is defined. Also `->`, `juxt`, `fnil`.]
 
 = Choosing
 ```lunula
@@ -141,6 +142,8 @@ Also #names("if when when-not if-let when-let and or not").
 (def v [10 20 30])
 [(v 1) (get v 9 :none) (last v)]              ;; => [20 :none 30]
 [(conj v 40) (assoc v 0 :x) (slice v 1)]      ;; => [[10 20 30 40] [:x 20 30] [20 30]]
+```
+```lunula
 (def m {:a 1 :b {:c 2}})
 [(m :a) (:a m) (get m :z 0) (get-in m [:b :c])] ;; => [1 1 0 2]
 (assoc m :d 4)             ;; => {:a 1 :b {:c 2} :d 4}
@@ -148,12 +151,19 @@ Also #names("if when when-not if-let when-let and or not").
 (update m :a inc)          ;; => {:a 2 :b {:c 2}}
 (update-in m [:b :c] + 10) ;; => {:a 1 :b {:c 12}}
 (assoc-in {} [:x :y] 1)    ;; => {:x {:y 1}}
+```
+```lunula
 (merge {:a 1} {:b 2})      ;; => {:a 1 :b 2}
 (into {} [[:a 1] [:b 2]])  ;; => {:a 1 :b 2}
 (zipmap [:a :b] [1 2])     ;; => {:a 1 :b 2}
-[(keys {:a 1}) (vals {:a 1}) (contains? #{1 2} 2)] ;; => [[:a] [1] true]
+(into {} (filter (fn [[k v]] (odd? v)) {:a 1 :b 2})) ;; => {:a 1}
 ```
-Also #names("select-keys disj count empty? first rest nth"). `conj` on a list appends at the end; `rest` of a vector shares it.
+```lunula
+(def s #{1 2})
+[(s 2) (s 9) (conj s 3) (disj s 1)]      ;; => [2 nil #{1 2 3} #{2}]
+[(union s #{3}) (difference s #{2})]     ;; => [#{1 2 3} #{1}]
+```
+A map is walked as `[k v]` entries. Also #names("keys vals select-keys contains? intersection subset? set count empty? first rest nth"). `conj` on a list appends at the end; `rest` of a vector shares it.
 
 #block(breakable: false)[
 = Sequence functions
@@ -201,16 +211,6 @@ On collections these give vectors. Also #names("take drop take-while drop-while 
 ```
 `(<- p)` captures; `*` is a sequence, `+` a choice, `any`/`some` repeat; `:d :a :s :w` are classes, `:d+` one or more.
 
-= A whole program
-```lun
-;; count.lun   run: lunula count.lun a.txt b.txt
-(defn lines [path] (count (str/split-lines (*slurp* path))))
-(defn main []
-  (doseq [path *args*]
-    (*println* (lines path) path)))
-```
-Definitions run first, then `main`; `(*exit* 1)` ends early with a status.
-
 // ═══════════════════════════════ BACK ═══════════════════════════════
 #pagebreak()
 #header[Nothing changes · names in earmuffs · asking the caller · *cheat sheet* 2/2]
@@ -248,8 +248,15 @@ A function that uses `*x*`, or calls one that does, takes it as a hidden argumen
 ```
 `(doc total)` says `passed for you: *rate*`. Redefining `price` recompiles its callers when what it needs changes.
 
-= Embedding in C
-`lunula.h`: `ln_open()`, `ln_eval(src, len, &out)`, `ln_call_global("main", …)`. `ln_defop("name", n, fn, data)` answers `*name*`: the app decides what I/O a program may do.
+= Macros
+A name a macro writes is its own, apart from any name in the code it is given; `(capture 'it)` is one that code sees.
+```lunula
+(defmacro my-or [a b] `(let [x ~a] (if x x ~b)))
+(let [x 5] (my-or nil x))                     ;; => 5
+(defmacro aif [c a b]
+  `(let [~(capture 'it) ~c] (if ~(capture 'it) ~a ~b)))
+(aif (+ 2 3) (* it 2) 0)                      ;; => 10
+```
 
 #block(breakable: false)[
 = I/O: names the host gives
@@ -268,6 +275,16 @@ Nothing reaches the outside on its own: the host gives these to a file's top lev
 (let [*slurp* (fn [path] " debug=1\n")] (config)) ;; => "debug=1"
 (with-out-str (*println* "hi") (*print* 1))      ;; => "hi\n1"
 ```
+
+= A whole program
+```lun
+;; count.lun   run: lunula count.lun a.txt b.txt
+(defn lines [path] (count (str/split-lines (*slurp* path))))
+(defn main []
+  (doseq [path *args*]
+    (*println* (lines path) path)))
+```
+Definitions run first, then `main`; `(*exit* 1)` ends early with a status.
 
 
 = Asking the caller: runs
@@ -288,7 +305,7 @@ The pairs: `*return*` and `escape`; `*yield*` and `yields` or `generate` (as rea
 
 #block(breakable: false)[
 = Tags and generic functions
-A tag marks a value: `#point {:x 1}`. `defmethod` chooses by the kinds of *all* the arguments (a tag, else `type`); there is no `defmulti`.
+A tag marks a value: `#point {:x 1}`. `defmethod` chooses by the kinds of *all* the arguments (a tag, else `type`).
 ```lunula
 (defmethod perimeter [#circle r] (* 6 r))
 (defmethod perimeter [#rect {:w w :h h}] (* 2 (+ w h)))
@@ -313,7 +330,10 @@ A tag marks a value: `#point {:x 1}`. `defmethod` chooses by the kinds of *all* 
 = Speed and the machine
 - `lunula build prog.lun out`: a native program; functions become C, and all-int ones plain C.
 - `(native f)` compiles one function in process; `defc` binds C from a prototype string.
-- `(freeze v)` and `(thaw b)`: any value as bytes, closures and paused runs included.
+- `(freeze v)`, `(thaw b)`: any value as bytes, paused runs too.
+
+= Embedding in C
+`lunula.h`: `vm = ln_open()`, and every call takes `vm`: `ln_eval(vm, src, len, &out)`, `ln_call_global(vm, "main", args, n, &out)`. `ln_defop(vm, "name", n, fn, data)` answers `*name*`: the app decides what I/O a program may do.
 
 = Coming from Clojure
 #tbl(
@@ -329,4 +349,4 @@ A tag marks a value: `#point {:x 1}`. `defmethod` chooses by the kinds of *all* 
 )
 = Editors
 - *Neovim* (`make install`): Conjure evaluates through `lunula nrepl`; `:LunulaFmt` lays out; `<localleader>tj` marks tests ✓/✗.
-- *Emacs* (CIDER), *VS Code* (Calva): connect to `lunula nrepl`.
+- *Emacs* (CIDER), *VS Code* (Calva): `lunula nrepl`.
