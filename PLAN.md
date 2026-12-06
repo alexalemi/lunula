@@ -257,11 +257,13 @@ and 2020d23 (0.91) gain from the calls that no longer leave. The rows above 1.00
 (ms, sorted runs): 2018d14 563-568 against 581-584, 2016d12 402-407 against 411-419, trees 110-114 against 113-118,
 sieve 138-143 against 139-142, 2015d20 329-340 against 334-344. For the two largest, the six flag sets of section 1:
 2018d14 is faster after under four of the six (+15, -21, -16, -27, -13, +2 ms), 2016d12 mixed (+6, -2, +15, +7, +7,
--17): layout again, not code. Interpreted, the rows off 1.00 are the clock: 2018d18 1504-1568 against 1515-1581,
+-17): layout again, not code. `trees` is not layout: 2 ms slower under each of the six (115-119 against 117-121),
+with nothing on its path changed but the test in front of each call, which now also names `R.vprep`. Telling the C
+compiler which side of that test is likely got half back (114 -> 115 ms, 1%); the table was made just before that
+change. Startup: `empty` runs in 3-4 ms built and 3-5 interpreted, before and after. Interpreted, the rows off 1.00 are the clock: 2018d18 1504-1568 against 1515-1581,
 fib 242-246 against 243-244, 2016d12 1088-1147 against 1075-1116.
 
-`lunula build` of all 22 benchmark programs: 392 -> 394 s of CPU; their C, 9.08 -> 9.16 MB. Startup (`empty`) is
-unchanged.
+`lunula build` of all 22 benchmark programs: 392 -> 394 s of CPU; their C, 9.08 -> 9.16 MB.
 
 ### Tests
 
