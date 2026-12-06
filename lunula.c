@@ -19,6 +19,12 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
+#if defined(__linux__)
+#include <sys/mman.h>
+#endif
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include "lunula.h"
 #if __has_include("std.h")
 #include "std.h"   // lib/std/*.lun, compiled in: (import "std/NAME")
@@ -116,12 +122,37 @@ static void*cls[NCLS]; static char*bump,*bump_end;
 #ifndef NOPOOL
 #define NOPOOL 0
 #endif
+/* Memory by the hundred megabytes is paid for in page faults (2016 day 16 built: 0.43 s of its 0.72 in the kernel, for
+   582 MB). Where Linux gives 2 MB pages to memory that asks (transparent_hugepage/enabled is "madvise", the usual
+   setting), ask: for a block of HUGE_AT or more, and for the small objects' arena once it has passed that much (from
+   then on it grows by aligned 4 MB pieces). Smaller programs are as they were. PLAN Revision 28. */
+#if defined(__linux__)&&defined(MADV_HUGEPAGE)&&!NOPOOL
+#define HUGE_AT ((size_t)4<<20)
+#if defined(__GLIBC__)
+#define HUGEMAP 1
+#endif
+NI static void huge(void*p,size_t n){static uintptr_t pg;if(!pg)pg=(uintptr_t)sysconf(_SC_PAGESIZE)-1; /* whole pages, from the one the block starts in: advice on a part of malloc's mapping would split it in two, and realloc then copies where it moved */
+ uintptr_t a=(uintptr_t)p&~pg,e=((uintptr_t)p+n+pg)&~pg;madvise((void*)a,e-a,MADV_HUGEPAGE);}
+#define HUGE(p,n) do{if(UN((n)>=HUGE_AT))huge(p,n);}while(0)
+#define HUGESZ(n) (UN((n)>=HUGE_AT)?(((n)+32+((size_t)2<<20)-1)&~(((size_t)2<<20)-1))-32:(n)) /* malloc maps a block this big by itself, 16 bytes more than asked: a whole number of 2 MB, which the kernel then places on a 2 MB boundary */
+#else
+#define HUGE_AT ((size_t)-1)
+#define HUGE(p,n) ((void)0)
+#define HUGESZ(n) (n)
+#endif
+NI static void*bumpmore(size_t b){static size_t tot;size_t n=1<<18;void*p=0;
+#ifdef HUGEMAP
+ if(!tot){mallopt(M_MMAP_THRESHOLD,(int)HUGE_AT);mallopt(M_TRIM_THRESHOLD,32<<20);} /* a block of HUGE_AT or more is always a mapping of its own (malloc's own threshold moves, up to 32 MB) */
+ if(tot>=HUGE_AT){size_t A=(size_t)2<<20;char*m=mmap(0,HUGE_AT+A,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+  if(m!=MAP_FAILED){char*q=(char*)(((uintptr_t)m+A-1)&~(uintptr_t)(A-1));if(q>m)munmap(m,(size_t)(q-m));if(q<m+A)munmap(q+HUGE_AT,(size_t)(m+A-q));madvise(q,HUGE_AT,MADV_HUGEPAGE);p=q;n=HUGE_AT;}}
+#endif
+ if(!p)p=malloc(n);if(!p)err("out of memory");tot+=n;bump=p;bump_end=bump+n;bump+=b;return p;}
 static void*alloc(size_t sz){n_live++;if(NOPOOL)return malloc(sz);size_t c=(sz+15)/16;
  if(c<NCLS){void*p=cls[c];if(p){cls[c]=*(void**)p;return p;}
-  size_t b=c*16;if((size_t)(bump_end-bump)<b){bump=malloc(1<<18);if(!bump)err("out of memory");bump_end=bump+(1<<18);}p=bump;bump+=b;return p;}
- void*p=malloc(sz);if(!p)err("out of memory");return p;}
+  size_t b=c*16;if(UN((size_t)(bump_end-bump)<b))return bumpmore(b);p=bump;bump+=b;return p;}
+ void*p=malloc(HUGESZ(sz));if(!p)err("out of memory");HUGE(p,HUGESZ(sz));return p;}
 static void dealloc(void*p,size_t sz){n_live--;if(NOPOOL){free(p);return;}size_t c=(sz+15)/16;if(c<NCLS){*(void**)p=cls[c];cls[c]=p;}else free(p);}
-static void*regrow(void*p,size_t o,size_t n){if(NOPOOL){p=realloc(p,n);if(!p)err("out of memory");return p;}if((o+15)/16==(n+15)/16&&(o+15)/16<NCLS)return p; /* a block past the classes was malloc'd at its exact size */if((o+15)/16>=NCLS&&(n+15)/16>=NCLS){p=realloc(p,n);if(!p)err("out of memory");return p;}
+static void*regrow(void*p,size_t o,size_t n){if(NOPOOL){p=realloc(p,n);if(!p)err("out of memory");return p;}if((o+15)/16==(n+15)/16&&(o+15)/16<NCLS)return p; /* a block past the classes was malloc'd at its exact size */if((o+15)/16>=NCLS&&(n+15)/16>=NCLS){p=realloc(p,HUGESZ(n));if(!p)err("out of memory");HUGE(p,HUGESZ(n));return p;}
  void*q=alloc(n);memcpy(q,p,o<n?o:n);dealloc(p,o);return q;}
 static Obj*mk(size_t sz,int type,u32 n,u32 cap){Obj*o=alloc(sz);*o=(Obj){1,(u8)type,0,0,n,cap};return o;}
 static u64 mslots(u64 lg,u32 cap){return lg?(1ull<<lg)+32+(1ull<<lg)/8:cap;}
