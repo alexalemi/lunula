@@ -30,11 +30,15 @@ docs/tutorial.html: docs/tutorial.src.html docs/build.py web/lunula.js lunula
 # make install [PREFIX=~/.local]: the binary in bin/, the sources `lunula build` builds against in share/lunula/,
 # and the Neovim files in share/nvim/site/ (on Neovim's runtime path by default when PREFIX is ~/.local)
 PREFIX ?= $(HOME)/.local
+# what share/lunula/VERSION says, for lunula update: commit, its time, "local" when files differ from it
+VERSION_ID ?= $(shell git log -1 --format='%H %ct' 2>/dev/null)$(shell git diff --quiet HEAD 2>/dev/null || echo ' local')
 install: lunula
 	if command -v emcc >/dev/null 2>&1; then $(MAKE) web/lunula.js; fi   # the notebook's browser engine, kept in step
 	install -d $(PREFIX)/bin $(PREFIX)/share/lunula
 	install -m 755 lunula $(PREFIX)/bin/lunula
 	install -m 644 lunula.c lunula.h lunula_rt.h std.h tools/notebook.lun tools/fmt.lun tools/notebook-page.html $(PREFIX)/share/lunula/
+	install -m 755 install.sh $(PREFIX)/share/lunula/   # lunula update runs it
+	echo '$(VERSION_ID)' > $(PREFIX)/share/lunula/VERSION
 	if [ -f web/lunula.js ]; then install -m 644 web/lunula.js $(PREFIX)/share/lunula/lunula.js; fi
 	for f in $$(cd editors/nvim && find . -type f); do install -D -m 644 editors/nvim/$$f $(PREFIX)/share/nvim/site/$$f; done
 uninstall:

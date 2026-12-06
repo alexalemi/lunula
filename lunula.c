@@ -3531,6 +3531,8 @@ static const char usage[]=
 "  lunula nrepl [PORT]          an nREPL server on 127.0.0.1 (Conjure, CIDER, Calva); writes .nrepl-port\n"
 "  lunula build FILE.lun [OUT]  compile to a native program (C on stdout without OUT)\n"
 "  lunula hash FILE             the hash to pin a library with (import \"FILE\" :sha256 \"...\")\n"
+"  lunula update [--check|--force]\n"
+"                               install the latest lunula over this one; --check only says whether there is one\n"
 "  lunula help                  this\n\n"
 "environment:\n"
 "  LN_CACHE    where native code built by native, defc and build is kept (default ~/.cache/lunula)\n"
@@ -3817,6 +3819,10 @@ int main(int c,char**v){vm=vmnew();vm->cstack=(char*)__builtin_frame_address(0);
   Buf b={0};char x[4096];size_t n;bput(&b,"",0);while((n=fread(x,1,4096,f)))bput(&b,x,n);fclose(f);{char*sl=strrchr(t,'/');if(sl)snprintf(vm->ldir,sizeof vm->ldir,"%.*s",(int)(sl-t),t);}
   vm->io_vis=true;if(eval_src(b.s,b.n,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main();}
  if(!strcmp(cmd,"build")){if(i+1>=c){fprintf(stderr,"usage: lunula build FILE.lun [OUT]\n");return 2;}return compile_file(v[i+1],i+2<c?v[i+2]:0);}
+ if(!strcmp(cmd,"update")){ // install.sh, as make install put it in ../share/lunula
+  char d[600];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)k=0;d[k]=0;for(int j=0;j<2;j++){char*e=strrchr(d,'/');if(e)*e=0;}char t[700];snprintf(t,sizeof t,"%s/share/lunula/install.sh",d);
+  if(!*d||access(t,R_OK)){fprintf(stderr,"lunula: this one was not installed (make install, or install.sh): in a checkout, git pull and make\n");return 1;}
+  char**a=malloc(sizeof*a*(size_t)(c+6));int n=0;a[n++]="sh";a[n++]=t;a[n++]="--update";for(int j=i+1;j<c;j++)a[n++]=v[j];a[n++]="--prefix";a[n++]=d;a[n]=0;execvp("sh",a);perror("sh");return 1;}
  if(!strcmp(cmd,"nrepl"))return nrepl(i+1<c?atoi(v[i+1]):0);
  if(!strcmp(cmd,"hash")){if(i+1>=c){fprintf(stderr,"usage: lunula hash FILE\n");return 2;}FILE*f=fopen(v[i+1],"rb");if(!f){perror(v[i+1]);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);u8 d[32];sha256((const u8*)b.s,b.n,d);for(int k=0;k<32;k++)printf("%02x",d[k]);printf("  %s\n",v[i+1]);return 0;}
  if(!strcmp(cmd,"eval")||!strcmp(cmd,"-e")){if(i+1>=c){fprintf(stderr,"usage: lunula eval CODE\n");return 2;}SETARGS(i+2);vm->io_vis=true;if(eval_src(v[i+1],strlen(v[i+1]),&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}if(o!=NIL){Buf b={0};pr(&b,o,true);fwrite(b.s,1,b.n,stdout);fputc('\n',stdout);}return 0;} /* a nil result is not printed: (*println* x) prints x alone */
