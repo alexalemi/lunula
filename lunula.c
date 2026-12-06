@@ -2861,8 +2861,14 @@ static bool uaware(Proto*p,const Ins*q,int r,char k){switch(q->op){case OP_MOV:c
 /* 'W': a vector of up to 4 ints written out here ([(+ x dx) (+ y dy)]) and not made yet: its items are in the C local wN, s[N] is
    how many. The ops below read it there, an item read is an int at once, and a vector only taken apart is never made; before any
    other op, and wherever the code leaves, it is made (espill). Ints only, so there is nothing to drop when an error unwinds. */
-static bool waware(Proto*p,const Ins*q,int r,int n){switch(q->op){ /* GET, get, a call with one argument: the key of a map or set (R.getw) */case OP_MOV:case OP_COPY:case OP_DROP:return true;case OP_COUNT:case OP_GETI:return r==q->b;case OP_NTHI:return r==q->b&&q->k<n;case OP_JNVEC:return r==q->a;case OP_GET:return r==q->c&&r!=q->b;case OP_CALL:case OP_CALLG:case OP_TCALL:return q->c==1&&r==q->a+1;
- case OP_NATIVE:return q->c==2&&r==q->b+1&&r!=q->a&&!strcmp(((Native*)OBJ(p->k[q->k]))->name,"get");default:return false;}}
+static bool waware(Proto*p,const Ins*q,int r,int n);
+/* A copy of one: unmade too only when the next op to read the copy reads it unmade. Otherwise two vectors would be made where the
+   program has one (a key looked up and then stored: the vector is made once and counted twice). */
+static bool wcopy(Proto*p,const Ins*q,int n){int rs[260];for(const Ins*i=q+1;i<p->code+p->ncode&&i<q+12;i++){int m=ureads(i,rs);if(m<0)return false;
+  for(int j=0;j<m;j++)if(rs[j]==q->a)return i->op==OP_MOV||(i->op==OP_COPY?wcopy(p,i,n):waware(p,i,q->a,n));
+  switch(i->op){case OP_JMP:case OP_HALT:case OP_JF:case OP_RET:case OP_JNLTI:case OP_JNLEI:case OP_JNGTI:case OP_JNGEI:case OP_JNVEC:case OP_JNEQI:case OP_JNLT:case OP_JNLE:case OP_JNEQ:return false;default:;}}return false;}
+static bool waware(Proto*p,const Ins*q,int r,int n){switch(q->op){ /* GET, get, a call with one argument: the key of a map or set (R.getw) */case OP_MOV:case OP_DROP:return true;case OP_COPY:return wcopy(p,q,n);case OP_COUNT:case OP_GETI:return r==q->b;case OP_NTHI:return r==q->b&&q->k<n;case OP_JNVEC:return r==q->a;case OP_GET:return r==q->c&&r!=q->b;case OP_CALL:case OP_CALLG:case OP_TCALL:return q->c==1&&r==q->a+1;
+ case OP_NATIVE:return (q->c==2||q->c==3)&&r==q->b+1&&!strcmp(((Native*)OBJ(p->k[q->k]))->name,"get");default:return false;}}
 static const char*edb(const Ctx*c,int r,char*t){if(c->t[r]=='I')sprintf(t,"(double)(i_%d>>3)",r);else sprintf(t,"f_%d",r);return t;}
 // Learn which kind of number r is, and go on in the version that knows.
 static void elearn(Em*e,int pc,int r,const Ctx*c);static void elearni(Em*e,int pc,int r,const Ctx*c){Ctx x=*c;x.t[r]='I';EM("if(ISINT(r[%d])){i_%d=(i64)r[%d];",r,r,r);ego(e,pc,x,false);eexit(e,pc,*c);EM("\n");} /* ints only: a bit op on anything else is the VM's to run */
@@ -2924,6 +2930,9 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
   else if(n==2&&w=='I'&&!strcmp(s,"%vis")){EM("{V m=r[%d];if(LIKELY(!ISPTR(m)||OB(m)->type==%d)){r[%d]=BOOL(ISPTR(m)&&(i64)OB(m)->n==i_%d>>3);dec(m);}else{",b,T_VEC,a,b+1);cl=2;}
   else if(n==1&&!strcmp(s,"vector?")){EM("{V m=r[%d];if(LIKELY(!ISPTR(m)||OB(m)->type==%d)){r[%d]=BOOL(ISPTR(m));dec(m);}else{",b,T_VEC,a);cl=2;}
   else if(n==1&&!strcmp(s,"entries")){EM("{V m=r[%d];if(LIKELY(ISVEC(m)))r[%d]=m;else{",b,a);cl=2;}}
+ if((n==2||n==3)&&c->t[b+1]=='W'&&!strcmp(s,"get")){int kn=c->s[b+1];espill(e,b,c);if(n==3)espill(e,b+2,c);esee(e,pc,c);sprintf(x1,"r[%d]",b+2);const char*df=n==3?x1:"NIL"; /* a key not made: R.getw */
+  EM("{V m=r[%d],x;if(LIKELY(ISPTR(m)&&(OB(m)->type==%d||OB(m)->type==%d)))x=R.getw(m,w_%d,%d,%s);else{V k=r[%d]=R.vec(w_%d,%d);x=ln_getv(m,k,%s);r[%d]=0;dec(k);}dec(m);",b,T_MAP,T_OMAP,b+1,kn,df,b+1,b+1,kn,df,b+1);
+  if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[b+1]=0;c->t[a]=0;return;}
  for(int i=0;i<n;i++)espill(e,b+i,c);
  esee(e,pc,c);
  if((n==2||n==3)&&!strcmp(s,"get")){sprintf(x1,"r[%d]",b+2);EM("{V x=ln_getv(r[%d],r[%d],%s);dec(r[%d]);dec(r[%d]);",b,b+1,n==3?x1:"NIL",b,b+1);if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[a]=0;return;}

@@ -153,4 +153,12 @@
 (is [(map (fn [m] (wkany m 0)) [nil [1 2 3] "abc" 5 :k {[1 2] 7} #{[1 2]}]) (map (fn [m] (wkcall m 0)) [nil [1 2 3] "abc" 5 :k {[1 2] 7} #{[1 2]} (fn [k] (count k))])]
     [[[nil nil] [nil nil] [nil nil] :type :type [7 7] [[1 2] [1 2]]] [:type :invalid :type :type nil 7 [1 2] 2]])
 (is (let [f (fn [] [(wkey wkm 3) (wkey wko 50) (wkset wks 5) (wktail wkm 6) (map (fn [m] [(wkany m 0) (wkcall m 0)]) [nil [1 2 3] "abc" 5 :k {[1 2] 7}])]) a (do (f) (f) (%live))] (f) (f) (- (%live) a)) 0)
+; get with a default, and a key looked up and then stored (one vector, made once, where the copy is not read unmade)
+(defn wkd [m a] (let [k [(+ a 0) (* a 2)]] [(get m k :none) (get m k) (get m [(+ a 1) (* a 2)] k)]))
+(defn wkwalk [g n] (loop [g g x 0 y 0 i 0] (if (= i n) g (let [s (get g [x y] 0)] (recur (assoc g [x y] (+ s 1)) (mod (+ x s 1) 5) (mod (+ y i) 3) (+ i 1))))))
+(defn wkanyd [m a] (try (get m [(+ a 1) 2] :d) (catch {:error e} e)))
+(is [(wkd wkm 3) (wkd wkm 50) (wkd wko 3) (wkd wkp 2) (wkd {} 1) (wkd wks 1) (wkd nil 1) (map (fn [m] (wkanyd m 0)) [nil [1 2 3] "abc" 5 :k {[1 2] 7} #{[1 2]}])]
+    [[3 3 [3 6]] [:none nil [50 100]] [3 3 [3 6]] [:p :p [2 4]] [:none nil [1 2]] [:none nil [1 2]] [:none nil [1 2]] [:d :d :d :type :type 7 [1 2]]])
+(is [(wkwalk {} 12) (count (wkwalk wkm 200))] [{[4 0] 1 [2 0] 1 [1 1] 1 [3 0] 3 [1 0] 2 [2 1] 1 [0 1] 2 [0 0] 1} 49])
+(is (let [f (fn [] [(wkd wkm 3) (wkd wko 50) (wkd nil 1) (wkwalk wkm 30) (map (fn [m] (wkanyd m 0)) [nil [1 2 3] "abc" 5 :k {[1 2] 7}])]) a (do (f) (f) (%live))] (f) (f) (- (%live) a)) 0)
 (defn main [] (*println* "native: ok"))
