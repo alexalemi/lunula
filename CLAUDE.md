@@ -35,8 +35,13 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   changes what is installed, once `make test` is green.
 - `make web/lunula.js` (emscripten) is the browser engine for notebooks and `docs/tutorial.html`
   (`make docs/tutorial.html`).
-- `perf` is blocked on this machine; profile with a gcc `-pg` build and gprof. Benchmarks: `bench/compare/` (Lunula
+- `perf` is blocked on this machine; profile with a `-pg` build and gprof. Benchmarks: `bench/compare/` (Lunula
   against C, Chez and others). Layout alone moves timings ~10%: compare builds alternately, several runs.
+  `bench/prof/` does both: `mk.sh DIR [COMMIT]` makes a build with every benchmark built by it, `cmp.py DIRA DIRB`
+  runs two such alternately (interpreted and built, outputs compared by md5; `-c` CPU time, `-q 1.5` waits for a
+  quiet machine), `gprof.sh DIR PROG` profiles a built program. Profile built programs with clang `-march=native`
+  (what `zig cc` targets): gcc -O2 does not vectorize the block scans and puts the time in the wrong place. gprof's
+  seconds leave out the kernel: check `/usr/bin/time` (`%S`, `%R` page faults) first when a program uses much memory.
 
 ## Layout
 
@@ -61,6 +66,17 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
 - `lunula_rt.h` mirrors `Proto` as `Pr` (and other structs) for compiled code, and is compiled into `lunula`: change
   both together, then rebuild `lunula`, `lunula-asan` and `lunula-aot.o`. A mismatch shows only in the native fuzzer.
 - `gl[gslot(...)]` is a bug: `gslot` can grow `gl`. Assign the slot to a variable first.
+- **Memory by the megabyte** (PLAN Revision 28): a block of `HUGE_AT` (4 MB) or more, and the small objects' arena
+  once it has grown that far, ask Linux for 2 MB pages (`huge`, `HUGE`, `HUGESZ`, `bumpmore`; glibc only for the
+  arena's own mappings and `mallopt`, which an embedding build, `LN_LIB`, leaves alone). The advice must cover the
+  whole mapping malloc made, from the page its header is in to its end (hence `HUGESZ` at both `malloc` and
+  `realloc`): advice on a part splits the mapping, and `realloc` then fails to move it and copies instead, which is
+  slower than no advice at all. `strace -e trace=mremap,madvise` shows it (`mremap ... EFAULT`). The ASan builds
+  (`NOPOOL`) and the browser engine have none of this.
+- **Items are counted and dropped in blocks** (`anyptr`, `incs`; `freeobj`, `vown`, `slice`, `into`, `ovapply`): 64
+  items are tested for a pointer in one pass the C compiler vectorizes, and only a block that has one is walked. No
+  flag says "this vector holds no pointers" (a writer that forgot to clear it would free live values): the items
+  are looked at each time. Copy a run of items with `memcpy` and `incs`, not a loop of `inc`.
 - A new instruction goes in the `OPS(X)` list and needs the VM handler, the owned-register verifier, the C emitter and
   the thaw loader's checks. Bits in `b`/`c` that are not registers (invert bit, constant flags) must be allowed there.
 - An instruction with a second word (`JNEQI`, `JNVEC`: an `OP_HALT` after it holds the constant) sits between `JNLTI` and
@@ -126,6 +142,12 @@ LN_DIGESTS=out ./lunula f.lun     # append "name digest" of every function compi
   listed in `ureads` (or every 'U'/'K' is spilled before it), and `uaware` names the ops that take them as they are.
   'A' is a copy not counted yet (`Ctx.s` names the register it copies): made at a `COPY` whose only use is to call
   it with one argument (`alias`), kept only across the ops `aok` lists, counted for real by `espill` before any other.
+- Compiled C reads and writes a hashed map with an int key itself (`getv`, `massoc`, `mfi` in `lunula_rt.h`'s
+  preamble, PLAN Revision 28): they mirror `Ent`, `Map`, the int case of `vhash` and the probe of `mfind`, and
+  give everything else (other keys, packed maps, overlays, sets, a map held twice, a key not there yet) to `R.getv`
+  and `R.massoc`. Change the map's layout, its probing or the hash of an int and these change with it;
+  `tests/native.lun` and `hmap` in `tests/native.py` compare them with the interpreter. In the runtime, `getv` on
+  a packed map (16 keys or fewer) compares keys without hashing when the key is one equal only to itself (`IDEQ`).
 - `lunula build` and the program it builds also give the prelude functions they load `ENTER` and native code
   (`natboot`). A function must hash the same with and without `ENTER`: `digest` skips it and a loop's second test
   (`looptest`); `tests/native` runs core, data, batteries and seq built, which is what checks the prelude's C.

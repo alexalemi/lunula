@@ -126,7 +126,7 @@ static void*cls[NCLS]; static char*bump,*bump_end;
    582 MB). Where Linux gives 2 MB pages to memory that asks (transparent_hugepage/enabled is "madvise", the usual
    setting), ask: for a block of HUGE_AT or more, and for the small objects' arena once it has passed that much (from
    then on it grows by aligned 4 MB pieces). Smaller programs are as they were. PLAN Revision 28. */
-#if defined(__linux__)&&defined(MADV_HUGEPAGE)&&!NOPOOL
+#if defined(__linux__)&&!defined(__EMSCRIPTEN__)&&defined(MADV_HUGEPAGE)&&!NOPOOL
 #define HUGE_AT ((size_t)4<<20)
 #ifndef ARENA_AT
 #define ARENA_AT HUGE_AT
@@ -145,7 +145,9 @@ NI static void huge(void*p,size_t n){static uintptr_t pg;if(!pg)pg=(uintptr_t)sy
 #endif
 NI static void*bumpmore(size_t b){static size_t tot;size_t n=1<<18;void*p=0;
 #ifdef HUGEMAP
- if(!tot){mallopt(M_MMAP_THRESHOLD,(int)HUGE_AT);mallopt(M_TRIM_THRESHOLD,32<<20);} /* a block of HUGE_AT or more is always a mapping of its own (malloc's own threshold moves, up to 32 MB) */
+#ifndef LN_LIB /* malloc is the embedding program's to tune */
+ if(!tot){mallopt(M_MMAP_THRESHOLD,(int)HUGE_AT);mallopt(M_TRIM_THRESHOLD,32<<20);} /* a block of HUGE_AT or more is always a mapping of its own (malloc's own threshold moves, up to 32 MB), and smaller ones are kept for the next use, not given back at once */
+#endif
  if(tot>=ARENA_AT){size_t A=(size_t)2<<20;char*m=mmap(0,HUGE_AT+A,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
   if(m!=MAP_FAILED){char*q=(char*)(((uintptr_t)m+A-1)&~(uintptr_t)(A-1));if(q>m)munmap(m,(size_t)(q-m));if(q<m+A)munmap(q+HUGE_AT,(size_t)(m+A-q));madvise(q,HUGE_AT,MADV_HUGEPAGE);p=q;n=HUGE_AT;}}
 #endif
