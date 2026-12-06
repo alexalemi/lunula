@@ -85,6 +85,10 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
   are in `vm->chunk`, protos in `vm->pkept`, and anything else kept for the VM's life goes through `vkeep(malloc(..))`
   (templates, source text, a function's list of copies). A new allocation that outlives its function must be on one
   of these or be freed by name in `ln_close`: `make test` runs `vms-test` with the leak check on.
+- `optab` is written to by ctrl-c at the REPL (`op_INTR`, `intr_ops`): any instruction in that list may raise before it
+  runs, so it must not be one that the VM's own frames (`halt_code`, `unm_code`) hold.
+- `lunula build` keeps the runtime's object in the cache (`rtobj`): a new file that `lunula.c` includes under `LN_AOT` must be
+  added to the list it hashes, or a change to it is not seen.
 - Native code (`native`, `defc`, a built program) is one VM's at a time (`natvm`, taken in `rt_init`, given up in
   `ln_close`): a compiled module keeps the runtime's addresses in its own static `R`.
 - `vm->gl[gslot(...)]` is a bug: `gslot` can grow `gl`. Assign the slot to a variable first.

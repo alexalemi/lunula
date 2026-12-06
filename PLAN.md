@@ -115,6 +115,31 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 35 (2026-12-06): building quickly, stopping what runs
+
+The user asked what to improve next and said to go ahead. Nothing in the language changed but the `#!` line.
+
+1. **`lunula build` compiles the runtime once.** Every build compiled `lunula.c` (over 8 s) beside the program (1.4 s, nearly all of it
+   the 75 built-ins that are C in every program). The runtime's object is now kept in the cache (`rtobj`), named by the hash of its
+   sources, flags, compiler and the compiler's `--version`. A one-line program: 8.0 to 1.4 s, the first build as before. The two
+   were separate C files already, so the code a program runs is the same. With `LN_CFLAGS`, with no usable cache, or if compiling the
+   runtime fails, it is compiled with the program as before. `-g0` (zig cc adds `-g`) takes the program from 4.0 to 1.75 MB.
+   **Open:** to get under a second the built-ins' C would be compiled once too; it shares a C file with the program, so
+   calls between the two can be copied, and splitting it has to be measured.
+   `lunula build F -o OUT` is taken; before, `-o` was the name of the output and the linker failed.
+2. **Ctrl-c at the REPL stops what is running** (`:interrupt`, "interrupted"; Revision 23 left it open for want of a check in the
+   VM's loops). There is no check: the handler changes the dispatch table, so that the next jump or call by name raises
+   (`op_INTR`). Raising before an instruction needs nothing new: the ownership map is the state before each. Timings
+   are unchanged. Threaded builds only; with `LN_SWITCH`, or gcc, ctrl-c ends the process as it did. A `try` that catches everything can
+   catch it, so a third ctrl-c ends the process, as does a second while C code has not let the first through. 750 interrupts
+   at random moments of nine programs (recursion, maps, `try`, `sort-by`, `hold`), each followed by a check: no failure.
+   That was the release build: the ASan build is not threaded, so this path has not run under ASan.
+3. **`#!` on the first line is a comment** (`#!/` or `#! `, in `ws`). `lunula fmt` already kept one.
+4. **Neovim shows `lunula check`'s warnings** after each write (`lua/lunulacheck.lua`). Not on opening a file: checking expands
+   macros and runs imports.
+5. **CI**: `.github/workflows/test.yml` runs `make test`. The installer still takes the head of main; once the workflow has
+   passed, it should take the last commit that did.
+
 ## Revision 34 (2026-12-06, branch worktree-agent-ad27565c3a21ef8a2): collection-heavy programs, built
 
 Start commit 1bd8da9. Three of the author's Advent of Code 2026 solutions (p03, p04, p05; private, run in place and

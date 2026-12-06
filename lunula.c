@@ -528,7 +528,7 @@ static void pr(Buf*b,V v,bool q){char t[64];DEEP();v=flat(v);
 
 // ───── Errors are values: {:error kind :message text}
 static V kw(const char*s){return (V)((u64)intern(s,strlen(s))<<3|3);}
-static V errmap(const char*f,const char*msg){static const char*t[][2]={{"no method for","type"},{"defmethod: define","syntax"},{"defmethod: a method of the built-in","type"},{"no arity takes","arity"},{"names do not change","syntax"},{"recur: not","syntax"},{"loop needs","syntax"},{"assign its caller","syntax"},{"cannot start with &","syntax"},{"has no finally","syntax"},{"assign the caller","syntax"},{"prelude's own","syntax"},{"bytes","invalid"},{"cannot resume","invalid"},{"you pinned","invalid"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not a ref","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
+static V errmap(const char*f,const char*msg){static const char*t[][2]={{"interrupted","interrupt"},{"no method for","type"},{"defmethod: define","syntax"},{"defmethod: a method of the built-in","type"},{"no arity takes","arity"},{"names do not change","syntax"},{"recur: not","syntax"},{"loop needs","syntax"},{"assign its caller","syntax"},{"cannot start with &","syntax"},{"has no finally","syntax"},{"assign the caller","syntax"},{"prelude's own","syntax"},{"bytes","invalid"},{"cannot resume","invalid"},{"you pinned","invalid"},{"stack overflow","depth"},{"too deeply","depth"},{"undefined","undefined"},{"arguments","arity"},{"out of range","range"},{"out of bounds","range"},{"empty vector","range"},{"division by zero","divide"},{"no handler","unhandled"},{"is shared","shared"},{"is empty","empty"},{"is gone","gone"},{"cannot open","io"},{"cannot pause","pause"},{"not a ref","type"},{"line %d","syntax"},{"not ","type"},{"takes a","type"},{"cannot order","type"},{"expected integers","type"}};
  const char*k="invalid";for(u32 i=0;i<sizeof t/sizeof*t;i++)if(strstr(f,t[i][0])){k=t[i][1];break;}
  Map*m=mknew(0,4);m=mput(m,kw("error"),kw(k));m=mput(m,kw("message"),mkstr(msg,strlen(msg)));return PTR(m);}
 static void errtext(void){V v=vm->err_val;vm->err_val=NIL;inc(v);dec(vm->err_last);vm->err_last=v;if(IS(v,T_MAP)){Map*m=MAP(v);V e=mget(v,vhash(kw("error")),kw("error")),t=mget(v,vhash(kw("message")),kw("message"));(void)m;(void)e;if(t!=TOMB&&IS(t,T_STR)){snprintf(vm->err_msg,sizeof vm->err_msg,"%s",STR(t)->s);dec(v);return;}}
@@ -536,7 +536,7 @@ static void errtext(void){V v=vm->err_val;vm->err_val=NIL;inc(v);dec(vm->err_las
 
 // ───── Reader
 typedef struct{const char*p,*e;int line;}Rd;
-static void ws(Rd*r){while(r->p<r->e){char c=*r->p;if(c=='\n')r->line++;if(c==' '||c=='\t'||c=='\n'||c=='\r'||c==',')r->p++;else if(c==';'){while(r->p<r->e&&*r->p!='\n')r->p++;}else break;}}
+static void ws(Rd*r){while(r->p<r->e){char c=*r->p;if(c=='\n')r->line++;if(c==' '||c=='\t'||c=='\n'||c=='\r'||c==',')r->p++;else if(c==';'||(UN(c=='#')&&r->line==1&&r->e-r->p>2&&r->p[1]=='!'&&(r->p[2]=='/'||r->p[2]==' '))){while(r->p<r->e&&*r->p!='\n')r->p++;}else break;}} /* #!/usr/bin/env lunula on the first line is a comment */
 static V rd(Rd*r);
 static V list(int n,...){Vec*v=mkvec(n);v->o.flag=1;va_list a;va_start(a,n);for(int i=0;i<n;i++)v->d[i]=va_arg(a,V);va_end(a);return PTR(v);}
 // lunula test: where each (test ...) is in the source, so its expected value can be written back
@@ -1635,7 +1635,12 @@ typedef __attribute__((preserve_none)) void(*Op)(ARGS);
 #define X(n) __attribute__((preserve_none)) static void op_##n(ARGS);
 OPS(X)
 #undef X
-static const Op optab[]={
+#if !defined(LN_LIB)&&!defined(LN_AOT)
+#define LN_INTR
+#else
+const
+#endif
+static Op optab[]={
 #define X(n) op_##n,
 OPS(X)
 #undef X
@@ -1780,6 +1785,19 @@ O(HALT)vm->g_result=r[0];(void)ip;STOP;END
 default:;}}
 #else
 static void exec(const Ins*ip,V*r,Frame*fs,V*K){optab[ip->op](ip,r,fs,K);}
+#endif
+/* ctrl-c at the REPL stops what is running, and costs running code nothing: the signal's handler puts op_INTR in optab in place of the
+   jumps and calls by name (every loop has one), and the next of those raises. Nothing of the instruction has run, so the registers are
+   what owned() says they are before it. Code in C (a long native, native code) is not stopped: a second ctrl-c ends the process. */
+#ifdef LN_INTR
+static const u8 intr_ops[]={OP_JMP,OP_JF,OP_JNLT,OP_JNLE,OP_JNEQ,OP_JNLTI,OP_JNLEI,OP_JNGTI,OP_JNGEI,OP_JNVEC,OP_JNEQI,OP_CALLG,OP_TCALL,OP_TCALLG};
+static Op intr_was[sizeof intr_ops];static volatile sig_atomic_t intr_set,intr_n;
+static void intr_off(void){if(intr_set){for(size_t i=0;i<sizeof intr_ops;i++)optab[intr_ops[i]]=intr_was[i];intr_set=0;}}
+__attribute__((preserve_none)) static void op_INTR(ARGS){SV;intr_off();err("interrupted");}
+static void intr_sig(int g){if(intr_set||++intr_n>2){signal(g,SIG_DFL);raise(g);return;}for(size_t i=0;i<sizeof intr_ops;i++){intr_was[i]=optab[intr_ops[i]];optab[intr_ops[i]]=op_INTR;}intr_set=1;}
+static void intr_on(bool on){if(on){intr_n=0;struct sigaction a={0};a.sa_handler=intr_sig;a.sa_flags=SA_RESTART;sigaction(SIGINT,&a,0);}else{signal(SIGINT,SIG_DFL);intr_off();}}
+#else
+#define intr_on(x) ((void)0)
 #endif
 static Ins halt_code[2]={{OP_CALL,0,0,0,0},{OP_HALT,0,0,0,0}};
 static V call(V f,V*a,int n){ // consumes args, borrows f; reentrant: runs above whatever is running
@@ -3337,10 +3355,12 @@ static void spew(const char*path,const char*s,size_t n){FILE*f=fopen(path,"wb");
 #include <dlfcn.h>
 #include <sys/stat.h>
 #include <unistd.h>
+// where compiled code is kept: $LN_CACHE, else ~/.cache/lunula. False (and dir still named) if it is not a folder only this user can write to.
+static bool cachedir(char*dir,size_t n){const char*e=getenv("LN_CACHE"),*h=getenv("HOME");char t[400];if(e)snprintf(t,sizeof t,"%s",e);else{snprintf(t,sizeof t,"%s/.cache",h?h:"/tmp");mkdir(t,0700);snprintf(t,sizeof t,"%s/.cache/lunula",h?h:"/tmp");}cpath(dir,n,t);mkdir(dir,0700);
+ struct stat st;return !stat(dir,&st)&&S_ISDIR(st.st_mode)&&st.st_uid==geteuid()&&!(st.st_mode&022);}
 // C text in, a loaded shared object out. The object's name is the hash of its text and compiler, so it is built once.
 static void*cload(const char*src,size_t n,const char*flags){Buf k={0};bput(&k,src,n);bs(&k,ccmd());bs(&k,flags);u8 d[32];sha256((u8*)k.s,k.n,d);free(k.s);char hex[65],dir[400],so[512],tmp[560],cmd[3000];for(int i=0;i<32;i++)snprintf(hex+2*i,3,"%02x",d[i]);
- const char*e=getenv("LN_CACHE"),*h=getenv("HOME");char t[400];if(e)snprintf(t,sizeof t,"%s",e);else{snprintf(t,sizeof t,"%s/.cache",h?h:"/tmp");mkdir(t,0700);snprintf(t,sizeof t,"%s/.cache/lunula",h?h:"/tmp");}cpath(dir,sizeof dir,t);mkdir(dir,0700);
- struct stat st;if(stat(dir,&st)||!S_ISDIR(st.st_mode)||st.st_uid!=geteuid()||(st.st_mode&022))err("compile: the cache folder %s must be yours alone, with no group or other write (it holds code that is loaded): chmod 700 %s, or set LN_CACHE",dir,dir);
+ if(!cachedir(dir,sizeof dir))err("compile: the cache folder %s must be yours alone, with no group or other write (it holds code that is loaded): chmod 700 %s, or set LN_CACHE",dir,dir);
  snprintf(so,sizeof so,"%s/%s.so",dir,hex);if(access(so,R_OK)){snprintf(tmp,sizeof tmp,"%s/%s.%d",dir,hex,(int)getpid());char c[600];snprintf(c,sizeof c,"%s.c",tmp);spew(c,src,n);
   snprintf(cmd,sizeof cmd,"%s -std=gnu11 -O2 -w -fPIC -shared -o '%s' '%s' %s",ccmd(),tmp,c,flags);char lg[580];snprintf(lg,sizeof lg,"%s.log",tmp);size_t cl=strlen(cmd);snprintf(cmd+cl,sizeof cmd-cl," 2>'%s'",lg);need_ok(system(cmd),lg);rename(tmp,so);snprintf(tmp,sizeof tmp,"%s/%s.c",dir,hex);rename(c,tmp);}
  void*l=dlopen(so,RTLD_NOW|RTLD_LOCAL);if(!l)err("compile: %s",dlerror());return l;}
@@ -3587,6 +3607,17 @@ static void recimports(const char*src,size_t n,const char*dir){Rd r={src,src+n,1
     if(f){Buf b={0};bput(&b,"",0);char t[4096];size_t k;while((k=fread(t,1,4096,f)))bput(&b,t,k);fclose(f);int i=vm->nrecimp++;vm->recimp[i].p=strdup(p);vm->recimp[i].s=b.s;vm->recimp[i].n=b.n;
      char d2[1024];snprintf(d2,sizeof d2,"%s",full);char*sl=strrchr(d2,'/');if(sl)*sl=0;else snprintf(d2,sizeof d2,".");recimports(b.s,b.n,d2);}}}
   dec(x);}vm->rd_nolines=0;}
+#define RTFLAGS "-std=gnu11 -O2 -g0 -fomit-frame-pointer -falign-functions=64 -w -DLN_AOT"
+// lunula build: the runtime (lunula.c in folder d), compiled once and kept. The object's name is the hash of its sources, flags,
+// compiler and the compiler's --version. False: there is none (no cache folder, a compiler that failed), and lunula.c is compiled with the program.
+static bool rtobj(const char*d,char*o,size_t on){char dir[400],t[4096],cmd[4000];size_t n;if(!cachedir(dir,sizeof dir))return false;
+ Buf k={0};bput(&k,"",0);bs(&k,RTFLAGS);bs(&k,ccmd());const char*const fs[]={"lunula.c","lunula.h","lunula_rt.h","std.h"};
+ for(int i=0;i<4;i++){snprintf(t,sizeof t,"%s/%s",d,fs[i]);FILE*f=fopen(t,"rb");if(!f){free(k.s);return false;}bput(&k,"",1);while((n=fread(t,1,sizeof t,f)))bput(&k,t,n);fclose(f);}
+ snprintf(cmd,sizeof cmd,"%s --version 2>/dev/null",ccmd());FILE*f=popen(cmd,"r");if(f){while((n=fread(t,1,sizeof t,f)))bput(&k,t,n);pclose(f);}
+ u8 h[32];sha256((u8*)k.s,k.n,h);free(k.s);char hex[65],tmp[560];for(int i=0;i<32;i++)snprintf(hex+2*i,3,"%02x",h[i]);snprintf(o,on,"%s/%s.o",dir,hex);if(!access(o,R_OK))return true;
+ if(isatty(2))fprintf(stderr,"lunula: compiling the runtime (once)...\n");
+ snprintf(tmp,sizeof tmp,"%s/%s.%d.o",dir,hex,(int)getpid());snprintf(cmd,sizeof cmd,"%s " RTFLAGS " -I'%s' -c -o '%s' '%s/lunula.c' 2>/dev/null",ccmd(),d,tmp,d);
+ if(system(cmd)||rename(tmp,o)){remove(tmp);return false;}return true;}
 static int compile_file(const char*in,const char*out){FILE*f=fopen(in,"rb");if(!f){perror(in);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);V o;vm->natmode=vm->defsonly=vm->natboot=true;vm->io_vis=true; /* the program's top level sees the host, as when it runs */
  {char dir[1024];snprintf(dir,sizeof dir,"%s",in);char*sl=strrchr(dir,'/');if(sl)*sl=0;else snprintf(dir,sizeof dir,".");jmp_buf jb,*oj=vm->err_jb;if(!setjmp(jb)){vm->err_jb=&jb;recimports(b.s,b.n,dir);}vm->err_jb=oj;vm->rd_nolines=0;snprintf(vm->ldir,sizeof vm->ldir,"%s",dir);}
  if(eval_src(b.s,b.n,&o)){fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}jmp_buf jb;if(setjmp(jb)){errtext();fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}vm->err_jb=&jb;
@@ -3595,7 +3626,8 @@ static int compile_file(const char*in,const char*out){FILE*f=fopen(in,"rb");if(!
  char p[600],q[600],d[600],cmd[4000];cpath(q,sizeof q,out);snprintf(p,sizeof p,"%s.c",q);spew(p,c.s,c.n);const char*h=getenv("LN_HOME");if(h)cpath(d,sizeof d,h);else{ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)err("compile: set LN_HOME to where lunula.c is");d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[700];snprintf(t,sizeof t,"%s/lunula.c",d);if(access(t,R_OK)){snprintf(t,sizeof t,"%s/../share/lunula",d);snprintf(d,sizeof d,"%s",t);}cpath(cmd,sizeof cmd,d);}
  Buf x={0};bput(&x,"",0);for(int i=0;i<vm->ncmods;i++){Buf t=ctext(i);char cp[640];snprintf(cp,sizeof cp,"%s.%d.c",q,i);Buf w={0};bput(&w,"",0);bfmt(&w,"#define ln_fns ln_fns_%d\n#define ln_rt ln_rt_%d\n",i,i);bput(&w,t.s,t.n);spew(cp,w.s,w.n);bfmt(&x," '%s'",cp);}
  for(int i=0;i<vm->ncmods;i++)bfmt(&x," %s",STR(cpart(i,1))->s);
- snprintf(cmd,sizeof cmd,"%s -std=gnu11 -O2 -fomit-frame-pointer -falign-functions=64 -w -DLN_AOT -I'%s' -o '%s' '%s' '%s/lunula.c' %s %s -lm",ccmd(),d,q,p,d,x.s,getenv("LN_CFLAGS")?getenv("LN_CFLAGS"):"");need_ok(system(cmd),0);return 0;}
+ const char*cf=getenv("LN_CFLAGS");char ro[640];if((cf&&*cf)||!rtobj(d,ro,sizeof ro))snprintf(ro,sizeof ro,"%s/lunula.c",d); /* LN_CFLAGS are for the runtime too, and may be anything */
+ snprintf(cmd,sizeof cmd,"%s " RTFLAGS " -I'%s' -o '%s' '%s' '%s' %s %s -lm",ccmd(),d,q,p,ro,x.s,cf?cf:"");need_ok(system(cmd),0);return 0;}
 
 // ───── lunula nrepl [port]: an nREPL server (bencode over TCP, one client at a time) for Conjure, CIDER and friends.
 // Writes .nrepl-port. Code arrives as Lunula; the few Clojure forms editors send on their own are answered or skipped.
@@ -4016,7 +4048,7 @@ static int repl(void){rtty=isatty(0)&&isatty(1);if(rtty)rh_load();rnum=1;
   else for(;;){char t[8192];if(!fgets(t,sizeof t,stdin)){eof=true;break;}t[strcspn(t,"\n")]=0;bs(&src,t);bs(&src,"\n");if(!rl_open(src.s))break;}
   if(cancel)continue;
   const char*q=src.s;while(*q==' '||*q=='\t'||*q=='\n')q++;
-  if(*q){if(*q==','){if(rtty)rh_add(q);rcmd((char*)q);}else reval(src.s,false);}
+  if(*q){intr_on(true);if(*q==','){if(rtty)rh_add(q);rcmd((char*)q);}else reval(src.s,false);intr_on(false);}
   if(eof)break;}
  free(src.s);return 0;}
 #endif
@@ -4046,7 +4078,8 @@ int main(int c,char**v){vm=vmnew();vm->cstack=(char*)__builtin_frame_address(0);
   Buf b={0};char x[4096];size_t n;bput(&b,"",0);while((n=fread(x,1,4096,f)))bput(&b,x,n);fclose(f);{char*sl=strrchr(t,'/');if(sl)snprintf(vm->ldir,sizeof vm->ldir,"%.*s",(int)(sl-t),t);}
   vm->io_vis=true;if(eval_src(b.s,b.n,&o)){fflush(stdout);fprintf(stderr,"%s\n",errshow());return 1;}return run_main();}
  if(!strcmp(cmd,"%image")){vm->img=0;for(u32 g=0;g<vm->ngl;g++)if(vm->gl[g].lazy!=NIL)force(g);Buf im=imgmake(false,0,0,0),b={0};bs(&b,"// Written by `lunula %image` (make): the prelude's functions, compiled. See \"The image\" in lunula.c.\nstatic const unsigned char ln_pimg[]=");bcstr(&b,im.s,im.n);bfmt(&b,";\n#define LN_PIMGN %zu\nstatic const unsigned char ln_pbix[]=",im.n);bcstr(&b,vm->bxb.s,vm->bxb.n);bfmt(&b,";\n#define LN_PBIXN %zu\n",vm->bxb.n);fwrite(b.s,1,b.n,stdout);return 0;} /* what make runs to write prelude.h */
- if(!strcmp(cmd,"build")){if(i+1>=c){fprintf(stderr,"usage: lunula build FILE.lun [OUT]\n");return 2;}return compile_file(v[i+1],i+2<c?v[i+2]:0);}
+ if(!strcmp(cmd,"build")){if(i+1>=c){fprintf(stderr,"usage: lunula build FILE.lun [OUT]\n");return 2;}{const char*fi=0,*fo=0;bool bad=false;for(int j=i+1;j<c;j++){if(!strcmp(v[j],"-o")){if(j+1>=c||fo)bad=true;else fo=v[++j];}else if(*v[j]=='-')bad=true;else if(!fi)fi=v[j];else if(!fo)fo=v[j];else bad=true;}
+  if(bad||!fi||(fo&&*fo=='-')){fprintf(stderr,"usage: lunula build FILE.lun [OUT]\n");return 2;}return compile_file(fi,fo);}}
  if(!strcmp(cmd,"update")){ // install.sh, as make install put it in ../share/lunula
   char d[600];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)k=0;d[k]=0;for(int j=0;j<2;j++){char*e=strrchr(d,'/');if(e)*e=0;}char t[700];snprintf(t,sizeof t,"%s/share/lunula/install.sh",d);
   if(!*d||access(t,R_OK)){fprintf(stderr,"lunula: this one was not installed (make install, or install.sh): in a checkout, git pull and make\n");return 1;}

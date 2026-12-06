@@ -32,6 +32,8 @@ $ seq 1 100 | lunula sum.lun
 
 Defining `main` is still worth it for anything longer: the file can then be imported or tested without running, and [`lunula build`](binaries.html) compiles it to an executable.
 
+A file whose first line is `#!/usr/bin/env lunula`, made executable with `chmod +x`, runs by its own name.
+
 ## The outside world
 
 Everything a script can do to the world is one of these names:
@@ -148,6 +150,5 @@ Commands start with a comma:
 
 ## What there is not
 
-- No shebang line: a file that starts with `#!` does not read. Run a script as `lunula script.lun`, or make an executable of it with [`lunula build`](binaries.html).
 - No threads. One interpreter runs one program.
 - No package manager. A library is a file you import, by path, and can pin by its hash: see [Libraries](libraries.html).

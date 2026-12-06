@@ -28,6 +28,9 @@ printf '(defn main [] (*println* *args*))\n' > "$d/a.lun"
 want "a file" "$(./lunula "$d/a.lun" p q)" '["p" "q"]'
 want "run" "$(./lunula run "$d/a.lun" r)" '["r"]'
 want "eval" "$(./lunula eval '(+ 1 2)')$(./lunula -e '(+ 2 2)')" '34'
+printf '#!/usr/bin/env lunula\n(*println* "she" *args*)\n' > "$d/s"; chmod +x "$d/s"; want "a #! line" "$(PATH="$PWD:$PATH" "$d/s" 1)" 'she ["1"]'
+./lunula build "$d/a.lun" -o >/dev/null 2>&1; [ $? = 2 ] || { echo "repl: build with a bad option should exit 2"; bad=1; }
+./lunula build "$d/a.lun" -o "$d/ao" && want "build -o" "$("$d/ao" y)" '["y"]'
 want "hash" "$(./lunula hash "$d/a.lun")" "$d/a.lun"
 ./lunula build "$d/a.lun" "$d/a" >/dev/null 2>&1 && want "build" "$("$d/a" z)" '["z"]' || { echo "repl: build failed"; bad=1; }
 # A built program prints what the interpreter prints, an error's lines and trace too (here raised by a method, under a
@@ -130,6 +133,9 @@ send('(count "日日日日日日日日日日日日日日日日日日日日日日
 send('(def s2 "a  \rb")\r(count s2)\r')                 # Enter in a string keeps the spaces before it
 send('\x1b[200~"x\x1b[31mR\x1by"\x1b[201~\x03')         # a paste cannot send escapes to the terminal
 send('[:k "s" 12]\x1b[D\x03')                       # the bracket at the cursor is matched; ctrl-c drops it
+send('(defn spin [n] (spin (inc n)))\r(spin 0)\r', 1)
+send('\x03', 1)                                       # ctrl-c stops running code; the REPL and its names are still there
+send('(sq 20)\r')
 send('\x04', 0.5)
 for _ in range(100):
     if os.waitpid(pid, os.WNOHANG)[0]: break
@@ -151,6 +157,7 @@ need('a paste with a line break', '\n30' in s)
 need('wide characters drawn once', s.count('(count "日日') == 1 and '\n30\n' in s)
 need('spaces kept in a string', '\n5\n' in s)
 need('no escape from a paste', '"x[31mRy"' in s)
+need('ctrl-c stopped a loop', 'interrupted' in s and '\n8000' in s)
 r = ''.join(raw)
 need('colours: keyword, string, number', '\x1b[36m:k' in r and '\x1b[32m"s"' in r and '\x1b[33m12' in r)
 need('the matched brackets reversed', r.count('\x1b[1;7m') >= 2)

@@ -52,3 +52,5 @@ end
 require("lunulatest").attach(0)
 -- Layout: <localleader>tf formats the buffer (lua/lunulafmt.lua); vim.g.lunula_fmt_on_save = true formats on write
 require("lunulafmt").attach(0)
+-- Diagnostics from `lunula check` after each write, and :LunulaCheck (lua/lunulacheck.lua); vim.g.lunula_check = false: only when asked
+require("lunulacheck").attach(0)

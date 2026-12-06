@@ -35,6 +35,8 @@ The program is the same program either way: `lunula primes.lun` and `./primes` p
 - **Lunula's own source**, `lunula.c` and its headers. An installed Lunula keeps them in `~/.local/share/lunula`; a checkout has them next to the binary. `LN_HOME` points somewhere else.
 - **Nothing**, when you run the result.
 
+The first build compiles Lunula's runtime, which takes several seconds, and keeps it in `~/.cache/lunula` (or `LN_CACHE`). Later builds compile only your program. Setting `LN_CFLAGS` compiles both every time, since the flags apply to both.
+
 Without an output name, `lunula build program.lun` writes the C to standard output, if you want to read it or compile it yourself.
 
 ## What is in the executable
