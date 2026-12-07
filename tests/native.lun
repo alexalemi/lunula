@@ -163,9 +163,9 @@
 (is (let [f (fn [] [(wkd wkm 3) (wkd wko 50) (wkd nil 1) (wkwalk wkm 30) (map (fn [m] (wkanyd m 0)) [nil [1 2 3] "abc" 5 :k {[1 2] 7}])]) a (do (f) (f) (%live))] (f) (f) (- (%live) a)) 0)
 ; a vector of ints stored before it is made: the key of assoc, the item of conj (R.massocw, R.conjw)
 (defn ws-fill [n] ((fn go [i m s v]
-  (if (= i n) [(count m) (count s) (count v) (reduce + 0 (vals m)) (m [3 4]) (s [5 6]) (v 7)]
-    (let [x (mod i 13) y (mod (* i 7) 17)]
-      (go (inc i) (assoc m [x y] (+ 1 (get m [x y] 0))) (conj s [x y]) (conj v [x y]))))) 0 {} #{} []))
+                     (if (= i n) [(count m) (count s) (count v) (reduce + 0 (vals m)) (m [3 4]) (s [5 6]) (v 7)]
+                       (let [x (mod i 13) y (mod (* i 7) 17)]
+                         (go (inc i) (assoc m [x y] (+ 1 (get m [x y] 0))) (conj s [x y]) (conj v [x y]))))) 0 {} #{} []))
 (defn ws-both [n] ((fn go [i a b] (if (= i n) [(count a) (count b) (= (set b) a)] (let [p [(mod i 9) i]] (if (a p) (go (inc i) a b) (go (inc i) (conj a p) (conj b p)))))) 0 #{} []))
 (defn ws-shared [n] (let [m (assoc {} [0 0] 1) s #{[0 1]}] ((fn go [i acc] (if (= i n) [acc m s] (go (inc i) (+ acc (count (assoc m [i 0] 2)) (count (conj s [0 i])))))) 0 0)))
 (defn ws-big [n] (let [m ((fn go [i m] (if (= i n) m (go (inc i) (assoc m [i (- i)] i)))) 0 {})] [(get (assoc m [5 -5] :new) [5 -5]) (get m [5 -5]) (count (assoc m [n n] 1)) (count m)]))
