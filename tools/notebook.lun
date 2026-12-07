@@ -180,21 +180,52 @@
   (if (and (map? e) (e :message)) (str (e :message) (if (e :error) (str " [" (pr-str (e :error)) "]") "")) (str "raised " (pr-str e))))
 
 (defn %nb-numeric? [x] (let [t (type x)] (or (= t :int) (= t :float) (= t :number))))
+(defn %nb-name? [k] (or (= (type k) :keyword) (%nb-str? k)))
+;; Records, not dictionaries: a column needs a name, so keys that are numbers or points make no table.
 (defn %nb-table [v]
   (if (and (vector? v) (not (empty? v)) (<= (count v) 1000) (every? map? v))
-    (let [ks (keys (first v)) ks-set (set ks)]
-      (if (and (not (empty? ks)) (every? (fn [m] (and (= (count m) (count ks)) (every? (fn [k] (contains? m k)) ks))) v))
+    (let [ks (keys (first v))]
+      (if (and (not (empty? ks)) (every? %nb-name? ks) (every? (fn [m] (and (= (count m) (count ks)) (every? (fn [k] (contains? m k)) ks))) v))
         (str "<div class=\"tbl\"><table><thead><tr>"
-             (str/join "" (map (fn [k] (str "<th>" (%nb-esc (if (= (type k) :keyword) (name k) (pr-str k))) "</th>")) ks))
+             (str/join "" (map (fn [k] (str "<th" (if (every? (fn [m] (%nb-numeric? (m k))) v) " class=n" "") ">" (%nb-esc (if (= (type k) :keyword) (name k) (pr-str k))) "</th>")) ks))
              "</tr></thead><tbody>"
              (str/join "" (map (fn [m] (str "<tr>" (str/join "" (map (fn [k] (let [x (m k)] (str "<td" (if (%nb-numeric? x) " class=n" "") ">" (%nb-esc (if (%nb-str? x) x (pr-str x))) "</td>"))) ks)) "</tr>")) v))
              "</tbody></table></div><span class=\"v sr\">" (%nb-esc (pr-str v)) "</span>")
         nil))
     nil))
+;; Collections as text: maps and sets in the order of their keys where those are all numbers, names or points, and what is
+;; too long for a line laid out over several, one entry of a map or one collection of a vector to a line.
+;; tools/notebook-page.html does the same for the page's REPL (layout).
+(defn %nb-v-ordered [ks]
+  (if (some (fn [p] (every? p ks))
+            [%nb-numeric? (fn [k] (= (type k) :keyword)) %nb-str? (fn [k] (and (= (type k) :vector) (every? %nb-numeric? k)))])
+    (sort ks) ks))
+(defn %nb-v-coll? [v] (or (map? v) (set? v) (= (type v) :vector)))
+(defn %nb-v-line [v]
+  (cond (map? v) (str "{" (str/join ", " (map (fn [k] (str (%nb-v-line k) " " (%nb-v-line (get v k)))) (%nb-v-ordered (keys v)))) "}")
+        (set? v) (str "#{" (str/join " " (map %nb-v-line (%nb-v-ordered (vec v)))) "}")
+        (= (type v) :vector) (str "[" (str/join " " (map %nb-v-line v)) "]")
+        :else (pr-str v)))
+(defn %nb-v-spaces [n] (str/join "" (repeat n " ")))
+(defn %nb-v-lay [v in]
+  (let [s (%nb-v-line v)
+        lines (fn [open xs close] (str open (str/join (str "\n" (%nb-v-spaces (+ in (count open)))) xs) close))]
+    (cond (<= (+ in (count s)) 76) s
+          (map? v) (let [ks (%nb-v-ordered (keys v))
+                         w (min 24 (reduce max 0 (map (fn [k] (count (%nb-v-line k))) ks)))]
+                     (lines "{" (map (fn [k] (let [kl (%nb-v-line k) kl (str kl (%nb-v-spaces (max 1 (- (inc w) (count kl)))))]
+                                               (str kl (%nb-v-lay (get v k) (+ in 1 (count kl))))))
+                                     ks) "}"))
+          (and (= (type v) :vector) (some %nb-v-coll? v)) (lines "[" (map (fn [x] (%nb-v-lay x (+ in 1))) v) "]")
+          (and (set? v) (some %nb-v-coll? (vec v))) (lines "#{" (map (fn [x] (%nb-v-lay x (+ in 2))) (%nb-v-ordered (vec v))) "}")
+          :else s)))
+(defn %nb-v-text [v]
+  (let [s (if (and (%nb-v-coll? v) (< (count (pr-str v)) 50000)) (%nb-v-lay v 2) (pr-str v))] ; 2: the arrow before it
+    (str "<span class=\"v" (if (str/includes? s "\n") " lay" "") "\">" (%nb-esc s) "</span>")))
 (defn %nb-value [v]
   (cond
     (and (= (type v) :tagged) (= (tag v) 'html) (%nb-str? (untag v))) (str "<div class=\"html\">" (untag v) "</div>")
-    :else (or (%nb-table v) (str "<span class=\"v\">" (%nb-esc (pr-str v)) "</span>"))))
+    :else (or (%nb-table v) (%nb-v-text v))))
 (defn %nb-show [[out [ok v]]]
   (str (str/join "" (map (fn [l] (str "<span class=\"p\">" (%nb-esc l) "</span>\n")) (filter (fn [l] true) (str/split-lines out))))
        (if ok (if (nil? v) "" (%nb-value v)) (str "<span class=\"e\">" (%nb-esc (%nb-error-text v)) "</span>"))))

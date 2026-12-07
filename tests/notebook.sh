@@ -21,6 +21,13 @@ want '<div class="cell hide-code"><details>'
 want '<div class="cell hide-result">'
 if grep -qF 'a single-; comment' "$f"; then echo "notebook: a single-; comment was shown"; bad=1; fi
 if [ -f web/lunula.js ]; then want 'id="engine"'; fi
+# dictionaries: in key order, no table when the keys are not names, over several lines when long
+printf ';; # D\n{10 :a 9 #{3 1 2}}\n\n[{2 0 1 5} {2 3 1 4}]\n\n(into {} (map (fn [i] [[i 0] (str "value " i)]) (range 9)))\n' > "$d/d.lun"
+./lunula notebook "$d/d.lun" -o "$d/d.html" >/dev/null; f="$d/d.html"
+want '<span class="v">{9 #{1 2 3}, 10 :a}</span>'
+want '<span class="v">[{1 5, 2 0} {1 4, 2 3}]</span>'
+want '<span class="v lay">{[0 0] &quot;value 0&quot;'
+want '   [8 0] &quot;value 8&quot;}</span>'
 # percent cells
 printf ';; # P\n;; %%%%\n(def a 1)\n; kept\n(+ a 1)\n;; %%%% two\n(*println* "hi")\n[a]\n' > "$d/p.lun"
 ./lunula notebook "$d/p.lun" -o "$d/p.html" >/dev/null; f="$d/p.html"
