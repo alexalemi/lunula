@@ -117,7 +117,7 @@ Nine mutants of the new code: six were caught at once, three survived. The tests
 
 ## Revision 35 (2026-12-06): building quickly, stopping what runs
 
-The user asked what to improve next and said to go ahead. Nothing in the language changed but the `#!` line.
+The user asked what to improve next and said to go ahead. Nothing in the language changed but the `#!` line. Items 6 and 7 are from a second round the same day.
 
 1. **`lunula build` compiles the runtime once.** Every build compiled `lunula.c` (over 8 s) beside the program (1.4 s, nearly all of it
    the 75 built-ins that are C in every program). The runtime's object is now kept in the cache (`rtobj`), named by the hash of its
@@ -137,8 +137,17 @@ The user asked what to improve next and said to go ahead. Nothing in the languag
 3. **`#!` on the first line is a comment** (`#!/` or `#! `, in `ws`). `lunula fmt` already kept one.
 4. **Neovim shows `lunula check`'s warnings** after each write (`lua/lunulacheck.lua`). Not on opening a file: checking expands
    macros and runs imports.
-5. **CI**: `.github/workflows/test.yml` runs `make test`. The installer still takes the head of main; once the workflow has
-   passed, it should take the last commit that did.
+5. **CI**: `.github/workflows/test.yml` runs `make test`. When main passes, it moves the branch `tested` to that commit, and
+   `install.sh` and `lunula update` download `tested`, not main.
+6. **`assoc` and `conj` take a key that is not made** (built programs; what Revision 34 left open). `(assoc m [x y] v)` and
+   `(conj set [x y])` look the ints up as they are and make the vector only if it goes in (`R.massocw`, `R.conjw`), and such a key
+   has its own hash and search (`whash`, `wfind`; the hashes are what they were, so the order of maps is too). A copy that is stored is still
+   made, so that a point put in two collections is one vector. Built, best of 5: 2017d22 768 to 513 ms (0.67), p03 92.5 to 89.2,
+   2023d17 1.02 (366 to 374 again over 9 runs, so probably real), everything else within 1% but layout.
+7. **Unboxed sets and maps of small int vectors: not built.** The bar was p03 1.5x faster. The most they could save a lookup was
+   measured with a build whose search trusts the hash and never reads the key: p03 1%, 2017d22 7%. The hash is kept whole in
+   the entry, so a miss never reads the key as it is. What p03 spends is in making a million pairs for `reduce` to take apart:
+   `for` fused into the `reduce` that reads it is what would move it.
 
 ## Revision 34 (2026-12-06, branch worktree-agent-ad27565c3a21ef8a2): collection-heavy programs, built
 

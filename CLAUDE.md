@@ -187,7 +187,7 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
   'W' is a vector of up to four ints that has not been made (PLAN Revision 34): its items are the C local `w_N[4]`,
   `Ctx.s` its count, and `espill` makes it (`R.vec`). `waware` names the ops that read it as it is (count, a constant
   index, the vector test, a drop, and the key of `get` or of a one-argument call, which `eget`/`ecoll` give to
-  `R.getw` when the other side is a map or a set); before any other op that reads the register it is made. A `COPY` of one stays unmade only when the copy's next reader is in that list (`wcopy`); otherwise the one vector is made and counted twice, or a key read and then stored would be made twice (2017d22 lost 10% to that). Only
+  `R.getw` when the other side is a map or a set; the key of `assoc` and the item of `conj`, `R.massocw` and `R.conjw`, though not for a copy); before any other op that reads the register it is made. A `COPY` of one stays unmade only when the copy's next reader is in that list (`wcopy`); otherwise the one vector is made and counted twice, or a key read and then stored would be made twice (2017d22 lost 10% to that). Only
   ints: an item that owns something would need its count kept at every exit. `rt_getw` hands `getv` a vector on
   the C stack, so nothing under `getv` may keep its key (the hash cache takes 64 items and more only).
 - Compiled C reads and writes a hashed map with an int key itself (`ln_getv`, `ln_massoc`, `ln_mfi`, `LnEnt`, `LnMap` in `lunula_rt.h`'s
