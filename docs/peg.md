@@ -9,9 +9,9 @@ The first half of this page is a tutorial. The second half is a [reference](#ref
 `(peg-match pattern text)` matches a pattern at the **start** of the text. It gives a vector of what the pattern captured, or `nil` if it did not match.
 
 ```lunula
-(peg-match "moon" "moonlight")          ;; => []
-(peg-match "moon" "full moon")          ;; => nil
-(peg-match '(<- "moon") "moonlight")    ;; => ["moon"]
+(peg-match "moon" "moonlight")        ;; => []
+(peg-match "moon" "full moon")        ;; => nil
+(peg-match '(<- "moon") "moonlight")  ;; => ["moon"]
 ```
 
 A string matches itself. It matched in the first example, but nothing was captured, so the result is an empty vector (which counts as true). The second fails because the text does not *start* with "moon". In the third, `(<- p)` captures the text that `p` matched.
@@ -23,9 +23,9 @@ The quote mark `'` is there because a pattern is data. Without it, Lunula would 
 `*` and `+` put patterns together. Read `*` as "then" and `+` as "or else".
 
 ```lunula
-(peg-match '(* (<- :d+) "-" (<- :d+)) "12-34")      ;; => ["12" "34"]
-(peg-match '(<- (+ "cat" "dog")) "dogs")            ;; => ["dog"]
-(peg-match '(* (<- :d+) -1) "12ab")                 ;; => nil
+(peg-match '(* (<- :d+) "-" (<- :d+)) "12-34")  ;; => ["12" "34"]
+(peg-match '(<- (+ "cat" "dog")) "dogs")        ;; => ["dog"]
+(peg-match '(* (<- :d+) -1) "12ab")             ;; => nil
 ```
 
 `:d` is a digit, and `:d+` is one or more of them. Others you will use often are `:a` (a letter), `:w` (a letter or digit) and `:s` (a space, tab or newline).
@@ -35,9 +35,10 @@ A pattern need not use all the text. `-1` matches only at the **end** of it, so 
 ## Again and again
 
 ```lunula
-(peg-match '(some (* (<- :a+) :s*)) "waxing gibbous moon")     ;; => ["waxing" "gibbous" "moon"]
-(peg-match '(* (<- :w+) (any (* "," (<- :w+)))) "a,b,c")       ;; => ["a" "b" "c"]
-(peg-match '(* (? "-") (<- :d+)) "-5")                         ;; => ["5"]
+(peg-match '(some (* (<- :a+) :s*)) "waxing gibbous moon")
+;; => ["waxing" "gibbous" "moon"]
+(peg-match '(* (<- :w+) (any (* "," (<- :w+)))) "a,b,c")  ;; => ["a" "b" "c"]
+(peg-match '(* (? "-") (<- :d+)) "-5")                    ;; => ["5"]
 ```
 
 `(any p)` is zero or more, `(some p)` is one or more, and `(? p)` is zero or one. The second line is the usual way to write a list: one item, then any number of *comma and item*.
@@ -47,8 +48,9 @@ A pattern need not use all the text. `-1` matches only at the **end** of it, so 
 There is no `.*`. To say "everything up to a comma", either use `to`, or say which characters you will accept: `(if-not x p)` matches `p` only where `x` would not match, and the number `1` matches any one character.
 
 ```lunula
-(peg-match '(* (<- (to ":")) ":" :s* (<- (any 1))) "name: Io")        ;; => ["name" "Io"]
-(peg-match '(* "\"" (<- (any (if-not "\"" 1))) "\"") "\"hi\" there")  ;; => ["hi"]
+(peg-match '(* (<- (to ":")) ":" :s* (<- (any 1))) "name: Io")  ;; => ["name" "Io"]
+(peg-match '(* "\"" (<- (any (if-not "\"" 1))) "\"") "\"hi\" there")
+;; => ["hi"]
 ```
 
 ## Finding and replacing
@@ -56,12 +58,12 @@ There is no `.*`. To say "everything up to a comma", either use `to`, or say whi
 `peg-match` looks only at the start. To look everywhere, use the other functions, or a pattern that steps over what it does not want: `(any (+ what-you-want 1))` tries to match what you want, or else skips one character.
 
 ```lunula
-(peg-find :d "ab3")                                       ;; => 2
-(peg-find-all "an" "banana")                              ;; => [1 3]
+(peg-find :d "ab3")                                         ;; => 2
+(peg-find-all "an" "banana")                                ;; => [1 3]
 (peg-match '(any (+ (number :d+) 1)) "3 moons, 12 orbits")  ;; => [3 12]
-(str/replace "a1b22" '(some :d) "#")                      ;; => "a#b#"
-(str/replace "a1b22" '(some :d) (fn [s] (str "<" s ">"))) ;; => "a<1>b<22>"
-(str/split "a, b;c" '(* (set ",;") (any " ")))            ;; => ["a" "b" "c"]
+(str/replace "a1b22" '(some :d) "#")                        ;; => "a#b#"
+(str/replace "a1b22" '(some :d) (fn [s] (str "<" s ">")))   ;; => "a<1>b<22>"
+(str/split "a, b;c" '(* (set ",;") (any " ")))              ;; => ["a" "b" "c"]
 ```
 
 ## Values, not just strings
@@ -69,17 +71,21 @@ There is no `.*`. To say "everything up to a comma", either use `to`, or say whi
 `number` captures a number, `group` puts several captures into one vector, and `constant` captures a value of your own:
 
 ```lunula
-(peg-match '(some (* (group (* (<- :a+) "=" (number :d+))) (? ","))) "a=1,b=22")   ;; => [["a" 1] ["b" 22]]
-(peg-match '(+ (* "yes" (constant true)) (* "no" (constant false))) "yes")         ;; => [true]
-(into {} (peg-match '(some (* (group (* (<- :a+) "=" (number :d+))) (? ","))) "a=1,b=22"))  ;; => {"a" 1 "b" 22}
+(peg-match '(some (* (group (* (<- :a+) "=" (number :d+))) (? ","))) "a=1,b=22")
+;; => [["a" 1] ["b" 22]]
+(peg-match '(+ (* "yes" (constant true)) (* "no" (constant false))) "yes")
+;; => [true]
+(into {} (peg-match '(some (* (group (* (<- :a+) "=" (number :d+))) (? ","))) "a=1,b=22"))
+;; => {"a" 1 "b" 22}
 ```
 
 `(/ p f)` passes the captures of `p` to a function and captures what it returns. The function itself has to be in the pattern, not just its name, so write the pattern with a backquote and put `~` before the function:
 
 ```lunula
-(peg-match `(/ (<- :a+) ~str/upper-case) "moon")                        ;; => ["MOON"]
-(peg-match `(/ (* (number :d+) "x" (number :d+)) ~(fn [w h] (* w h))) "3x4")  ;; => [12]
-(peg-match '(/ (<- 1) {"U" :up "D" :down}) "D")                         ;; => [:down]
+(peg-match `(/ (<- :a+) ~str/upper-case) "moon")  ;; => ["MOON"]
+(peg-match `(/ (* (number :d+) "x" (number :d+)) ~(fn [w h] (* w h))) "3x4")
+;; => [12]
+(peg-match '(/ (<- 1) {"U" :up "D" :down}) "D")   ;; => [:down]
 ```
 
 ## Naming the parts
@@ -94,8 +100,8 @@ A map is a **grammar**: each key names a rule, a rule is used by its name, and m
     :level (/ (<- (+ "INFO" "WARN" "ERROR")) {"INFO" :info "WARN" :warn "ERROR" :error})
     :text  (<- (any 1))})
 
-(peg-match log-line "09:41 WARN low battery")     ;; => [[9 41] :warn "low battery"]
-(peg-match log-line "09:41 HELP low battery")     ;; => nil
+(peg-match log-line "09:41 WARN low battery")  ;; => [[9 41] :warn "low battery"]
+(peg-match log-line "09:41 HELP low battery")  ;; => nil
 ```
 
 ## Nesting
@@ -108,8 +114,8 @@ A rule can use itself, so a grammar can match brackets inside brackets, which a 
     :list (group (* "(" :s* (any (* :item :s*)) ")"))
     :item (+ :list (number :d+) (<- :a+))})
 
-(peg-match nested "(add 1 (mul 2 3))")     ;; => [["add" 1 ["mul" 2 3]]]
-(peg-match nested "(add 1 (mul 2 3)")      ;; => nil
+(peg-match nested "(add 1 (mul 2 3))")  ;; => [["add" 1 ["mul" 2 3]]]
+(peg-match nested "(add 1 (mul 2 3)")   ;; => nil
 ```
 
 ## A calculator
@@ -130,7 +136,7 @@ With functions in the rules, a grammar can work out the answer as it reads. `:su
     :atom    (+ (* (number :d+) :s*)
                 (* "(" :s* :sum ")" :s*))})
 
-(peg-match calc "2 * (3 + 4) - 10/5")      ;; => [12]
+(peg-match calc "2 * (3 + 4) - 10/5")  ;; => [12]
 ```
 
 ## Four things that catch people out
@@ -138,29 +144,29 @@ With functions in the rules, a grammar can work out the answer as it reads. `:su
 **The first choice that matches wins.** `+` does not look for the longest match, so put longer alternatives first:
 
 ```lunula
-(peg-match '(<- (+ "in" "integer")) "integer")     ;; => ["in"]
-(peg-match '(<- (+ "integer" "in")) "integer")     ;; => ["integer"]
+(peg-match '(<- (+ "in" "integer")) "integer")  ;; => ["in"]
+(peg-match '(<- (+ "integer" "in")) "integer")  ;; => ["integer"]
 ```
 
 **Repetition never gives anything back.** `(any 1)` takes all the text, and there is nothing left for what follows. Say where to stop:
 
 ```lunula
-(peg-match '(* (<- (any 1)) ";") "ab;")            ;; => nil
-(peg-match '(* (<- (to ";")) ";") "ab;")           ;; => ["ab"]
+(peg-match '(* (<- (any 1)) ";") "ab;")   ;; => nil
+(peg-match '(* (<- (to ";")) ";") "ab;")  ;; => ["ab"]
 ```
 
 **A rule must not begin with itself.** It would call itself for ever without reading anything. Write "one, then any more":
 
 ```lunula
-(peg-match '{:main (+ (* :main "," :d) :d)} "1,2")   ;; raises :invalid
-(peg-match '{:main (* :d (any (* "," :d)))} "1,2")   ;; => []
+(peg-match '{:main (+ (* :main "," :d) :d)} "1,2")  ;; raises :invalid
+(peg-match '{:main (* :d (any (* "," :d)))} "1,2")  ;; => []
 ```
 
 **A quoted pattern holds names, not functions.** Use a backquote and `~`:
 
 ```lunula
-(peg-match '(/ (<- :d+) parse-int) "42")           ;; raises :invalid
-(peg-match `(/ (<- :d+) ~parse-int) "42")          ;; => [42]
+(peg-match '(/ (<- :d+) parse-int) "42")   ;; raises :invalid
+(peg-match `(/ (<- :d+) ~parse-int) "42")  ;; => [42]
 ```
 
 ## Reference
@@ -183,10 +189,11 @@ In the tables, `p` and `q` stand for any pattern. Text is counted in characters,
 `r` is a string, or a function. The function is called with the text that matched and then each capture.
 
 ```lunula
-(peg-match '(<- :d) "a1" 1)                                                        ;; => ["1"]
-(peg-find :d "1ab3" 1)                                                             ;; => 3
-(peg-replace "a" "o" "banana")                                                     ;; => "bonana"
-(peg-replace-all '(* (<- :a) "=" (<- :d)) (fn [all k v] (str v "=" k)) "a=1 b=2")  ;; => "1=a 2=b"
+(peg-match '(<- :d) "a1" 1)     ;; => ["1"]
+(peg-find :d "1ab3" 1)          ;; => 3
+(peg-replace "a" "o" "banana")  ;; => "bonana"
+(peg-replace-all '(* (<- :a) "=" (<- :d)) (fn [all k v] (str v "=" k)) "a=1 b=2")
+;; => "1=a 2=b"
 ```
 
 ### Simple patterns
@@ -204,12 +211,12 @@ In the tables, `p` and `q` stand for any pattern. Text is counted in characters,
 | `{:main p ...}` | a grammar: named rules, starting at `:main`. Grammars nest, and an inner one sees the outer one's rules |
 
 ```lunula
-(peg-match '(<- 2) "λx.y")                             ;; => ["λx"]
-(peg-match '(* 2 -1) "ab")                             ;; => []
-(peg-match '(<- (some (set "+-"))) "+-+1")             ;; => ["+-+"]
-(peg-match '(<- (some (range "az" "09"))) "moon42!")   ;; => ["moon42"]
-(peg-match '(+ (* "a" true) false) "a")                ;; => []
-(peg-match '(* "x" {:main (<- :y) :y 1}) "xy")         ;; => ["y"]
+(peg-match '(<- 2) "λx.y")                            ;; => ["λx"]
+(peg-match '(* 2 -1) "ab")                            ;; => []
+(peg-match '(<- (some (set "+-"))) "+-+1")            ;; => ["+-+"]
+(peg-match '(<- (some (range "az" "09"))) "moon42!")  ;; => ["moon42"]
+(peg-match '(+ (* "a" true) false) "a")               ;; => []
+(peg-match '(* "x" {:main (<- :y) :y 1}) "xy")        ;; => ["y"]
 ```
 
 ### Classes
@@ -226,8 +233,9 @@ In the tables, `p` and `q` stand for any pattern. Text is counted in characters,
 A capital letter means *not*: `:D` is any character that is not a digit. Adding `+`, `*` or `?` repeats it: `:d+` is one or more, `:d*` zero or more, `:d?` zero or one. The classes know only ASCII, so `é` is not an `:a`.
 
 ```lunula
-(peg-match '(* (<- :u) (<- :l+) (<- :d*) (<- :S+)) "Moon-é x")   ;; => ["M" "oon" "" "-é"]
-(peg-match '(<- (some (+ :w "_"))) "snake_case 1")               ;; => ["snake_case"]
+(peg-match '(* (<- :u) (<- :l+) (<- :d*) (<- :S+)) "Moon-é x")
+;; => ["M" "oon" "" "-é"]
+(peg-match '(<- (some (+ :w "_"))) "snake_case 1")  ;; => ["snake_case"]
 ```
 
 ### Combining
@@ -245,12 +253,12 @@ A capital letter means *not*: `:D` is any character that is not a digit. Adding 
 | `(n p)` | `(repeat n p)` | exactly `n` times |
 
 ```lunula
-(peg-match '(sequence (<- "a") (choice "x" "y")) "ay")     ;; => ["a"]
-(peg-match '(<- (between 2 3 :d)) "12345")                 ;; => ["123"]
-(peg-match '(<- (at-least 2 :d)) "1")                      ;; => nil
-(peg-match '(<- (at-most 2 :d)) "12345")                   ;; => ["12"]
-(peg-match '(* (<- (4 :d)) "-" (<- (repeat 2 :d))) "2026-12")   ;; => ["2026" "12"]
-(peg-match '(* (opt "+") (number :d+)) "7")                ;; => [7]
+(peg-match '(sequence (<- "a") (choice "x" "y")) "ay")         ;; => ["a"]
+(peg-match '(<- (between 2 3 :d)) "12345")                     ;; => ["123"]
+(peg-match '(<- (at-least 2 :d)) "1")                          ;; => nil
+(peg-match '(<- (at-most 2 :d)) "12345")                       ;; => ["12"]
+(peg-match '(* (<- (4 :d)) "-" (<- (repeat 2 :d))) "2026-12")  ;; => ["2026" "12"]
+(peg-match '(* (opt "+") (number :d+)) "7")                    ;; => [7]
 ```
 
 ### Looking without taking
@@ -270,15 +278,15 @@ A capital letter means *not*: `:D` is any character that is not a digit. Adding 
 `to` and `thru` fail if there is no `p` ahead.
 
 ```lunula
-(peg-match '(* (! "#") (<- :a+)) "word")                        ;; => ["word"]
-(peg-match '(* (not "#") (<- :a+)) "#word")                     ;; => nil
-(peg-match '(* (> "ab") (<- 1)) "abc")                          ;; => ["a"]
-(peg-match '(* :a+ (look -1 "s") (constant :plural)) "moons")   ;; => [:plural]
-(peg-match '(if :u (<- :a+)) "Io")                              ;; => ["Io"]
-(peg-match '(<- (some (if-not (set ",;") 1))) "a b;c")          ;; => ["a b"]
-(peg-match '(* (<- (to ",")) (<- (thru ";"))) "ab,cd;e")        ;; => ["ab" ",cd;"]
-(peg-match '(sub (to ";") (<- (any 1))) "abc;d")                ;; => ["abc"]
-(peg-match '(split "," (group (any (<- :a)))) "ab,c,")          ;; => [["a" "b"] ["c"] []]
+(peg-match '(* (! "#") (<- :a+)) "word")                       ;; => ["word"]
+(peg-match '(* (not "#") (<- :a+)) "#word")                    ;; => nil
+(peg-match '(* (> "ab") (<- 1)) "abc")                         ;; => ["a"]
+(peg-match '(* :a+ (look -1 "s") (constant :plural)) "moons")  ;; => [:plural]
+(peg-match '(if :u (<- :a+)) "Io")                             ;; => ["Io"]
+(peg-match '(<- (some (if-not (set ",;") 1))) "a b;c")         ;; => ["a b"]
+(peg-match '(* (<- (to ",")) (<- (thru ";"))) "ab,cd;e")       ;; => ["ab" ",cd;"]
+(peg-match '(sub (to ";") (<- (any 1))) "abc;d")               ;; => ["abc"]
+(peg-match '(split "," (group (any (<- :a)))) "ab,c,")         ;; => [["a" "b"] ["c"] []]
 ```
 
 ### Capturing
@@ -299,16 +307,19 @@ A capital letter means *not*: `:D` is any character that is not a digit. Adding 
 `(<- p)` comes **after** the captures inside it. The functions in `/` run only once the whole pattern has matched, so a branch that is tried and given up has no effects, and a function cannot make the match fail.
 
 ```lunula
-(peg-match '(capture (* "a" (<- "b"))) "ab")                         ;; => ["b" "ab"]
-(peg-match ''(some :d) "12")                                         ;; => ["12"]
-(peg-match '(* (number :h+ 16) " " (number (* :d+ "." :d+))) "ff 1.5")  ;; => [255 1.5]
-(peg-match '(% (some (+ (* "\\n" (constant "\n")) (<- 1)))) "a\\nb")    ;; => ["a\nb"]
-(peg-match '(accumulate (* (<- 1) "-" (<- 1))) "a-b")                ;; => ["ab"]
-(peg-match '(* (drop (<- 1)) (<- 1)) "ab")                           ;; => ["b"]
-(peg-match '(replace "~" :tilde) "~")                                ;; => [:tilde]
-(peg-match '(some (+ (tagged num (number :d+)) (tagged word :a+) :s)) "moon 42")  ;; => [#word "moon" #num 42]
-(peg-match '(* :a+ ($) " " (position)) "moon x")                     ;; => [4 5]
-(peg-match '(* (thru "\n") 1 (line) (column)) "ab\ncd")              ;; => [2 2]
+(peg-match '(capture (* "a" (<- "b"))) "ab")             ;; => ["b" "ab"]
+(peg-match ''(some :d) "12")                             ;; => ["12"]
+(peg-match '(* (number :h+ 16) " " (number (* :d+ "." :d+))) "ff 1.5")
+;; => [255 1.5]
+(peg-match '(% (some (+ (* "\\n" (constant "\n")) (<- 1)))) "a\\nb")
+;; => ["a\nb"]
+(peg-match '(accumulate (* (<- 1) "-" (<- 1))) "a-b")    ;; => ["ab"]
+(peg-match '(* (drop (<- 1)) (<- 1)) "ab")               ;; => ["b"]
+(peg-match '(replace "~" :tilde) "~")                    ;; => [:tilde]
+(peg-match '(some (+ (tagged num (number :d+)) (tagged word :a+) :s)) "moon 42")
+;; => [#word "moon" #num 42]
+(peg-match '(* :a+ ($) " " (position)) "moon x")         ;; => [4 5]
+(peg-match '(* (thru "\n") 1 (line) (column)) "ab\ncd")  ;; => [2 2]
 ```
 
 ### Referring back
@@ -321,9 +332,10 @@ A capture can be given a name, a **tag**, by writing a keyword at the end: `(<- 
 | `(-> :q)` | `backref` | captures what was captured as `:q` again. Uses up nothing |
 
 ```lunula
-(peg-match '(* (<- (set "'\"") :q) (<- (to (backmatch :q)))) "\"it's\"")   ;; => ["\"" "it's"]
-(peg-match '(* (<- :a :x) "-" (-> :x)) "a-")                                ;; => ["a" "a"]
-(peg-match '(* (<- :a :x) (backref :x) (backmatch :x)) "ab")                ;; => nil
+(peg-match '(* (<- (set "'\"") :q) (<- (to (backmatch :q)))) "\"it's\"")
+;; => ["\"" "it's"]
+(peg-match '(* (<- :a :x) "-" (-> :x)) "a-")                  ;; => ["a" "a"]
+(peg-match '(* (<- :a :x) (backref :x) (backmatch :x)) "ab")  ;; => nil
 ```
 
 ### Errors
@@ -340,9 +352,11 @@ Use it as the last choice, to say what is wrong instead of giving `nil`:
   '(* (number (4 :d)) "-"
       (+ (number (2 :d)) (error (constant {:error :date :message "the month needs two digits"})))))
 
-(peg-match date "2026-12")                                    ;; => [2026 12]
-(try (peg-match date "2026-1") (catch {:message m} m))        ;; => "the month needs two digits"
-(try (peg-match '(* "a" (error)) "ab") (catch {:message m} m))  ;; => "peg: match error at 1"
+(peg-match date "2026-12")  ;; => [2026 12]
+(try (peg-match date "2026-1") (catch {:message m} m))
+;; => "the month needs two digits"
+(try (peg-match '(* "a" (error)) "ab") (catch {:message m} m))
+;; => "peg: match error at 1"
 ```
 
 ## If you know regular expressions
