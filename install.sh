@@ -9,6 +9,7 @@
 #   --check        with update: only say whether there is something newer
 #   --force        with update: install the latest even if what is installed is not older
 #
+# It downloads the branch `tested`: the last commit of main that passed the tests (.github/workflows/test.yml).
 # Needs a C compiler (zig, clang or gcc) and make; to download, also tar, gzip and curl or wget.
 set -eu
 die() { echo "lunula: $*" >&2; exit 1; }
@@ -29,8 +30,8 @@ main() {
   if [ -n "$here" ] && [ -f "$here/lunula.c" ] && [ -f "$here/Makefile" ]; then src=$here
   else
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' INT TERM
-    sha=; if has git; then sha=$(GIT_TERMINAL_PROMPT=0 git ls-remote "https://github.com/$repo.git" refs/heads/main 2>/dev/null | cut -f1) || sha=; fi
-    if [ -z "$sha" ]; then fetch "https://api.github.com/repos/$repo/commits/main" "$tmp/sha" "Accept: application/vnd.github.sha" 2>/dev/null && sha=$(cat "$tmp/sha") || sha=; fi
+    sha=; if has git; then sha=$(GIT_TERMINAL_PROMPT=0 git ls-remote "https://github.com/$repo.git" refs/heads/tested 2>/dev/null | cut -f1) || sha=; fi
+    if [ -z "$sha" ]; then fetch "https://api.github.com/repos/$repo/commits/tested" "$tmp/sha" "Accept: application/vnd.github.sha" 2>/dev/null && sha=$(cat "$tmp/sha") || sha=; fi
     case $sha in ''|*[!0-9a-f]*) die "could not reach https://github.com/$repo";; esac
     short=$(echo "$sha" | cut -c1-7)
     # VERSION: the commit installed, when it was made, and "local" if it was built from files changed since

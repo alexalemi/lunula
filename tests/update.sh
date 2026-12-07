@@ -6,7 +6,7 @@ fail() { echo "update: FAIL: $1"; exit 1; }
 P="$T/a prefix"; mkdir -p "$T/bin" "$P/bin" "$P/share/lunula" "$T/src/lunula-x"
 cp lunula "$P/bin/"; cp install.sh "$P/share/lunula/"
 SHA=0123456789abcdef0123456789abcdef01234567
-printf '#!/bin/sh\n[ -f "%s/down" ] && exit 1\n[ "$1" = ls-remote ] && printf "%s\\trefs/heads/main\\n"\n' "$T" $SHA > "$T/bin/git"
+printf '#!/bin/sh\n[ -f "%s/down" ] && exit 1\n[ "$1" = ls-remote ] && [ "$3" = refs/heads/tested ] && printf "%s\\trefs/heads/tested\\n"\n' "$T" $SHA > "$T/bin/git"
 printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && o=$2; u=$1; shift; done\n[ -f "%s/down" ] && exit 22\ncase $u in https://github.com/alexalemi/lunula/archive/%s.tar.gz) cp "%s/a.tgz" "$o";; *) exit 22;; esac\n' "$T" $SHA "$T" > "$T/bin/curl"
 chmod +x "$T/bin/git" "$T/bin/curl"
 pack() { # ANSWER: an archive made at time 2000000000 whose lunula says ANSWER

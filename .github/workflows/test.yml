@@ -31,3 +31,16 @@ jobs:
         with:
           bb: latest
       - run: make test
+
+  # The branch `tested` is what install.sh and lunula update download: the last commit of main that passed.
+  tested:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git push origin HEAD:refs/heads/tested

@@ -16,7 +16,7 @@ It is built and tested on x86-64 Linux. Nothing else is needed to run it: the bi
 curl -fsSL https://alexalemi.com/lunula/install.sh | sh
 ```
 
-This fetches the latest source from GitHub, builds it, checks that what it built runs, and installs it under `~/.local`:
+This fetches the latest source that passed the tests from GitHub, builds it, checks that what it built runs, and installs it under `~/.local`:
 
 | | |
 |---|---|
