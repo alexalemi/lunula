@@ -31,13 +31,13 @@ $- grep -v 'fonts.googleapis.com\|fonts.gstatic.com' moons.html > $ROOT/_site/no
 
 [Here is the page that made](notebook-example.html). It is one self-contained file. (A notebook page asks Google Fonts for its typefaces and falls back to the system's; the copy here has those two links taken out, so that this site asks nothing of other servers.) Because the WebAssembly build was at hand when it was made, it carries the interpreter, and its **Open REPL** button gives you a prompt with the notebook's definitions in scope.
 
-While you write, serve it instead, and the page rebuilds each time you save the file:
+While you write, serve it instead. The page rebuilds each time you save the file, running [only the cells that need it](#what-runs-again):
 
 ```sh
 lunula notebook moons.lun --serve          # http://127.0.0.1:7878/
 lunula notebook notes/ --serve 8000        # every .lun under notes/; shows the one saved last
 ```
 
-The notebook tool is itself a Lunula program, [`tools/notebook.lun`](tools/notebook.lun), of about 360 lines: it reads the forms, runs each one while keeping what it prints, and serves the page with the standard library's HTTP server.
+The notebook tool is itself a Lunula program, [`tools/notebook.lun`](tools/notebook.lun), of about 500 lines: it reads the forms, runs each one while keeping what it prints, and serves the page with the standard library's HTTP server.
 
 @include docs/notebook.md

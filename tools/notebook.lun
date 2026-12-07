@@ -171,10 +171,12 @@
   (%out-begin)
   (let [old (*chdir* (%here))
         keep (%nb-slurp)
+        _ (%watch true)
         r (try [true (reduce (fn [_ f] (let [v (%nb-form f keep)] (if (%nb-def? f) (%eval-with (f 1) {}) v))) nil forms)]
-               (catch e [false e]))]
+               (catch e [false e]))
+        log (%watch false)]
     (*chdir* old)
-    [(%out-end) r]))
+    [(%out-end) r log]))
 
 (defn %nb-error-text [e]
   (if (and (map? e) (e :message)) (str (e :message) (if (e :error) (str " [" (pr-str (e :error)) "]") "")) (str "raised " (pr-str e))))
@@ -281,56 +283,192 @@
 (defn %nb-engine [] (let [p (%nb-find [(str %nb-here "/../web/lunula.js") (str %nb-here "/lunula.js")])] (if p (*slurp* p) nil)))
 (defn %nb-base [path] (last (str/split path "/")))
 (defn %nb-dir [path] (let [b (%nb-base path) n (- (count path) (count b))] (if (= n 0) "." (if (= n 1) "/" (subs path 0 (- n 1))))))
+;; ───── What need not run again
+;; A live page keeps a record of each cell it ran, and a cell runs again only if its code changed, something it depends
+;; on did, or it did I/O that may come out otherwise. The page is to be the one a fresh run of the file would make.
+;;
+;; A record: :defs the names it defined (or tried to), :syms the symbols in its code, :deps the stamps of the cells it depends on,
+;; :stamp its own (new each time it runs, unless it defines the same data as before), :files {path stat} it read or
+;; imported, :vol it always runs again, :kinds it added methods or kinds, and what the page shows: :out :tests :read.
+;; %watch says what a cell did while it ran. A cell depends on the cells that define the names in its code and, where
+;; those define functions or macros, on what they depend on in turn.
+
+(defn %nb-prefix [s] (let [t (str s) i (str/index-of t "/")] (if (and i (> i 0)) (symbol (subs t 0 i)) nil)))
+(defn %nb-syms [x acc]
+  (let [t (type x)]
+    (cond (= t :symbol) (let [p (%nb-prefix x)] (if p (conj acc x p) (conj acc x)))
+          (map? x) (reduce (fn [a [k v]] (%nb-syms v (%nb-syms k a))) acc x)
+          (or (= t :list) (= t :vector) (set? x)) (reduce (fn [a y] (%nb-syms y a)) acc (vec x))
+          (= t :tagged) (%nb-syms (untag x) acc)
+          :else acc)))
+;; data through and through: it means the same whatever else changes
+(defn %nb-data? [x]
+  (let [t (type x)]
+    (cond (map? x) (every? (fn [[k v]] (and (%nb-data? k) (%nb-data? v))) x)
+          (or (= t :list) (= t :vector)) (every? %nb-data? x)
+          (set? x) (every? %nb-data? (vec x))
+          (= t :tagged) (%nb-data? (untag x))
+          :else (contains? #{:int :float :string :keyword :symbol :bool :boolean :nil} t))))
+(defn %nb-stats [paths] (into {} (map (fn [p] (let [s (*stat* p)] [p (if s [(s :mtime) (s :size)] nil)])) paths)))
+(defn %nb-abs [p] (if (str/starts-with? p "/") p (str (%here) "/" p)))
+
+;; the stamps of the cells that the code with these symbols depends on, and every symbol seen on the way
+(defn %nb-reach [now syms]
+  ((fn again [todo seen stamps]
+     (if (empty? todo) [stamps seen]
+       (let [s (peek todo) todo (pop todo)]
+         (if (contains? seen s) (again todo seen stamps)
+           (let [rs (or (now s) [])]
+             (again (into todo (mapcat (fn [r] (vec (r :syms))) rs)) (conj seen s) (into stamps (map (fn [r] (r :stamp)) rs)))))))) (vec syms) #{} #{}))
+
+;; take back what a cell defined, keeping the values to compare with. What a library defined (m/f) stays,
+;; and what a cell above this one has defined by now.
+(defn %nb-forget [rec]
+  (doseq [d (vec (rec :defs))]
+    (when (not (or (%nb-prefix d) (contains? (@*nb* :now) d)))
+      (when (%defined? d) (let [v (%global-raw d)] (swap! *nb* assoc-in [:was d] [v (rec :stamp)])))
+      (%undef d))))
+
+;; start from the records of the page made before: forget the cells that are gone. A method or a kind cannot be taken
+;; back by itself, so when a cell that added one is gone, or the page is of another file, everything is.
+(defn %nb-start [path ks cache]
+  (let [cells (cache :cells)
+        gone (filter (fn [k] (not (contains? ks k))) (keys cells))
+        all (or (not= path (cache :path)) (some (fn [k] ((cells k) :kinds)) gone))
+        _ (doseq [k (if all (keys cells) gone)] (%nb-forget (cells k)))
+        _ (if (and all (cache :kinds)) (%kinds (cache :kinds)) nil)
+        kinds (if (or all (nil? (cache :kinds))) (%kinds) (cache :kinds))
+        names (mapcat (fn [r] (if (r :kinds) [] (vec (r :defs)))) (vals cells))
+        multi (set (map first (filter (fn [[_ n]] (> n 1)) (frequencies names))))]
+    (swap! *nb* assoc :old (if all {} (reduce dissoc cells gone)) :multi multi :kinds kinds)))
+
+(defn %nb-fresh? [old deps]
+  (let [nb @*nb*]
+    (and (not (nb :dirty)) (not (old :vol)) (= deps (old :deps))
+         (or (old :kinds) (every? (fn [d] (not (or (contains? (nb :multi) d) (contains? (nb :now) d)))) (vec (old :defs))))
+         (= (old :files) (%nb-stats (keys (old :files)))))))
+;; names that cells further down defined, the last time, are not defined yet
+(defn %nb-hide-later [key syms]
+  (let [nb @*nb*]
+    (doseq [[k r] (nb :old)]
+      (when (and (not= k key) (not (contains? (nb :new) k)) (not (r :vol)) (not (r :kinds))
+                 (some (fn [d] (and (contains? syms d) (not (contains? (nb :now) d)))) (vec (r :defs))))
+        (%nb-forget r)
+        (swap! *nb* assoc-in [:old k :vol] true)))))
+;; the stamp of a cell that ran: the one it had if it defines just what it did, and that is data
+(defn %nb-stamp [defs data]
+  (let [nb @*nb* was (map (fn [d] ((nb :was) d)) defs)]
+    (if (and data (not (empty? defs)) (every? (fn [d] (not (or (contains? (nb :multi) d) (contains? (nb :now) d)))) defs)
+             (every? some? was) (= 1 (count (set (map (fn [w] (w 1)) was))))
+             (every? (fn [d] (= (%global-raw d) (((nb :was) d) 0))) defs))
+      ((first was) 1)
+      (do (swap! *nb* update :stamp inc) (@*nb* :stamp)))))
+(defn %nb-run-cell [key old syms deps seen forms quiet]
+  (%nb-hide-later key syms)
+  (when (and old (not (old :kinds))) (%nb-forget old))
+  (swap! *nb* (fn [nb] (assoc nb :tests [] :ran (inc (nb :ran)))))
+  (let [[out [ok v] log] (%nb-run forms)
+        defs (filter (fn [x] (= (type x) :symbol)) log)
+        paths (filter %nb-str? log)
+        asked (set (filter (fn [x] (= (type x) :keyword)) log))
+        libs (map first (filter vector? log))
+        kinds (contains? asked :kinds)
+        data (and (empty? libs) (not kinds) (every? (fn [d] (and (%defined? d) (%nb-data? (%global-raw d)))) defs))
+        rec {:defs (set defs) :libs libs :deps deps :kinds kinds
+             :stamp (%nb-stamp defs data)
+             :syms syms :data data
+             :vol (or (contains? seen 'eval) (not (every? (fn [k] (contains? #{:write :write-err :read-file :kinds} k)) (vec asked))))
+             :files (%nb-stats (map %nb-abs paths))
+             :read (filter (fn [e] (%nb-has? paths (e 0))) (@*nb* :files))
+             :tests (@*nb* :tests)
+             :out (%nb-show [out [ok (if (and ok quiet) nil v)]])}]
+    (when kinds (swap! *nb* assoc :dirty true))
+    rec))
+;; a cell's record: the one it has, or of running it now
+(defn %nb-do-cell [forms quiet]
+  (let [src [(pr-str forms) quiet]
+        n (get (@*nb* :seen) src 0)
+        key [src n]
+        _ (swap! *nb* (fn [nb] (assoc nb :seen (assoc (nb :seen) src (inc n)) :total (inc (nb :total)))))
+        old ((@*nb* :old) key)
+        syms (if old (old :syms) (reduce (fn [a f] (%nb-syms f a)) #{} forms))
+        [deps seen] (%nb-reach (@*nb* :now) syms)
+        rec (if (and old (%nb-fresh? old deps)) old (%nb-run-cell key old syms deps seen forms quiet))
+        lite {:stamp (rec :stamp) :syms (if (rec :data) #{} syms)}]
+    (doseq [[p x] (rec :read)] (%nb-keep p x))
+    (swap! *nb* (fn [nb] (assoc nb :new (assoc (nb :new) key rec)
+                                :now (reduce (fn [m d] (assoc m d (conj (get m d []) lite))) (nb :now) (into (vec (rec :defs)) (rec :libs))))))
+    rec))
+;; the keys %nb-do-cell will give the cells of these blocks
+(defn %nb-keys [blocks]
+  (let [srcs (map (fn [b] [(pr-str (b 2)) (%nb-has? (b 3) :quiet)]) (filter (fn [b] (= (b 0) :code)) blocks))]
+    ((reduce (fn [[ks seen] s] (let [n (get seen s 0)] [(conj ks [s n]) (assoc seen s (inc n))])) [#{} {}] srcs) 0)))
+
 ;; a notebook's imports are relative to the notebook, as a program's are to its file
 ;; while a page is made, the prelude's test reports to it; after, test is as it was
-(defn %nb-page-in-place [path text version]
+(def %nb-no-cache {:path nil :cells {} :kinds nil :stamp 0})
+(defn %nb-page-in-place [path text version cache]
   (let [d (%nb-dir path) old (%here (if (str/starts-with? d "/") d (str (*cwd*) "/" d))) tr %test-run
-        r (try [true (%nb-page path text version)] (catch e [false e]))]
+        r (try [true (%nb-page path text version cache)] (catch e [false e]))]
     (%here old) (eval (list 'def '%test-run tr))
     (if (r 0) (r 1) (raise (r 1)))))
 
-(defn %nb-page [path text version]
-  (hold {:files [] :tests [] :verdicts [0 0 0]} (fn [*nb*]
-                                                  (eval (list 'def '%test-run %nb-test-run))
-                                                  (let [eng (%nb-engine)
-                                                        blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
-                                                        title (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (str/split (b 1) "\n")))) blocks)
-                                                                  (%nb-base path))
-                                                        body ((fn again [bs out k titled]
-                                                                (if (empty? bs) out
-                                                                  (let [b (first bs)]
-                                                                    (match (b 0)
-                                                                      :error (again (rest bs) (conj out (str "<p class=\"e\">This file could not be read: " (%nb-esc (b 1)) "</p>")) k titled)
-                                                                      :prose (let [md (b 1)
-                                                                                   m (if titled nil (peg-match '(* (any :s) "#" (some (set " \t")) (any (if-not "\n" 1)) (? "\n") (<- (any 1))) md))
-                                                                                   md (if m (m 0) md)]
-                                                                               (again (rest bs) (if (= (%nb-trim md) "") out (conj out (%nb-markdown md))) k (or titled (not (nil? m)))))
-                                                                      :code (let [[_ code forms flags] b
-                                                                                  k (+ k 1)
-                                                                                  ta (str "<pre class=\"src\" id=\"cell-" k "\" aria-label=\"Lunula code, cell " k "\"><code>" (%nb-hl code) "</code></pre>")
-                                                                                  bar ""
-                                                                                  cls (%nb-join (into ["cell"] (sort (map name flags))) " ")
-                                                                                  cell (str "<div class=\"" cls "\">" (if (%nb-has? flags :hide-code) (str "<details><summary>Code</summary>" ta bar "</details>") (str ta bar))
-                                                                                            "<output aria-live=\"polite\">" (%nb-show (let [_ (swap! *nb* assoc :tests []) [o [ok v]] (%nb-run forms)] [o [ok (if (and ok (%nb-has? flags :quiet)) nil v)]])) "</output>"
-                                                                                            (let [ts (@*nb* :tests)] (swap! *nb* assoc :tests [])
-                                                                                                 (swap! *nb* update :verdicts (fn [[p f u]] [(+ p (count (filter (fn [t] (t :ok)) ts))) (+ f (count (filter (fn [t] (and (not (t :ok)) (t :want))) ts))) (+ u (count (filter (fn [t] (nil? (t :want))) ts)))]))
-                                                                                                 (str/join "" (map %nb-test-html ts)))
-                                                                                            "</div>")]
-                                                                              (again (rest bs) (conj out cell) k titled)))))) blocks [] 0 false)
-                                                        tpl (%nb-template)
-                                                        tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (str/split tpl "<!--LIVE-->") z (str/split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
-                                                        reload (if version (str "<script>{const v=" (pr-str version) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>") "")]
-                                                    (-> tpl
-                                                        (%nb-fill "TITLE" (%nb-esc title))
-                                                        (%nb-fill "HEADING" (%nb-inline title))
-                                                        (%nb-fill "FILE" (%nb-esc (%nb-base path)))
-                                                        (%nb-fill "STATUS" (str (if eng "The outputs shown were made when the page was built. Open the REPL to try code in this notebook's environment." "The outputs shown were made when the page was built.")
-                                                                                (let [[p f u] (@*nb* :verdicts)] (if (= 0 (+ p f u)) "" (str " Tests: " p " passed, " f " failed" (if (> u 0) (str ", " u " not recorded yet") "") ".")))))
-                                                        (%nb-fill "BODY" (%nb-join body "\n"))
-                                                        (%nb-fill "FOOTER" (str "Made with lunula notebook from " (%nb-esc (%nb-base path)) "."
-                                                                                (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so it has no REPL.</span>")))
-                                                        (%nb-fill "FILES" (if eng (%nb-esc (%nb-files-src)) ""))
-                                                        (%nb-fill "RELOAD" reload))))))
+(defn %nb-cell-html [k code forms flags]
+  (let [src (str "<pre class=\"src\" id=\"cell-" k "\" aria-label=\"Lunula code, cell " k "\"><code>" (%nb-hl code) "</code></pre>")
+        cls (%nb-join (into ["cell"] (sort (map name flags))) " ")
+        rec (%nb-do-cell forms (%nb-has? flags :quiet))
+        ts (rec :tests)
+        n (fn [p] (count (filter p ts)))]
+    (swap! *nb* update :verdicts (fn [[p f u]] [(+ p (n (fn [t] (t :ok)))) (+ f (n (fn [t] (and (not (t :ok)) (t :want))))) (+ u (n (fn [t] (nil? (t :want)))))]))
+    (str "<div class=\"" cls "\">" (if (%nb-has? flags :hide-code) (str "<details><summary>Code</summary>" src "</details>") src)
+         "<output aria-live=\"polite\">" (rec :out) "</output>" (str/join "" (map %nb-test-html ts)) "</div>")))
+;; the HTML of the blocks in order; the first heading is the page's title, shown above them
+(defn %nb-body [blocks]
+  ((fn again [bs out k titled]
+     (if (empty? bs) out
+       (let [b (first bs)]
+         (match (b 0)
+           :error (again (rest bs) (conj out (str "<p class=\"e\">This file could not be read: " (%nb-esc (b 1)) "</p>")) k titled)
+           :prose (let [md (b 1)
+                        m (if titled nil (peg-match '(* (any :s) "#" (some (set " \t")) (any (if-not "\n" 1)) (? "\n") (<- (any 1))) md))
+                        md (if m (m 0) md)]
+                    (again (rest bs) (if (= (%nb-trim md) "") out (conj out (%nb-markdown md))) k (or titled (not (nil? m)))))
+           :code (let [[_ code forms flags] b]
+                   (again (rest bs) (conj out (%nb-cell-html (+ k 1) code forms flags)) (+ k 1) titled)))))) blocks [] 0 false))
+(defn %nb-title [path blocks]
+  (or (some (fn [b] (and (= (b 0) :prose) (some (fn [ln] (let [m (peg-match '(* "#" (some (set " \t")) (<- (any 1))) ln)] (and m (m 0)))) (str/split (b 1) "\n")))) blocks)
+      (%nb-base path)))
+(defn %nb-reload [version]
+  (if version (str "<script>{const v=" (pr-str version) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>") ""))
+
+;; [html cache ran total]: the page, and the records of its cells for the next one. A file that cannot be read (a
+;; parenthesis missing, half way through an edit) runs nothing and forgets nothing.
+(defn %nb-page [path text version cache]
+  (hold {:files [] :tests [] :verdicts [0 0 0] :old {} :new {} :now {} :seen {} :was {} :multi #{} :dirty false :kinds nil :stamp (cache :stamp) :ran 0 :total 0}
+    (fn [*nb*]
+      (eval (list 'def '%test-run %nb-test-run))
+      (let [eng (%nb-engine)
+            blocks (try (%nb-parse text) (catch e [[:error (%nb-error-text e)]]))
+            unread (some (fn [b] (= (b 0) :error)) blocks)
+            _ (if unread nil (%nb-start path (%nb-keys blocks) cache))
+            title (%nb-title path blocks)
+            body (%nb-body blocks)
+            tpl (%nb-template)
+            tpl (if eng (%nb-fill tpl "ENGINE" eng) (let [a (str/split tpl "<!--LIVE-->") z (str/split (a 1) "<!--/LIVE-->")] (str (a 0) (z 1))))
+            nb @*nb*]
+        [(-> tpl
+             (%nb-fill "TITLE" (%nb-esc title))
+             (%nb-fill "HEADING" (%nb-inline title))
+             (%nb-fill "FILE" (%nb-esc (%nb-base path)))
+             (%nb-fill "STATUS" (str (if eng "The outputs shown were made when the page was built. Open the REPL to try code in this notebook's environment." "The outputs shown were made when the page was built.")
+                                     (let [[p f u] (nb :verdicts)] (if (= 0 (+ p f u)) "" (str " Tests: " p " passed, " f " failed" (if (> u 0) (str ", " u " not recorded yet") "") ".")))))
+             (%nb-fill "BODY" (%nb-join body "\n"))
+             (%nb-fill "FOOTER" (str "Made with lunula notebook from " (%nb-esc (%nb-base path)) "."
+                                     (if eng "" " <span class=\"nb-static\">This page is static: web/lunula.js was not found when it was built, so it has no REPL.</span>")))
+             (%nb-fill "FILES" (if eng (%nb-esc (%nb-files-src)) ""))
+             (%nb-fill "RELOAD" (%nb-reload version)))
+         (if unread cache {:path path :cells (nb :new) :kinds (nb :kinds) :stamp (nb :stamp)})
+         (nb :ran) (nb :total)]))))
 
 ;; ───── Live mode: rebuilt when the file (or the newest .lun under a directory) changes, checked on each request
 
@@ -343,18 +481,19 @@
   (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) target) target
     (let [fs (%nb-lun-files target)] (if (empty? fs) nil (last (sort-by (fn [p] (%nb-mtime p)) fs))))))
 
-;; the server's state: the page last built, its version, and the file (and its mtime) it was built from
-(def %nb-empty {:key nil :version "0" :html "<!DOCTYPE html><meta charset=\"utf-8\"><p>No .lun file yet.</p>"})
+;; the server's state: the page last built, its version, the records of its cells, and what it was built from: the file
+;; and its mtime, and the files its cells read
+(def %nb-empty {:key nil :version "0" :cache %nb-no-cache :html "<!DOCTYPE html><meta charset=\"utf-8\"><p>No .lun file yet.</p>"})
+(defn %nb-key [p cache] [p (%nb-mtime p) (if (= p (cache :path)) (%nb-stats (mapcat (fn [r] (keys (r :files))) (vals (cache :cells)))) {})])
 (defn %nb-refresh [target st]
   (let [p (%nb-newest target)]
-    (if p
-      (let [key [p (%nb-mtime p)]]
-        (if (= key (st :key)) st
-          (let [v (str (*clock*) "-" (pr-str (%nb-mtime p)))
-                h (try (%nb-page-in-place p (*slurp* p) v) (catch e (str "<!DOCTYPE html><meta charset=\"utf-8\"><title>error</title><pre>" (%nb-esc (%nb-error-text e)) "</pre><script>{const v=" (pr-str v) ";setInterval(async()=>{try{const r=await fetch('/version',{cache:'no-store'});if(await r.text()!==v)location.reload()}catch(e){}},800)}</script>")))]
-            (*println* "built" p)
-            {:key key :version v :html h})))
-      st)))
+    (if (or (nil? p) (= (%nb-key p (st :cache)) (st :key))) st
+      (let [m (%nb-mtime p)
+            v (str (*clock*) "-" (pr-str m))
+            [h cache ran total] (try (%nb-page-in-place p (*slurp* p) v (st :cache))
+                                     (catch e [(str "<!DOCTYPE html><meta charset=\"utf-8\"><title>error</title><pre>" (%nb-esc (%nb-error-text e)) "</pre>" (%nb-reload v)) (st :cache) 0 0]))]
+        (*println* (str "built " p ": ran " ran " of " total " cells"))
+        {:key (assoc (%nb-key p cache) 1 m) :version v :html h :cache cache}))))
 (defn %nb-serve [target port]
   (let [st (%nb-refresh target %nb-empty)]
     (*println* (str "serving " target " at http://127.0.0.1:" port "/"))
@@ -384,7 +523,7 @@
       (let [o (%nb-arg args "-o")
             out (if (%nb-str? o) o (str (if (peg-match '(* (any (if-not (* ".lun" -1) 1)) ".lun" -1) target) (subs target 0 (- (count target) 4)) target) ".html"))]
         (if (nil? (%nb-mtime target)) (raise {:error :io :message (str target ": no such file")}) nil)
-        (*spit* out (%nb-page-in-place target (*slurp* target) nil))
+        (*spit* out ((%nb-page-in-place target (*slurp* target) nil %nb-no-cache) 0))
         (*println* "wrote" out)))))
 
 (defn main [] (%nb-main %argv))

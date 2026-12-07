@@ -12,7 +12,7 @@ LN_NOINPLACE=1 ./lunula tests/kernel.lun; LN_NOINPLACE=1 ./lunula tests/state.lu
 # vms-test with the leak check on: closing a VM frees all of it. vms-fast counts the bytes in use, and glibc counts in them the
 # freed blocks each thread keeps for itself (tcache), which fill over hundreds of VMs: without them the count is exact
 ./embed-test; ASAN_OPTIONS=detect_leaks=1 ./vms-test; GLIBC_TUNABLES=glibc.malloc.tcache_count=0 ./vms-fast; ./vms-tsan
-./tests/nrepl.sh; ./tests/test.sh; ./tests/host.sh; ./tests/notebook.sh; ./tests/std.sh; ./tests/guides.sh; ./tests/fmt.sh; ./tests/check.sh; ./tests/update.sh; ./tests/repl.sh; ./tests/web.sh
+./tests/nrepl.sh; ./tests/test.sh; ./tests/host.sh; ./tests/notebook.sh; python3 tests/notebook-live.py 40; ./tests/std.sh; ./tests/guides.sh; ./tests/fmt.sh; ./tests/check.sh; ./tests/update.sh; ./tests/repl.sh; ./tests/web.sh
 ./lunula --help | grep -q 'lunula notebook' && ./lunula -h | grep -q 'environment:' && echo 'help: ok' || { echo 'help: FAIL'; exit 1; }
 for s in ${SEEDS:-1 2 3 4}; do python3 tests/thaw.py $s 300 & pids="$pids $!"; done; waitall
 for s in ${SEEDS:-1 2 3 4 5 6}; do python3 tests/fuzz.py $s 400; done

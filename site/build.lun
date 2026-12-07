@@ -33,6 +33,7 @@
    {:group "Guides"    :out "scripting.html"    :nav "Scripts and the REPL" :src "site/scripting.md"    :kind :md}
    {:group "Guides"    :out "testing.html"      :nav "Tests, check and fmt" :src "site/testing.md"      :kind :md}
    {:group "Guides"    :out "libraries.html"    :nav "Libraries"            :src "site/libraries.md"    :kind :md}
+   {:group "Guides"    :out "peg.html"          :nav "Parsing with PEGs"    :src "docs/peg.md"          :kind :guide}
    {:group "Guides"    :out "notebooks.html"    :nav "Notebooks"            :src "site/notebooks.md"    :kind :md}
    {:group "Guides"    :out "binaries.html"     :nav "Standalone binaries"  :src "site/binaries.md"     :kind :md}
    {:group "Guides"    :out "embedding.html"    :nav "Embedding in C"       :src "site/embedding.md"    :kind :md}
@@ -44,7 +45,7 @@
 ;; files of the repository that pages name, and the page that shows each one
 (def file-pages
   {"docs/tutorial.html" "tutorial.html" "docs/tutorial.src.html" "tutorial.html" "docs/std.md" "libraries.html"
-   "docs/notebook.md" "notebooks.html" "docs/from-clojure.md" "from-clojure.html" "docs/from-python.md" "from-python.html"
+   "docs/notebook.md" "notebooks.html" "docs/peg.md" "peg.html" "peg.md" "peg.html" "from-janet.md" "from-janet.html" "docs/from-clojure.md" "from-clojure.html" "docs/from-python.md" "from-python.html"
    "docs/from-scheme.md" "from-scheme.html" "docs/from-janet.md" "from-janet.html" "docs/cheatsheet.pdf" "cheatsheet.pdf"})
 
 ;; the notebook's moon: a disc of radius 21, less a disc of radius 18 up and to the right
@@ -423,6 +424,7 @@
    "scripting.html" "scripts, arguments, the host's names for I/O, one-liners, the REPL's commands"
    "testing.html" "(test expr expected), lunula test --accept, lunula check, lunula fmt"
    "libraries.html" "import, pinning by hash, and the standard library: json, fs, process, cli, http, csv, time and more"
+   "peg.html" "parsing expression grammars, which Lunula has instead of regular expressions: a tutorial, and every pattern with examples"
    "notebooks.html" "a .lun file shown as a page of prose and cells"
    "binaries.html" "lunula build: a program as one native executable"
    "embedding.html" "the C API: lunula.h, host functions, ownership, errors"

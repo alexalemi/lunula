@@ -88,7 +88,7 @@ All three are a few lines over one function, `run`, which gives a program a way 
 [(= (adder 1) (adder 1)) (= (adder 1) (adder 2)) (subs (digest (adder 1)) 0 16)]
 ```
 
-**Patterns are data.** There are no regular expressions. A parsing expression grammar is a quoted form, and it can match nested structure:
+**Patterns are data.** There are no regular expressions. A [parsing expression grammar](peg.html) is a quoted form, and it can match nested structure:
 
 ```lunula
 (peg-match '{:main (* :pair (any (* "," :pair)))
@@ -114,4 +114,4 @@ All three are a few lines over one function, `run`, which gives a program a way 
 - The [tutorial](tutorial.html) starts from nothing and ends with paused programs, with a live example at every step.
 - If you know another language, start from what you know: [Clojure](from-clojure.html), [Python](from-python.html), [Scheme](from-scheme.html) or [Janet](from-janet.html).
 - The [playground](playground.html) is a page to write code in. The [cheat sheet](cheatsheet.html) is the language on two sides of paper.
-- To use it for real work: [scripts and the REPL](scripting.html), [tests](testing.html), [libraries](libraries.html), [standalone binaries](binaries.html), and [embedding it in a C program](embedding.html).
+- To use it for real work: [scripts and the REPL](scripting.html), [tests](testing.html), [parsing with PEGs](peg.html), [libraries](libraries.html), [standalone binaries](binaries.html), and [embedding it in a C program](embedding.html).

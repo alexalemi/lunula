@@ -115,6 +115,30 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 36 (2026-12-07): a live notebook runs only what changed; the PEG page
+
+The user asked for both. Nothing in the language changed but item 3.
+
+1. **A live notebook keeps its cells' results** (`tools/notebook.lun`, "What need not run again"; `docs/notebook.md`). The rule: the
+   page is the one a fresh run of the file would make. `tests/notebook-live.py` holds it to that, with edits chosen to break it and
+   random ones, comparing the live page with a fresh build after each.
+   - **Dependencies are by name, and too many rather than too few:** every symbol in a cell's code, quoted and local ones too, that
+     a cell above defines; through functions and macros, what those name in turn. A cell that defines only data ends the chain, and
+     keeps its stamp if it runs again and defines equal data, so what is below it need not run.
+   - **What a cell did is watched, not guessed** (`%watch`): the names it defined or tried to, macros' and imports' included, the
+     files it read or imported, every question the host answered, and whether it added methods or kinds. Printing and reading files can be
+     kept; anything else the host did makes the cell run at each save.
+   - **A deleted definition goes** (`%undef`; built-in names and a library's are left). A cell that runs again has its names taken
+     back first, and names that only cells below it define are taken back too, so it sees what it would in a fresh run.
+   - **A name defined by two cells** makes both run each time. **Methods, kinds and promotions** cannot be taken back one by one:
+     when a cell that added any is changed, they go back to what they were before the notebook (`%kinds`) and all of it runs.
+   - **Dropped:** keeping results on disk (as clerk does), for now. A value may hold functions and paused programs, and
+     `freeze` ties those to the build.
+2. **`docs/peg.md`** is the site's PEG page: a tutorial and every pattern. `tests/guides.sh` runs its examples, and fails if the
+   matcher has a pattern that the page does not mention.
+3. **PEGs go by characters throughout:** `to`, `thru` and `split` could stop inside a UTF-8 character, `look`'s offset and the position
+   in `(error)`'s message were in bytes. The doc strings of `peg-replace` and `peg-replace-all` had their arguments in the wrong order.
+
 ## Revision 35 (2026-12-06): building quickly, stopping what runs
 
 The user asked what to improve next and said to go ahead. Nothing in the language changed but the `#!` line. Items 6 and 7 are from a second round the same day.

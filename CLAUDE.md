@@ -18,8 +18,9 @@ make lunula              # the interpreter (zig cc, clang 22; -falign-functions=
 make test                # everything: ASan build, embed and several-VM tests (ASan with leaks, release, TSan), fuzzers, native code, guides, notebook, AoC (~6 min)
 ./lunula tests/core.lun  # one suite; also data, batteries, effects, ideas, peg, state, freeze, import, implicit
 ./lunula test tests/std    # std library tests: files of (test expr expected); --accept fills them in
-./tests/guides.sh        # checks every example in docs/from-*.md against the real output
+./tests/guides.sh        # checks every example in docs/from-*.md and docs/peg.md against the real output
 ./tests/notebook.sh      # the notebook tool
+./tests/notebook-live.py # live notebooks: after each edit, the page a fresh run would make ([edits] [seed])
 ./lunula check f.lun     # undefined names and wrong numbers of arguments, without running (spec/check.md)
 LN_EAGER=1 ./lunula -e 1 # load the whole prelude now: shows prelude errors the lazy loader hides
 LN_DIS=1 ./lunula f.lun  # dump bytecode of each compiled function

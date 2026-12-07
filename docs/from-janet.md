@@ -216,7 +216,7 @@ grammar is a map of rules starting at `:main`.
 (peg-match '(<- :D+) "ab1")                             ;; => ["ab"]
 ```
 
-What differs, each checked against Janet 1.41:
+[The PEG page](peg.md) has every pattern with examples. What differs, each checked against Janet 1.41:
 
 - **Quoting.** Write patterns with `'`, and use `` ` `` with `~` to put a function or
   value in: `` `(/ (<- :d+) ~parse-long) ``. Janet's `~(... ,f)` does not work, and a

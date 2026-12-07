@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check the code in the guides for programmers coming from other languages (docs/from-*.md) and the cheat sheet
+# Check the code in the guides for programmers coming from other languages (docs/from-*.md), the PEG page (docs/peg.md) and the cheat sheet
 # (docs/cheatsheet.typ, whose ```lunula blocks are Typst raw blocks).
 #
 # Every fenced ```lunula block runs as its own program (on stdin, as at the REPL: io is in scope), in a fresh process and a fresh
@@ -21,8 +21,14 @@ set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 LUNULA=${LUNULA:-$root/lunula}
 case "$LUNULA" in /*) ;; *) LUNULA=$(pwd)/$LUNULA ;; esac
-[ $# -gt 0 ] || set -- "$root"/docs/from-*.md "$root"/docs/cheatsheet.typ
+[ $# -gt 0 ] || set -- "$root"/docs/from-*.md "$root"/docs/peg.md "$root"/docs/cheatsheet.typ
 export LUNULA
+# the PEG page has every pattern the matcher knows
+set -f
+for op in $(grep '^static const struct{const char\*s;u8 op;}pegname' "$root/lunula.c" | grep -oE '\{"[^"]+",PG_' | cut -d'"' -f2); do
+  grep -qF -e "($op" -e "\`$op\`" "$root/docs/peg.md" || { echo "docs/peg.md: nothing about the pattern $op"; exit 1; }
+done
+set +f
 exec python3 - "$@" <<'PY'
 import os, re, subprocess, sys, tempfile
 

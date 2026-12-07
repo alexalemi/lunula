@@ -30,4 +30,6 @@
 (is [(peg-match '(tagged num (<- :d+)) "42") (peg-match '(tagged num :d+) "42") (peg-match '(tagged pt (* (<- :d+) "," (<- :d+))) "3,4") (peg-match `(tagged num (/ (<- :d+) ~parse-int)) "42") (peg-match '(tagged num (<- :d+)) "x") (peg-match '(* (tagged k (<- :a) :x) (-> :x)) "a")] [[#num "42"] [#num "42"] [#pt ["3" "4"]] [#num 42] nil [#k "a" #k "a"]])
 (is (match (first (peg-match `(tagged num (/ (<- :d+) ~parse-int)) "42")) #num n (+ n 1)) 43)
 (is (kind (fn [] (peg-match '(tagged :num (<- :d+)) "42"))) :invalid)
+;; to, thru, split and look go by characters, and so does the position in an error
+(is [(peg-match '(<- (to (! (+ :a "é")))) "aéλ") (peg-match '(split (if-not (+ :a "λ") 1) (<- (any 1))) "a→λ") (peg-match '(* 2 (look -1 "é") (<- 1)) "aéλ") (peg-match '(* 1 (look 1 "b") (<- 1)) "aéb") (try (peg-match '(* "é" (error)) "éa") (catch {:message m} m))] [["aé"] ["a" "λ"] ["λ"] ["é"] "peg: match error at 1"])
 (defn main [] (*println* "peg: ok"))
