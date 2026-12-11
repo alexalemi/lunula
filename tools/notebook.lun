@@ -263,9 +263,9 @@
 ;; ───── Snapshot tests: (test expr expected) in a cell shows a verdict under it
 
 ;; a test in a cell reports to *nb*, through the hook the prelude's test calls
-(defn %nb-test-run [form thunk has want id]
-  (let [g (%test-got thunk) w (pr-str want) ok (and has (= g w))]
-    (swap! *nb* update :tests conj {:form form :got g :want (if has w nil) :ok ok})
+(defn %nb-test-run [form thunk has want wthunk id]
+  (let [[g ok v] (%test-check thunk has want wthunk)]
+    (swap! *nb* update :tests conj {:form form :got g :want (if has (str (pr-str want) (if v (str "\n  which is " v) "")) nil) :ok ok})
     nil))
 (defn %nb-test-html [t]
   (let [f (pr-str (t :form))]

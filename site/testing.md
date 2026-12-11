@@ -11,6 +11,12 @@ Three tools come in the `lunula` binary: a test runner whose tests can write the
 [(test (twice 21) 42) (test (map twice [1 2]) [2 4]) (test (twice 4))]
 ```
 
+`expected` can be any expression, with the names in scope where the test is. It can also be a value as it prints, which is how `lunula test --accept` writes one: `(test (list 1 2) (1 2))` passes.
+
+```lunula
+(let [n 4] (test (twice n) (+ n n)))
+```
+
 A test that fails shows what it got and what it wanted:
 
 ```lunula error
@@ -43,7 +49,7 @@ A test file is a file of `(test ...)` forms whose name ends in `_test.lun` or `-
 $! lunula test
 ```
 
-The exit status is 1 when anything failed, for CI. The second test has no expected value yet. `--accept` writes in what such tests got; `--accept-all` also replaces answers that are wrong:
+The exit status is 1 when anything failed, for CI. The second test has no expected value yet. `--accept` writes in what such tests got; `--accept-all` also replaces answers that are wrong, an expression included:
 
 ```console
 $ lunula test --accept-all

@@ -115,6 +115,16 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 37 (2026-12-11): what a test expects is evaluated
+
+The author asked that the right side of `(test expr expected)` be a form that is evaluated. It had only been compared, as
+text, with what `expr` prints. Now a test passes when either holds: `expr` prints as `expected` is written (checked first,
+so every snapshot still passes, and `(raises :kind)`, `(1 2)` and symbols need no quote), or `expr` is `=` to `expected`'s
+value. A snapshot may hold names nothing defines, so `expected` is compiled inside `%lax`, where such a name is an error
+when it runs and not before, and `lunula check` does not mention it; one that does not compile at all (a macro's expansion,
+with a `defn` in it) is only compared (`%test-code?`). A failure shows the value too (`which is 4`). `--accept-all` still
+writes over a wrong `expected`, an expression included.
+
 ## Revision 36 (2026-12-07): a live notebook runs only what changed; the PEG page
 
 The user asked for both. Nothing in the language changed but item 3.
