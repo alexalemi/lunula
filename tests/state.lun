@@ -43,6 +43,14 @@
 ; memoized recursion deeper than any fixed table stays cached
 (def deep (memoize (fn [n] (if (< n 2) 1 (mod (+ (deep (- n 1)) (deep (- n 2))) 1000007)))))
 (is (deep 3000) (deep 3000))
+; a big key is walked once for whether it can hold the cache: data, a fn, the memoized function itself (never kept)
+(def mbig (memoize (fn [t k] (+ k (count t)))))
+(let [v (vec (range 100)) m (into {} (map (fn [i] [i [i (str i)]]) (range 100))) w (conj (vec (range 100)) inc)]
+  (is [(mbig v 1) (mbig v 2) (mbig m 1) (mbig m 1) (mbig w 3) (mbig [v m] 4)] [101 102 101 101 104 6]))
+(is (let [w (conj (vec (range 100)) mbig)] [(mbig w 1) (mbig w 1) (mbig (assoc w 0 mbig) 2)]) [102 102 103])
+(is (let [m (%memo inc) g (fn [] m) v (vec (range 100)) w (conj v g) x {:a (into {} (map (fn [i] [i g]) (range 70)))}]
+      (%cput m (%crefs m) 1 [v]) (%cput m (%crefs m) 2 [w]) (%cput m (%crefs m) 3 [x]) (%cput m (%crefs m) 4 w)
+      [(%chas m [v]) (%chas m [w]) (%chas m [x]) (%chas m w) (%chas m v)]) [true false false false false])
 ; nothing is left behind
 (noleak (hold [(+ 1 1)] (fn [r] (swap! r conj 1) (reset! r [2]) @r))) (noleak (try (hold [1] (fn [r] (swap! r nth 9))) (catch e 0)))
 (noleak (%handle (hold [1] (fn [r] (swap! r conj (if (flip) 1 2)) @r)) (flip [] k [(k true) (k false)])))

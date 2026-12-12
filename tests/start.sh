@@ -9,7 +9,7 @@ f="-DLN_VERIFY -DLN_SWITCH -fsanitize=address,undefined -fno-sanitize-recover=un
 export ASAN_OPTIONS=detect_leaks=0
 fail() { echo "start: FAIL: $1"; exit 1; }
 # the functions the compiler copies into callers are compiled from text (their analysis is the template); no other built-in is
-tm='^image: (reduce|map|filter|remove|into|keep|mapcat|%mapcat1|sum|some|every\?|inc|dec|zero\?|pos\?|neg\?|even\?|odd\?) compiled from text$'
+tm='^image: (reduce|map|filter|remove|into|vec|keep|mapcat|%mapcat1|sum|some|every\?|inc|dec|zero\?|pos\?|neg\?|even\?|odd\?) compiled from text$'
 textonly() { grep '^image: [^ ]* compiled from text$' "$1" | grep -Ev "$tm" | head -3; }
 # the interpreter: built-ins come from the image; with LN_IMGCHECK each is also compiled from text and must be the same;
 # LN_NOIMG=1 (no image) gives the same output and the same traces

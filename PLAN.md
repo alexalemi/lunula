@@ -115,6 +115,36 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 40 (2026-12-12): no cliffs, a kept record of speed, maps measured, the source in files
+
+The author asked what to improve and then for four things: take away the places where a natural spelling is much
+slower than another, time real programs at every change and keep the history, find what makes maps slow, and split
+`lunula.c` into files.
+
+1. **Cliffs.** Measured first; two of the three listed in the warts had gone or were not what they seemed.
+   - `(v k)` in an update chain (AoC 2020 #2) costs what `(get v k)` does, interpreted and built, under every
+     `LN_NOINLINE` (the swap repro 30 ms either way; the day-23 chain 40/39 ms). Nothing to do but keep it timed.
+   - `memoize` with a big argument (AoC 2025 #1, 140x on day 10): the big value's hash was already kept (`hcache`).
+     The cost was `%cput`'s `reaches`, which walks the key to make sure the cache cannot come to hold itself, at
+     every new entry. Now a vector or map of 64 items or more that holds only data (no fn, cache, run, tagged value
+     or form at any depth) is marked so (`inert`, the byte `in` beside the hash in `hcache`; kept only while the
+     cache holds the value, so the value cannot change), and `reaches` stops there. A key that holds a function is
+     walked as before. Only such a verdict is kept: a cache is the one value whose contents change. 26 to 100 us a
+     call became under 1 us; `bench/cliffs/memo.lun` 556 to 35 ms.
+   - `vec` of a view (AoC 2020 #3) never copied: `vec` returns a vector as it is, and a view is one. The 1.3x was the
+     call. `vec` is now among the built-ins the compiler copies into callers (`inl[]`); 192 to 172 ms on the
+     repro, where no `vec` takes 162.
+   - `(def g (memoize f))` where `f` uses an earmuffed name stays refused (a design limit with its message): such
+     a function is given the names in scope where it is named, and a memoized one would have to key on them.
+3. **A record of speed.** `make bench` (`bench/track.sh [BASE]`) builds the working tree and a base commit with
+   `bench/prof`, runs the 16 AoC puzzles, `bench/compare` and the new `bench/cliffs` (one program per former
+   cliff) interpreted and built, alternately, best CPU time (now from `getrusage`: `os.times` counts 10 ms ticks),
+   flags ratios past 5% and appends the rows to `bench/history.tsv`, which is committed. The AoC inputs are not in
+   the repository (the repository is public), so CI's Bench workflow times only the input-free programs, HEAD
+   against HEAD~1, into the job summary; shared runners are too noisy for a gate, and it does not hold back
+   `tested`. The first run of it, this revision against 1752e88: geometric mean 0.91 interpreted, 0.90 built,
+   all of it the two cliffs; 2017d22 showed 1.21 once and 0.98 over seven runs (noise, as before).
+
 ## Revision 39 (2026-12-12): a tree-sitter grammar
 
 The author asked for a tree-sitter parser. `editors/tree-sitter-lunula/grammar.js` follows the reader (`rd`, `delim`):

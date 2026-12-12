@@ -1,9 +1,9 @@
 ;; Indexing by calling the vector (and a map) inside an update chain: each must update in place.
 (defn rot [succ n] ((fn again [succ cur i] (if (= i n) succ
-   (let [c (succ cur) dest (mod (+ c 3) 1000000) a (succ c)]
-     (again (-> succ (assoc cur (succ c)) (assoc c (succ dest)) (assoc dest a)) a (+ i 1))))) succ 0 0))
+                                             (let [c (succ cur) dest (mod (+ c 3) 1000000) a (succ c)]
+                                               (again (-> succ (assoc cur (succ c)) (assoc c (succ dest)) (assoc dest a)) a (+ i 1))))) succ 0 0))
 (defn swaps [m n] ((fn again [m i] (if (= i n) m
-   (let [j (mod (* i 7) 1000) k (mod (* i 13) 1000)] (again (-> m (assoc j (m k)) (assoc k (m j))) (+ i 1))))) m 0))
+                                     (let [j (mod (* i 7) 1000) k (mod (* i 13) 1000)] (again (-> m (assoc j (m k)) (assoc k (m j))) (+ i 1))))) m 0))
 (defn main []
   (*println* (reduce + 0 (take 100 (rot (vec (concat (range 1 1000000) [0])) 3000000))))
   (*println* (reduce + 0 (vals (swaps (into {} (map (fn [i] [i (* i i)]) (range 1000))) 3000000)))))

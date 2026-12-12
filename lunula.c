@@ -130,7 +130,7 @@ struct LnVM{
  V trc_of;struct{Proto*p;int line,n;}trc[12];int ntrc,trc_more,erring;const char*seq_reading;V pend;i64 pend_floor,last_floor;bool pend_set;
  /* scratch of equality and hash (labels met), and caches by address: a string's character offsets, the map entry last read, hashes of big values,
     one-character strings, methods found; budget, depth_: reaches; qkeys, sortbuf: sort; rnd: *rand* */
- int nlbl,lbl_moved;bool fncmp;u32 lbl_a[256],lbl_b[256];SC scache[64];Map*lastm;Ent*laste;struct{V v;u64 h;}hcache[256];V onech[128],tykw[15];struct Gc{V op,k[4],f;int n;}gcache[1024];
+ int nlbl,lbl_moved;bool fncmp;u32 lbl_a[256],lbl_b[256];SC scache[64];Map*lastm;Ent*laste;struct{V v;u64 h;u8 in;}hcache[256];V onech[128],tykw[15];struct Gc{V op,k[4],f;int n;}gcache[1024];
  int budget,depth_;V*qkeys,*sortbuf;bool rnd_on;u64 rnd_st;
  /* reader. rd_pct, rd_rest: inside #(), the highest % argument seen plus 1; rd_nolines: read-string, read-forms read data, whose lines are not the
     program's; jt: the (test ...) forms lunula test judges */
@@ -337,7 +337,7 @@ NI static u64 vhash_(V v){u64 h;DEEP();if(ISKW(v)){h=mix(vm->names[v>>3].h^0x123
   case T_CONT:{Cont*c=(Cont*)OBJ(v);Frame*g=CFR(c);int sv=vm->nlbl;h=mix(c->o.n*977+c->o.cap);for(u32 i=0;i<c->o.cap;i++){h=mix(h*31+frpos(g+i));if((wither(g+i)||isrun(g+i))&&vm->nlbl<256)vm->lbl_a[vm->nlbl++]=g[i].aux;}
    for(u32 i=0,fi=0;i<c->o.n;i++)if(!SPENT(c,g,fi,i))h=mix(h*31+vhash(c->d[i]));vm->nlbl=sv;break;}
   default:h=1;}
- if(big){h=h?h:1;V o=vm->hcache[hs].v;inc(v);vm->hcache[hs].v=v;vm->hcache[hs].h=h;if(o)dec(o);return h;}}
+ if(big){h=h?h:1;V o=vm->hcache[hs].v;inc(v);vm->hcache[hs].v=v;vm->hcache[hs].h=h;vm->hcache[hs].in=0;if(o)dec(o);return h;}}
  return h?h:1;}
 static Ent*mfind(Map*m,u64 h,V k);
 static int vcmp(V a,V b);
@@ -849,7 +849,7 @@ static void hint(Buf*b);
 #define CHKLINE ((vm->an_line&LNM)&&!(vm->an_line>>LNB)?(vm->an_line&LNM):vm->eline)
 NI static void chk_say(int line,const char*f,...){char t[1100];va_list a;va_start(a,f);vsnprintf(t,sizeof vm->err_msg,f,a);va_end(a);memcpy(vm->err_msg,t,sizeof vm->err_msg); /* f may print err_msg itself */snprintf(t,sizeof t,"%s:%d: %s",vm->chkf,line+vm->eoff,vm->err_msg);Buf b={0};bs(&b,t);hint(&b);bs(&b,"\n");if(!vm->chkb.s||!strstr(vm->chkb.s,b.s)){bs(&vm->chkb,b.s);fputs(b.s,stdout);}free(b.s);} /* once: a body is analysed more than once */
 NI static void chk_call(int g,int n){if(!(vm->nchkc&(vm->nchkc+1)))vm->chkc=realloc(vm->chkc,sizeof*vm->chkc*(2*vm->nchkc+2));inc(vm->gl[g].v);vm->chkc[vm->nchkc++]=(struct Cc){g,n,CHKLINE,vm->gl[g].v};} /* held: its address is compared at the end */
-static const char*inl[]={"reduce","map","filter","remove","into","keep","mapcat","%mapcat1","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
+static const char*inl[]={"reduce","map","filter","remove","into","vec","keep","mapcat","%mapcat1","sum","some","every?","inc","dec","zero?","pos?","neg?","even?","odd?",0};
 static bool isfn(V x){if(!IS(x,T_VEC)||OBJ(x)->flag!=1||OBJ(x)->n<3||VEC(x)->d[0]!=vm->s_fn||!IS(VEC(x)->d[1],T_VEC)||OBJ(VEC(x)->d[1])->flag)return false;Vec*p=VEC(VEC(x)->d[1]);for(u32 i=0;i<p->o.n;i++)if(p->d[i]==vm->s_amp)return false;for(u32 i=2;i<OBJ(x)->n;i++)if(mentionsb(VEC(x)->d[i],SYM("recur")))return false; /* its recur needs its own loop */return true;}
 static int nrefs(Node*n,int id){int c=n->k==N_LOCAL&&n->id==id;for(int i=0;i<n->n;i++)c+=nrefs(n->a[i],id);return c;}
 static Node*chain(Node**in,int*ids,int n,Node*bd){
@@ -1975,7 +1975,17 @@ NAT(f_cfn){ND;V c=a[0],x=CACHE(c)->f;inc(x);dec(c);return x;}
 NAT(f_chas){ND;V c=a[0];if(!IS(c,T_CACHE))err("%%chas: not a memo");if(OBJ(c)->n!=vm->epoch){V old=CACHE(c)->v;CACHE(c)->v=PTR(mknew(0,4));OBJ(c)->n=vm->epoch;dec(old);}bool b=mget(CACHE(c)->v,vhash(a[1]),a[1])!=TOMB;dec(a[0]);dec(a[1]);return BOOL(b);}
 NAT(f_cget){ND;V c=a[0],x=mget(CACHE(c)->v,vhash(a[1]),a[1]);if(x==TOMB)x=NIL;inc(x);dec(a[0]);dec(a[1]);return x;}
 NAT(f_crefs){ND;i64 c=OBJ(a[0])->rc;dec(a[0]);return INT(c);}
-static bool reaches_(V v,Obj*t);static bool reaches(V v,Obj*t){if(!ISPTR(v))return false;if(--vm->budget<0||vm->depth_>2000)return true;vm->depth_++;bool r=reaches_(v,t);vm->depth_--;return r;}
+static bool reaches_(V v,Obj*t);static bool inert(V v);
+/* inert: a vector or map holding only data (no fn, cache, run or form at any depth) can reach no memo table. Kept beside
+   a big one's cached hash, so a memoized function with a big argument walks it once, not at every new entry */
+static bool inert_(V v,int d){if(!ISPTR(v))return true;if(d>200)return false;v=flat(v);Obj*o=OBJ(v);
+ switch(o->type){case T_VEC:if(o->n>=64&&!vm->nlbl)return inert(v);for(u32 i=0;i<o->n;i++)if(!inert_(VEC(v)->d[i],d+1))return false;return true;
+  case T_MAP:{if(o->n>=64&&!vm->nlbl)return inert(v);Map*m=MAP(v);u64 S=mslots(m->lg,m->o.n);for(u64 i=0;i<S;i++)if(m->e[i].h&&!(inert_(m->e[i].k,d+1)&&inert_(m->e[i].v,d+1)))return false;return true;}
+  case T_FN:case T_CONT:case T_TAGD:case T_CACHE:case T_EXPR:return false;}return true;}
+static bool inert(V v){vhash(v);u32 hs=(u32)(mix((u64)v)&255);if(vm->hcache[hs].v!=v)return false;if(vm->hcache[hs].in)return vm->hcache[hs].in==1;
+ Obj*o=OBJ(v);bool r=true;if(o->type==T_VEC){for(u32 i=0;i<o->n&&r;i++)r=inert_(VEC(v)->d[i],1);}else{Map*m=MAP(v);u64 S=mslots(m->lg,m->o.n);for(u64 i=0;i<S&&r;i++)if(m->e[i].h)r=inert_(m->e[i].k,1)&&inert_(m->e[i].v,1);}
+ if(vm->hcache[hs].v==v)vm->hcache[hs].in=r?1:2;return r;}
+static bool reaches(V v,Obj*t){if(!ISPTR(v))return false;if(!vm->nlbl&&OBJ(v)->n>=64&&(OBJ(v)->type==T_VEC||OBJ(v)->type==T_MAP)&&inert(v))return false;if(--vm->budget<0||vm->depth_>2000)return true;vm->depth_++;bool r=reaches_(v,t);vm->depth_--;return r;}
 static bool reaches_(V v,Obj*t){Obj*o=OBJ(v);if(o==t)return true;v=flat(v);o=OBJ(v);
  switch(o->type){case T_VEC:for(u32 i=0;i<o->n;i++)if(reaches(VEC(v)->d[i],t))return true;return false;case T_MAP:{Map*m=MAP(v);u64 S=mslots(m->lg,m->o.n);for(u64 i=0;i<S;i++)if(m->e[i].h&&(reaches(m->e[i].k,t)||reaches(m->e[i].v,t)))return true;return false;}
   case T_FN:for(u32 i=0;i<o->n;i++)if(reaches(FN(v)->cap[i],t))return true;return false;case T_CONT:for(u32 i=0;i<o->n;i++)if(reaches(((Cont*)o)->d[i],t))return true;return false;case T_TAGD:return reaches(CACHE(v)->v,t);case T_CACHE:return reaches(CACHE(v)->f,t)||reaches(CACHE(v)->v,t);case T_EXPR:return reaches(((Expr*)o)->form,t);}return false;}

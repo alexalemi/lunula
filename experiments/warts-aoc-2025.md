@@ -149,7 +149,13 @@ Checked against this binary:
 Only the warts named in this section and under "Still there" were rechecked. The others from earlier reports were
 not, so leaving one out here does not mean it is fixed.
 
-Still there:
+Rechecked 2026-12-12 (PLAN Revision 40): 2020 #2 is gone (the swap repro takes the same time with `(v k)` and `get`,
+interpreted and built, with copies on or off; `bench/cliffs/vk.lun` keeps it timed). Wart 1 here is fixed: the hash of a
+big argument was already kept, and the cost was the check that a new entry cannot hold the cache, which now walks a
+big argument once (`bench/cliffs/memo.lun`, 0.66 s to 0.04 s). 2020 #3, `vec` of a view, is fixed too (`vec` is copied
+into its caller; it never copied a view).
+
+Still there (as of the report):
 - 2020 #2: indexing by calling the vector, `(v k)`, inside an update chain keeps `v` shared. The 2020 swap repro
   (1M swaps on a 1M vector) takes 177 ms with `(v k)` and 35 ms with `(get v k)`. This year's solutions use `get`
   where it matters (day 9's prefix sums), so the wart did not cost anything.
