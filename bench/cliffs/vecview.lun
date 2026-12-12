@@ -1,0 +1,6 @@
+;; A queue rotated by (conj (vec (rest q)) (first q)): vec of a view nothing else holds.
+(defn main []
+  (let [r (reduce (fn [q i] (conj (vec (rest q)) (+ i (first q)))) (vec (range 50)) (range 3000000))]
+    (*println* (reduce + 0 r)))
+  (let [r (reduce (fn [q i] (conj (vec (drop 2 q)) i (first q))) (vec (range 500)) (range 1000000))]
+    (*println* (reduce + 0 r))))

@@ -8,7 +8,7 @@ else for f in lunula.c lunula.h lunula_rt.h; do git -C "$ROOT" show "$C:$f" > "$
 I=; rm -f "$D/prelude.h"; if grep -q '"%image"' "$D/lunula.c"; then I=-DLN_IMG; (cd "$D" && zig cc -std=gnu11 -O0 -fno-sanitize=all -w -o lunula0 lunula.c -lm && ./lunula0 %image > prelude.h && rm lunula0); fi # as make does
 (cd "$D" && zig cc -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -falign-functions=64 -w $I -DLN_CCDEF='"zig cc"' -s -o lunula lunula.c -lm)
 export LN_HOME=$D LN_CACHE=$D/cache; mkdir -p "$D/bin" "$D/cache"; chmod 700 "$D/cache"
-[ $# = 0 ] && set -- $(cd "$ROOT/bench/aoc" && ls -d 20??d??) empty fib loop trees map sieve
-for p in "$@"; do if [ -d "$ROOT/bench/compare/$p" ]; then src=$ROOT/bench/compare/$p/$p.lun; else src=$ROOT/experiments/aoc/${p:0:4}/d${p:5:2}.lun; fi
+[ $# = 0 ] && set -- $(cd "$ROOT/bench/aoc" && ls -d 20??d??) empty fib loop trees map sieve $(cd "$ROOT/bench/cliffs" && ls *.lun | sed 's/\.lun$//')
+for p in "$@"; do if [ -d "$ROOT/bench/compare/$p" ]; then src=$ROOT/bench/compare/$p/$p.lun; elif [ -f "$ROOT/bench/cliffs/$p.lun" ]; then src=$ROOT/bench/cliffs/$p.lun; else src=$ROOT/experiments/aoc/${p:0:4}/d${p:5:2}.lun; fi
   ( "$D/lunula" build "$src" "$D/bin/$p" >/dev/null 2>&1 || echo "FAIL $p" ) &
   while [ "$(jobs -r | wc -l)" -ge 6 ]; do sleep 0.2; done; done; wait

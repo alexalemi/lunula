@@ -24,6 +24,12 @@ vms-tsan: lunula.c lunula.h lunula_rt.h tests/vms.c std.h
 test: lunula lunula-asan lunula-aot.o embed-test vms-test vms-fast vms-tsan
 	./tests/run.sh
 .PHONY: test
+
+# Real programs timed against a base commit (bench/track.sh: BASE=commit, default HEAD~1 or HEAD when the sources
+# have changes); the rows are appended to bench/history.tsv.
+bench:
+	nice -n 5 bench/track.sh $(BASE)
+.PHONY: bench
 lunula-aot.o: lunula.c lunula.h lunula_rt.h std.h
 	clang -std=gnu11 -DLN_VERIFY -DLN_AOT -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -c -o $@ lunula.c
 web/lunula.js: web/repl.c lunula.c lunula.h lunula_rt.h std.h

@@ -42,11 +42,15 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
   changes what is installed, once `make test` is green.
 - `make web/lunula.js` (emscripten) is the browser engine for notebooks and `docs/tutorial.html`
   (`make docs/tutorial.html`).
+- `make bench` (`bench/track.sh [BASE]`): the working tree against a commit on the AoC set (`bench/aoc`), `bench/compare`
+  and `bench/cliffs` (shapes that were once much slower), interpreted and built, CPU time; prints ratios, flags those
+  past 5%, appends to `bench/history.tsv` (commit that file). Run it before committing a change meant to be faster, or
+  one that touches hot paths. CI's Bench workflow times the input-free programs per push (advice only).
 - `perf` is blocked on this machine; profile with a `-pg` build and gprof. Benchmarks: `bench/compare/` (Lunula
   against C, Chez and others). Layout alone moves timings ~10%: compare builds alternately, several runs.
   `bench/prof/` does both: `mk.sh DIR [COMMIT]` makes a build with every benchmark built by it, `cmp.py DIRA DIRB`
   runs two such alternately (interpreted and built, outputs compared by md5; `-c` CPU time, `-q 1.5` waits for a
-  quiet machine), `gprof.sh DIR PROG` profiles a built program, `leaves.sh DIR PROG` counts its hand-overs to the interpreter by site. Profile built programs with clang `-march=native`
+  quiet machine, `-t FILE` rows as TSV), `gprof.sh DIR PROG` profiles a built program, `leaves.sh DIR PROG` counts its hand-overs to the interpreter by site. Profile built programs with clang `-march=native`
   (what `zig cc` targets): gcc -O2 does not vectorize the block scans and puts the time in the wrong place. gprof's
   seconds leave out the kernel: check `/usr/bin/time` (`%S`, `%R` page faults) first when a program uses much memory.
 

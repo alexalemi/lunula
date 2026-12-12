@@ -1,0 +1,37 @@
+# Time each push to main against the commit before it, on the programs that need no input (bench/compare and
+# bench/cliffs; the Advent of Code inputs are not in the repository, so `make bench` times those on a machine that has
+# them). Shared runners are noisy: the table is for reading, and nothing here fails the push or holds back `tested`.
+name: Bench
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Time HEAD against HEAD~1
+        run: |
+          P="empty fib loop trees map sieve $(cd bench/cliffs && ls *.lun | sed 's/\.lun$//' | tr '\n' ' ')"
+          bench/prof/mk.sh "$RUNNER_TEMP/base" "$(git rev-parse HEAD~1)" $P
+          bench/prof/mk.sh "$RUNNER_TEMP/head" - $P
+          bench/prof/cmp.py -c -n 5 -t rows.tsv "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" $P | tee table.txt
+          { echo "### CPU ms, HEAD~1 (A) against HEAD (B), best of 5"; echo '```'; cat table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if grep -q DIFF rows.tsv; then echo "::warning::a program's output changed"; fi
+          awk -F'\t' '$5>1.10{print "::warning::" $1 " " $2 " " $5 "x HEAD~1"}' rows.tsv

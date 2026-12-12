@@ -1,0 +1,7 @@
+;; A memoized recursion whose first argument is a big table: each new entry must not walk the table.
+(def walk (memoize (fn [table k] (if (< k 2) 1 (mod (+ (walk table (- k 1)) (get table (mod k 5000) 0)) 1000003)))))
+(def vwalk (memoize (fn [v k] (if (< k 2) 1 (mod (+ (vwalk v (- k 1)) (get v (mod k 5000))) 1000003)))))
+(defn main []
+  (let [table (into {} (map (fn [i] [i (str i)]) (range 5000))) t (into {} (map (fn [[k v]] [k (count v)]) table))]
+    (*println* (reduce (fn [a k] (+ a (walk t k))) 0 (range 0 20000 50))))
+  (*println* (reduce (fn [a k] (+ a (vwalk (vec (range 5000)) k))) 0 (range 0 20000 50))))
