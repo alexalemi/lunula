@@ -115,6 +115,17 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 38 (2026-12-12): Neovim: indent like fmt; vim-sexp's keys
+
+The author found parinfer unreliable and vim-sexp's motions (`>)`, `)>`) gone in `.lun` buffers. vim-sexp and the
+regular-people mappings make their keys on FileType for `g:sexp_filetypes` only, which has no `lunula`: the ftplugin
+now runs their FileType autocommands for the buffer as for Clojure (after VimEnter, when the second plugin sets
+itself up). Parinfer places closing brackets by indentation, and the buffers had Vim's `lisp` indent, which knows only
+`( )`: `indent/lunula.vim` is now Neovim's Clojure indent with fmt's rules on top (`lua/lunulaindent.lua`: a form with
+more arguments on its head's line than its special ones aligns under the first; a plain call aligns under its first
+argument or goes one column in). Re-indenting the files tried (notebook.lun, build.lun, sicm/ch1, sicp/ch5-regsim,
+fmt.lun) gives exactly what `lunula fmt` gives. `lunulaindent.lua`'s tables copy fmt's `%fmt-forms`.
+
 ## Revision 37 (2026-12-11): what a test expects is evaluated
 
 The author asked that the right side of `(test expr expected)` be a form that is evaluated. It had only been compared, as

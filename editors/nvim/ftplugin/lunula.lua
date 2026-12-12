@@ -54,3 +54,23 @@ require("lunulatest").attach(0)
 require("lunulafmt").attach(0)
 -- Diagnostics from `lunula check` after each write, and :LunulaCheck (lua/lunulacheck.lua); vim.g.lunula_check = false: only when asked
 require("lunulacheck").attach(0)
+
+-- vim-sexp and vim-sexp-mappings-for-regular-people (if installed) make their keys (>), <(, dsf, ...) on FileType, for
+-- the filetypes in g:sexp_filetypes, which does not have Lunula unless you add it. Make them for this buffer as for
+-- Clojure. The second plugin sets itself up at VimEnter, so a file opened from the command line waits for that.
+local sexp_fts = vim.g.sexp_filetypes or ""
+if vim.g.lunula_sexp ~= false and not vim.tbl_contains(vim.split(sexp_fts, ","), "lunula") then
+  local buf = vim.api.nvim_get_current_buf()
+  local function maps()
+    if not vim.api.nvim_buf_is_valid(buf) or vim.b[buf].lunula_sexp_done then return end
+    vim.b[buf].lunula_sexp_done = true
+    vim.api.nvim_buf_call(buf, function()
+      for _, group in ipairs({ "sexp_filetypes", "sexp_mappings_for_regular_people" }) do
+        if vim.fn.exists("#" .. group .. "#FileType#clojure") == 1 then
+          vim.cmd("silent doautocmd <nomodeline> " .. group .. " FileType clojure")
+        end
+      end
+    end)
+  end
+  if vim.v.vim_did_enter == 1 then maps() else vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = maps }) end
+end
