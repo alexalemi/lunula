@@ -46,10 +46,14 @@ install: lunula
 	echo '$(VERSION_ID)' > $(PREFIX)/share/lunula/VERSION
 	if [ -f web/lunula.js ]; then install -m 644 web/lunula.js $(PREFIX)/share/lunula/lunula.js; fi
 	for f in $$(cd editors/nvim && find . -type f); do install -D -m 644 editors/nvim/$$f $(PREFIX)/share/nvim/site/$$f; done
+	install -d $(PREFIX)/share/nvim/site/parser   # the tree-sitter parser, from the generated C in editors/tree-sitter-lunula
+	$(CC) -shared -fPIC -O2 -w -Ieditors/tree-sitter-lunula/src -o $(PREFIX)/share/nvim/site/parser/lunula.so.tmp editors/tree-sitter-lunula/src/parser.c \
+	  && mv $(PREFIX)/share/nvim/site/parser/lunula.so.tmp $(PREFIX)/share/nvim/site/parser/lunula.so || echo "the tree-sitter parser did not build; Neovim falls back to regex syntax"
 uninstall:
 	rm -f $(PREFIX)/bin/lunula
 	rm -rf $(PREFIX)/share/lunula
 	cd editors/nvim && for f in $$(find . -type f); do rm -f $(PREFIX)/share/nvim/site/$$f; done
+	rm -f $(PREFIX)/share/nvim/site/parser/lunula.so
 .PHONY: install uninstall
 
 # The website, into _site/ (site/build.lun says how to look at it). Needs emcc and node as well as a C compiler.

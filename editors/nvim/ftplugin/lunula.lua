@@ -1,3 +1,11 @@
+-- Tree-sitter (editors/tree-sitter-lunula: make install compiles the parser into the site directory): highlighting
+-- from the parse, folds (zc, zo with foldmethod=expr), and vim-sexp's tree-sitter mode. `vim.g.lunula_treesitter = false`
+-- keeps the regex syntax.
+if vim.g.lunula_treesitter ~= false and pcall(vim.treesitter.language.add, "lunula") then
+  pcall(vim.treesitter.start, 0, "lunula")
+  vim.wo[0][0].foldexpr = "v:lua.vim.treesitter.foldexpr()"
+end
+
 -- Conjure (if installed) talks to `lunula nrepl`: with no .nrepl-port here, it starts one itself.
 -- The Clojure client's printing and namespace helpers don't apply to Lunula, so they are off for these buffers.
 local b = vim.b

@@ -1,0 +1,6 @@
+{
+  "grammars": [
+    { "name": "lunula", "camelcase": "Lunula", "scope": "source.lunula", "path": ".", "file-types": ["lun"] }
+  ],
+  "metadata": { "version": "0.1.0", "license": "MIT", "description": "Lunula grammar for tree-sitter", "links": { "repository": "https://github.com/alexalemi/lunula" } }
+}

@@ -1,0 +1,91 @@
+================
+Atoms
+================
+
+nil true false 42 -1 +3 1.5e3 0xff ##NaN ##-Inf - -x +inc :k :a/b sym x' a/b %1 &
+
+---
+
+(source
+  (nil)
+  (boolean)
+  (boolean)
+  (number)
+  (number)
+  (number)
+  (number)
+  (number)
+  (number)
+  (number)
+  (symbol)
+  (symbol)
+  (symbol)
+  (keyword)
+  (keyword)
+  (symbol)
+  (symbol)
+  (symbol)
+  (symbol)
+  (symbol))
+
+================
+Strings
+================
+
+"a\"b\n\x41" #"raw \d"
+
+---
+
+(source
+  (string
+    (escape_sequence)
+    (escape_sequence)
+    (escape_sequence))
+  (raw_string))
+
+================
+Collections and reader forms
+================
+
+#!/usr/bin/env lunula
+(defn f [x] {:a #{1 2}}) ; done
+'(a b) `(a ~b ~@c) @r #(+ %1 %&) #html "<b>x</b>", #circle 2
+
+---
+
+(source
+  (shebang)
+  (list
+    (symbol)
+    (symbol)
+    (vector
+      (symbol))
+    (map
+      (keyword)
+      (set
+        (number)
+        (number))))
+  (comment)
+  (quote
+    (list
+      (symbol)
+      (symbol)))
+  (quasiquote
+    (list
+      (symbol)
+      (unquote
+        (symbol))
+      (unquote_splicing
+        (symbol))))
+  (deref
+    (symbol))
+  (short_fn
+    (symbol)
+    (symbol)
+    (symbol))
+  (tagged
+    (tag)
+    (string))
+  (tagged
+    (tag)
+    (number)))

@@ -70,7 +70,8 @@ Commands start with a comma, as in Racket and Guile:
 - With [Conjure](https://github.com/Olical/conjure) installed, `.lun` buffers evaluate through `lunula nrepl`. Conjure starts the server when there is no `.nrepl-port`.
 - Layout: `:LunulaFmt` (`<localleader>tf` in a Lunula buffer) formats the buffer with `lunula fmt`; `vim.g.lunula_fmt_on_save = true` does it on each write.
 - With [nvim-parinfer](https://github.com/gpanders/nvim-parinfer) installed, parinfer is on in `.lun` buffers (`vim.g.lunula_parinfer = false` turns that off; `:ParinferToggle` per buffer).
-- `.lun` buffers are indented as `lunula fmt` lays them out (Neovim's Clojure indent and fmt's rules for `let`, `cond`, `try` and plain calls), so parinfer, which places closing brackets by indentation, keeps them where they belong.
+- `make install` also builds the [tree-sitter](https://tree-sitter.github.io/) parser (`editors/tree-sitter-lunula`, needs only a C compiler): `.lun` buffers are highlighted from the parse (`#html "..."` as HTML), fold with `foldmethod=expr`, and vim-sexp works on the tree. `vim.g.lunula_treesitter = false` keeps the regex syntax.
+- `.lun` buffers are indented as `lunula fmt` lays them out, so parinfer, which places closing brackets by indentation, keeps them where they belong.
 - With [vim-sexp](https://github.com/guns/vim-sexp) (and [the mappings for regular people](https://github.com/tpope/vim-sexp-mappings-for-regular-people)) installed, their keys (`>)`, `<f`, `dsf`, ...) work in `.lun` buffers as in Clojure ones (`vim.g.lunula_sexp = false` turns that off).
 - Warnings: each write runs `lunula check` and shows what it finds as diagnostics; `:LunulaCheck` runs it on demand, and `vim.g.lunula_check = false` leaves it to that.
 

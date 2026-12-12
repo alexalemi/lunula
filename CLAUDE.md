@@ -263,6 +263,10 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
   is found by the whole word (`lookup`), a global by `HB`. A form built in C that names a global function or macro
   writes `SYM("name")|HGLOB`, or a user's local of that name captures it. Anything that calls a function to
   rewrite forms goes through `hexpand`. Do not intern a new name before the prelude is read (see `capture` in `boot`).
+- **The tree-sitter grammar** (`editors/tree-sitter-lunula`, PLAN Revision 39) restates the reader's syntax: a change
+  to `rd`, `rdseq` or `delim` needs `grammar.js` changed, `tree-sitter generate --abi 14` run and `src/` committed.
+  `tests/treesitter.sh` compares its parse with the reader over every `.lun` file. The Neovim indent
+  (`editors/nvim/lua/lunulaindent.lua`) copies fmt's `%fmt-forms`.
 - **`lunula check`** (`spec/check.md`, PLAN Revision 30) is the compiler run as `lunula build` runs it (`defsonly`)
   with `chkf` set (`CHK`): the one `undefined` error of `an_` and the making of an `N_CALL` of a global report to
   `chk_say`/`chk_call`, `eval_src` goes on after a form's error, `chk_end` judges the calls. It must stay a reader

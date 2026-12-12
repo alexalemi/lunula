@@ -115,6 +115,19 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 39 (2026-12-12): a tree-sitter grammar
+
+The author asked for a tree-sitter parser. `editors/tree-sitter-lunula/grammar.js` follows the reader (`rd`, `delim`):
+a name runs to a delimiter, so `x'` and `a/b` are names; `#` starts a set, a short fn, a raw string or a tag. `src/` is
+generated (`tree-sitter generate --abi 14`, ABI 14 for Neovim 0.10 and later) and checked in, so `make install` builds
+`parser/lunula.so` with the C compiler alone. The queries are in `editors/nvim/queries/lunula/` (highlights from the
+syntax file's word lists, folds, `#html` strings injected as HTML). The ftplugin starts tree-sitter highlighting,
+which turns the regex syntax off; the indent, which asked the syntax where strings are, now reads fmt's rules off the
+tree (`lunulaindent.lua`), and keeps the Clojure-indent path for when there is no parser. Re-indenting a 340-line file
+went from over a minute to a quarter of a second. `tests/treesitter.sh` (in `make test` when nvim is there) parses
+every `.lun` file in the repository and compares the count of top-level forms with what the reader reads (403 files
+agree), and re-indents six files against `lunula fmt`. A change to the reader's syntax needs the grammar changed too.
+
 ## Revision 38 (2026-12-12): Neovim: indent like fmt; vim-sexp's keys
 
 The author found parinfer unreliable and vim-sexp's motions (`>)`, `)>`) gone in `.lun` buffers. vim-sexp and the
