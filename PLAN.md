@@ -153,7 +153,8 @@ slower than another, time real programs at every change and keep the history, fi
      keeps the one file a reader can fetch, and old and new commits alike can be built from `lunula.c` (`mk.sh`).
      The cost is each change in two places in a commit; `.gitattributes` marks it generated, so diffs show the
      pieces. `tests/run.sh` fails when it is not the pieces joined, and `make` writes it read-only, so an edit made
-     to it by mistake is caught.
+     to it by mistake is caught; `make` joins them again before that test runs, so CI's test job first compares
+     the pieces with `lunula.c` as committed, which is what a download builds.
    - Plain joining, no `#line`: the file that ships reads as before, and messages give `lunula.c`'s lines.
    - The pieces are one translation unit, not separate ones with headers: nothing in the C changed to make the
      split, and `#ifndef LN_LIB` still runs from the embedding piece to the end.

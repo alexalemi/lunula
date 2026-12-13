@@ -57,8 +57,8 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
 ## Layout
 
 - **Edit `src/`, never `lunula.c`.** `lunula.c` is `src/*.c` joined in name order (`make lunula.c`; made read-only),
-  committed with them because it is what ships (`lunula update` checks a download for it), and `tests/run.sh` fails
-  when the two differ. Line numbers in compiler and ASan messages are `lunula.c`'s: find the piece by its text.
+  committed with them because it is what ships (`lunula update` checks a download for it): stage it with every change
+  to `src/`. `tests/run.sh` fails when the two differ on disk, CI's test job when they differ as committed. Line numbers in compiler and ASan messages are `lunula.c`'s: find the piece by its text.
   The pieces (`src/README.md`) are one translation unit cut at its sections, `// ───── Name`: values (tagging),
   memory, collections, overlays, printer, reader, compiler (analysis, liveness, code), VM, natives, OS host ops,
   strings, freeze/thaw, **prelude**, compiled code (`lunula build`, `native`, `defc`), the fast tier, error messages,

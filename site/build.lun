@@ -63,7 +63,7 @@
 (defn file-link [p]
   (let [p (first (peg-match '(* (opt "./") (opt "../") (<- (any 1))) p))]
     (cond (file-pages p) (file-pages p)
-          (peg-match '(* (+ "docs/" "spec/" "tests/" "lib/" "tools/" "bench/" "experiments/" "editors/" "site/" "web/" "aoc/"
+          (peg-match '(* (+ "docs/" "spec/" "tests/" "lib/" "tools/" "bench/" "experiments/" "editors/" "site/" "src/" "web/" "aoc/"
                             "PLAN.md" "README.md" "CLAUDE.md" "LICENSE" "Makefile" "lunula.c" "lunula.h" "lunula_rt.h")) p)
           (str repo (if (str/ends-with? p "/") "/tree/main/" "/blob/main/") p)
           :else nil)))

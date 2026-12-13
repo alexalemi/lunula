@@ -30,6 +30,8 @@ jobs:
       - uses: DeLaGuardo/setup-clojure@13.4
         with:
           bb: latest
+      # lunula.c as committed must be src/ joined: make would join them again here, but a download of `tested` is built from the file as committed
+      - run: '[ "$(cat src/*.c | git hash-object --stdin)" = "$(git rev-parse HEAD:lunula.c)" ] || { echo "lunula.c is not src/*.c joined: make lunula.c and commit it"; exit 1; }'
       - run: make test
 
   # The branch `tested` is what install.sh and lunula update download: the last commit of main that passed.
