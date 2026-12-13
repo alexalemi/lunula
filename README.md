@@ -97,7 +97,7 @@ Commands start with a comma, as in Racket and Guile:
 
 Coming from another Lisp or from Python? [docs/from-clojure.md](docs/from-clojure.md), [docs/from-scheme.md](docs/from-scheme.md), [docs/from-janet.md](docs/from-janet.md) and [docs/from-python.md](docs/from-python.md) say what carries over, what differs and what is missing. Every example in them is checked by `make test`.
 
-`PLAN.md` holds the design and the decisions behind it, newest first. `spec/holds.md` says when an update happens in place.
+`PLAN.md` holds the design and the decisions behind it, newest first. The C is written in pieces, `src/` (see `src/README.md`), and `make` joins them into `lunula.c`. `spec/holds.md` says when an update happens in place.
 
 ## Embedding
 

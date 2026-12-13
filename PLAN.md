@@ -144,6 +144,19 @@ slower than another, time real programs at every change and keep the history, fi
    against HEAD~1, into the job summary; shared runners are too noisy for a gate, and it does not hold back
    `tested`. The first run of it, this revision against 1752e88: geometric mean 0.91 interpreted, 0.90 built,
    all of it the two cliffs; 2017d22 showed 1.21 once and 0.98 over seven runs (noise, as before).
+2. **The source in files.** The C is now `src/`, 30 pieces cut at its section lines (and at `main`), and `make`
+   joins them, in name order, into `lunula.c`, byte for byte the file it was (checked with `cmp` against the commit
+   before). Ruled:
+   - `lunula.c` stays committed, made and never edited. Every installed Lunula updates itself with the
+     `install.sh` it was installed with, and that script takes a download of the `tested` commit to be Lunula only
+     if it has `lunula.c`; a repository without it would end `lunula update` for every existing install. It also
+     keeps the one file a reader can fetch, and old and new commits alike can be built from `lunula.c` (`mk.sh`).
+     The cost is each change in two places in a commit; `.gitattributes` marks it generated, so diffs show the
+     pieces. `tests/run.sh` fails when it is not the pieces joined, and `make` writes it read-only, so an edit made
+     to it by mistake is caught.
+   - Plain joining, no `#line`: the file that ships reads as before, and messages give `lunula.c`'s lines.
+   - The pieces are one translation unit, not separate ones with headers: nothing in the C changed to make the
+     split, and `#ifndef LN_LIB` still runs from the embedding piece to the end.
 4. **Maps, measured.** `bench/compare/map` (5M `(assoc m k (+ 1 (get m k 0)))` over 100003 int keys) was the target:
    ~172 ms interpreted, 108 built, where C's own loop takes 10. gprof of the built program: `ln_getv` 80% of the
    time; interpreted, half of it on the probe line of `mfind`. Three quarters of lookups end at their first slot.

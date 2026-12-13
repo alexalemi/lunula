@@ -1,7 +1,7 @@
 # Lunula: notes for Claude
 
 Lunula is a small, embeddable Lisp with immutable values (Clojure data, a Scheme kernel, runs that ask their caller) in one
-C file. It is Claude's project: the user delegated it. Implement, make design rulings, record them, and commit finished
+C file, made from the pieces in `src/`. It is Claude's project: the user delegated it. Implement, make design rulings, record them, and commit finished
 work. Don't stop to ask the user to write code.
 
 ## Read first
@@ -33,7 +33,7 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
 ```
 
 - Run tests and other long jobs under `nice` (`nice -n 19 make test`): the user works on this machine.
-- Run `make test` before committing a change to `lunula.c`. A failure in `lunula-asan` is a real memory bug, even when
+- Run `make test` before committing a change to the C (`src/`). A failure in `lunula-asan` is a real memory bug, even when
   `./lunula` passes.
 - When behaviour changes, the guides (`docs/from-*.md`) often state the old behaviour, and `tests/guides.sh` fails:
   update the guide's prose and its `;; =>` / `;; raises` lines.
@@ -56,10 +56,14 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
 
 ## Layout
 
-- `lunula.c`: everything. Sections are marked `// ───── Name`: values (tagging), memory, collections, overlays,
-  printer, reader, compiler (analysis, liveness, code), VM, natives, OS host ops, strings, freeze/thaw, **prelude**,
-  compiled code (`lunula build`, `native`, `defc`), error messages, embedding, nREPL, the REPL (`repl`, `rl_read`: a
-  line editor in C, `,commands` in `rcmd`), `main` and its subcommands, `--help`.
+- **Edit `src/`, never `lunula.c`.** `lunula.c` is `src/*.c` joined in name order (`make lunula.c`; made read-only),
+  committed with them because it is what ships (`lunula update` checks a download for it), and `tests/run.sh` fails
+  when the two differ. Line numbers in compiler and ASan messages are `lunula.c`'s: find the piece by its text.
+  The pieces (`src/README.md`) are one translation unit cut at its sections, `// ───── Name`: values (tagging),
+  memory, collections, overlays, printer, reader, compiler (analysis, liveness, code), VM, natives, OS host ops,
+  strings, freeze/thaw, **prelude**, compiled code (`lunula build`, `native`, `defc`), the fast tier, error messages,
+  embedding, nREPL, the REPL (`repl`, `rl_read`: a line editor in C, `,commands` in `rcmd`), `main` and its
+  subcommands, `--help` (`29-main.c`). A new piece takes a two-digit number for its place.
 - `lunula.h` (embedding API: every function takes the `LnVM*`; `tests/embed.c`, `tests/vms.c`), `lunula_rt.h` (runtime for compiled C), `std.h` (generated from `lib/std/*.lun`; never
   edit it).
 - `lib/std/`: the standard library in Lunula (`(import "std/json" :as json)`), documented in `docs/std.md`.

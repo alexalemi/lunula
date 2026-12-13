@@ -2,6 +2,11 @@
 CC = zig cc
 CFLAGS = -std=gnu11 -O2 -fno-sanitize=all -fomit-frame-pointer -falign-functions=64 -Wall -Wextra -Wno-misleading-indentation
 STD = $(wildcard lib/std/*.lun)
+# lunula.c: the one file that ships, made from src/ by joining its pieces in name order; committed with them (a download
+# of the repository and lunula update find it), never edited: tests/run.sh checks that it is the pieces joined.
+SRC = $(sort $(wildcard src/*.c))
+lunula.c: $(SRC)
+	cat $(SRC) > $@.tmp && chmod a-w $@.tmp && mv -f $@.tmp $@
 std.h: tools/stdgen.c $(STD)
 	$(CC) -O1 -o stdgen tools/stdgen.c && ./stdgen $(STD) > $@.tmp && mv $@.tmp $@ && rm -f stdgen
 # prelude.h: the prelude's functions compiled and the index of its text (the image, see lunula.c), written by a first build of lunula that has neither.

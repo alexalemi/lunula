@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 export ASAN_OPTIONS=detect_leaks=0
 # waitall: wait for every background job and fail if any failed (a bare wait returns 0)
 waitall() { st=0; for p in $pids; do wait $p || st=1; done; pids=; [ $st = 0 ] || { echo "a background test failed"; exit 1; }; }
+cat src/*.c | cmp -s - lunula.c || { echo "lunula.c is not src/*.c joined: edit src/, then make lunula.c"; exit 1; }
 for b in ./lunula ./lunula-asan; do $b tests/core.lun; $b tests/notes.lun; $b tests/effects.lun; for t in ideas peg data state freeze import batteries kernel implicit fast generic seq bigint hygiene; do $b tests/$t.lun; done; done
 for b in ./lunula ./lunula-asan 'env LN_NOINLINE=1 ./lunula'; do $b tests/inline.lun; done; ./tests/traces.sh
 # LN_NOINLINE=2 copies nothing (every call is a call, a fn that let binds is a closure): no suite may be able to tell. Values and errors only: traces differ (tests/traces.sh is not run this way)
