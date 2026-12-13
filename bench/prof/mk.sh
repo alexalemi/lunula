@@ -3,6 +3,7 @@
 # with the benchmark programs built by it in DIR/bin. DIR is then what cmp.py and gprof.sh take.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd); D=$(mkdir -p "$1" && cd "$1" && pwd); C=${2:--}; shift; [ $# -gt 0 ] && shift
+[ -f "$ROOT/std.h" ] || make -s -C "$ROOT" std.h   # made, not committed: a fresh checkout has none
 if [ "$C" = - ]; then cp "$ROOT"/{lunula.h,lunula_rt.h,std.h} "$D"/; cat "$ROOT"/src/*.c > "$D/lunula.c"   # src/ as it is, made or not
 else for f in lunula.c lunula.h lunula_rt.h; do git -C "$ROOT" show "$C:$f" > "$D/$f"; done; cp "$ROOT/std.h" "$D"/; fi
 I=; rm -f "$D/prelude.h"; if grep -q '"%image"' "$D/lunula.c"; then I=-DLN_IMG; (cd "$D" && zig cc -std=gnu11 -O0 -fno-sanitize=all -w -o lunula0 lunula.c -lm && ./lunula0 %image > prelude.h && rm lunula0); fi # as make does
