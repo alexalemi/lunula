@@ -3155,11 +3155,11 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
  if((n==2||n==3)&&c->t[b+1]=='W'&&!strcmp(s,"get")){int kn=c->s[b+1];espill(e,b,c);if(n==3)espill(e,b+2,c);esee(e,pc,c);sprintf(x1,"r[%d]",b+2);const char*df=n==3?x1:"NIL"; /* a key not made: R.getw */
   EM("{V m=r[%d],x;if(LIKELY(ISPTR(m)&&(OB(m)->type==%d||OB(m)->type==%d)))x=R.getw(m,w_%d,%d,%s);else{V k=r[%d]=R.vec(w_%d,%d);x=ln_getv(m,k,%s);r[%d]=0;dec(k);}dec(m);",b,T_MAP,T_OMAP,b+1,kn,df,b+1,b+1,kn,df,b+1);
   if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[b+1]=0;c->t[a]=0;return;}
-  /* (get m k d) on a map with an int key: looked up here, with nothing spilled; m may be a copy not yet counted ('A') */
- if((n==2||n==3)&&!cl&&!strcmp(s,"get")&&c->t[b+1]=='I'&&(!c->t[b]||c->t[b]=='A')&&(n==2||!c->t[b+2]||c->t[b+2]=='I')){
-  if(n==3)evl(c,b+2,x2);else strcpy(x2,"NIL");sprintf(x1,"r[%d]",c->t[b]=='A'?c->s[b]:b);
+  /* (get m k d) on a map with an int key: looked up here, with nothing spilled */
+ if((n==2||n==3)&&!cl&&!strcmp(s,"get")&&c->t[b+1]=='I'&&!c->t[b]&&(n==2||!c->t[b+2]||c->t[b+2]=='I')){
+  if(n==3)evl(c,b+2,x2);else strcpy(x2,"NIL");sprintf(x1,"r[%d]",b);
   EM("{V m=%s;if(LIKELY(ISPTR(m)&&OB(m)->type==%d&&((LnMap*)OB(m))->lg)){LnEnt*q=ln_mfi(m,(V)i_%d);V x=q?q->v:%s;inc(x);",x1,T_MAP,b+1,x2);
-  if(!c->t[b])EM("dec(m);");if(n==3&&!c->t[b+2])EM("dec(%s);",x2);EM("r[%d]=x;}else{",a);cl=2;}
+  EM("dec(m);");if(n==3&&!c->t[b+2])EM("dec(%s);",x2);EM("r[%d]=x;}else{",a);cl=2;}
  for(int i=0;i<n;i++)espill(e,b+i,c);
  esee(e,pc,c);
  if((n==2||n==3)&&!strcmp(s,"get")){sprintf(x1,"r[%d]",b+2);EM("{V x=ln_getv(r[%d],r[%d],%s);dec(r[%d]);dec(r[%d]);",b,b+1,n==3?x1:"NIL",b,b+1);if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);while(cl--)EM("}");c->t[a]=0;return;}

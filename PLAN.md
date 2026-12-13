@@ -156,9 +156,11 @@ slower than another, time real programs at every change and keep the history, fi
      programs and tests see. Not worth that.
    - Done: the C emitter reads and writes the table itself where the key is an int it knows. `(get m k)`/`(get m k
      d)` on a hashed map, and `(assoc m k v)` on one only that register holds with the key already in it, run with
-     nothing spilled and no `at()` (nothing there can raise); `m` may be a copy not yet counted (`'A'`), which is
-     then not counted at all. Anything else takes the old path. Built `map` 108 to 93 ms (0.86; 0.89 in the full run), `bench/cliffs/vk` 0.86, no built program slower; geometric mean of the 25, built, 0.98.
-   - Not done: `getv` handing its entry to the `assoc` after it in compiled code (5 to 10% at 100k keys by hand, 0 at
+     nothing spilled and no `at()` (nothing there can raise). Anything else takes the old path. This is a probe a
+     site, which Revision 28 refused for the helpers (8% on `lunula build`); written for an int key only, it is 18
+     sites in 2017d22 and 28 in 2023d17, whose build takes 4% longer (9.45 to 9.83 s; 2017d22 the same). Built `map` 108 to 93 ms (0.86; 0.89 in the full run), `bench/cliffs/vk` 0.86, no built program slower; geometric mean of the 25, built, 0.98.
+   - Not done: the map of `(get m k d)` is a copy counted before the read and dropped after it (`alias` makes an
+     uncounted copy only for a call of the copy); `getv` handing its entry to the `assoc` after it in compiled code (5 to 10% at 100k keys by hand, 0 at
      1k), and a table not sorted by hash.
 
 ## Revision 39 (2026-12-12): a tree-sitter grammar
