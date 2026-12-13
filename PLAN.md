@@ -144,6 +144,22 @@ slower than another, time real programs at every change and keep the history, fi
    against HEAD~1, into the job summary; shared runners are too noisy for a gate, and it does not hold back
    `tested`. The first run of it, this revision against 1752e88: geometric mean 0.91 interpreted, 0.90 built,
    all of it the two cliffs; 2017d22 showed 1.21 once and 0.98 over seven runs (noise, as before).
+4. **Maps, measured.** `bench/compare/map` (5M `(assoc m k (+ 1 (get m k 0)))` over 100003 int keys) was the target:
+   ~172 ms interpreted, 108 built, where C's own loop takes 10. gprof of the built program: `ln_getv` 80% of the
+   time; interpreted, half of it on the probe line of `mfind`. Three quarters of lookups end at their first slot.
+   Timed by key count (1009 / 10007 / 100003 / 1000003): interpreted 0.11 / 0.14 / 0.16 / 0.60 s, built 0.05 / 0.09 /
+   0.11 / 0.36, C 0.00 / 0.01 / 0.01 / 0.10: the gap is a cost per operation more than the cache. A C replica of
+   the table (`fmix64` of the key, probes kept in hash order, load at most 2/3) took 10 / 40 / 170 ms at 1009 /
+   100003 / 1000003 keys: at the program's size the table itself is a third of the built time, the rest is around it.
+   - Kept as it is: the hash of an int and the load. A load of 1/2 or 1/4 gained nothing; a cheaper hash of an
+     int (no `fmix64`) 20% at a million keys and nothing below, and it would change the order maps print in, which
+     programs and tests see. Not worth that.
+   - Done: the C emitter reads and writes the table itself where the key is an int it knows. `(get m k)`/`(get m k
+     d)` on a hashed map, and `(assoc m k v)` on one only that register holds with the key already in it, run with
+     nothing spilled and no `at()` (nothing there can raise); `m` may be a copy not yet counted (`'A'`), which is
+     then not counted at all. Anything else takes the old path. Built `map` 108 to 93 ms (0.86; 0.89 in the full run), `bench/cliffs/vk` 0.86, no built program slower; geometric mean of the 25, built, 0.98.
+   - Not done: `getv` handing its entry to the `assoc` after it in compiled code (5 to 10% at 100k keys by hand, 0 at
+     1k), and a table not sorted by hash.
 
 ## Revision 39 (2026-12-12): a tree-sitter grammar
 

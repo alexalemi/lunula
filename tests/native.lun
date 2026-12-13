@@ -71,6 +71,10 @@
 (defn sget [s k] [(get s k) (get s k :no) (s k)]) (is (sget (into #{} (range 40)) 3) [3 3 3]) (is (sget (into #{} (range 40)) 77) [nil :no nil])
 (defn nilv [m] [(get (assoc m 3 nil) 3 :d) (get m 1000 :d) (get (assoc m 6 false) 6 :d)]) (is (nilv (hm 40)) [nil :d false])
 (def gm (hm 100)) (defn gget [k] [(gm k) (get gm k :no) (get (assoc gm k 1) k)]) (is (gget 6) [[2] [2] 1]) (is (gget 7) [nil :no 1]) (is (gm 6) [2])
+(defn ftally [n k] ((fn again [i m] (if (< i n) (let [j (+ 200 (mod i k))] (again (+ i 1) (assoc m j (+ 0.5 (get m j 0.25))))) m)) 0 (hm 40)))   ; a float default and a float stored
+(is (let [m (ftally 400 37)] [(get m 200) (get m 236) (get m 39) (count m)]) [5.75 5.25 [13] 77])
+(defn vtally [n] ((fn again [i m] (if (< i n) (again (+ i 1) (assoc m (mod i 5) (conj (get m (mod i 5) []) i))) m)) 0 (hm 40)))
+(is (get (vtally 20) 3) [1 3 8 13 18])
 (defn big-key [m] [(get m 576460752303423488 :big) (get (assoc m 576460752303423488 1) 576460752303423488)]) (is (big-key (hm 40)) [:big 1])
 (defn small [m k] [(get m k :no) (m k) (get m :a) (get m nil :n) (get (assoc m k 9) k)]) (is (small {:a 1 2 3 nil 4 true 5} 2) [3 3 1 4 9]) (is (small {:a 1 2 3 nil 4 true 5} 2.0) [:no nil 1 4 9]) (is (small {:a 1 2 3} true) [:no nil 1 :n 9])
 ; an int the compiled code knows against anything: equal only to itself (no call of the runtime's =)

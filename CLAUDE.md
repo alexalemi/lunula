@@ -198,7 +198,7 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
 - Compiled C reads and writes a hashed map with an int key itself (`ln_getv`, `ln_massoc`, `ln_mfi`, `LnEnt`, `LnMap` in `lunula_rt.h`'s
   preamble, PLAN Revision 28): they mirror `Ent`, `Map`, the int case of `vhash` and the probe of `mfind`, and
   give everything else (other keys, packed maps, overlays, sets, a map held twice, a key not there yet) to `R.getv`
-  and `R.massoc`. Change the map's layout, its probing or the hash of an int and these change with it;
+  and `R.massoc`. Where the key is a register known to hold an int, the emitter writes the hit path inline too (`get`/`eget`, `assoc` in `enative`: no spill, no `at()`), with the helpers behind it. Change the map's layout, its probing or the hash of an int and these change with it;
   `tests/native.lun` and `hmap` in `tests/native.py` compare them with the interpreter. They are `noinline` on
   purpose: one copy a site made `lunula build` 8% slower. Anything new in the preamble takes an `ln_`/`Ln` name
   (`defc` code sees it). In the runtime, `getv` on

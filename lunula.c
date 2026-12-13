@@ -3103,7 +3103,8 @@ static void eget(Em*e,int pc,Ctx*c,int a,int m,int k,bool dm,bool dk){espill(e,m
  if(c->t[k]=='W'){EM("{V m=r[%d],x;if(LIKELY(ISPTR(m)&&(OB(m)->type==%d||OB(m)->type==%d)))x=R.getw(m,w_%d,%d,NIL);else{",m,T_MAP,T_OMAP,k,c->s[k]);esee(e,pc,c);EM("V k=r[%d]=R.vec(w_%d,%d);x=ln_getv(m,k,NIL);r[%d]=0;dec(k);}",k,k,c->s[k],k);if(dm)EM("dec(m);");EM("r[%d]=x;}",a);if(dk)c->t[k]=0;c->t[a]=0;return;} /* a key not made: sought as it is in a map or set; for anything else it is made, for getv to refuse or to look up */
  bool ki=c->t[k]=='I';if(!ki)espill(e,k,c);EM("{V m=r[%d],x;",m);
  if(ki)EM("if(ISVEC(m)&&(u64)(i_%d>>3)<OB(m)->n){x=((V*)(OB(m)+1))[i_%d>>3];inc(x);}else{",k,k);else EM("V k=r[%d];if(ISVEC(m)&&ISINT(k)&&(u64)((i64)k>>3)<OB(m)->n){x=((V*)(OB(m)+1))[(i64)k>>3];inc(x);}else{",k);
- esee(e,pc,c);if(ki)EM("x=ln_getv(m,(V)i_%d,NIL);}",k);else EM("x=ln_getv(m,k,NIL);}");if(dm)EM("dec(m);");if(dk&&!ki)EM("dec(k);");EM("r[%d]=x;}",a);if(dk)c->t[k]=0;c->t[a]=0;}
+ if(ki)EM("if(ISPTR(m)&&OB(m)->type==%d&&((LnMap*)OB(m))->lg){LnEnt*q=ln_mfi(m,(V)i_%d);x=q?q->v:NIL;inc(x);}else{",T_MAP,k);
+ esee(e,pc,c);if(ki)EM("x=ln_getv(m,(V)i_%d,NIL);}}",k);else EM("x=ln_getv(m,k,NIL);}");if(dm)EM("dec(m);");if(dk&&!ki)EM("dec(k);");EM("r[%d]=x;}",a);if(dk)c->t[k]=0;c->t[a]=0;}
 static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)OBJ(e->p->k[q->k]);int b=q->b,n=q->c,a=q->a;const char*s=t->name;char x1[40],x2[40];
  int bit=n>=2&&!strncmp(s,"bit-",4)?(!strcmp(s+4,"and")?1:!strcmp(s+4,"or")?2:!strcmp(s+4,"xor")?3:n>2?0:!strcmp(s+4,"shift-right")?4:!strcmp(s+4,"shift-left")?5:0):0;
  if(bit>=1&&bit<=3&&n>2){if(!e->budget)for(int i=0;i<n;i++)if(!c->t[b+i]){elearni(e,pc,b+i,c);*ended=true;return;}
@@ -3136,6 +3137,10 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
  if(n==3&&!strcmp(s,"assoc")&&(!u||u=='U')&&w!='F'&&w!='U'&&w!='K'){char vx[40],ix[40];const char*val=evl(c,b+2,x2);sprintf(vx,u=='U'?"u_%d":"r[%d]",b);sprintf(ix,w=='I'?"i_%d":"r[%d]",b+1);
   EM("{V v=%s;i64 j=(i64)%s>>3;if(LIKELY(%s%s(u64)j<OB(v)->n)){V*sl=(V*)(OB(v)+1)+j;V o=*sl;*sl=%s;dec(o);u_%d=v;",vx,ix,u=='U'?"":"ISVEC(v)&&OB(v)->rc==1&&",w=='I'?"":"ISINT(r[%d])&&"[0]?(sprintf(x1,"ISINT(r[%d])&&",b+1),x1):"",val,a);
   {Ctx x=*c;x.t[b]=x.t[b+1]=x.t[b+2]=0;x.t[a]='U';ego(e,pc+1,x,false);}
+  /* a map only this register holds, with the int key in it: the value is replaced here, as ln_massoc would */
+  if(!u&&(w=='I'||!w)&&c->t[b+2]!='A'&&c->t[b+2]!='W'){char kx[40];sprintf(kx,w=='I'?"(V)i_%d":"r[%d]",b+1);if(!w)sprintf(x1,"ISINT(r[%d])&&",b+1);
+   EM("{LnEnt*q;if(LIKELY(%sISPTR(v)&&OB(v)->type==%d&&OB(v)->rc==1&&!OB(v)->flag&&((LnMap*)OB(v))->lg&&(q=ln_mfi(v,%s)))){V o=q->v;q->v=%s;dec(o);r[%d]=v;",w?"":x1,T_MAP,kx,val,a);
+   {Ctx x=*c;x.t[b]=x.t[b+1]=x.t[b+2]=0;x.t[a]=0;ego(e,pc+1,x,false);}EM("}");}
   for(int i=0;i<n;i++)espill(e,b+i,c);esee(e,pc,c);EM("if(ISPTR(v)&&(OB(v)->type==%d||OB(v)->type==%d))r[%d]=ln_massoc(v,r[%d],r[%d]);else{*R.top=r+%d;*R.topf=fs;r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);}}",T_MAP,T_OMAP,a,b+1,b+2,e->p->nreg,a,q->k,b,n);c->t[a]=0;return;}
  if(n==2&&!strcmp(s,"conj")&&(!u||u=='U')&&w!='U'){char vx[40];const char*val=evl(c,b+1,x2);sprintf(vx,u=='U'?"u_%d":"r[%d]",b);
   EM("{V v=%s;if(LIKELY(%sOB(v)->n<OB(v)->cap)){((V*)(OB(v)+1))[OB(v)->n++]=%s;u_%d=v;",vx,u=='U'?"":"ISVEC(v)&&OB(v)->rc==1&&",val,a);
@@ -3150,9 +3155,14 @@ static void enative(Em*e,int pc,Ctx*c,const Ins*q,bool*ended){Native*t=(Native*)
  if((n==2||n==3)&&c->t[b+1]=='W'&&!strcmp(s,"get")){int kn=c->s[b+1];espill(e,b,c);if(n==3)espill(e,b+2,c);esee(e,pc,c);sprintf(x1,"r[%d]",b+2);const char*df=n==3?x1:"NIL"; /* a key not made: R.getw */
   EM("{V m=r[%d],x;if(LIKELY(ISPTR(m)&&(OB(m)->type==%d||OB(m)->type==%d)))x=R.getw(m,w_%d,%d,%s);else{V k=r[%d]=R.vec(w_%d,%d);x=ln_getv(m,k,%s);r[%d]=0;dec(k);}dec(m);",b,T_MAP,T_OMAP,b+1,kn,df,b+1,b+1,kn,df,b+1);
   if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[b+1]=0;c->t[a]=0;return;}
+  /* (get m k d) on a map with an int key: looked up here, with nothing spilled; m may be a copy not yet counted ('A') */
+ if((n==2||n==3)&&!cl&&!strcmp(s,"get")&&c->t[b+1]=='I'&&(!c->t[b]||c->t[b]=='A')&&(n==2||!c->t[b+2]||c->t[b+2]=='I')){
+  if(n==3)evl(c,b+2,x2);else strcpy(x2,"NIL");sprintf(x1,"r[%d]",c->t[b]=='A'?c->s[b]:b);
+  EM("{V m=%s;if(LIKELY(ISPTR(m)&&OB(m)->type==%d&&((LnMap*)OB(m))->lg)){LnEnt*q=ln_mfi(m,(V)i_%d);V x=q?q->v:%s;inc(x);",x1,T_MAP,b+1,x2);
+  if(!c->t[b])EM("dec(m);");if(n==3&&!c->t[b+2])EM("dec(%s);",x2);EM("r[%d]=x;}else{",a);cl=2;}
  for(int i=0;i<n;i++)espill(e,b+i,c);
  esee(e,pc,c);
- if((n==2||n==3)&&!strcmp(s,"get")){sprintf(x1,"r[%d]",b+2);EM("{V x=ln_getv(r[%d],r[%d],%s);dec(r[%d]);dec(r[%d]);",b,b+1,n==3?x1:"NIL",b,b+1);if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);c->t[a]=0;return;}
+ if((n==2||n==3)&&!strcmp(s,"get")){sprintf(x1,"r[%d]",b+2);EM("{V x=ln_getv(r[%d],r[%d],%s);dec(r[%d]);dec(r[%d]);",b,b+1,n==3?x1:"NIL",b,b+1);if(n==3)EM("dec(r[%d]);",b+2);EM("r[%d]=x;}",a);while(cl--)EM("}");c->t[a]=0;return;}
  EM("*R.top=r+%d;*R.topf=fs;r[%d]=R.ncall((void*)(K[%d]-2),r+%d,%d);",e->p->nreg,a,q->k,b,n);while(cl--)EM("}");c->t[a]=0;}
 /* 'A': register a is a copy of register s[a] that has not been counted yet: (v i) copies v only to call it, and the
    call of a collection needs no count. aok: an op between the COPY and that call that leaves both registers alone;
