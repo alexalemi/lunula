@@ -98,8 +98,12 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
   runs, so it must not be one that the VM's own frames (`halt_code`, `unm_code`) hold.
 - `lunula build` keeps the runtime's object in the cache (`rtobj`): a new file that `lunula.c` includes under `LN_AOT` must be
   added to the list it hashes, or a change to it is not seen.
-- Native code (`native`, `defc`, a built program) is one VM's at a time (`natvm`, taken in `rt_init`, given up in
-  `ln_close`): a compiled module keeps the runtime's addresses in its own static `R`.
+- Compiled code reaches the runtime through `const Rt*R`, the first argument of every compiled function (`vm->rt`, filled
+  by `rt_init`), so VMs on several threads can share a module; `defc`'s wrappers ask `ln_rt()` for it. A built program
+  has one VM: its functions set `R=&ln_aot_rt` on entry (`LN_R0`), a fixed address, since a pointer live through every
+  function cost built programs 3-12% (PLAN Revision 41).
+- The hash cache (`hcache`) is weak: an object in it has `pad&0x8000`, and whatever changes an object in place calls
+  `hdrop` first; the emitted in-place paths check the bit and leave a cached object to the runtime.
 - `vm->gl[gslot(...)]` is a bug: `gslot` can grow `gl`. Assign the slot to a variable first.
 - **Memory by the megabyte** (PLAN Revision 28): a block of `HUGE_AT` (4 MB) or more, and the small objects' arena
   once it has grown that far, ask Linux for 2 MB pages (`huge`, `HUGE`, `HUGESZ`, `bumpmore`; glibc only for the
@@ -170,7 +174,7 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
   must know that a site's `pc` also leads to its `fb`; nothing in a copy may jump back to its first instruction
   (`hasloop` puts a no-op there); the call is laid out past the function's end (`Fc.pend`) unless the copy ends in a
   move, which later peepholes look back at. The call is a copy of the nodes made cold (`Cp.cold`, `NF_COLD`): the copies in it are left out and
-  nothing is copied in, or the calls would double at every level. Compiled C checks `*R.gsbad` and then the globals where a copy starts
+  nothing is copied in, or the calls would double at every level. Compiled C checks `*R->gsbad` and then the globals where a copy starts
   (`echeck`), before the branch when a copy is one arm of an `if` (`Ctx.ck`), and leaves to the VM; the fast tier
   checks on entry. A new way of copying a function must put the copy behind `guard()` on every global whose
   body or identity it relied on, with the plain call, cold, as the other side; a built-in the prelude itself names needs none (`fixedg`, it can never be redefined), nor does the
@@ -194,25 +198,25 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
   'A' is a copy not counted yet (`Ctx.s` names the register it copies): made at a `COPY` whose only use is to call
   it with one argument (`alias`), kept only across the ops `aok` lists, counted for real by `espill` before any other.
   'W' is a vector of up to four ints that has not been made (PLAN Revision 34): its items are the C local `w_N[4]`,
-  `Ctx.s` its count, and `espill` makes it (`R.vec`). `waware` names the ops that read it as it is (count, a constant
+  `Ctx.s` its count, and `espill` makes it (`R->vec`). `waware` names the ops that read it as it is (count, a constant
   index, the vector test, a drop, and the key of `get` or of a one-argument call, which `eget`/`ecoll` give to
-  `R.getw` when the other side is a map or a set; the key of `assoc` and the item of `conj`, `R.massocw` and `R.conjw`, though not for a copy); before any other op that reads the register it is made. A `COPY` of one stays unmade only when the copy's next reader is in that list (`wcopy`); otherwise the one vector is made and counted twice, or a key read and then stored would be made twice (2017d22 lost 10% to that). Only
+  `R->getw` when the other side is a map or a set; the key of `assoc` and the item of `conj`, `R->massocw` and `R->conjw`, though not for a copy); before any other op that reads the register it is made. A `COPY` of one stays unmade only when the copy's next reader is in that list (`wcopy`); otherwise the one vector is made and counted twice, or a key read and then stored would be made twice (2017d22 lost 10% to that). Only
   ints: an item that owns something would need its count kept at every exit. `rt_getw` hands `getv` a vector on
   the C stack, so nothing under `getv` may keep its key (the hash cache takes 64 items and more only).
 - Compiled C reads and writes a hashed map with an int key itself (`ln_getv`, `ln_massoc`, `ln_mfi`, `LnEnt`, `LnMap` in `lunula_rt.h`'s
   preamble, PLAN Revision 28): they mirror `Ent`, `Map`, the int case of `vhash` and the probe of `mfind`, and
-  give everything else (other keys, packed maps, overlays, sets, a map held twice, a key not there yet) to `R.getv`
-  and `R.massoc`. Where the key is a register known to hold an int, the emitter writes the hit path inline too (`get`/`eget`, `assoc` in `enative`: no spill, no `at()`), with the helpers behind it; only there, since a probe a site costs build time (PLAN Revision 40). Change the map's layout, its probing or the hash of an int and these change with it;
+  give everything else (other keys, packed maps, overlays, sets, a map held twice, a key not there yet) to `R->getv`
+  and `R->massoc`. Where the key is a register known to hold an int, the emitter writes the hit path inline too (`get`/`eget`, `assoc` in `enative`: no spill, no `at()`), with the helpers behind it; only there, since a probe a site costs build time (PLAN Revision 40). Change the map's layout, its probing or the hash of an int and these change with it;
   `tests/native.lun` and `hmap` in `tests/native.py` compare them with the interpreter. The helpers are `noinline` on
   purpose: one copy of them a site made `lunula build` 8% slower. Anything new in the preamble takes an `ln_`/`Ln` name
   (`defc` code sees it). In the runtime, `getv` on
   a packed map (16 keys or fewer) compares keys without hashing when the key is one equal only to itself (`IDEQ`).
 - Compiled C compares with `==` when one side of `=` is a register known to hold an int (`etest`): an int equals
   only itself, and `same(x,(V)i_N)` was compiled worse inside big C functions (PLAN Revision 31). A call whose
-  callee has `& rest` or several arities asks `R.vprep` (`rt_vprep`: `enter_slow`, or nothing when the count fits
+  callee has `& rest` or several arities asks `R->vprep` (`rt_vprep`: `enter_slow`, or nothing when the count fits
   no arity and the VM must raise); an `apply` or a call of a native or collection in tail position runs through
-  `R.apply`/`R.callnat` and returns. A tail call of a function in a register, of another global, or by `apply`
-  asks `R.tail` (`rt_tail`, PLAN Revision 34), which does to the frame what the VM's `TCALL` does (arguments moved
+  `R->apply`/`R->callnat` and returns. A tail call of a function in a register, of another global, or by `apply`
+  asks `R->tail` (`rt_tail`, PLAN Revision 34), which does to the frame what the VM's `TCALL` does (arguments moved
   down, `tcs` noted for traces, `enter_slow` for rest and arities) and names the proto whose C the caller then jumps
   to with `LN_TAIL` (`musttail`; without it, an ordinary call, and the C stack check at entry hands a deep chain
   to the VM). Change `TCALL`/`APPLY` in `exec` and `rt_tail` together. A new entry of `Rt` goes last in both copies of the struct in `lunula_rt.h` and in `rt_init`, with a new `LN_ABI`. An `apply` with code after it is left to the VM on purpose (C size). `spread`
@@ -333,7 +337,7 @@ LN_NATSTAT=1 ./prog               # a built program: how many functions it compi
   A method of the program's own generic is a `defn` named `f-method:kind...`, and `f` itself is a `defn` that the
   macro writes again with each method (`%generic-form`): it calls each method by name, so it takes the *names* they
   need and its callers pass them. A built-in's methods are called from C with `call()` (nested; compiled code stores
-  `*R.top`/`*R.topf` before each native call for it), with the *names* where they were defined.
+  `*R->top`/`*R->topf` before each native call for it), with the *names* where they were defined.
 - A built-in that another built-in names (in the prelude text) cannot be redefined (`prelude_uses`); the others can.
   The contract checker is `ensure`.
 - Maps print in hash order, not insertion order.

@@ -115,6 +115,32 @@ general handlers with `finally`; (3) sealed generics; (4) `^static`; (5) shapes.
 Testing added: `tests/versions.py` (many live versions against a Python model, both builds, leak check).
 Nine mutants of the new code: six were caught at once, three survived. The tests were strengthened until those three were caught too.
 
+## Revision 41 (2026-12-14): a contributed branch taken in
+
+neon's `fix/improvements` (one commit, 15560bb) came in whole after review. What it brought:
+
+- **A weak hash cache.** An object in `hcache` is marked (`pad&0x8000`) and holds no count of it, so being hashed no
+  longer stops a value being changed in place; whatever changes an object in place calls `hdrop` first (vectors, maps,
+  overlays, `pinplace`), and the emitted in-place paths check the mark. Reader line numbers stay under 32767, clear of
+  the bit.
+- **Compiled code takes the runtime as an argument** (`const Rt*R`, `LN_ABI` bumped) in place of a static copy in
+  each module, so VMs on several threads share native code; the `natvm` lock is gone. `defc` asks `ln_rt()`.
+- LND1, a freeze format for plain data; `for` fused into the `reduce` around it; the uncounted alias (`'A'`) taken
+  through `get`; stdlib hardening (`fs` checks links with `lstat`, `http`, control characters in `json`); macOS
+  portability and a macOS job in CI that `tested` waits for; more of the embedding API; warnings fixed.
+
+Rulings on taking it in:
+
+1. **Built programs read the runtime at a fixed address.** As contributed, the pointer argument stayed live through
+   every compiled function and cost built programs 3-12% (`vk` 1.08, 2016d12 1.12-1.16, 2022d20 1.05; interpreted
+   unchanged). A built program has one VM, so its functions set `R=&ln_aot_rt` on entry (`LN_R0`, written only when
+   `lunula build` emits); the compiler then treats `R` as a constant, as it did the old static. Code compiled in a
+   running lunula keeps the argument, which is what lets VMs share it. After: 2022d20 0.98, `vk` 0.99, 2016d12 1.05.
+2. **The rest of 2016d12's cost stays.** About 2.5% is the mark checked before an in-place `conj`; it is what makes
+   the cache weak, and a cached vector changed in place would give a wrong hash.
+3. **`rcmd` is `repl_cmd`.** macOS's `unistd.h` declares `rcmd`, so the REPL's own did not compile there: the first
+   run of the new macOS job failed on it.
+
 ## Revision 40 (2026-12-12): no cliffs, a kept record of speed, maps measured, the source in files
 
 The author asked what to improve and then for four things: take away the places where a natural spelling is much

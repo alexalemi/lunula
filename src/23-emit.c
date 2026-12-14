@@ -11,7 +11,14 @@ static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static v
 static V rt_call(void*t,V*a,int n){return ncall(t,a,n);}static i64 rt_count(V v){return countv(v);}static i64 countve(V v);static i64 rt_counte(V v){return countve(v);}static void rt_free(void*o){freeobj(o);}
 static V rt_massoc(V m,V k,V v){if(ISSET(m))err("assoc: a set takes conj, not assoc");if(IS(m,T_MAP)&&OBJ(m)->rc==1)return PTR(mput(MAP(m),k,v));return mset(m,k,v);} /* m a map; all owned */
 static const Rt*rt_cur(void){return &vm->rt;}
-static void rt_init(void){if(vm->rt.flo)return;vm->rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&vm->cur,(void*)&vm->gl,vm->stk_end,vm->fr_end,&vm->cstack,mkstr,mkint,err,impure,rt_massoc,&vm->rt_top,&vm->rt_topf,rt_counte,&vm->bootv,&vm->gsbad,rt_vprep,rt_apply,rt_tail,rt_getw,rt_massocw,rt_conjw};}
+#ifdef LN_AOT
+Rt ln_aot_rt;
+#endif
+static void rt_init(void){if(vm->rt.flo)return;vm->rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&vm->cur,(void*)&vm->gl,vm->stk_end,vm->fr_end,&vm->cstack,mkstr,mkint,err,impure,rt_massoc,&vm->rt_top,&vm->rt_topf,rt_counte,&vm->bootv,&vm->gsbad,rt_vprep,rt_apply,rt_tail,rt_getw,rt_massocw,rt_conjw};
+#ifdef LN_AOT
+ ln_aot_rt=vm->rt; /* a built program has one VM: its code reads the table at this fixed place, not from the argument each function is passed (that pointer, live through every function, costs 3-12%) */
+#endif
+}
 /* (get m k) for a map or set m and a key that is n ints compiled code has not made a vector of ('W'): the key is a vector on the C
    stack for as long as the search takes. getv hashes it and compares it and keeps nothing of it. */
 typedef struct{Obj o;V d[4];}Wk;static inline Wk wkey(const V*w,int n){Wk k;k.o=(Obj){IMMORTAL,T_VEC,0,0,(u32)n,(u32)n};for(int i=0;i<n;i++)k.d[i]=w[i];return k;}
@@ -301,7 +308,7 @@ static void eproto(Buf*b,Proto*p,int id,Proto**all,int nall){Em E={b,p,0,0,0,cal
   for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;int o=q->op;if(o==OP_ENTER)e->join[i]=true;if((lv&&!lv[i])||(o==OP_JMP&&q->k==1))continue;if(o==OP_JMP||o==OP_JF||(o>=OP_JNLT&&o<=OP_JNEQI))e->join[i+q->k]=true;}free(lv);}
  Buf body={0};bput(&body,"",0);e->b=&body;Ctx z;memset(&z,0,sizeof z);int ent[256],ne=0;for(int i=0;i<p->ncode&&ne<256;i++)if(p->code[i].op==OP_ENTER){ent[ne++]=i;version(e,i,&z);}
  for(int i=0;i<e->nv;i++)if(!e->v[i].done)eblock(e,i);
- bfmt(b,"static V fn%d(const Rt*R,V*r,Fr*fs,V*K,int e){const Ins*code=((Pr*)K[-1])->code;int t;(void)t;(void)R;",id);
+ bfmt(b,"static V fn%d(const Rt*R,V*r,Fr*fs,V*K,int e){const Ins*code=((Pr*)K[-1])->code;int t;(void)t;LN_R0 ",id);
  for(int i=0;i<p->nreg;i++)bfmt(b,"i64 i_%d;double f_%d;V u_%d,w_%d[4];(void)i_%d;(void)f_%d;(void)u_%d;(void)w_%d;",i,i,i,i,i,i,i,i);
  bfmt(b,"\nif(UN(e==0&&(r+%d>R->stk_end||fs+4>R->fr_end||*R->cstack-(char*)__builtin_frame_address(0)>4000000)))return leave(code+1,r,fs,K);\n",p->nreg+600);
  if(vm->efastset&&vm->efastset[id]){bfmt(b,"if(e==0&&({unsigned fs_=__atomic_load_n(&fzskip%d,__ATOMIC_RELAXED);fs_==0||(__atomic_store_n(&fzskip%d,fs_-1,__ATOMIC_RELAXED),0);})",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,"&&ISINT(r[%d])",i);bfmt(b,"&&fzok%d(R)){i64 x=fz%d(*R->cstack-4000000,fzat(R,r,fs)",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,",(i64)r[%d]",i);bfmt(b,");if(LIKELY(!(x&7))){__atomic_store_n(&fzmiss%d,0,__ATOMIC_RELAXED);return (V)x;}unsigned fm_=__atomic_add_fetch(&fzmiss%d,1,__ATOMIC_RELAXED);__atomic_store_n(&fzskip%d,x==9?1u<<20:1u<<(fm_<20?fm_:20),__ATOMIC_RELAXED);}\n",id,id,id);}

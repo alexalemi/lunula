@@ -203,7 +203,7 @@ static int rdefline(const char*name,size_t nml,char*path,size_t pn){for(int k=0;
 static int redit(const char*path,int ln){const char*ed=getenv("VISUAL");if(!ed||!*ed)ed=getenv("EDITOR");if(!ed||!*ed)ed="vi";if(strchr(path,'\'')||strlen(path)>1200){printf("cannot edit that path (a quote in it, or too long)\n");return -1;}
  char w[64]={0};sscanf(ed,"%63s",w);const char*bn=strrchr(w,'/');bn=bn?bn+1:w;static const char*plus[]={"vi","vim","nvim","gvim","nano","emacs","emacsclient","micro","kak","mg","jed","joe","ne",0};bool pl=false;for(int i=0;plus[i];i++)if(!strcmp(bn,plus[i]))pl=true;
  char cmdl[1600];if(ln>0&&pl)snprintf(cmdl,sizeof cmdl,"%s +%d '%s'",ed,ln,path);else snprintf(cmdl,sizeof cmdl,"%s '%s'",ed,path);int rc=system(cmdl);return rc==-1?-1:WIFEXITED(rc)?WEXITSTATUS(rc):128+WTERMSIG(rc);}
-static void rcmd(char*line){char*p=line+1;while(*p==' ')p++;char*cmd=p;while(*p&&*p!=' '&&*p!='\n')p++;size_t cl=(size_t)(p-cmd);while(*p==' ')p++;char*arg=p;size_t al=strlen(arg);while(al&&(arg[al-1]=='\n'||arg[al-1]==' '))arg[--al]=0;
+static void repl_cmd(char*line){char*p=line+1;while(*p==' ')p++;char*cmd=p;while(*p&&*p!=' '&&*p!='\n')p++;size_t cl=(size_t)(p-cmd);while(*p==' ')p++;char*arg=p;size_t al=strlen(arg);while(al&&(arg[al-1]=='\n'||arg[al-1]==' '))arg[--al]=0;
 #define IS_(w) (cl&&!strncmp(cmd,w,cl)&&cl<=strlen(w))
  if(!cl||IS_("help")){fputs(rhelp,stdout);return;}
  if(IS_("quit")||IS_("exit")){rl_off();exit(0);}
@@ -238,7 +238,7 @@ static int repl(void){rtty=isatty(0)&&isatty(1);if(rtty)rh_load();rnum=1;
   else for(;;){char t[8192];if(!fgets(t,sizeof t,stdin)){eof=true;break;}t[strcspn(t,"\n")]=0;bs(&src,t);bs(&src,"\n");if(!rl_open(src.s))break;}
   if(cancel)continue;
   const char*q=src.s;while(*q==' '||*q=='\t'||*q=='\n')q++;
-  if(*q){intr_on(true);if(*q==','){if(rtty)rh_add(q);rcmd((char*)q);}else reval(src.s,false);intr_on(false);}
+  if(*q){intr_on(true);if(*q==','){if(rtty)rh_add(q);repl_cmd((char*)q);}else reval(src.s,false);intr_on(false);}
   if(eof)break;}
  free(src.s);return 0;}
 #endif

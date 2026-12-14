@@ -67,7 +67,7 @@ static void efast(Buf*b,Proto*p,int id,Proto**all,int nall){
  free(lv);bs(b,"return 1;}\n");}
 // the globals a fast function's code may reach, checked when it is entered
 static void efastok(Buf*b,Proto*p,int id,const bool*fast,Proto**all,int nall){bool*seen=calloc((size_t)nall,1);int*st=malloc(sizeof(int)*(size_t)nall),ns=0;seen[id]=true;st[ns++]=id;int gs[256],ng=0;
- bfmt(b,"static int fzok%d(const Rt*R){(void)R;",id);while(ns){Proto*q=all[st[--ns]];u8*lv=fzlive(q);for(int pc=0;pc<q->ncode;pc++){const Ins*x=q->code+pc;bool two=x->op>=OP_JNLTI&&x->op<=OP_JNEQI;if(!lv[pc]||(x->op!=OP_CALLG&&x->op!=OP_TCALLG)){pc+=two;continue;}int j=fastcallee(x,all,nall),gk=x->k;pc+=two;
+ bfmt(b,"static int fzok%d(const Rt*R){LN_R0 ",id);while(ns){Proto*q=all[st[--ns]];u8*lv=fzlive(q);for(int pc=0;pc<q->ncode;pc++){const Ins*x=q->code+pc;bool two=x->op>=OP_JNLTI&&x->op<=OP_JNEQI;if(!lv[pc]||(x->op!=OP_CALLG&&x->op!=OP_TCALLG)){pc+=two;continue;}int j=fastcallee(x,all,nall),gk=x->k;pc+=two;
   bool dup=false;for(int i=0;i<ng;i++)dup|=gs[i]==gk;if(dup)continue;if(ng<256)gs[ng++]=gk;
   bfmt(b,"{V g=GLOB(%d);if(!ISFN(g)||FNP(g)->nat!=fn%d)return 0;}",gk,j);if(!seen[j]){seen[j]=true;st[ns++]=j;}}
   for(int i=0;i<q->ngs;i++)if(lv[q->gs[i].pc])for(int k=0;k<q->gs[i].n;k++){int g=q->gs[i].g[k];if(q->gs[i].k[k]<0)bfmt(b,"if(UN(*R->gsbad)&&GLOB(%d)!=BOOTV(%d))return 0;",g,g);else bfmt(b,"{V g=GLOB(%d);if(!ISFN(g)||FNP(g)->nat!=fn%d)return 0;}",g,fzcopied(q,q->gs[i].k[k],all,nall));}free(lv);}
@@ -79,7 +79,7 @@ static V cpart(int i,int k){return VEC(VEC(VEC(vm->cmods[i])->d[1])->d[2])->d[1+
 static Buf ctext(int i){Buf b={0};bput(&b,"",0);bs(&b,rt_preamble);bs(&b,ffi_preamble);V t=cpart(i,0);bput(&b,STR(t)->s,OBJ(t)->n);return b;}
 // C for every proto in nps, with the program's source when it is a program.
 static Buf emitc_(const char*src,size_t n);static Buf emitc(const char*src,size_t n){jmp_buf jb,*oj=vm->err_jb;if(setjmp(jb)){vm->err_jb=oj;gs_all(false);longjmp(*vm->err_jb,1);}vm->err_jb=&jb;gs_all(true);Buf b=emitc_(src,n);gs_all(false);vm->err_jb=oj;return b;}
-static Buf emitc_(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Written by lunula.\n");bs(&b,rt_preamble);bfmt(&b,"#define LN_ABI %uu\n#define GLOBSZ %zu\n#define GLOBV %zu\n",LN_ABI,sizeof(Glob),offsetof(Glob,v));Proto**ps=malloc(sizeof*ps*(size_t)(nnp+1));int m=0;for(int i=0;i<nnp;i++)if(compilable(nps[i]))ps[m++]=nps[i];
+static Buf emitc_(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Written by lunula.\n");bs(&b,rt_preamble);bfmt(&b,"#define LN_ABI %uu\n#define GLOBSZ %zu\n#define GLOBV %zu\n",LN_ABI,sizeof(Glob),offsetof(Glob,v));bs(&b,src?"extern Rt ln_aot_rt;\n#define LN_R0 R=&ln_aot_rt;\n":"#define LN_R0 (void)R;\n");Proto**ps=malloc(sizeof*ps*(size_t)(nnp+1));int m=0;for(int i=0;i<nnp;i++)if(compilable(nps[i]))ps[m++]=nps[i];
  qsort(ps,(size_t)m,sizeof*ps,digcmp);int m0=m;Proto**ps0=malloc(sizeof*ps*(size_t)(m+1));memcpy(ps0,ps,sizeof*ps*(size_t)m); /* ps0: with the functions that are the same as another, for the list of names below */
  int k=0;for(int i=0;i<m;i++)if(!k||memcmp(digest(ps[k-1]),digest(ps[i]),32))ps[k++]=ps[i];m=k;
  for(int i=0;i<m;i++)bfmt(&b,"static V fn%d(const Rt*,V*,Fr*,V*,int);",i);bs(&b,"\n");

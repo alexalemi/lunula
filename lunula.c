@@ -3078,7 +3078,14 @@ static void rt_take(V*r,const void*i);static bool rt_callnat(V*q,int n);static v
 static V rt_call(void*t,V*a,int n){return ncall(t,a,n);}static i64 rt_count(V v){return countv(v);}static i64 countve(V v);static i64 rt_counte(V v){return countve(v);}static void rt_free(void*o){freeobj(o);}
 static V rt_massoc(V m,V k,V v){if(ISSET(m))err("assoc: a set takes conj, not assoc");if(IS(m,T_MAP)&&OBJ(m)->rc==1)return PTR(mput(MAP(m),k,v));return mset(m,k,v);} /* m a map; all owned */
 static const Rt*rt_cur(void){return &vm->rt;}
-static void rt_init(void){if(vm->rt.flo)return;vm->rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&vm->cur,(void*)&vm->gl,vm->stk_end,vm->fr_end,&vm->cstack,mkstr,mkint,err,impure,rt_massoc,&vm->rt_top,&vm->rt_topf,rt_counte,&vm->bootv,&vm->gsbad,rt_vprep,rt_apply,rt_tail,rt_getw,rt_massocw,rt_conjw};}
+#ifdef LN_AOT
+Rt ln_aot_rt;
+#endif
+static void rt_init(void){if(vm->rt.flo)return;vm->rt=(Rt){flo,rt_free,arith_d,lt_d,le_d,eq_d,nthv,getv,rt_count,rt_call,rt_clos,rt_vec,rt_take,rt_callnat,(void*)&vm->cur,(void*)&vm->gl,vm->stk_end,vm->fr_end,&vm->cstack,mkstr,mkint,err,impure,rt_massoc,&vm->rt_top,&vm->rt_topf,rt_counte,&vm->bootv,&vm->gsbad,rt_vprep,rt_apply,rt_tail,rt_getw,rt_massocw,rt_conjw};
+#ifdef LN_AOT
+ ln_aot_rt=vm->rt; /* a built program has one VM: its code reads the table at this fixed place, not from the argument each function is passed (that pointer, live through every function, costs 3-12%) */
+#endif
+}
 /* (get m k) for a map or set m and a key that is n ints compiled code has not made a vector of ('W'): the key is a vector on the C
    stack for as long as the search takes. getv hashes it and compares it and keeps nothing of it. */
 typedef struct{Obj o;V d[4];}Wk;static inline Wk wkey(const V*w,int n){Wk k;k.o=(Obj){IMMORTAL,T_VEC,0,0,(u32)n,(u32)n};for(int i=0;i<n;i++)k.d[i]=w[i];return k;}
@@ -3368,7 +3375,7 @@ static void eproto(Buf*b,Proto*p,int id,Proto**all,int nall){Em E={b,p,0,0,0,cal
   for(int i=0;i<p->ncode;i++){const Ins*q=p->code+i;int o=q->op;if(o==OP_ENTER)e->join[i]=true;if((lv&&!lv[i])||(o==OP_JMP&&q->k==1))continue;if(o==OP_JMP||o==OP_JF||(o>=OP_JNLT&&o<=OP_JNEQI))e->join[i+q->k]=true;}free(lv);}
  Buf body={0};bput(&body,"",0);e->b=&body;Ctx z;memset(&z,0,sizeof z);int ent[256],ne=0;for(int i=0;i<p->ncode&&ne<256;i++)if(p->code[i].op==OP_ENTER){ent[ne++]=i;version(e,i,&z);}
  for(int i=0;i<e->nv;i++)if(!e->v[i].done)eblock(e,i);
- bfmt(b,"static V fn%d(const Rt*R,V*r,Fr*fs,V*K,int e){const Ins*code=((Pr*)K[-1])->code;int t;(void)t;(void)R;",id);
+ bfmt(b,"static V fn%d(const Rt*R,V*r,Fr*fs,V*K,int e){const Ins*code=((Pr*)K[-1])->code;int t;(void)t;LN_R0 ",id);
  for(int i=0;i<p->nreg;i++)bfmt(b,"i64 i_%d;double f_%d;V u_%d,w_%d[4];(void)i_%d;(void)f_%d;(void)u_%d;(void)w_%d;",i,i,i,i,i,i,i,i);
  bfmt(b,"\nif(UN(e==0&&(r+%d>R->stk_end||fs+4>R->fr_end||*R->cstack-(char*)__builtin_frame_address(0)>4000000)))return leave(code+1,r,fs,K);\n",p->nreg+600);
  if(vm->efastset&&vm->efastset[id]){bfmt(b,"if(e==0&&({unsigned fs_=__atomic_load_n(&fzskip%d,__ATOMIC_RELAXED);fs_==0||(__atomic_store_n(&fzskip%d,fs_-1,__ATOMIC_RELAXED),0);})",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,"&&ISINT(r[%d])",i);bfmt(b,"&&fzok%d(R)){i64 x=fz%d(*R->cstack-4000000,fzat(R,r,fs)",id,id);for(int i=1;i<=p->npar;i++)bfmt(b,",(i64)r[%d]",i);bfmt(b,");if(LIKELY(!(x&7))){__atomic_store_n(&fzmiss%d,0,__ATOMIC_RELAXED);return (V)x;}unsigned fm_=__atomic_add_fetch(&fzmiss%d,1,__ATOMIC_RELAXED);__atomic_store_n(&fzskip%d,x==9?1u<<20:1u<<(fm_<20?fm_:20),__ATOMIC_RELAXED);}\n",id,id,id);}
@@ -3444,7 +3451,7 @@ static void efast(Buf*b,Proto*p,int id,Proto**all,int nall){
  free(lv);bs(b,"return 1;}\n");}
 // the globals a fast function's code may reach, checked when it is entered
 static void efastok(Buf*b,Proto*p,int id,const bool*fast,Proto**all,int nall){bool*seen=calloc((size_t)nall,1);int*st=malloc(sizeof(int)*(size_t)nall),ns=0;seen[id]=true;st[ns++]=id;int gs[256],ng=0;
- bfmt(b,"static int fzok%d(const Rt*R){(void)R;",id);while(ns){Proto*q=all[st[--ns]];u8*lv=fzlive(q);for(int pc=0;pc<q->ncode;pc++){const Ins*x=q->code+pc;bool two=x->op>=OP_JNLTI&&x->op<=OP_JNEQI;if(!lv[pc]||(x->op!=OP_CALLG&&x->op!=OP_TCALLG)){pc+=two;continue;}int j=fastcallee(x,all,nall),gk=x->k;pc+=two;
+ bfmt(b,"static int fzok%d(const Rt*R){LN_R0 ",id);while(ns){Proto*q=all[st[--ns]];u8*lv=fzlive(q);for(int pc=0;pc<q->ncode;pc++){const Ins*x=q->code+pc;bool two=x->op>=OP_JNLTI&&x->op<=OP_JNEQI;if(!lv[pc]||(x->op!=OP_CALLG&&x->op!=OP_TCALLG)){pc+=two;continue;}int j=fastcallee(x,all,nall),gk=x->k;pc+=two;
   bool dup=false;for(int i=0;i<ng;i++)dup|=gs[i]==gk;if(dup)continue;if(ng<256)gs[ng++]=gk;
   bfmt(b,"{V g=GLOB(%d);if(!ISFN(g)||FNP(g)->nat!=fn%d)return 0;}",gk,j);if(!seen[j]){seen[j]=true;st[ns++]=j;}}
   for(int i=0;i<q->ngs;i++)if(lv[q->gs[i].pc])for(int k=0;k<q->gs[i].n;k++){int g=q->gs[i].g[k];if(q->gs[i].k[k]<0)bfmt(b,"if(UN(*R->gsbad)&&GLOB(%d)!=BOOTV(%d))return 0;",g,g);else bfmt(b,"{V g=GLOB(%d);if(!ISFN(g)||FNP(g)->nat!=fn%d)return 0;}",g,fzcopied(q,q->gs[i].k[k],all,nall));}free(lv);}
@@ -3456,7 +3463,7 @@ static V cpart(int i,int k){return VEC(VEC(VEC(vm->cmods[i])->d[1])->d[2])->d[1+
 static Buf ctext(int i){Buf b={0};bput(&b,"",0);bs(&b,rt_preamble);bs(&b,ffi_preamble);V t=cpart(i,0);bput(&b,STR(t)->s,OBJ(t)->n);return b;}
 // C for every proto in nps, with the program's source when it is a program.
 static Buf emitc_(const char*src,size_t n);static Buf emitc(const char*src,size_t n){jmp_buf jb,*oj=vm->err_jb;if(setjmp(jb)){vm->err_jb=oj;gs_all(false);longjmp(*vm->err_jb,1);}vm->err_jb=&jb;gs_all(true);Buf b=emitc_(src,n);gs_all(false);vm->err_jb=oj;return b;}
-static Buf emitc_(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Written by lunula.\n");bs(&b,rt_preamble);bfmt(&b,"#define LN_ABI %uu\n#define GLOBSZ %zu\n#define GLOBV %zu\n",LN_ABI,sizeof(Glob),offsetof(Glob,v));Proto**ps=malloc(sizeof*ps*(size_t)(nnp+1));int m=0;for(int i=0;i<nnp;i++)if(compilable(nps[i]))ps[m++]=nps[i];
+static Buf emitc_(const char*src,size_t n){Buf b={0};bput(&b,"",0);bs(&b,"// Written by lunula.\n");bs(&b,rt_preamble);bfmt(&b,"#define LN_ABI %uu\n#define GLOBSZ %zu\n#define GLOBV %zu\n",LN_ABI,sizeof(Glob),offsetof(Glob,v));bs(&b,src?"extern Rt ln_aot_rt;\n#define LN_R0 R=&ln_aot_rt;\n":"#define LN_R0 (void)R;\n");Proto**ps=malloc(sizeof*ps*(size_t)(nnp+1));int m=0;for(int i=0;i<nnp;i++)if(compilable(nps[i]))ps[m++]=nps[i];
  qsort(ps,(size_t)m,sizeof*ps,digcmp);int m0=m;Proto**ps0=malloc(sizeof*ps*(size_t)(m+1));memcpy(ps0,ps,sizeof*ps*(size_t)m); /* ps0: with the functions that are the same as another, for the list of names below */
  int k=0;for(int i=0;i<m;i++)if(!k||memcmp(digest(ps[k-1]),digest(ps[i]),32))ps[k++]=ps[i];m=k;
  for(int i=0;i<m;i++)bfmt(&b,"static V fn%d(const Rt*,V*,Fr*,V*,int);",i);bs(&b,"\n");
@@ -4172,7 +4179,7 @@ static int rdefline(const char*name,size_t nml,char*path,size_t pn){for(int k=0;
 static int redit(const char*path,int ln){const char*ed=getenv("VISUAL");if(!ed||!*ed)ed=getenv("EDITOR");if(!ed||!*ed)ed="vi";if(strchr(path,'\'')||strlen(path)>1200){printf("cannot edit that path (a quote in it, or too long)\n");return -1;}
  char w[64]={0};sscanf(ed,"%63s",w);const char*bn=strrchr(w,'/');bn=bn?bn+1:w;static const char*plus[]={"vi","vim","nvim","gvim","nano","emacs","emacsclient","micro","kak","mg","jed","joe","ne",0};bool pl=false;for(int i=0;plus[i];i++)if(!strcmp(bn,plus[i]))pl=true;
  char cmdl[1600];if(ln>0&&pl)snprintf(cmdl,sizeof cmdl,"%s +%d '%s'",ed,ln,path);else snprintf(cmdl,sizeof cmdl,"%s '%s'",ed,path);int rc=system(cmdl);return rc==-1?-1:WIFEXITED(rc)?WEXITSTATUS(rc):128+WTERMSIG(rc);}
-static void rcmd(char*line){char*p=line+1;while(*p==' ')p++;char*cmd=p;while(*p&&*p!=' '&&*p!='\n')p++;size_t cl=(size_t)(p-cmd);while(*p==' ')p++;char*arg=p;size_t al=strlen(arg);while(al&&(arg[al-1]=='\n'||arg[al-1]==' '))arg[--al]=0;
+static void repl_cmd(char*line){char*p=line+1;while(*p==' ')p++;char*cmd=p;while(*p&&*p!=' '&&*p!='\n')p++;size_t cl=(size_t)(p-cmd);while(*p==' ')p++;char*arg=p;size_t al=strlen(arg);while(al&&(arg[al-1]=='\n'||arg[al-1]==' '))arg[--al]=0;
 #define IS_(w) (cl&&!strncmp(cmd,w,cl)&&cl<=strlen(w))
  if(!cl||IS_("help")){fputs(rhelp,stdout);return;}
  if(IS_("quit")||IS_("exit")){rl_off();exit(0);}
@@ -4207,7 +4214,7 @@ static int repl(void){rtty=isatty(0)&&isatty(1);if(rtty)rh_load();rnum=1;
   else for(;;){char t[8192];if(!fgets(t,sizeof t,stdin)){eof=true;break;}t[strcspn(t,"\n")]=0;bs(&src,t);bs(&src,"\n");if(!rl_open(src.s))break;}
   if(cancel)continue;
   const char*q=src.s;while(*q==' '||*q=='\t'||*q=='\n')q++;
-  if(*q){intr_on(true);if(*q==','){if(rtty)rh_add(q);rcmd((char*)q);}else reval(src.s,false);intr_on(false);}
+  if(*q){intr_on(true);if(*q==','){if(rtty)rh_add(q);repl_cmd((char*)q);}else reval(src.s,false);intr_on(false);}
   if(eof)break;}
  free(src.s);return 0;}
 #endif
