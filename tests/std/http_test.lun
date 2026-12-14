@@ -39,11 +39,17 @@
 (fs/with-temp-dir [d]
                   (*spit* (fs/join d "index.html") "<p>home</p>")
                   (*spit* (fs/join d "a.css") "p{}")
-                  (let [h (http/files d)]
-                    (test (h (http/request "/a.css")) {:status 200 :headers {"Content-Type" "text/css"} :body "p{}"})
-                    (test ((h (http/request "/")) :body) "<p>home</p>")
-                    (test ((h (http/request "/nope")) :status) 404)
-                    (test ((h (http/request "/../etc/passwd")) :status) 403)))
+                  (*spit* (fs/join d "a..b.txt") "dots")
+                  (fs/with-temp-dir [out]
+                                    (*spit* (fs/join out "secret.txt") "secret")
+                                    (*sh* ["ln" "-s" (fs/join out "secret.txt") (fs/join d "escape.txt")] nil)
+                                    (let [h (http/files d)]
+                                      (test (h (http/request "/a.css")) {:status 200 :headers {"Content-Type" "text/css"} :body "p{}"})
+                                      (test ((h (http/request "/a..b.txt")) :body) "dots")
+                                      (test ((h (http/request "/")) :body) "<p>home</p>")
+                                      (test ((h (http/request "/nope")) :status) 404)
+                                      (test ((h (http/request "/../etc/passwd")) :status) 403)
+                                      (test ((h (http/request "/escape.txt")) :status) 403))))
 
 ;; ───── A server in its own process, and the client
 
@@ -58,7 +64,7 @@
                         "  [:get \"/users/:id\" (fn [req] (http/json {:id ((req :params) :id) :q (req :query)}))]\n"
                         "  [:post \"/echo\" (fn [req] (str (req :body) \"|\" ((req :headers) \"content-type\")))]\n"
                         "  [:get \"/go\" (fn [req] (http/redirect \"/\"))]\n"
-                        "  [:get \"/cookie\" (fn [req] {:status 200 :headers {\"Set-Cookie\" \"a=1\" \"content-type\" \"text/x\"} :body \"c\"})]\n"
+                        "  [:get \"/cookie\" (fn [req] {:status 200 :headers {\"Set-Cookie\" \"a=1\" \"content-type\" \"text/x\" \"X-Bad\" \"ok\\r\\nX-Injected: yes\"} :body \"c\"})]\n"
                         "  [:get \"/boom\" (fn [req] (raise {:error :x :message \"boom\"}))]]) {:port " port "}))\n"))
       (let [pid (str/trim ((*sh* ["sh" "-c" (str (*self-exe*) " " file " >/dev/null 2>&1 & echo $!")] nil) :out))]
         ((fn again [i]
@@ -86,7 +92,8 @@
                               (let [r (http/get (str base "/go") {:throw false :follow false})]
                                 (test [(r :status) ((r :headers) "location")] [302 "/"]))
                               (let [r (http/get (str base "/cookie"))]
-                                (test [((r :headers) "set-cookie") ((r :headers) "content-type")] ["a=1" "text/x"]))
+                                (test [((r :headers) "set-cookie") ((r :headers) "content-type") ((r :headers) "x-injected")] ["a=1" "text/x" nil]))
                               (let [r (http/head (str base "/"))]
                                 (test [(r :status) (r :body) ((r :headers) "content-length")] [200 "" "11"]))
+                              (test (http/get "-V" {:timeout 2}) (raises :http))
                               (test (http/get "http://127.0.0.1:1/" {:timeout 2}) (raises :http))))))

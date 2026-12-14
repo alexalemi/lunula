@@ -13,8 +13,10 @@ std.h: tools/stdgen.c $(STD)
 # Only a build given -DLN_IMG includes it: lunula.c builds as before without (the embedding API, lunula build, the browser).
 prelude.h: lunula.c lunula.h lunula_rt.h std.h
 	$(CC) -std=gnu11 -O0 -fno-sanitize=all -w -o lunula0 lunula.c -lm && ./lunula0 %image > $@.tmp && mv $@.tmp $@ && rm -f lunula0
+UNAME_S := $(shell uname -s)
+STRIP := $(if $(filter Darwin,$(UNAME_S)),,-s)
 lunula: lunula.c lunula.h lunula_rt.h std.h prelude.h
-	$(CC) $(CFLAGS) -DLN_IMG -DLN_CCDEF='"$(CC)"' -s -o $@ lunula.c -lm
+	$(CC) $(CFLAGS) -DLN_IMG -DLN_CCDEF='"$(CC)"' $(STRIP) -o $@ lunula.c -lm
 lunula-asan: lunula.c lunula.h lunula_rt.h std.h prelude.h
 	clang -std=gnu11 -DLN_VERIFY -DLN_IMG -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -DLN_SWITCH -o $@ lunula.c -lm
 embed-test: lunula.c lunula.h tests/embed.c std.h

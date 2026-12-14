@@ -21,17 +21,29 @@ NAT(f_byte){ND;if(!ISINT(a[0])||IVAL(a[0])<0||IVAL(a[0])>255)err("byte: takes an
 NAT(f_char){ND;if(!ISINT(a[0]))err("char: takes a code point");i64 c=IVAL(a[0]);char t[4];int k;if(c<0||c>0x10FFFF)err("char: %lld is not a code point",(long long)c);
  if(c<0x80){t[0]=(char)c;k=1;}else if(c<0x800){t[0]=(char)(0xC0|c>>6);t[1]=(char)(0x80|(c&63));k=2;}else if(c<0x10000){t[0]=(char)(0xE0|c>>12);t[1]=(char)(0x80|(c>>6&63));t[2]=(char)(0x80|(c&63));k=3;}else{t[0]=(char)(0xF0|c>>18);t[1]=(char)(0x80|(c>>12&63));t[2]=(char)(0x80|(c>>6&63));t[3]=(char)(0x80|(c&63));k=4;}return mkstr(t,(size_t)k);}
 // (format "%s is %5.2f%%" x y): printf directives s d i x X o f e g c, flags and widths; s prints any value as str does
+static void fmt_big(Buf*b,const char*spec,u32 k,V x){bool left=false,plus=false,sp=false,zero=false;int width=0;
+ for(u32 j=1;j<k;j++){char c=spec[j];if(c=='-')left=true;else if(c=='+')plus=true;else if(c==' ')sp=true;else if(c=='0'&&!width)zero=true;else if(c>='0'&&c<='9'){if(width<100000)width=width*10+(c-'0');}else if(c=='.')break;}
+ Buf q={0};bput(&q,"",0);bigstr(&q,x);const char*d=q.s;size_t dn=q.n;char sign=0;if(dn&&d[0]=='-'){sign='-';d++;dn--;}else if(plus)sign='+';else if(sp)sign=' ';
+ size_t tot=dn+(sign!=0);size_t pad=(size_t)width>tot?(size_t)width-tot:0;
+ if(!left&&!zero)for(size_t j=0;j<pad;j++)bput(b," ",1);
+ if(sign)bput(b,&sign,1);
+ if(!left&&zero)for(size_t j=0;j<pad;j++)bput(b,"0",1);
+ bput(b,d,dn);
+ if(left)for(size_t j=0;j<pad;j++)bput(b," ",1);
+ free(q.s);}
 NAT(f_format){const char*f=sx(a[0],"format");u32 n=OBJ(a[0])->n,ai=1;Buf b={0};bput(&b,"",0);
  for(u32 i=0;i<n;i++){if(f[i]!='%'){bput(&b,f+i,1);continue;}if(i+1<n&&f[i+1]=='%'){bput(&b,"%",1);i++;continue;}
-  char spec[32];u32 k=0;spec[k++]='%';i++;while(i<n&&k<24&&strchr("-+ #0123456789.",f[i]))spec[k++]=f[i++];if(i>=n)err("format: the string ends inside a directive");char cv=f[i];
-  if((int)ai>=n_)err("format: more directives than arguments");V x=a[ai++];char out[512];int w=0;
-  if(cv=='s'){Buf q={0};pr(&q,x,false);spec[k++]='s';spec[k]=0;int need=snprintf(0,0,spec,q.s?q.s:"");char*o=malloc((size_t)need+1);snprintf(o,(size_t)need+1,spec,q.s?q.s:"");bput(&b,o,(size_t)need);free(o);free(q.s);continue;}
-  else if(cv=='c'){if(!ISINT(x))err("format: %%c needs a code point");V ch=f_char(&x,1);bput(&b,STR(ch)->s,OBJ(ch)->n);dec(ch);continue;}
-  else if((cv=='d'||cv=='i')&&ISBIG(x)){Buf q={0};bigstr(&q,x);spec[k++]='s';spec[k]=0;int need=snprintf(0,0,spec,q.s);char*o=malloc((size_t)need+1);snprintf(o,(size_t)need+1,spec,q.s);bput(&b,o,(size_t)need);free(o);free(q.s);continue;}
-  else if(strchr("dixXo",cv)){if(!ISINT(x))err(ISBIG(x)?"format: %%%c takes an integer of 61 bits; %%d prints any":"format: %%%c needs an integer",cv);spec[k++]='l';spec[k++]='l';spec[k++]=cv;spec[k]=0;w=snprintf(out,sizeof out,spec,(long long)IVAL(x));}
-  else if(strchr("feEgG",cv)){if(!ISNUM(x))err("format: %%%c needs a number",cv);spec[k++]=cv;spec[k]=0;w=snprintf(out,sizeof out,spec,num(x));}
-  else err("format: unknown directive %%%c",cv);bput(&b,out,(size_t)(w<(int)sizeof out?w:(int)sizeof out-1));}
- if((int)ai<n_)err("format: more arguments than directives");V v=mkstr(b.s,b.n);free(b.s);return decs(a,n_,v);}
+  char spec[32];u32 k=0;spec[k++]='%';i++;while(i<n&&k<24&&strchr("-+ #0123456789.",f[i]))spec[k++]=f[i++];if(i>=n){free(b.s);err("format: the string ends inside a directive");}char cv=f[i];
+  if((int)ai>=n_){free(b.s);err("format: more directives than arguments");}V x=a[ai++];char out[512];int w=0;
+  if(cv=='s'){Buf q={0};pr(&q,x,false);spec[k++]='s';spec[k]=0;int need=snprintf(0,0,spec,q.s?q.s:"");if(need>0){char*o=malloc((size_t)need+1);snprintf(o,(size_t)need+1,spec,q.s?q.s:"");bput(&b,o,(size_t)need);free(o);}free(q.s);continue;}
+  else if(cv=='c'){if(!ISINT(x)){free(b.s);err("format: %%c needs a code point");}V ch=f_char(&x,1);bput(&b,STR(ch)->s,OBJ(ch)->n);dec(ch);continue;}
+  else if((cv=='d'||cv=='i')&&ISBIG(x)){fmt_big(&b,spec,k,x);continue;}
+  else if(strchr("dixXo",cv)){if(!ISINT(x)){free(b.s);err(ISBIG(x)?"format: %%%c takes an integer of 61 bits; %%d prints any":"format: %%%c needs an integer",cv);}spec[k++]='l';spec[k++]='l';spec[k++]=cv;spec[k]=0;w=snprintf(out,sizeof out,spec,(long long)IVAL(x));
+   if(w>=(int)sizeof out){char*o=malloc((size_t)w+1);snprintf(o,(size_t)w+1,spec,(long long)IVAL(x));bput(&b,o,(size_t)w);free(o);continue;}}
+  else if(strchr("feEgG",cv)){if(!ISNUM(x)){free(b.s);err("format: %%%c needs a number",cv);}spec[k++]=cv;spec[k]=0;w=snprintf(out,sizeof out,spec,num(x));
+   if(w>=(int)sizeof out){char*o=malloc((size_t)w+1);snprintf(o,(size_t)w+1,spec,num(x));bput(&b,o,(size_t)w);free(o);continue;}}
+  else{free(b.s);err("format: unknown directive %%%c",cv);}if(w>0)bput(&b,out,(size_t)w);}
+ if((int)ai<n_){free(b.s);err("format: more arguments than directives");}V v=mkstr(b.s,b.n);free(b.s);return decs(a,n_,v);}
 NAT(f_here){ND;V old=mkstr(vm->ldir,strlen(vm->ldir));if(n_>0){if(!IS(a[0],T_STR))err("%%here: takes a directory");snprintf(vm->ldir,sizeof vm->ldir,"%s",STR(a[0])->s);dec(a[0]);}return old;}
 NAT(f_isnative){ND;bool b=IS(a[0],T_NATIVE);dec(a[0]);return BOOL(b);}
 

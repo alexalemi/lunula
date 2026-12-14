@@ -19,8 +19,8 @@ NI static u64 vhash_(V v){u64 h;DEEP();if(ISKW(v)){h=mix(vm->names[v>>3].h^0x123
  else if(ISKW(v))h=mix(vm->names[v>>3].h^0x1234567);else if(ISSYM(v))h=mix(vm->names[(u32)(v>>3)].h^0x7654321);
  else if(!ISPTR(v))h=mix(v+991);
  else{
- /* a big collection's hash is kept (with a hold on it, so it cannot change in place or be freed): memoize and maps keyed
-    by a big value hash it once, not at every lookup */
+ /* a big collection's hash is kept weakly (Obj.pad bit 0x8000, cleared on free or in-place write): memoize and maps keyed
+    by a big value hash it once, without adding a reference count or breaking (owned v) */
  u32 hs=0;bool big=OBJ(v)->n>=64&&!vm->nlbl&&(OBJ(v)->type==T_VEC||OBJ(v)->type==T_MAP||OBJ(v)->type==T_STR);
  if(big){hs=(u32)(mix((u64)v)&255);if(vm->hcache[hs].v==v)return vm->hcache[hs].h;}
  switch(OBJ(v)->type){case T_STR:h=mix(hbytes(STR(v)->s,OBJ(v)->n)^0x57);break;case T_BIG:h=bhash(v);break;
@@ -33,8 +33,9 @@ NI static u64 vhash_(V v){u64 h;DEEP();if(ISKW(v)){h=mix(vm->names[v>>3].h^0x123
   case T_CONT:{Cont*c=(Cont*)OBJ(v);Frame*g=CFR(c);int sv=vm->nlbl;h=mix(c->o.n*977+c->o.cap);for(u32 i=0;i<c->o.cap;i++){h=mix(h*31+frpos(g+i));if((wither(g+i)||isrun(g+i))&&vm->nlbl<256)vm->lbl_a[vm->nlbl++]=g[i].aux;}
    for(u32 i=0,fi=0;i<c->o.n;i++)if(!SPENT(c,g,fi,i))h=mix(h*31+vhash(c->d[i]));vm->nlbl=sv;break;}
   default:h=1;}
- if(big){h=h?h:1;V o=vm->hcache[hs].v;inc(v);vm->hcache[hs].v=v;vm->hcache[hs].h=h;vm->hcache[hs].in=0;if(o)dec(o);return h;}}
+ if(big){h=h?h:1;V o=vm->hcache[hs].v;if(o)OBJ(o)->pad&=~0x8000u;OBJ(v)->pad|=0x8000u;vm->hcache[hs].v=v;vm->hcache[hs].h=h;vm->hcache[hs].in=0;return h;}}
  return h?h:1;}
+NI static void hdrop_(Obj*o){o->pad&=~0x8000u;u32 hs=(u32)(mix((u64)PTR(o))&255);if(vm->hcache[hs].v==PTR(o))vm->hcache[hs].v=0;}
 static Ent*mfind(Map*m,u64 h,V k);
 static int vcmp(V a,V b);
 static int seqeq(V a,V b);

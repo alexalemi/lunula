@@ -39,7 +39,7 @@ static void nrepl_msg(FILE*o,V m){const char*op=mstr(m,"op");if(!op)op="";static
  else if(!strcmp(op,"completions")||!strcmp(op,"complete")){const char*p=mstr(m,"prefix");if(!p)p=mstr(m,"symbol");if(!p)p="";size_t pl=strlen(p);Buf b={0};bs(&b,"l");int k=0;
   for(u32 g=0;g<vm->ngl&&k<200;g++){if(!vm->gl[g].v||(vm->gl[g].v==HOLE&&vm->gl[g].lazy==NIL))continue;const char*n=nm(vm->gl[g].sym);if(*n=='%'&&*p!='%')continue;if(strncmp(n,p,pl))continue;V v=vm->gl[g].v;
    const char*ty=vm->gl[g].lazy!=NIL?((ISPTR(vm->gl[g].lazy)?!strcmp(nm(VEC(vm->gl[g].lazy)->d[0]),"defmacro"):IVAL(vm->gl[g].lazy)&1)?"macro":"function"):vm->gl[g].macro?"macro":IS(v,T_FN)||IS(v,T_NATIVE)?"function":IS(v,T_OP)?"function":"var";bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,n);bstr0(&b,"type");bstr0(&b,ty);bs(&b,"e");k++;}
-  static const char*forms[]={"quote","if","let","fn","def","defmacro",0};for(int i=0;forms[i];i++)if(!strncmp(forms[i],p,pl)){bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,forms[i]);bstr0(&b,"type");bstr0(&b,"special-form");bs(&b,"e");}
+  static const char*forms[]={"quote","if","let","fn","def","defmacro","loop","recur",0};for(int i=0;forms[i];i++)if(!strncmp(forms[i],p,pl)){bs(&b,"d");bstr0(&b,"candidate");bstr0(&b,forms[i]);bstr0(&b,"type");bstr0(&b,"special-form");bs(&b,"e");}
   bs(&b,"e");reply(o,m,0,0,"completions",b.s,"done",0);free(b.s);}
  else if(!strcmp(op,"info")||!strcmp(op,"lookup")){const char*s=mstr(m,"sym");if(!s)s=mstr(m,"symbol");if(!s){reply(o,m,0,0,0,0,"done","no-info");return;}V y=SYM(s);int g=gfind(y);
   if(g<0||!vm->gl[g].v||vm->gl[g].v==HOLE){reply(o,m,0,0,0,0,"done","no-info");return;}Buf d={0};bput(&d,"",0);describe(&d,y);Buf b={0};bs(&b,"d");bstr0(&b,"doc");bstr0(&b,d.s);bstr0(&b,"name");bstr0(&b,s);bstr0(&b,"ns");bstr0(&b,"user");bs(&b,"e");
@@ -51,9 +51,10 @@ static void nrepl_msg(FILE*o,V m){const char*op=mstr(m,"op");if(!op)op="";static
 
 // (%http-serve port handler): serve 127.0.0.1:port forever; (handler path) answers [status content-type body]. For the notebook.
 static void http_send(int c,const char*b,size_t n){for(size_t o=0;o<n;){ssize_t w=write(c,b+o,n-o);if(w<=0)return;o+=(size_t)w;}}
-static bool http_head;static void http_reply(int c,int st,V hdrs,const char*ct,const char*body,size_t n){Buf h={0};char t[256];snprintf(t,sizeof t,"HTTP/1.1 %d %s\r\nContent-Length: %zu\r\nConnection: close\r\n",st,st==200?"OK":st==404?"Not Found":st<300?"OK":st<400?"Redirect":st<500?"Client Error":"Server Error",n);bs(&h,t);
- bool hasct=false;if(hdrs!=NIL&&ISM(hdrs)){V m=flat(hdrs);u64 S=mslots(MAP(m)->lg,MAP(m)->o.n);for(u64 i=0;i<S;i++){Ent*e=&MAP(m)->e[i];if(!e->h||!IS(e->k,T_STR)||!IS(e->v,T_STR))continue;if(!strcasecmp(STR(e->k)->s,"content-type"))hasct=true;bs(&h,STR(e->k)->s);bs(&h,": ");bs(&h,STR(e->v)->s);bs(&h,"\r\n");}}
- if(!hasct){bs(&h,"Content-Type: ");bs(&h,ct?ct:"text/plain; charset=utf-8");bs(&h,"\r\n");}bs(&h,"\r\n");http_send(c,h.s,h.n);free(h.s);if(!http_head)http_send(c,body,n);http_head=false;}
+static bool http_hdr_ok(const char*s,size_t n){for(size_t i=0;i<n;i++)if(s[i]=='\r'||s[i]=='\n'||s[i]==0)return false;return true;}
+static void http_reply(int c,int st,V hdrs,const char*ct,const char*body,size_t n,bool head){Buf h={0};char t[256];snprintf(t,sizeof t,"HTTP/1.1 %d %s\r\nContent-Length: %zu\r\nConnection: close\r\n",st,st==200?"OK":st==404?"Not Found":st<300?"OK":st<400?"Redirect":st<500?"Client Error":"Server Error",n);bs(&h,t);
+ bool hasct=false;if(hdrs!=NIL&&ISM(hdrs)){V m=flat(hdrs);u64 S=mslots(MAP(m)->lg,MAP(m)->o.n);for(u64 i=0;i<S;i++){Ent*e=&MAP(m)->e[i];if(!e->h||!IS(e->k,T_STR)||!IS(e->v,T_STR))continue;const char*ks=STR(e->k)->s,*vs=STR(e->v)->s;size_t kn=OBJ(e->k)->n,vn=OBJ(e->v)->n;if(!kn||!http_hdr_ok(ks,kn)||!http_hdr_ok(vs,vn)||memchr(ks,':',kn))continue;if(!strcasecmp(ks,"content-type"))hasct=true;bs(&h,ks);bs(&h,": ");bs(&h,vs);bs(&h,"\r\n");}}
+ if(!hasct){const char*cts=ct&&http_hdr_ok(ct,strlen(ct))?ct:"text/plain; charset=utf-8";bs(&h,"Content-Type: ");bs(&h,cts);bs(&h,"\r\n");}bs(&h,"\r\n");http_send(c,h.s,h.n);free(h.s);if(!head)http_send(c,body,n);}
 // read one request: {:method :get :target "/p?q" :headers {"host" "..."} :body "..."}, or NIL
 static V http_read(int c){Buf b={0};char x[8192];ssize_t n;const char*end=0;
  while(!end){n=read(c,x,sizeof x);if(n<=0){free(b.s);return NIL;}bput(&b,x,(size_t)n);if(b.n>1<<20){free(b.s);return NIL;}end=strstr(b.s,"\r\n\r\n");}
@@ -65,20 +66,21 @@ static V http_read(int c){Buf b={0};char x[8192];ssize_t n;const char*end=0;
 // (%http-serve port handler): serve 127.0.0.1:port forever; (handler request-map) answers [status content-type-or-headers-map body]. For the notebook and std/http.
 // (%chdir dir): change the process's directory, for the notebook; answers the one it was in. Command line only.
 NAT(f_chdir){ND;if(!IS(a[0],T_STR))err("%%chdir: takes a directory");char old[4096];if(!getcwd(old,sizeof old))old[0]=0;if(chdir(STR(a[0])->s))err("%%chdir: %.200s: %s",STR(a[0])->s,strerror(errno));dec(a[0]);return mkstr(old,strlen(old));}
-NAT(f_http){ND;serving=true;if(!ISINT(a[0]))err("io :http-serve: takes a port, a handler and a state");int port=(int)IVAL(a[0]);V h=a[1];V st=a[2]; /* (handler state request) answers [[status content-type-or-headers body] state] */
+NAT(f_http){ND;vm->serving=true;if(!ISINT(a[0]))err("io :http-serve: takes a port, a handler and a state");int port=(int)IVAL(a[0]);V h=a[1];V st=a[2]; /* (handler state request) answers [[status content-type-or-headers body] state] */
  int s=socket(AF_INET,SOCK_STREAM,0);int one=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&one,sizeof one);struct sockaddr_in ad={0};ad.sin_family=AF_INET;ad.sin_addr.s_addr=htonl(INADDR_LOOPBACK);ad.sin_port=htons((uint16_t)port);
  if(bind(s,(struct sockaddr*)&ad,sizeof ad)||listen(s,16)){close(s);err("%%http-serve: cannot listen on port %d",port);}signal(SIGPIPE,SIG_IGN);
- for(;;){int c=accept(s,0,0);if(c<0)continue;V req=http_read(c);if(req==NIL){close(c);continue;}jmp_buf jb,*old=vm->err_jb;
-  if(setjmp(jb)){vm->err_jb=old;vm->draining=false;vm->in_macro=0;vm->nqst=0;vm->rd_pct=0;vm->arena=0;vm->curf=0;vm->nlbl=vm->lbl_moved=0;errtext();const char*e=errshow();http_reply(c,500,NIL,0,e,strlen(e));close(c);continue;}
+ for(;;){int c=accept(s,0,0);if(c<0)continue;struct timeval tv={10,0};setsockopt(c,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof tv);setsockopt(c,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof tv);V req=http_read(c);if(req==NIL){close(c);continue;}jmp_buf jb,*old=vm->err_jb;
+  if(setjmp(jb)){vm->err_jb=old;vm->draining=false;vm->in_macro=0;vm->nqst=0;vm->rd_pct=0;vm->arena=0;vm->curf=0;vm->nlbl=vm->lbl_moved=0;errtext();const char*e=errshow();http_reply(c,500,NIL,0,e,strlen(e),false);close(c);continue;}
   bool ishead=mget(req,vhash(kw("method")),kw("method"))==kw("head");vm->err_jb=&jb;inc(st);V ca[2]={st,req};V r2=call(h,ca,2);vm->err_jb=old;V r=NIL;
-  if(IS(r2,T_VEC)&&OBJ(r2)->n==2){r2=flat(r2);r=VEC(r2)->d[0];inc(r);V s2=VEC(r2)->d[1];inc(s2);dec(st);st=s2;}dec(r2);
-  if(IS(r,T_VEC)&&OBJ(r)->n==3&&ISINT(VEC(r)->d[0])&&IS(VEC(r)->d[2],T_STR)&&(IS(VEC(r)->d[1],T_STR)||ISM(VEC(r)->d[1])||VEC(r)->d[1]==NIL)){V hd=VEC(r)->d[1];http_head=ishead;http_reply(c,(int)IVAL(VEC(r)->d[0]),IS(hd,T_STR)?NIL:hd,IS(hd,T_STR)?STR(hd)->s:0,STR(VEC(r)->d[2])->s,OBJ(VEC(r)->d[2])->n);}
-  else{const char*m="handler must answer [[status content-type-or-headers body] state]";http_reply(c,500,NIL,0,m,strlen(m));}dec(r);close(c);}}
+  if(ISV(r2)&&OBJ(r2)->n==2){r2=flat(r2);r=VEC(r2)->d[0];inc(r);V s2=VEC(r2)->d[1];inc(s2);dec(st);st=s2;}dec(r2);
+  if(ISV(r))r=flat(r);
+  if(IS(r,T_VEC)&&OBJ(r)->n==3&&ISINT(VEC(r)->d[0])&&IS(VEC(r)->d[2],T_STR)&&(IS(VEC(r)->d[1],T_STR)||ISM(VEC(r)->d[1])||VEC(r)->d[1]==NIL)){V hd=VEC(r)->d[1];http_reply(c,(int)IVAL(VEC(r)->d[0]),IS(hd,T_STR)?NIL:hd,IS(hd,T_STR)?STR(hd)->s:0,STR(VEC(r)->d[2])->s,OBJ(VEC(r)->d[2])->n,ishead);}
+  else{const char*m="handler must answer [[status content-type-or-headers body] state]";http_reply(c,500,NIL,0,m,strlen(m),ishead);}dec(r);close(c);}}
 /* the port file goes when the server stops (if it still names this server), so an editor does not try a dead port */
-static char nrepl_pf[4096];static int nrepl_port;
-static void nrepl_bye(void){if(!nrepl_pf[0])return;FILE*f=fopen(nrepl_pf,"r");int p=-1;if(f){if(fscanf(f,"%d",&p)!=1)p=-1;fclose(f);}if(p==nrepl_port)unlink(nrepl_pf);nrepl_pf[0]=0;}
+static char nrepl_pf[4096];static volatile sig_atomic_t nrepl_port;
+static void nrepl_bye(void){if(!nrepl_pf[0])return;int fd=open(nrepl_pf,O_RDONLY);int p=-1;if(fd>=0){char b[32];ssize_t n=read(fd,b,sizeof b-1);close(fd);if(n>0&&b[0]>='0'&&b[0]<='9'){p=0;for(ssize_t i=0;i<n&&b[i]>='0'&&b[i]<='9';i++)p=p*10+(b[i]-'0');}}if(p==nrepl_port)unlink(nrepl_pf);nrepl_pf[0]=0;}
 static void nrepl_sig(int sg){nrepl_bye();signal(sg,SIG_DFL);raise(sg);}
-static int nrepl(int port){serving=true;vm->io_vis=true;int s=socket(AF_INET,SOCK_STREAM,0);int one=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&one,sizeof one);struct sockaddr_in a={0};a.sin_family=AF_INET;a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);a.sin_port=htons((uint16_t)port);
+static int nrepl(int port){vm->serving=true;vm->io_vis=true;int s=socket(AF_INET,SOCK_STREAM,0);int one=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&one,sizeof one);struct sockaddr_in a={0};a.sin_family=AF_INET;a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);a.sin_port=htons((uint16_t)port);
  if(bind(s,(struct sockaddr*)&a,sizeof a)||listen(s,4)){perror("nrepl");return 1;}socklen_t al=sizeof a;getsockname(s,(struct sockaddr*)&a,&al);port=ntohs(a.sin_port);
  FILE*pf=fopen(".nrepl-port","w");if(pf){fprintf(pf,"%d",port);fclose(pf);if(getcwd(nrepl_pf,sizeof nrepl_pf-16))strcat(nrepl_pf,"/.nrepl-port");else nrepl_pf[0]=0;nrepl_port=port;atexit(nrepl_bye);signal(SIGINT,nrepl_sig);signal(SIGTERM,nrepl_sig);signal(SIGHUP,nrepl_sig);}printf("nREPL server started on port %d on host 127.0.0.1 - nrepl://127.0.0.1:%d\n",port,port);fflush(stdout);
  for(;;){int c=accept(s,0,0);if(c<0)continue;FILE*in=fdopen(c,"rb"),*o=fdopen(dup(c),"wb");

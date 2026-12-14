@@ -105,13 +105,16 @@
 ;; the entries of a directory as paths, sorted
 (defn list-dir [d] (mapv (fn [n] (join d n)) (sort (*list-dir* d))))
 
+(defn %real-dir? [p] (let [s (*lstat* p)] (and (some? s) (= (s :type) :dir))))
+
 ;; every path under root, depth first and sorted, root not included; (walk root {:hidden true}) includes dot files
 (defn walk [root & [opts]]
-  (let [hidden (when opts (opts :hidden))]
+  (let [hidden (when opts (opts :hidden))
+        follow (when opts (opts :follow-links))]
     (mapcat (fn [n]
               (if (and (not hidden) (str/starts-with? n ".")) []
                 (let [p (join root n)]
-                  (if (dir? p) (into [p] (walk p opts)) [p]))))
+                  (if (if follow (dir? p) (%real-dir? p)) (into [p] (walk p opts)) [p]))))
             (sort (*list-dir* root)))))
 ;; root and everything under it
 (defn file-seq [root] (if (dir? root) (into [root] (walk root {:hidden true})) [root]))
@@ -179,7 +182,7 @@
 (defn delete-if-exists [p] (if (exists? p) (do (*rm* p) true) false))
 ;; removes a directory and everything in it (*rm* -rf); nothing if it is missing
 (defn delete-tree [p]
-  (let [s (*stat* p)]
+  (let [s (*lstat* p)]
     (cond (nil? s) nil
           (= (s :type) :dir) (do (doseq [n (*list-dir* p)] (delete-tree (join p n))) (*rm* p) nil)
           :else (do (*rm* p) nil))))
@@ -194,8 +197,10 @@
 (defn copy-tree [src dest & [opts]]
   (create-dirs dest)
   (doseq [n (*list-dir* src)]
-    (let [s (join src n) d (join dest n)]
-      (if (dir? s) (copy-tree s d opts) (copy s d opts))))
+    (let [s (join src n) d (join dest n) st (*lstat* s)]
+      (cond (and st (= (st :type) :dir)) (copy-tree s d opts)
+            (and st (= (st :type) :link)) (if (= ((or (*stat* s) {}) :type) :file) (copy s d opts) nil)
+            :else (copy s d opts))))
   dest)
 ;; renames or moves; into a directory if dest is one
 (defn move [src dest]

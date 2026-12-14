@@ -48,6 +48,7 @@ static void chk_err(int im){const char*m=vm->err_msg;if(im&&!strncmp(m,"undefine
 static void chk_decl(V x,bool top){if(!IS(x,T_VEC))return;Vec*v=VEC(x);V h=v->o.n>2&&v->o.flag==1?HB(v->d[0]):NIL,m=h!=NIL?v->d[1]:NIL;
  if(ISSYM(m)&&(h==vm->s_def||h==SYM("defn")||h==vm->s_defmacro)){int g=gfind(m);bool b=top&&!strchr(nm(m),'/')&&g>=0&&(vm->gl[g].v!=HOLE||vm->gl[g].lazy!=NIL);vm->chkall|=b;if(b||(top&&vm->chkall)){char q[300];snprintf(q,sizeof q,"./%s",nm(m));m=SYM(q);vm->chkn=mset(vm->chkn,v->d[1],m);}if(h!=vm->s_defmacro){g=gslot(m);vm->gl[g].declared=true;}}
  for(u32 i=0;i<v->o.n;i++)chk_decl(v->d[i],false);}
+#ifndef LN_LIB
 static void chk_end(void){int mg=gfind(SYM("main"));
  for(int i=vm->nchkc;mg>=0&&i--;)if(vm->chkc[i].g==mg&&vm->chkc[i].n<0){for(u32 j=0;j<impn(mg);j++){V k=VEC(vm->gl[mg].imp)->d[j],h=hostget(k);if(h==NIL)chk_say(vm->chkc[i].line,"main needs %s, which the host does not give: bind it inside main, with (let [%s ...] ...), or check its spelling",nm(k),nm(k));dec(h);}break;} /* as the host says when it calls main */
  for(int i=0;i<vm->nchkc;i++){struct Cc c=vm->chkc[i];V v=vm->gl[c.g].v;if(c.n<0||vm->gl[c.g].macro||(c.v!=HOLE&&c.v!=v))continue; /* judged by the one definition the call can reach */
@@ -55,6 +56,7 @@ static void chk_end(void){int mg=gfind(SYM("main"));
   if(IS(v,T_NATIVE)){Native*t=(Native*)OBJ(v);if(c.n<t->lo||(t->hi>=0&&c.n>t->hi))chk_say(c.line,"%s: wrong number of arguments (%d)",nmg,c.n);}
   else if(IS(v,T_FN)){Proto*p=FN(v)->p;if(p->sig==-2){if(!k&&!p->rest&&c.n>p->npar-1)chk_say(c.line,"%s: no arity takes %d argument%s",nmg,c.n,c.n==1?"":"s");}
    else if((p->rest?c.n<p->npar-k:c.n!=p->npar-k)&&arity_alt(v,c.n)==HOLE)chk_say(c.line,"%s: expected %d%s arguments, got %d",nmg,p->npar-k,p->rest?"+":"",c.n);}}}
+#endif
 static int eval_src(const char*src0,size_t n,V*out){const u8*bx=vm->booting&&src0==prelude?vm->bix:0; /* the prelude, and its index says where its forms are: only those run now are read */char*src=bx?(char*)(uintptr_t)src0:vkeep(malloc(n+1));if(!bx){memcpy(src,src0,n);src[n]=0;} /* kept: the functions compiled from it point into it for their errors */
  if(vm->jsrc==src0)vm->jsrc=src;
  jmp_buf jb,*old=vm->err_jb;V last=NIL;Rd r={src,src+n,1};vm->rd_nolines=0;vm->an_line=0;const char*osrc=vm->esrc,*osrc_e=vm->esrc_e;int oline=vm->eline;vm->edepth++;vm->esrc=src;vm->esrc_e=src+n;vm->eline=0;int*volatile lines=0;u32*volatile lk=0;volatile u32 nlines=0,ci=0;V volatile fsv=NIL,lastv=NIL;Arena*sa=vm->arena;
@@ -65,6 +67,7 @@ static int eval_src(const char*src0,size_t n,V*out){const u8*bx=vm->booting&&src
  if(CHK&&vm->edepth==1){vm->chkn=PTR(mknew(0,4));for(int k=0;k<1+vm->chkall;k++)for(u32 i=0;i<OBJ(fs)->n;i++)chk_decl(VEC(fs)->d[i],true);immortal(vm->chkn);}
  more:fs=fsv;last=lastv;while(ci<OBJ(fs)->n){u32 i=ci++;vm->eline=lines[i];vm->an_line=0;if(bx){if(lk[i]){Glob*G=&vm->gl[(lk[i]>>1)-1];G->lazy=VEC(fs)->d[i];G->declared=G->lz=true;continue;}}else{if(vm->booting&&!vm->bootv)pumark(VEC(fs)->d[i]);if(lazydef(VEC(fs)->d[i])){if(vm->brec&&vm->booting&&!vm->bootv&&vm->edepth==1){V x=VEC(fs)->d[i];vm->bx[i].k=(u32)(gfindq(VEC(x)->d[1])+1)<<1|(VEC(x)->d[0]==vm->s_defmacro);}continue;}}V y=eval(CHK&&vm->edepth==1?immortal(renm(VEC(fs)->d[i],vm->chkn)):VEC(fs)->d[i]);dec(last);last=y;lastv=y;}
  fsv=lastv=NIL;free(lines);free(lk);dec(fs);vm->err_jb=old;*out=last;vm->esrc=osrc;vm->esrc_e=osrc_e;vm->eline=oline;vm->edepth--;return 0;}
+#ifndef LN_LIB
 static int chk_file(const char*in){FILE*f=fopen(in,"rb");if(!f){perror(in);return 1;}Buf b={0};char t[4096];size_t n;bput(&b,"",0);while((n=fread(t,1,4096,f)))bput(&b,t,n);fclose(f);V o;vm->chkf=in;vm->defsonly=vm->io_vis=true;vm->nocopy=2; /* no copies: every call by name is a call, on its own line */
  snprintf(vm->ldir,sizeof vm->ldir,"%s",in);char*sl=strrchr(vm->ldir,'/');if(sl)*sl=0;else snprintf(vm->ldir,sizeof vm->ldir,".");if(eval_src(b.s,b.n,&o))chk_say(vm->eline,"%s",vm->err_msg);else chk_end();fflush(stdout);return vm->chkb.n>0;}
 #ifdef LN_AOT
@@ -72,6 +75,7 @@ extern const struct LnAot ln_aot;
 static void natstat(void){fprintf(stderr,"native: %d of %d functions compiled as the program ran found their C\n",vm->nathit,vm->natn);} /* LN_NATSTAT=1 (2: and names each that found none): such a function still runs, as bytecode, so only this shows it */
 #else
 static int compile_file(const char*in,const char*out);
+#endif
 #endif
 /* whether a built-in written in Lunula is named by another one (or by a macro's code): then redefining it would change
    them, so it is closed; one no other built-in names (gcd, sum...) a program may take for its own */

@@ -5,7 +5,7 @@ static V rd(Rd*r);
 static V list(int n,...){Vec*v=mkvec(n);v->o.flag=1;va_list a;va_start(a,n);for(int i=0;i<n;i++)v->d[i]=va_arg(a,V);va_end(a);return PTR(v);}
 // lunula test: where each (test ...) is in the source, so its expected value can be written back
 typedef struct Jt{const char*src;size_t a,z,ea,ez;int has,line;char*got,*is;bool ok,ran;}Jt;
-static V rdseq(Rd*r,char close){V v=PTR(mkvec(0));const char*st=r->p-1;int line=r->line;OBJ(v)->pad=(uint16_t)(!vm->booting&&!vm->rd_nolines&&line<65535?line:0); /* the prelude's code has no lines: inlined into yours, it would show its own */const char*es[3]={0},*ee[3]={0};
+static V rdseq(Rd*r,char close){V v=PTR(mkvec(0));const char*st=r->p-1;int line=r->line;OBJ(v)->pad=(uint16_t)(!vm->booting&&!vm->rd_nolines&&line<32767?line:0); /* the prelude's code has no lines: inlined into yours, it would show its own */const char*es[3]={0},*ee[3]={0};
  for(;;){ws(r);if(r->p>=r->e){dec(v);err("line %d: unexpected end, expected %c",r->line,close);}if(*r->p==close){r->p++;break;}u32 i=OBJ(v)->n;if(i<3)es[i]=r->p;V x=rd(r);if(i<3)ee[i]=r->p;v=vpush(v,x);}
  if(vm->judging&&close==')'&&vm->jsrc&&r->p<=r->e&&st>=vm->jsrc&&OBJ(v)->n>=2&&OBJ(v)->n<=3&&VEC(v)->d[0]==SYM("test")){
   if(vm->njt==vm->cjt){vm->cjt=vm->cjt?vm->cjt*2:64;vm->jt=realloc(vm->jt,sizeof(Jt)*vm->cjt);}Jt*t=&vm->jt[vm->njt];*t=(Jt){vm->jsrc,(size_t)(st-vm->jsrc),(size_t)(r->p-vm->jsrc),0,0,OBJ(v)->n==3,line,0,0,false,false};
@@ -35,10 +35,11 @@ static V rd(Rd*r){DEEP();ws(r);if(r->p>=r->e)err("line %d: unexpected end of inp
     x=x=='n'?'\n':x=='t'?'\t':x=='r'?'\r':x=='0'?'\0':x=='e'?'\033':x=='f'?'\f':x=='b'?'\b':x;}bput(&b,&x,1);}if(r->p>=r->e){free(b.s);err("line %d: unterminated string",r->line);}r->p++;V v=mkstr(b.s,b.n);free(b.s);return v;}}
  const char*s=r->p-1;while(r->p<r->e&&!delim(*r->p))r->p++;size_t n=r->p-s;
  if(c==':'&&n>1)return (V)((u64)intern(s+1,n-1)<<3|3);
- if((c>='0'&&c<='9')||((c=='-'||c=='+')&&n>1&&s[1]>='0'&&s[1]<='9')){if(n>63){V b=bparse(s,n,10);if(b!=HOLE)return b;err("line %d: number too long",r->line);}char t[64];memcpy(t,s,n);t[n]=0;char*e;
-  if(!strpbrk(t,".eE")||!strncmp(t,"0x",2)){errno=0;long long x=strtoll(t,&e,0==strncmp(t,"0x",2)?16:10);if(!*e){if(errno){V b=strncmp(t,"0x",2)?bparse(t,strlen(t),10):bparse(t+2,strlen(t)-2,16);if(b==HOLE)err("line %d: %s is too large for an integer",r->line,t);return b;}return mkint(x);}}double d=strtod(t,&e);if(!*e)return flo(d);err("line %d: bad number %s",r->line,t);}
+ if((c>='0'&&c<='9')||((c=='-'||c=='+')&&n>1&&s[1]>='0'&&s[1]<='9')){bool sgn=c=='-'||c=='+';bool hex=n-sgn>2&&s[sgn]=='0'&&(s[sgn+1]=='x'||s[sgn+1]=='X');
+  if(n>63){V b=bparse(s,n,hex?16:10);if(b!=HOLE)return b;err("line %d: number too long",r->line);}char t[64];memcpy(t,s,n);t[n]=0;char*e;
+  if(hex||!strpbrk(t,".eE")){errno=0;long long x=strtoll(t,&e,hex?16:10);if(!*e){if(errno){V b=bparse(t,n,hex?16:10);if(b==HOLE)err("line %d: %s is too large for an integer",r->line,t);return b;}return mkint(x);}if(hex)err("line %d: bad number %s",r->line,t);}double d=strtod(t,&e);if(!*e)return flo(d);err("line %d: bad number %s",r->line,t);}
  if(n==3&&!memcmp(s,"nil",3))return NIL;if(n==4&&!memcmp(s,"true",4))return TRUE;if(n==5&&!memcmp(s,"false",5))return FALSE;
- if(n==5&&!memcmp(s,"##Inf",5))return flo(INFINITY);if(n==5&&!memcmp(s,"##NaN",5))return flo(NAN);
+ if(n==5&&!memcmp(s,"##Inf",5))return flo(INFINITY);if(n==6&&!memcmp(s,"##-Inf",6))return flo(-INFINITY);if(n==5&&!memcmp(s,"##NaN",5))return flo(NAN);
  if(vm->rd_pct&&c=='%'&&n<=2){if(n==2&&s[1]=='&'){vm->rd_rest=true;return SYM("%&");}int i=n==1?1:s[1]>='1'&&s[1]<='9'?s[1]-'0':0;if(i){if(i+1>vm->rd_pct)vm->rd_pct=i+1;char t[8];snprintf(t,8,"%%%d",i);return SYM(t);}}
  if(n==1&&*s=='.')err("line %d: there are no dotted pairs: a list is a vector, [a b], and (into [x] v) puts x in front",r->line);
  return (V)((u64)intern(s,n)<<3|7);}

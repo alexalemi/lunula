@@ -7,5 +7,5 @@ static int gfind(V s){u32 i=s>>3;int g=i<vm->csymglob?vm->symglob[i]-1:-1;if(g>=
 static int gfindq(V s){u32 i=HB(s)>>3;return i<vm->csymglob?vm->symglob[i]-1:-1;} /* without loading it */
 NI static void watched(V x);static int gslot(V s){s=HB(s);int g=gfind(s);if(g>=0)return g;u32 i=s>>3;
  if(i>=vm->csymglob){u32 c=i*2+256;vm->symglob=realloc(vm->symglob,c*sizeof(int));memset(vm->symglob+vm->csymglob,0,(c-vm->csymglob)*sizeof(int));vm->csymglob=c;}
- if(vm->ngl==vm->cgl){vm->cgl=vm->cgl?vm->cgl*2:256;vm->gl=realloc(vm->gl,vm->cgl*sizeof*vm->gl);}vm->gl[vm->ngl]=(Glob){s,HOLE,false,false,false,false,false,NIL,NIL,0,0,0};vm->symglob[i]=vm->ngl+1;return vm->ngl++;}
+ if(vm->ngl==vm->cgl){vm->cgl=vm->cgl?vm->cgl*2:256;vm->gl=realloc(vm->gl,vm->cgl*sizeof*vm->gl);}vm->gl[vm->ngl]=(Glob){.sym=s,.v=HOLE,.src=NIL,.lazy=NIL};vm->symglob[i]=vm->ngl+1;return vm->ngl++;}
 

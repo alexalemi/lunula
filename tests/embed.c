@@ -29,7 +29,23 @@ int main(void){M=ln_open();ln_defop(M,"write",1,h_write,out);ln_defop(M,"twice",
  ln_value fl=ev("(fn [i] (try [[i] (*fail*)] (catch e e)))");for(int i=0;i<200;i++){if(i==10)live=ln_live(M);ln_value a=ln_int(M,i);OK(!ln_call(M,fl,&a,1,&r));ln_unref(M,r);}OK(ln_live(M)==live);
  ln_value ab=ev("(fn [i] (%handle [[i] (*twice* (fn [x] (ask)) [1])] (ask [] k [i])))");for(int i=0;i<200;i++){if(i==10)live=ln_live(M);ln_value a=ln_int(M,i);OK(!ln_call(M,ab,&a,1,&r));ln_unref(M,r);}OK(ln_live(M)==live);
  ln_value un=ev("(fn [i] [[i] (raise [i])])");for(int i=0;i<200;i++){if(i==10)live=ln_live(M);ln_value a=ln_int(M,i);OK(ln_call(M,un,&a,1,&r)==1);}OK(ln_live(M)==live);
- {ln_value b=ln_int(M,INT64_MAX),c=ln_int(M,INT64_MIN);OK(ln_typeof(M,b)==LN_INT&&ln_as_int(M,b)==INT64_MAX&&ln_as_int(M,c)==INT64_MIN);ln_value p=ev("(pow 2 100)");OK(ln_typeof(M,p)==LN_INT&&ln_as_int(M,p)==0&&ln_as_float(M,p)==1267650600228229401496703205376.0);ln_unref(M,b);ln_unref(M,c);ln_unref(M,p);} /* integers past 61 bits */
+ {ln_value b=ln_int(M,INT64_MAX),c=ln_int(M,INT64_MIN),z=ln_int(M,0);int64_t out64=99;
+  OK(ln_typeof(M,b)==LN_INT&&ln_as_int(M,b)==INT64_MAX&&ln_as_int(M,c)==INT64_MIN);
+  OK(ln_to_int64(M,z,&out64)&&out64==0);OK(ln_to_int64(M,b,&out64)&&out64==INT64_MAX);OK(ln_to_int64(M,c,&out64)&&out64==INT64_MIN);
+  ln_value p=ev("(pow 2 100)");OK(ln_typeof(M,p)==LN_INT&&ln_as_int(M,p)==0&&!ln_to_int64(M,p,&out64)&&ln_as_float(M,p)==1267650600228229401496703205376.0);
+  OK(!ln_to_int64(M,LN_NIL_VALUE,&out64));
+  /* sets, tagged values, entries, and bigint/vector keys */
+  ln_value st_=ev("#{1 2}"),tg=ev("#pt [3 4]");
+  OK(ln_typeof(M,st_)==LN_SET&&ln_count(M,st_)==2);OK(ln_typeof(M,tg)==LN_TAGGED);
+  ln_value tsym=ln_tag(M,tg),tu=ln_untag(M,tg);OK(ln_typeof(M,tsym)==LN_SYMBOL&&!strcmp(ln_as_string(M,tsym,0),"pt")&&ln_typeof(M,tu)==LN_VECTOR&&ln_count(M,tu)==2);
+  OK(ln_tag(M,st_)==LN_NIL_VALUE&&ln_untag(M,st_)==LN_NIL_VALUE);ln_unref(M,tu);
+  ln_value se=ln_entries(M,st_);OK(ln_typeof(M,se)==LN_VECTOR&&ln_count(M,se)==2);ln_unref(M,se);
+  ln_value m=ln_map(M),vk=ln_vector(M,(ln_value[]){ln_int(M,1),ln_int(M,2)},2);
+  m=ln_set(M,m,ln_ref(M,p),ln_int(M,77));m=ln_set(M,m,ln_ref(M,vk),ln_int(M,88));
+  ln_value g1=ln_get(M,m,p),g2=ln_get(M,m,vk),me=ln_entries(M,m);
+  OK(ln_as_int(M,g1)==77&&ln_as_int(M,g2)==88&&ln_typeof(M,me)==LN_VECTOR&&ln_count(M,me)==2);
+  ln_unref(M,g1);ln_unref(M,g2);ln_unref(M,me);ln_unref(M,m);ln_unref(M,vk);ln_unref(M,st_);ln_unref(M,tg);
+  ln_unref(M,b);ln_unref(M,c);ln_unref(M,p);} /* integers past 61 bits */
  ln_value v=ln_vector(M,(ln_value[]){ln_int(M,1),ln_string(M,"x",1)},2);v=ln_push(M,v,ln_float(M,.5));char*p=ln_print(M,v);OK(!strcmp(p,"[1 \"x\" 0.5]"));free(p);OK(ln_count(M,v)==3&&ln_typeof(M,v)==LN_VECTOR);ln_unref(M,v);
  ln_unref(M,ev("(defn greet [who] (*println* \"hi\" who) who) (defn pure [x] (* 2 x)) (defn needs [] *other*)"));
  {out[0]=0;ln_value a=ln_string(M,"ann",3);OK(!ln_call_global(M,"greet",&a,1,&r));OK(!strcmp(out,"hi ann\n"));ln_unref(M,r);

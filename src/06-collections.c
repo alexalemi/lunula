@@ -23,7 +23,7 @@ static inline V ch1(u8 c){if(UN(!vm->onech[c])){vm->onech[c]=mkstr((char*)&c,1);
 static V schr(V v,i64 i){u32 b=sbyte(v,i);u8 c=(u8)STR(v)->s[b];if(c<128)return ch1(c);return mkstr(STR(v)->s+b,clen((const u8*)STR(v)->s,b,OBJ(v)->n));}
 static Vec*mkvec(u32 n){return (Vec*)mk(sizeof(Vec)+8ull*n,T_VEC,n,n);}
 static Vec*vown(V v,u32 extra){Vec*a=VEC(v);u32 n=a->o.n;
- if(a->o.rc==1){if(n+extra>a->o.cap){u32 c=a->o.cap*2<n+extra?n+extra:a->o.cap*2;if(c<4)c=4;a=regrow(a,osize(&a->o),sizeof(Vec)+8ull*c);a->o.cap=c;}return a;}
+ if(a->o.rc==1){hdrop(&a->o);if(n+extra>a->o.cap){u32 c=a->o.cap*2<n+extra?n+extra:a->o.cap*2;if(c<4)c=4;a=regrow(a,osize(&a->o),sizeof(Vec)+8ull*c);a->o.cap=c;}return a;}
  vm->n_copies++;Vec*b=(Vec*)mk(sizeof(Vec)+8ull*(n+extra),T_VEC,n,n+extra);b->o.flag=a->o.flag;memcpy(b->d,a->d,8ull*n);incs(b->d,n);dec(v);return b;}
 static V vpush(V v,V x){Vec*a=vown(v,1);a->d[a->o.n++]=x;return PTR(a);}
 NI static Ent*tie(Ent*e,Ent*end,u64 h,V k){vm->fncmp=true;while(e!=end&&e->h==h&&vcmp(e->k,k)<0)e++;vm->fncmp=false;return e;} // a key that is a function may not be comparable: hash ties keep their order
@@ -37,12 +37,12 @@ static Map*mrehash(Map*m,u64 lg,u32 cap,bool consume){u64 S=mslots(m->lg,m->o.n)
  for(;lg;lg++){last=0;u64 i=0;for(;i<S;i++)if(m->e[i].h){u64 p=m->e[i].h>>(64-lg);if(p<last)p=last;last=p+1;}if(last<mslots(lg,0)-2)break;} // clustered hashes need a bigger table
  Map*q=mknew(lg,cap);last=0;
  for(u64 i=0;i<S;i++)if(m->e[i].h){u64 p=lg?m->e[i].h>>(64-lg):last;if(p<last)p=last;q->e[p]=m->e[i];last=p+1;if(!consume){inc(m->e[i].k);inc(m->e[i].v);}}
- q->o.n=m->o.n;q->o.flag=m->o.flag;if(consume)dealloc(m,osize(&m->o));return q;}
-static Map*mown(V v){Map*m=MAP(v);if(m->o.rc==1)return m;vm->n_copies++;Map*q=mrehash(m,m->lg,m->o.cap,false);dec(v);return q;}
+ q->o.n=m->o.n;q->o.flag=m->o.flag;if(consume){hdrop(&m->o);dealloc(m,osize(&m->o));}return q;}
+static Map*mown(V v){Map*m=MAP(v);if(m->o.rc==1){hdrop(&m->o);return m;}vm->n_copies++;Map*q=mrehash(m,m->lg,m->o.cap,false);dec(v);return q;}
 static Map*mdel(Map*m,V k);
 /* The entry the last get found in a hashed or packed map, kept by address only: a put into the map at that address next
    looks there first, and when the entry is one of the map's and holds the key, no hash and no search are needed. */
-static Map*mput(Map*m,V k,V v){Ent*e=vm->laste;      // m unique; k, v owned
+static Map*mput(Map*m,V k,V v){hdrop(&m->o);Ent*e=vm->laste;      // m unique; k, v owned
  if(vm->lastm==m&&e<m->e+mslots(m->lg,m->o.n)&&e->h&&!vm->nlbl&&!vm->lbl_moved&&veq(e->k,k)){dec(k);V o=e->v;e->v=v;dec(o);return m;}
  u64 h=vhash(k);e=mfind(m,h,k);
  if(e){dec(k);V o=e->v;e->v=v;dec(o);return m;}
@@ -51,7 +51,7 @@ static Map*mput(Map*m,V k,V v){Ent*e=vm->laste;      // m unique; k, v owned
  for(;;){e=mhome(m,h,k);if(!m->lg){Ent*end=m->e+m->o.n;memmove(e+1,e,(char*)end-(char*)e);break;}
   Ent*q=e;while(q->h)q++;if(q>=m->e+mslots(m->lg,0)-2){m=mrehash(m,m->lg+1,0,true);continue;}memmove(e+1,e,(char*)q-(char*)e);break;}
  *e=(Ent){h,k,v};m->o.n++;return m;}
-static Map*mdel(Map*m,V k){u64 h=vhash(k);Ent*e=mfind(m,h,k);if(!e)return m;V a=e->k,b=e->v;
+static Map*mdel(Map*m,V k){u64 h=vhash(k);Ent*e=mfind(m,h,k);if(!e)return m;hdrop(&m->o);V a=e->k,b=e->v;
  if(!m->lg)memmove(e,e+1,(char*)(m->e+m->o.n)-(char*)(e+1));
  else{Ent*q=e+1;while(q->h&&(u64)(q-m->e)!=q->h>>(64-m->lg))q++;memmove(e,e+1,(char*)q-(char*)(e+1));q[-1]=(Ent){0,0,0};}
  m->o.n--;dec(a);dec(b);

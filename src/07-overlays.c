@@ -20,10 +20,10 @@ static V ovnew(V v){vm->n_shares++;Ov*o=(Ov*)mk(sizeof(Ov),IS(v,T_VEC)?T_OVEC:T_
 static void pgput(V*e,void*c){Vec*v=c;Vec*pg=VEC(e[2]);u64 b=(u64)IVAL(e[1])*32;for(u32 j=0;j<32&&b+j<v->o.n;j++){V x=pg->d[j];inc(x);dec(v->d[b+j]);v->d[b+j]=x;}}
 static void mpput(V*e,void*c){Map**m=c;if(e[2]==TOMB)*m=mdel(*m,e[1]);else{inc(e[1]);inc(e[2]);*m=mput(*m,e[1],e[2]);}}
 static V ovapply(Ov*o,bool consume){ // the overlay's contents as a unique flat value; consume reuses a base nobody else holds
- if(o->o.type==T_OMAP){Map*m,*b=MAP(o->base);int lg=5;while((u64)(o->o.n+1)*3>(2ull<<lg))lg++; /* sized for all of it at once: put in hash order, a growing table clusters */
-  if(o->o.n<16)lg=b->lg;if(consume)m=lg>b->lg?mrehash(b,lg,0,true):b;else{vm->n_copies++;m=mrehash(b,lg>b->lg?lg:b->lg,lg>b->lg?0:b->o.cap,false);}ndwalk(o->root,mpput,&m);return PTR(m);}
+ if(o->o.type==T_OMAP){Map*m,*b=MAP(o->base);u64 lg=5;while((u64)(o->o.n+1)*3>(2ull<<lg))lg++; /* sized for all of it at once: put in hash order, a growing table clusters */
+  if(o->o.n<16)lg=b->lg;if(consume){hdrop(&b->o);m=lg>b->lg?mrehash(b,lg,0,true):b;}else{vm->n_copies++;m=mrehash(b,lg>b->lg?lg:b->lg,lg>b->lg?0:b->o.cap,false);}ndwalk(o->root,mpput,&m);return PTR(m);}
  u32 n=o->o.n;Vec*v;
- u32 off=o->off;if(consume&&off){v=VEC(o->base);for(u32 i=0;i<off;i++)dec(v->d[i]);memmove(v->d,v->d+off,8ull*(v->o.n-off));v->o.n-=off;o->off=0;off=0;}
+ u32 off=o->off;if(consume)hdrop(OBJ(o->base));if(consume&&off){v=VEC(o->base);for(u32 i=0;i<off;i++)dec(v->d[i]);memmove(v->d,v->d+off,8ull*(v->o.n-off));v->o.n-=off;o->off=0;off=0;}
  if(consume){v=VEC(o->base);if(v->o.n<n){v=regrow(v,osize(&v->o),sizeof(Vec)+8ull*n);v->o.cap=n;}else for(u32 i=n;i<v->o.n;i++)dec(v->d[i]);for(u32 i=v->o.n;i<n;i++)v->d[i]=NIL;v->o.n=n;}
  else{vm->n_copies++;Vec*b=VEC(o->base);v=mkvec(n);v->o.flag=(u8)o->o.cap;u32 h=off<b->o.n?b->o.n-off:0;if(h>n)h=n;memcpy(v->d,b->d+off,8ull*h);incs(v->d,h);for(u32 i=h;i<n;i++)v->d[i]=NIL;}
  if(o->tail!=NIL){Vec*t=VEC(o->tail);u32 m=n>o->t0?n-o->t0:0;if(m>t->o.n)m=t->o.n;bool mine=t->o.rc==1; /* ours alone: its items move */
@@ -35,7 +35,7 @@ static V flat(V v){ // borrowed view with flat storage; changes only the represe
 static V flatown(V v){V x=flat(v);if(x!=v){inc(x);dec(v);}return x;}
 // Make *pv safe to write: a unique flat value, or a uniquely held overlay over a shared base.
 static bool writable(V*pv){V v=*pv;Obj*x=OBJ(v); // true when flat
- if(x->type==T_VEC||x->type==T_MAP){if(x->rc==1)return true;if(x->n<=SHARE_AT){*pv=x->type==T_VEC?PTR(vown(v,0)):PTR(mown(v));return true;}*pv=v=ovnew(v);}
+ if(x->type==T_VEC||x->type==T_MAP){if(x->rc==1){hdrop(x);return true;}if(x->n<=SHARE_AT){*pv=x->type==T_VEC?PTR(vown(v,0)):PTR(mown(v));return true;}*pv=v=ovnew(v);}
  Ov*o=OV(v);if(o->o.rc>1){Ov*q=(Ov*)mk(sizeof(Ov),o->o.type,o->o.n,o->o.cap);q->base=o->base;q->root=o->root;q->credit=0;q->off=o->off;q->t0=o->t0;q->pmax=o->pmax;q->tail=o->tail;inc(o->base);inc(o->root);inc(o->tail);dec(v);o=q;*pv=v=PTR(q);}
  bool sole=OBJ(o->base)->rc==1;if(!sole&&!o->off&&++o->credit<=(i64)(o->o.type==T_OVEC?o->o.n>>4:o->o.n))return false; /* a vector's pages hold a copy's worth after n/32 scattered writes, and a write here costs some 60 times a copied item */ /* a view is made flat at its first change */
  V f=ovapply(o,sole);if(sole)o->base=NIL;dec(v);*pv=f;return true;}

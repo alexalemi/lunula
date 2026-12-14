@@ -29,8 +29,9 @@
     :ws (any (set ~(str " \t\n" (char 13))))
     :value (+ :string :number :object :array
               (* "true" (constant true)) (* "false" (constant false)) (* "null" (constant nil)))
-    :string (+ (* "\"" (<- (any (if-not (set "\"\\") 1))) "\"")
-               (* "\"" (/ (<- (any (+ (some (if-not (set "\"\\") 1)) (* "\\" (+ (set "\"\\/bfnrt") (* "u" :h :h :h :h) ~(%fail "an escape")))))) ~%unescape)
+    :str-plain (if-not (+ (set "\"\\") (range ~(str (char 0) (char 31)))) 1)
+    :string (+ (* "\"" (<- (any :str-plain)) "\"")
+               (* "\"" (/ (<- (any (+ (some :str-plain) (* "\\" (+ (set "\"\\/bfnrt") (* "u" :h :h :h :h) ~(%fail "an escape")))))) ~%unescape)
                   (+ "\"" ~(%fail "a closing quote"))))
     :number (number (* (opt "-") (+ "0" (* (range "19") (any :d))) (opt (* "." (some :d))) (opt (* (set "eE") (opt (set "+-")) (some :d)))))
     :key ~(if key-fn `(/ :string ~key-fn) :string)

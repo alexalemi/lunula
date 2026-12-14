@@ -228,7 +228,7 @@ static Proto*compile_fn(Fc*f,Node*b,int npar,int rest,V name,int*ids){
  int d=push(f);gen(f,b,d,true);
  for(int i=0;i<f->npend;i++){struct Pend r=f->pend[i];int ot=f->top,ol=f->line;f->top=r.top;f->line=r.line;f->gs[r.gi].fb=f->n;drops(f,&r.n->d1);gen(f,r.n->a[2],r.dst,false);int j=emit(f,OP_JMP,0,0,0,0);f->code[j].k=r.join-j;f->gs[r.gi].fe=f->n;f->top=ot;f->line=ol;} /* the calls behind the copies (gen, N_GUARD) */
  free(f->pend);f->pend=0;emit(f,OP_HALT,0,0,0,0);vm->curf=sf;
- Proto*p=calloc(1,sizeof*p);*p=(Proto){f->code,f->k,f->max+2,npar-rest,rest,f->ncap,f->n,f->nk,NIL,name,0,f->multi?-2:rest?-1:npar,++vm->proto_id,0,0,0,f->lines,f->src0?f->src0:vm->esrc,f->src0?f->src0e:vm->esrc_e,f->oinl,f->noinl};if(vm->nallp==vm->callp){vm->callp=vm->callp?vm->callp*2:256;vm->allp=realloc(vm->allp,sizeof*vm->allp*vm->callp);}vm->allp[vm->nallp++]=p; /* sig -2: arities picked by count, see enter_slow */
+ Proto*p=calloc(1,sizeof*p);*p=(Proto){.code=f->code,.k=f->k,.nreg=f->max+2,.npar=npar-rest,.rest=rest,.ncap=f->ncap,.ncode=f->n,.nk=f->nk,.self=NIL,.name=name,.sig=f->multi?-2:rest?-1:npar,.id=++vm->proto_id,.lines=f->lines,.src=f->src0?f->src0:vm->esrc,.src_e=f->src0?f->src0e:vm->esrc_e,.inl=f->oinl,.ninl=f->noinl};if(vm->nallp==vm->callp){vm->callp=vm->callp?vm->callp*2:256;vm->allp=realloc(vm->allp,sizeof*vm->allp*vm->callp);}vm->allp[vm->nallp++]=p; /* sig -2: arities picked by count, see enter_slow */
  if(!p->ncap){Fn*fn=(Fn*)mk(sizeof(Fn),T_FN,0,0);fn->p=p;p->self=immortal(PTR(fn));
   for(int i=0;i<f->n;i++)if(f->code[i].op==OP_CAP)f->code[i]=(Ins){OP_LOADK,f->code[i].a,0,0,kadd(f,p->self)}; // self with no captures is a constant
   p->code=f->code;}

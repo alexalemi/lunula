@@ -34,9 +34,26 @@ jobs:
       - run: '[ "$(cat src/*.c | git hash-object --stdin)" = "$(git rev-parse HEAD:lunula.c)" ] || { echo "lunula.c is not src/*.c joined: make lunula.c and commit it"; exit 1; }'
       - run: make test
 
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: make CC=clang lunula embed-test vms-fast
+      - run: |
+          ./lunula tests/core.lun
+          ./lunula tests/data.lun
+          ./lunula tests/freeze.lun
+          ./tests/std.sh
+          ./tests/fmt.sh
+          ./tests/check.sh
+          ./tests/start.sh
+          ./embed-test
+          ./vms-fast
+
   # The branch `tested` is what install.sh and lunula update download: the last commit of main that passed.
   tested:
-    needs: test
+    needs: [test, macos]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

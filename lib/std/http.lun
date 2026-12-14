@@ -112,18 +112,31 @@
                (or (= m :any) (= m (req :method)) (and (= m :get) (= (req :method) :head))) (h (assoc req :params params))
                :else (again (rest rs) true))))) compiled false))))
 
+(defn %has-link? [root p]
+  (let [segs (filter (fn [s] (not= s "")) (str/split p "/"))]
+    ((fn again [i cur]
+       (if (>= i (count segs)) false
+         (let [next (str cur "/" (segs i)) st (*lstat* next)]
+           (if (and st (= (st :type) :link)) true (again (+ i 1) next)))))
+     0 root)))
+
 ;; (files root): a handler that serves the files under root: the route's *path parameter, or else the request
-;; path. Directories serve their index.html. Paths with .. are refused.
+;; path. Directories serve their index.html. Paths with .. segments or symlinks are refused.
 (defn files [root]
   (fn [req]
     (let [p (or (when (req :params) (first (vals (req :params)))) (req :path))
           p (if (str/starts-with? p "/") (subs p 1) p)
+          bad (or (str/includes? p (char 0)) (some (fn [seg] (= seg "..")) (str/split p "/")) (%has-link? root p))
           full (if (= p "") root (str root "/" p))
-          st (*stat* full)]
+          st (if bad nil (*lstat* full))]
       (cond
-        (str/includes? p "..") (response 403 "forbidden")
+        bad (response 403 "forbidden")
         (nil? st) (not-found)
-        (= (st :type) :dir) (let [ix (str full "/index.html")] (if (*stat* ix) (response 200 (*slurp* ix) (mime-type ix)) (not-found)))
+        (= (st :type) :dir) (let [ix (str full "/index.html") ix-st (*lstat* ix)]
+                              (cond (nil? ix-st) (not-found)
+                                    (= (ix-st :type) :link) (response 403 "forbidden")
+                                    (= (ix-st :type) :file) (response 200 (*slurp* ix) (mime-type ix))
+                                    :else (not-found)))
         :else (response 200 (*slurp* full) (mime-type full))))))
 
 ;; a response from what a handler answered: a map, a string, or nil
@@ -157,7 +170,6 @@
 
 ;; ───── The client, through curl
 
-(def %marker "\n--lunula-http-status--")
 (defn %parse-head [block]
   (let [ls (filter (fn [l] (not= l "")) (map (fn [l] (str/trimr l)) (str/split block "\n")))
         status (first (peg-match '(* "HTTP/" (some (if-not " " 1)) " " (number :d+)) (or (first ls) "")))]
@@ -170,17 +182,19 @@
         url (if (and (req :query) (not (empty? (req :query))))
               (str (req :url) (if (str/includes? (req :url) "?") "&" "?") (query-string (req :query)))
               (req :url))
-        hfile (str (or (*getenv* "TMPDIR") "/tmp") "/lunula-http-" (int (* 1e9 (*rand*))))
+        hfile (str (or (*getenv* "TMPDIR") "/tmp") "/lunula-http-" (int (* 1e9 (*rand*))) "-" (int (* 1e9 (*rand*))))
         argv (concat ["curl" "-sS" "-D" hfile "--compressed"] (if (= method "HEAD") ["--head" "-o" "/dev/null"] ["-X" method])
                      (if (= (req :follow) false) [] ["-L"])
                      (if (req :timeout) ["--max-time" (str (req :timeout))] [])
                      (if (req :insecure) ["-k"] [])
                      (mapcat (fn [[k v]] ["-H" (str k ": " v)]) (vec (or (req :headers) {})))
                      (if (some? (req :body)) ["--data-binary" "@-"] [])
-                     [url])
-        r (*sh* (vec argv) {:in (if (some? (req :body)) (str (req :body)) nil)})
-        head (try (*slurp* hfile) (catch e ""))]
-    (try (*rm* hfile) (catch e nil))
+                     ["--" url])
+        [r head] (try (let [r (*sh* (vec argv) {:in (if (some? (req :body)) (str (req :body)) nil)})
+                            h (try (*slurp* hfile) (catch e ""))]
+                        (try (*rm* hfile) (catch e nil))
+                        [r h])
+                      (catch e (try (*rm* hfile) (catch _ nil)) (raise e)))]
     (if (not= (r :exit) 0)
       (raise {:error :http :message (str "http: " method " " url ": " (str/trim (r :err))) :exit (r :exit)})
       nil)

@@ -73,7 +73,20 @@
                   (test (fs/delete-if-exists (fs/join d "moved.txt")) false)
                   (*spit* (fs/join d ".hidden") "")
                   (test (filter (fn [p] (str/ends-with? p ".hidden")) (fs/walk d)) [])
-                  (test (count (filter (fn [p] (str/ends-with? p ".hidden")) (fs/walk d {:hidden true}))) 1))
+                  (test (count (filter (fn [p] (str/ends-with? p ".hidden")) (fs/walk d {:hidden true}))) 1)
+                  ;; symlinks: delete-tree does not wipe target dir; walk/copy-tree do not loop
+                  (fs/create-dirs (fs/join d "target"))
+                  (*spit* (fs/join d "target/keep.txt") "safe")
+                  (fs/create-dirs (fs/join d "box"))
+                  (*sh* ["ln" "-s" (fs/join d "target") (fs/join d "box/link-dir")] nil)
+                  (*sh* ["ln" "-s" (fs/join d "does-not-exist") (fs/join d "box/dangling")] nil)
+                  (*sh* ["ln" "-s" (fs/join d "box") (fs/join d "box/cycle")] nil)
+                  (test (count (fs/walk (fs/join d "box"))) 3)
+                  (fs/copy-tree (fs/join d "box") (fs/join d "box-copy"))
+                  (test (fs/dir? (fs/join d "box-copy")) true)
+                  (fs/delete-tree (fs/join d "box"))
+                  (test (not (fs/exists? (fs/join d "box"))) true)
+                  (test (*slurp* (fs/join d "target/keep.txt")) "safe"))
 
 ;; temp-files
 (let [f (fs/create-temp-file {:prefix "lunula-fs-test-" :suffix ".txt"})]

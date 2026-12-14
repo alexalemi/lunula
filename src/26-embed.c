@@ -17,14 +17,22 @@ static int e_call_global(const char*s,const V*args,int n,V*out){int g=gfind(SYM(
  if(!why&&n+m>64)why="has too many arguments";if(why){snprintf(vm->err_msg,sizeof vm->err_msg,"%s %s",s,why);for(int i=0;i<n;i++)dec(args[i]);for(int i=0;i<m;i++)dec(b[i]);return 1;}
  for(int i=0;i<n;i++)b[m++]=args[i];return e_call(vm->gl[g].v,b,m,out);}
 static V e_string(const char*s,size_t n){return mkstr(s,n);}static V e_keyword(const char*s){return kw(s);}
-static ln_type e_typeof(V v){if(v==NIL)return LN_NIL;if(v==TRUE||v==FALSE)return LN_BOOL;if(ISINTY(v))return LN_INT;if(ISFLO(v))return LN_FLOAT;if(ISKW(v))return LN_KEYWORD;if(ISSYM(v))return LN_SYMBOL;if(IS(v,T_STR))return LN_STRING;if(ISV(v))return LN_VECTOR;if(ISM(v))return LN_MAP;return LN_FUNCTION;}
-static int64_t e_as_int(V v){if(ISINT(v))return IVAL(v);if(ISBIG(v)&&OBJ(v)->n==2){u64 m=(u64)BG(v)->d[0]|(u64)BG(v)->d[1]<<32;if(OBJ(v)->flag?m<=(1ull<<63):m<(1ull<<63))return OBJ(v)->flag?(int64_t)(0-m):(int64_t)m;}return 0;}static double e_as_float(V v){return ISNUM(v)?num(v):0;}
+static ln_type e_typeof(V v){if(v==NIL)return LN_NIL;if(v==TRUE||v==FALSE)return LN_BOOL;if(ISINTY(v))return LN_INT;if(ISFLO(v))return LN_FLOAT;if(ISKW(v))return LN_KEYWORD;if(ISSYM(v))return LN_SYMBOL;if(IS(v,T_STR))return LN_STRING;if(ISV(v))return LN_VECTOR;if(ISSET(v))return LN_SET;if(ISM(v))return LN_MAP;if(IS(v,T_TAGD)&&!isseq(v))return LN_TAGGED;return LN_FUNCTION;}
+static bool e_to_int64(V v,int64_t*out){if(ISINT(v)){if(out)*out=IVAL(v);return true;}if(ISBIG(v)&&OBJ(v)->n==2){u64 m=(u64)BG(v)->d[0]|(u64)BG(v)->d[1]<<32;if(OBJ(v)->flag?m<=(1ull<<63):m<(1ull<<63)){if(out)*out=OBJ(v)->flag?(int64_t)(0-m):(int64_t)m;return true;}}return false;}
+static int64_t e_as_int(V v){int64_t x=0;e_to_int64(v,&x);return x;}static double e_as_float(V v){return ISNUM(v)?num(v):0;}
 static const char*e_as_string(V v,size_t*n){if(IS(v,T_STR)){if(n)*n=OBJ(v)->n;return STR(v)->s;}if(ISKW(v)||ISSYM(v)){if(n)*n=vm->names[v>>3].n;return nm(v);}if(n)*n=0;return 0;}
 static V e_vector(const V*a,int n){Vec*v=mkvec(n);memcpy(v->d,a,8ull*n);return PTR(v);}static V e_map(void){return PTR(mknew(0,4));}
 static size_t e_count(V v){return ISV(v)||ISM(v)?OBJ(v)->n:IS(v,T_STR)?(size_t)scount(v):0;}
 static V e_nth(V v,size_t i){if(!ISV(v)||i>=OBJ(v)->n)return NIL;V r=vat(v,(u32)i);inc(r);return r;}
-static V e_get(V m,V k){if(!ISM(m)||(ISPTR(k)&&OBJ(k)->type!=T_STR&&OBJ(k)->type!=T_FLO))return NIL;V r=mget(m,vhash(k),k);if(r==TOMB)return NIL;inc(r);return r;}
-static V e_push(V v,V x){if(!ISV(v)){dec(x);return v;}return vadd(v,x);}static V e_set(V m,V k,V x){if(!ISM(m)||(ISPTR(k)&&OBJ(k)->type!=T_STR&&OBJ(k)->type!=T_FLO)){dec(k);dec(x);return m;}return mset(m,k,x);}
+static bool e_keyok(V k,int d){if(d>64)return false;if(!ISPTR(k))return !ISLBL(k);switch(OBJ(k)->type){case T_STR:case T_FLO:case T_BIG:return true;
+ case T_VEC:case T_OVEC:{V f=flat(k);for(u32 i=0;i<OBJ(f)->n;i++)if(!e_keyok(VEC(f)->d[i],d+1))return false;return true;}
+ case T_MAP:case T_OMAP:{V f=flat(k);Map*m=MAP(f);u64 S=mslots(m->lg,m->o.n);for(u64 i=0;i<S;i++)if(m->e[i].h&&(!e_keyok(m->e[i].k,d+1)||!e_keyok(m->e[i].v,d+1)))return false;return true;}
+ case T_TAGD:return !isseq(k)&&e_keyok(CACHE(k)->v,d+1);default:return false;}}
+static V e_get(V m,V k){if(!ISM(m)||!e_keyok(k,0))return NIL;V r=mget(m,vhash(k),k);if(r==TOMB)return NIL;inc(r);return r;}
+static V e_push(V v,V x){if(!ISV(v)){dec(x);return v;}return vadd(v,x);}static V e_set(V m,V k,V x){if(!ISM(m)||ISSET(m)||!e_keyok(k,0)){dec(k);dec(x);return m;}return mset(m,k,x);}
+static V e_entries(V v){if(ISM(v)){V f=flat(v);inc(f);return mseq(f,2);}if(ISV(v)){V f=flat(v);inc(f);return f;}return NIL;}
+static V e_tag(V v){return IS(v,T_TAGD)&&!isseq(v)?CACHE(v)->f:NIL;}
+static V e_untag(V v){if(!IS(v,T_TAGD)||isseq(v))return NIL;V x=CACHE(v)->v;inc(x);return x;}
 static char*e_print(V v){Buf b={0};bput(&b,"",0);pr(&b,v,true);return b.s;}
 /* The API. Each function makes its VM the thread's for the call and puts back the one that was, so a host function of one VM may use another. */
 #define IN(L,T,e) {LnVM*w_=vm;vm=(L);T r_=(e);vm=w_;return r_;}
@@ -41,7 +49,7 @@ void ln_close(LnVM*L){if(!L)return;for(int i=0;i<64;i++)free(L->scache[i].ix);wh
  for(u32 i=0;i<L->npkept;i++){Proto*p=L->pkept[i];free(p->code);if(p->k)free(p->k-1);free(p->lines);free(p->need0);free(p->dig);free(p->own);free(p->gs);free(p);}free(L->pkept);free(L->allp);
  for(u32 i=0;i<L->nhtabs;i++)free(L->htabs[i]);free(L->htabs);
  free(L->stk);free(L->frs);free(L->fr_ip);free(L->fr_K);free(L->tcs);free(L->dead);free(L->keep);free(L->gl);free(L->symglob);free(L->bootv);free(L->qst);free(L->jt);free(L->mx);free(L->pusym);free(L->fdep);free(L->hmt);free(L->gsp);free(L->nl0.a);free(L->digbuf.s);free(L->chkb.s);free(L->chkc);free(L->preg);free(L->cpend);free(L->sortbuf);
- {LnVM*o=L;__atomic_compare_exchange_n(&natvm,&o,0,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST);}if(vm==L)vm=0;free(L);}
+ if(vm==L)vm=0;free(L);}
 int ln_eval(LnVM*L,const char*s,size_t n,V*out)IN(L,int,e_eval(s,n,out))
 int ln_call(LnVM*L,V f,const V*a,int n,V*out)IN(L,int,e_call(f,a,n,out))
 int ln_call_global(LnVM*L,const char*s,const V*a,int n,V*out)IN(L,int,e_call_global(s,a,n,out))
@@ -55,7 +63,8 @@ V ln_float(LnVM*L,double d)IN(L,V,flo(d))
 V ln_bool(LnVM*L,bool b){(void)L;return BOOL(b);}
 V ln_string(LnVM*L,const char*s,size_t n)IN(L,V,e_string(s,n))
 V ln_keyword(LnVM*L,const char*s)IN(L,V,e_keyword(s))
-ln_type ln_typeof(LnVM*L,V v){(void)L;return e_typeof(v);}int64_t ln_as_int(LnVM*L,V v){(void)L;return e_as_int(v);}double ln_as_float(LnVM*L,V v){(void)L;return e_as_float(v);}bool ln_truthy(LnVM*L,V v){(void)L;return !FALSY(v);}
+ln_type ln_typeof(LnVM*L,V v)IN(L,ln_type,e_typeof(v))
+int64_t ln_as_int(LnVM*L,V v){(void)L;return e_as_int(v);}bool ln_to_int64(LnVM*L,V v,int64_t*out){(void)L;return e_to_int64(v,out);}double ln_as_float(LnVM*L,V v){(void)L;return e_as_float(v);}bool ln_truthy(LnVM*L,V v){(void)L;return !FALSY(v);}
 const char*ln_as_string(LnVM*L,V v,size_t*n)IN(L,const char*,e_as_string(v,n))
 V ln_vector(LnVM*L,const V*a,int n)IN(L,V,e_vector(a,n))
 V ln_map(LnVM*L)IN(L,V,e_map())
@@ -64,6 +73,9 @@ V ln_nth(LnVM*L,V v,size_t i)IN(L,V,e_nth(v,i))
 V ln_get(LnVM*L,V m,V k)IN(L,V,e_get(m,k))
 V ln_push(LnVM*L,V v,V x)IN(L,V,e_push(v,x))
 V ln_set(LnVM*L,V m,V k,V x)IN(L,V,e_set(m,k,x))
+V ln_entries(LnVM*L,V v)IN(L,V,e_entries(v))
+V ln_tag(LnVM*L,V v)IN(L,V,e_tag(v))
+V ln_untag(LnVM*L,V v)IN(L,V,e_untag(v))
 char*ln_print(LnVM*L,V v)IN(L,char*,e_print(v))
 size_t ln_live(LnVM*L){return (size_t)L->n_live;}
 #ifndef LN_LIB
@@ -92,7 +104,7 @@ static int compile_file(const char*in,const char*out){FILE*f=fopen(in,"rb");if(!
  if(eval_src(b.s,b.n,&o)){fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}jmp_buf jb;if(setjmp(jb)){errtext();fprintf(stderr,"error: %s\n",vm->err_msg);return 1;}vm->err_jb=&jb;
  {const char*const rt[]={"%host-names","range","repeat","%range0","%repeat1","%ip-each","%lconcat","%resolve"};for(int i=0;i<7+vm->gen_on;i++)gfind(SYM(rt[i]));} /* the built-ins the runtime itself asks for by name as a program runs (the host's names, range and repeat with no count, updates in place; what calls a method, when the program has any): no code of the program names them, and without this they would have no C and no place in the image. Kept short: each is C in every program (75 functions; what calls a method is 71 more) */
  Buf c=emitc(b.s,b.n);if(!out){fwrite(c.s,1,c.n,stdout);return 0;}
- char p[600],q[600],d[600],cmd[4000];cpath(q,sizeof q,out);snprintf(p,sizeof p,"%s.c",q);spew(p,c.s,c.n);const char*h=getenv("LN_HOME");if(h)cpath(d,sizeof d,h);else{ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)err("compile: set LN_HOME to where lunula.c is");d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[700];snprintf(t,sizeof t,"%s/lunula.c",d);if(access(t,R_OK)){snprintf(t,sizeof t,"%s/../share/lunula",d);snprintf(d,sizeof d,"%s",t);}cpath(cmd,sizeof cmd,d);}
+ char p[600],q[600],d[600],cmd[4000];cpath(q,sizeof q,out);snprintf(p,sizeof p,"%s.c",q);spew(p,c.s,c.n);const char*h=getenv("LN_HOME");if(h)cpath(d,sizeof d,h);else{if(!selfexe(d,sizeof d))err("compile: set LN_HOME to where lunula.c is");char*e=strrchr(d,'/');if(e)*e=0;char t[700];snprintf(t,sizeof t,"%s/lunula.c",d);if(access(t,R_OK)){snprintf(t,sizeof t,"%s/../share/lunula",d);snprintf(d,sizeof d,"%s",t);}cpath(cmd,sizeof cmd,d);}
  Buf x={0};bput(&x,"",0);for(int i=0;i<vm->ncmods;i++){Buf t=ctext(i);char cp[640];snprintf(cp,sizeof cp,"%s.%d.c",q,i);Buf w={0};bput(&w,"",0);bfmt(&w,"#define ln_fns ln_fns_%d\n#define ln_rt ln_rt_%d\n",i,i);bput(&w,t.s,t.n);spew(cp,w.s,w.n);bfmt(&x," '%s'",cp);}
  for(int i=0;i<vm->ncmods;i++)bfmt(&x," %s",STR(cpart(i,1))->s);
  const char*cf=getenv("LN_CFLAGS");char ro[640];if((cf&&*cf)||!rtobj(d,ro,sizeof ro))snprintf(ro,sizeof ro,"%s/lunula.c",d); /* LN_CFLAGS are for the runtime too, and may be anything */

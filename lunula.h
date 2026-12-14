@@ -3,14 +3,14 @@
    A VM (LnVM) is one interpreter: its own memory, names, globals and stacks. A process may open several, and a thread
    may use several in turn; a VM is used by one thread at a time (it has no locks). Every function takes the VM. A
    value belongs to the VM that made it: never give one VM a value of another (a keyword is a number in its VM's own
-   table of names); pass numbers and text across yourself. Native code (`native`, `defc`) is for one VM of a process
-   at a time: the first that loads some keeps it until it is closed. Built into a shared object, compile lunula.c
+   table of names); pass numbers and text across yourself. Native code (`native`, `defc`) works across multiple VMs
+   in the same process. Built into a shared object, compile lunula.c
    with -ftls-model=initial-exec when the object is loaded at program start: the default model costs up to a tenth.
 
    Ownership: a function that returns a ln_value gives you a reference; ln_unref it when done.
    ln_vector, ln_push, ln_set, ln_raise and ln_call take over the references passed to them as elements, keys,
    values or arguments (ln_push and ln_set also take the collection). Everything else borrows.
-   When they refuse an input (ln_push on a non-vector, ln_set with a collection key, ln_call with more than 64
+   When they refuse an input (ln_push on a non-vector, ln_set on a non-map or with an unhashable key, ln_call with more than 64
    arguments) they still release what they took and hand back the collection unchanged (ln_call returns 1).
    Out of memory, or an error inside a helper called outside ln_eval/ln_call, ends the process.
 
@@ -32,7 +32,7 @@ extern "C" {
 #endif
 typedef uint64_t ln_value;
 typedef struct LnVM LnVM;
-typedef enum{LN_NIL,LN_BOOL,LN_INT,LN_FLOAT,LN_KEYWORD,LN_SYMBOL,LN_STRING,LN_VECTOR,LN_MAP,LN_FUNCTION}ln_type;
+typedef enum{LN_NIL,LN_BOOL,LN_INT,LN_FLOAT,LN_KEYWORD,LN_SYMBOL,LN_STRING,LN_VECTOR,LN_MAP,LN_FUNCTION,LN_SET,LN_TAGGED}ln_type;
 typedef ln_value(*ln_host)(LnVM*vm,void*data,const ln_value*args,int n);   /* vm: the one asking; args borrowed; returns a reference; may ln_raise */
 #define LN_NIL_VALUE ((ln_value)6)
 
@@ -60,14 +60,18 @@ ln_value ln_keyword(LnVM*vm,const char*s);
 ln_value ln_vector(LnVM*vm,const ln_value*items,int n);
 ln_value ln_map(LnVM*vm);
 int64_t ln_as_int(LnVM*vm,ln_value v);  /* 0 for an integer outside int64; ln_as_float gives it as a float */
+bool ln_to_int64(LnVM*vm,ln_value v,int64_t*out); /* true iff v is an integer fitting in int64 */
 double ln_as_float(LnVM*vm,ln_value v);
 bool ln_truthy(LnVM*vm,ln_value v);
 const char*ln_as_string(LnVM*vm,ln_value v,size_t*n);   /* strings, keywords, symbols; NULL otherwise */
 size_t ln_count(LnVM*vm,ln_value v);
 ln_value ln_nth(LnVM*vm,ln_value v,size_t i);
-ln_value ln_get(LnVM*vm,ln_value m,ln_value k);         /* keys: anything but collections */
+ln_value ln_get(LnVM*vm,ln_value m,ln_value k);         /* keys: scalars, strings, bigints, or hashable collections */
 ln_value ln_push(LnVM*vm,ln_value v,ln_value x);
 ln_value ln_set(LnVM*vm,ln_value m,ln_value k,ln_value x);
+ln_value ln_entries(LnVM*vm,ln_value v);                /* vector of [k v] pairs for maps, items for sets/vectors, nil otherwise */
+ln_value ln_tag(LnVM*vm,ln_value v);                    /* tag symbol for LN_TAGGED, nil otherwise */
+ln_value ln_untag(LnVM*vm,ln_value v);                  /* wrapped value for LN_TAGGED, nil otherwise */
 char*ln_print(LnVM*vm,ln_value v);                      /* free() it */
 size_t ln_live(LnVM*vm);                                /* live objects, for leak checks */
 #ifdef __cplusplus

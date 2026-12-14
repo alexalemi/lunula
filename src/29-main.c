@@ -18,7 +18,7 @@ int main(int c,char**v){vm=vmnew();vm->cstack=(char*)__builtin_frame_address(0);
  if(!strcmp(cmd,"test"))return test_main(c,v);
  if(!strcmp(cmd,"check")){if(i+1>=c){fprintf(stderr,"usage: lunula check FILE...\n");return 2;}int bad=0;for(int j=i+1;j<c;j++){fflush(stdout);fflush(stderr);pid_t pid=fork();if(!pid)_exit(chk_file(v[j]));int st=0;waitpid(pid,&st,0);bad|=!WIFEXITED(st)||WEXITSTATUS(st);}return bad;} /* a process for each file: one file's definitions are not another's */
  if(!strcmp(cmd,"notebook")||!strcmp(cmd,"fmt")){ // tools/X.lun next to the binary (a checkout) or in ../share/lunula (installed)
-  char d[700];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)k=0;d[k]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[800];
+  char d[700];if(!selfexe(d,sizeof d))d[0]=0;char*e=strrchr(d,'/');if(e)*e=0;char t[800];
   snprintf(t,sizeof t,"%s/tools/%s.lun",d,cmd);if(access(t,R_OK))snprintf(t,sizeof t,"%s/../share/lunula/%s.lun",d,cmd);
   FILE*f=fopen(t,"rb");if(!f){fprintf(stderr,"lunula: %s.lun is not installed next to this binary\n",cmd);return 1;}
   Buf b={0};char x[4096];size_t n;bput(&b,"",0);while((n=fread(x,1,4096,f)))bput(&b,x,n);fclose(f);{char*sl=strrchr(t,'/');if(sl)snprintf(vm->ldir,sizeof vm->ldir,"%.*s",(int)(sl-t),t);}
@@ -27,7 +27,7 @@ int main(int c,char**v){vm=vmnew();vm->cstack=(char*)__builtin_frame_address(0);
  if(!strcmp(cmd,"build")){if(i+1>=c){fprintf(stderr,"usage: lunula build FILE.lun [OUT]\n");return 2;}{const char*fi=0,*fo=0;bool bad=false;for(int j=i+1;j<c;j++){if(!strcmp(v[j],"-o")){if(j+1>=c||fo)bad=true;else fo=v[++j];}else if(*v[j]=='-')bad=true;else if(!fi)fi=v[j];else if(!fo)fo=v[j];else bad=true;}
   if(bad||!fi||(fo&&*fo=='-')){fprintf(stderr,"usage: lunula build FILE.lun [OUT]\n");return 2;}return compile_file(fi,fo);}}
  if(!strcmp(cmd,"update")){ // install.sh, as make install put it in ../share/lunula
-  char d[600];ssize_t k=readlink("/proc/self/exe",d,sizeof d-1);if(k<0)k=0;d[k]=0;for(int j=0;j<2;j++){char*e=strrchr(d,'/');if(e)*e=0;}char t[700];snprintf(t,sizeof t,"%s/share/lunula/install.sh",d);
+  char d[600];if(!selfexe(d,sizeof d))d[0]=0;for(int j=0;j<2;j++){char*e=strrchr(d,'/');if(e)*e=0;}char t[700];snprintf(t,sizeof t,"%s/share/lunula/install.sh",d);
   if(!*d||access(t,R_OK)){fprintf(stderr,"lunula: this one was not installed (make install, or install.sh): in a checkout, git pull and make\n");return 1;}
   char**a=malloc(sizeof*a*(size_t)(c+6));int n=0;a[n++]="sh";a[n++]=t;a[n++]="--update";for(int j=i+1;j<c;j++)a[n++]=v[j];a[n++]="--prefix";a[n++]=d;a[n]=0;execvp("sh",a);perror("sh");return 1;}
  if(!strcmp(cmd,"nrepl"))return nrepl(i+1<c?atoi(v[i+1]):0);

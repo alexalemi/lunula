@@ -55,9 +55,13 @@ static void turns(void){LnVM*A=ln_open(),*B=ln_open(),*oa=B,*ob=A;char wa[256]="
  ln_close(B);oa=0;OK(is(A,"[(reduce + 0 big) (count strs) (f 3) who]","[19999900000 3000 2 :a]"));
  LnVM*C=ln_open();oa=C;ln_unref(C,ev(C,"(defn f [x] (* x x))"));OK(num(C,"f",12)==144&&num(A,"via",12)==145&&num(A,"f",12)==11);
 #ifdef VMS_NATIVE
- /* native code is one VM's at a time: C is refused while A has some, and gets it once A is closed */
- OK(is(A,"(defn sq [x] (* x x)) ((native sq) 9)","81"));OK(is(C,"(defn cube [x] (* x x x)) (try ((native cube) 3) (catch e (str/includes? (e :message) \"another VM\")))","true"));OK(num(A,"sq",5)==25);
- ln_close(A);OK(is(C,"((native cube) 3)","27"));OK(is(C,"(defn sq [x] (* x x)) ((native sq) 9)","81")); /* the very module A had loaded */
+ /* native code and defc work across multiple VMs simultaneously */
+ OK(is(A,"(defn sq [x] (* x x)) ((native sq) 9)","81"));
+ OK(is(C,"(defn cube [x] (* x x x)) ((native cube) 3)","27"));
+ OK(num(A,"sq",5)==25&&num(C,"cube",4)==64);
+ OK(is(A,"(defc :pure \"int ln_add1(int x);\" \"int ln_add1(int x){return x+1;}\") (ln_add1 41)","42"));
+ OK(is(C,"(defc :pure \"int ln_add1(int x);\" \"int ln_add1(int x){return x+1;}\") (ln_add1 99)","100"));
+ ln_close(A);OK(is(C,"(defn sq [x] (* x x)) ((native sq) 9)","81")); /* the very module A had loaded */
 #else
  ln_close(A);
 #endif
@@ -71,6 +75,9 @@ static void turns(void){LnVM*A=ln_open(),*B=ln_open(),*oa=B,*ob=A;char wa[256]="
 static void*one(void*p){long id=(long)p;LnVM*m=ln_open();char src[600],want[64];
  snprintf(src,sizeof src,"(def id %ld) (defn f [x] (+ x id)) (defn job [n] (let [m (reduce (fn [m i] (assoc m (keyword (str \"k\" (mod i 50) \"-\" id)) (f i))) {} (range n)) v (mapv (fn [i] (try (if (= 0 (mod i 7)) (raise [:odd i]) i) (catch [:odd j] (- j)))) (range n))] (+ (reduce + 0 (vals m)) (reduce + 0 v) (count (str/join \",\" (sort (map str (keys m))))))))",id);
  ln_unref(m,ev(m,src));int64_t first=0;for(int i=0;i<40;i++){int64_t r=num(m,"job",400);if(!i)first=r;OK(r==first&&r>0);OK(num(m,"f",i)==i+id);}
+#ifdef VMS_NATIVE
+ OK(is(m,"(defn nf [x] (+ x id)) ((native nf) 10)",({static _Thread_local char wb[32];snprintf(wb,sizeof wb,"%ld",10+id);wb;})));
+#endif
  snprintf(want,sizeof want,"%ld",id);OK(is(m,"id",want));ln_value v;OK(ln_eval(m,"(nope)",6,&v)==1&&strstr(ln_error_text(m),"nope"));ln_close(m);return (void*)first;}
 /* a VM made on one thread and used on another, one thread at a time */
 static void*use(void*p){LnVM*m=p;OK(num(m,"f",1)==42);OK(is(m,"(reduce + 0 (map f (range 100)))","9050"));return 0;}

@@ -2,7 +2,7 @@
 # lunula fmt: the layout rules on a sample, stdin errors giving the text back, --check, that formatting the
 # repository's own sources twice changes nothing the second time, and that they are formatted (and never what they read as: fmt checks that itself).
 cd "$(dirname "$0")/.."; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; bad=0
-printf '(defn   foo [x y]\n(let [a (+ x\n1)\n      b 2]\n     (when ( > a b )\n  (*println* "hi"  a)\n     )))\n\n\n\n(def m {:a 1\n   :b   2})\n(foo 1\n  2)(foo 3 4) ; note   \n(cond (= 1 2) :a\n    :else :b)\n(if x 1\n      2)\n'"'"'(1 2\n3)\n(defn s [] "one\n   two  \nthree")\n(g #tag\n x #(+ %% 1) @y)\n' > "$d/a.lun"
+printf '(defn   foo [x y]\n(let [a (+ x\n1)\n      b 2]\n     (when ( > a b )\n  (*println* "hi"  a)\n     )))\n\n\n\n(def m {:a 1\n   :b   2})\n(foo 1\n  2)(foo 3 4) ; note   \n(cond (= 1 2) :a\n    :else :b)\n(if x 1\n      2)\n'"'"'(1 2\n3)\n(defn s [] "one\n   two  \nthree")\n(g #tag\n x #(+ %% 1) @y)\n(loop [i 0]\n(if (< i 3)\n(recur (+ i 1))\ni))\n(dotimes [i 3]\n(*println* i))\n' > "$d/a.lun"
 want='(defn   foo [x y]
   (let [a (+ x
              1)
@@ -24,7 +24,13 @@ want='(defn   foo [x y]
    two  
 three")
 (g #tag
-   x #(+ % 1) @y)'
+   x #(+ % 1) @y)
+(loop [i 0]
+  (if (< i 3)
+    (recur (+ i 1))
+    i))
+(dotimes [i 3]
+  (*println* i))'
 got=$(./lunula fmt < "$d/a.lun"); [ "$got" = "$want" ] || { echo "fmt: the sample:"; printf '%s\n' "$got" | diff - "$(printf '%s' "$want" > "$d/w"; echo "$d/w")"; bad=1; }
 s='(def s "a
 

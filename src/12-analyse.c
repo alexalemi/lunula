@@ -363,21 +363,47 @@ static bool quiet(Ps*s,Node**caps,Node*n,int d){int i=0;switch(n->k){case N_CONS
 /* the loop (reduce f i (range n)) is, as a template; no global holds it */
 NI static Tm*rngtm(void){if(vm->rngt)return vm->rngt;const char*src="(fn [f init n] (%loop [i 0 acc init] (if (< i n) (%recur (+ i 1) (f acc i)) acc)))";Rd r={src,src+strlen(src),0};V x=rd(&r);
  Fc*f=anew(sizeof*f);memset(f,0,sizeof*f);bool ob=vm->booting;int oal=vm->an_line;vm->booting=true;vm->an_line=0;Node*q=fnform(f,x,1,NIL,false);vm->booting=ob;vm->an_line=oal;vm->rngt=tmsave(q,"",0);immortal(x);return vm->rngt;}
+static bool isnat(Node*n,const char*z,int k);
+static bool isemptylit(Node*n){return (n->k==N_VEC&&!n->n)||(n->k==N_CONST&&IS(n->v,T_VEC)&&!OBJ(n->v)->n);}
+/* Can a (reduce G [] xs) produced by eager (for ...) be fused into an outer (reduce F init ...)?
+   G's accumulator acc may only appear as a tail return, as the first arg of (conj acc expr), or as init of a nested such reduce. */
+static bool forchk(Ps*s,Node**caps,Node*n,int acc,int d){if(d>8)return false;
+ if(n->k==N_LOCAL)return n->id==acc;
+ if(n->k==N_LET)return !nrefs(n->a[0],acc)&&quiet(s,caps,n->a[0],0)&&forchk(s,caps,n->a[1],acc,d);
+ if(n->k==N_IF&&n->n==3&&n->a[0]->k!=N_GUARD)return !nrefs(n->a[0],acc)&&quiet(s,caps,n->a[0],0)&&forchk(s,caps,n->a[1],acc,d)&&forchk(s,caps,n->a[2],acc,d);
+ if(isnat(n,"conj",2))return n->a[0]->k==N_LOCAL&&n->a[0]->id==acc&&!nrefs(n->a[1],acc)&&quiet(s,caps,n->a[1],0);
+ if(n->k==N_CALL&&n->n==4&&!(n->fl&NF_COLD)&&n->a[0]->k==N_GLOBAL&&vm->gl[n->a[0]->id].std&&!strcmp(nm(vm->gl[n->a[0]->id].sym),"reduce")&&n->a[2]->k==N_LOCAL&&n->a[2]->id==acc&&!nrefs(n->a[3],acc)&&quiet(s,caps,n->a[3],0)){
+  Node*g=n->a[1];if(g->k!=N_FN||g->p||g->rest||g->npar!=2||!(g->fl&NF_SIMPLE))return false;
+  for(int i=0;i<g->n;i++)if(nrefs(g->a[i],acc))return false;
+  return forchk(s,0,g->body,g->ids[0],d+1);}
+ return false;}
+static Node*forfn(Node*G,Node*F,int ln);
+static Node*forrew(Node*n,int acc,int fcap,int ln){
+ if(n->k==N_LOCAL)return n;
+ if(n->k==N_LET){Node*l=ndi(N_LET,n->id,n->line);l->n=2;l->a=anew(2*sizeof(Node*));l->a[0]=n->a[0];l->a[1]=forrew(n->a[1],acc,fcap,ln);return l;}
+ if(n->k==N_IF){Node*y=nd(N_IF,3,n->line);y->a[0]=n->a[0];y->a[1]=forrew(n->a[1],acc,fcap,ln);y->a[2]=forrew(n->a[2],acc,fcap,ln);return y;}
+ if(isnat(n,"conj",2)){Node*c=nd(N_CALL,3,n->line);c->a[0]=ndi(N_CAP,fcap,ln);c->a[1]=n->a[0];c->a[2]=n->a[1];return c;}
+ Node*c=nd(N_CALL,4,n->line);c->op=n->op;c->a[0]=n->a[0];c->a[1]=forfn(n->a[1],ndi(N_CAP,fcap,ln),ln);c->a[2]=n->a[2];c->a[3]=n->a[3];return c;}
+static Node*forfn(Node*G,Node*F,int ln){Node*L=nd(N_FN,G->n+1,ln);for(int i=0;i<G->n;i++)L->a[i]=G->a[i];L->a[G->n]=F;
+ L->fc=anew(sizeof(Fc));*L->fc=*G->fc;L->npar=2;L->ids=G->ids;L->fl=(u8)(G->fl|NF_SIMPLE|NF_SUB|NF_SYN);L->body=forrew(G->body,G->ids[0],G->n,ln);return L;}
 /* (reduce f i c) where c is (map g c2), (filter p c2), (remove p c2), those nested, or at the end (range n): one loop over the innermost collection, no vector
    in between. The stages become one fn the pass makes, (fn [z y] (f z (g y))) with f and g as its captures, given to reduce's own template, which copies it
    where it calls f. Stages run item by item then, so only when none of the functions can do more than raise (quiet). */
 NI static Node*fuse(Ps*s,Node*h,Node*c){if(c->n!=4||!vm->gl[h->id].std||strcmp(nm(vm->gl[h->id].sym),"reduce"))return 0;int ln=c->line,ns=0,k[8],pid=-1;Node*F=known(s,c->a[1]),*st[8],*C=c->a[3],*P=0;bool cd=c->fl&NF_COLD;if(cd&&F->k!=N_FN)return 0;
- if(!((F->k==N_FN&&(F->fl&NF_SIMPLE))||(F->k==N_GLOBAL&&!vm->gl[F->id].macro&&!impn(F->id))||(F->k==N_LOCAL&&s->lfn&&s->lfn[F->id])))return 0;bool pf=quietf(s,0,F,0),rng=false;
+ if(!((F->k==N_FN&&(F->fl&NF_SIMPLE))||(F->k==N_GLOBAL&&!vm->gl[F->id].macro&&!impn(F->id))||(F->k==N_LOCAL&&s->lfn&&s->lfn[F->id])))return 0;bool pf=quietf(s,0,F,0),rng=false,forf=false;
  for(;;){if(cd)break;if(C->k==N_LOCAL&&s->sub&&s->sub[C->id]&&has(&s->mv,C->id)){if(P)break;pid=C->id;P=C=s->sub[pid];} /* an argument put where a copied function reads it: looked through, once */
   if(C->k!=N_CALL||C->a[0]->k!=N_GLOBAL||(C->fl&NF_COLD)||!vm->gl[C->a[0]->id].std)break;const char*z=nm(vm->gl[C->a[0]->id].sym);if(C->n==2&&!strcmp(z,"range")){rng=true;break;}
   int kk=!strcmp(z,"map")?1:!strcmp(z,"filter")?2:!strcmp(z,"remove")?3:0;if(!kk||C->n!=3||ns==8||!pf||!vm->gl[C->a[0]->id].tm)break;Node*g=known(s,C->a[1]);
   if(!((g->k==N_FN&&(g->fl&NF_SIMPLE))||(g->k==N_GLOBAL&&!vm->gl[g->id].macro&&!impn(g->id))||(g->k==N_LOCAL&&s->lfn&&s->lfn[g->id]))||!quietf(s,0,g,0))break;k[ns]=kk;st[ns++]=g;C=C->a[2];}
- if(!ns&&!rng){s->force=true;return tcall(s,h,c);} /* the collection goes where reduce reads it, first of all: no local for it */
+ if(!cd&&!rng&&pf&&vm->nocopy<2&&vm->gl[h->id].tm&&pristine(h->id)&&C->k==N_CALL&&C->n==4&&!(C->fl&NF_COLD)&&C->a[0]->k==N_GLOBAL&&C->a[0]->id==h->id&&isemptylit(C->a[2])){
+  Node*G=known(s,C->a[1]);if(G->k==N_FN&&!G->p&&!G->rest&&G->npar==2&&(G->fl&NF_SIMPLE)&&forchk(s,G->a,G->body,G->ids[0],0))forf=true;}
+ if(!ns&&!rng&&!forf){s->force=true;return tcall(s,h,c);} /* the collection goes where reduce reads it, first of all: no local for it */
  if(ns){int in[8],out[8],cu=1,nid=2;for(int j=ns-1;j>=0;j--){in[j]=cu;if(k[j]==1)cu=nid++;out[j]=cu;} /* locals of the fn: 0 the sum so far, 1 the item, then what each map gives */
   Node*b=nd(N_CALL,3,ln);b->op=c->op;b->a[0]=ndi(N_CAP,0,ln);b->a[1]=ndi(N_LOCAL,0,ln);b->a[2]=ndi(N_LOCAL,out[0],ln);
   for(int j=0;j<ns;j++){Node*q=nd(N_CALL,2,ln);q->op=c->op;q->a[0]=ndi(N_CAP,j+1,ln);q->a[1]=ndi(N_LOCAL,in[j],ln);
    if(k[j]==1){Node*l=ndi(N_LET,out[j],ln);l->n=2;l->a=anew(2*sizeof(Node*));l->a[0]=q;l->a[1]=b;b=l;}else{Node*y=nd(N_IF,3,ln);y->a[0]=q;y->a[k[j]==2?1:2]=b;y->a[k[j]==2?2:1]=ndi(N_LOCAL,0,ln);b=y;}}
   Node*L=nd(N_FN,ns+1,ln);L->a[0]=F;for(int j=0;j<ns;j++)L->a[j+1]=st[j];L->fc=anew(sizeof(Fc));memset(L->fc,0,sizeof(Fc));L->fc->nid=nid;L->body=b;L->npar=2;L->ids=anew(2*sizeof(int));L->ids[0]=0;L->ids[1]=1;L->fl|=NF_SIMPLE|NF_SUB|NF_SYN;F=L;}
+ if(forf){Node*G=known(s,C->a[1]);F=forfn(G,F,ln);C=C->a[3];if(C->k==N_CALL&&C->n==2&&!(C->fl&NF_COLD)&&C->a[0]->k==N_GLOBAL&&vm->gl[C->a[0]->id].std&&!strcmp(nm(vm->gl[C->a[0]->id].sym),"range"))rng=true;}
  Node*x=nd(N_CALL,4,ln);x->op=c->op;x->a[0]=c->a[0];x->a[1]=F;x->a[2]=c->a[2];x->a[3]=rng?C->a[1]:C;
  if(P){s->sub[pid]=0;del(&s->mv,pid);}if(rng)s->tm=rngtm();s->force=!rng;Node*r=tcall(s,h,x);if(!r&&P){s->sub[pid]=P;add(&s->mv,pid);}return r;}
 NI static Node*incall(Ps*s,Node*n){Node*h=known(s,n->a[0]),*r=0;bool sub=h!=n->a[0]||(h->fl&NF_SUB);
@@ -413,7 +439,7 @@ static Node*an_(Fc*f,V x,bool tail);
 /* the files imported: their text (kept, since code compiled from it points into it), to name them in errors; and where
    an error was found while compiling one (the error is shown after the import has put the program's text back) */
 static const char*srcname(const char*s){for(int i=0;i<vm->nsrcs;i++)if(vm->srcs[i].s==s)return vm->srcs[i].name;return 0;}
-static Node*an(Fc*f,V x,bool tail){int ol=vm->an_line;if(ISPTR(x)&&IS(x,T_VEC)&&OBJ(x)->flag==1&&OBJ(x)->pad)vm->an_line=(vm->an_line&~LNM)|OBJ(x)->pad;Node*n=an_(f,x,tail);if(n&&!n->line)n->line=vm->an_line;vm->an_line=ol;return n;}
+static Node*an(Fc*f,V x,bool tail){int ol=vm->an_line;if(ISPTR(x)&&IS(x,T_VEC)&&OBJ(x)->flag==1&&(OBJ(x)->pad&0x7fff))vm->an_line=(vm->an_line&~LNM)|(OBJ(x)->pad&0x7fff);Node*n=an_(f,x,tail);if(n&&!n->line)n->line=vm->an_line;vm->an_line=ol;return n;}
 /* (update m k inc), (update m k dec): the item is taken out, added to, and put back, with no call; behind a guard on the name, which must hold the built-in */
 NI static Node*anupdate(Fc*f,V x){Vec*v=VEC(x);int n=(int)OBJ(x)->n,g=-1;Node*r=node(N_UPDATE,n-1);V s=v->d[n>3?3:0];
  if(n==4&&vm->nocopy<2&&ISSYM(s)&&!isear(s)){const char*z=nm(s);int by=!strcmp(z,"inc")?1:!strcmp(z,"dec")?2:0;if(by&&(g=gfind(s))>=0&&vm->gl[g].src!=NIL&&(vm->booting||pristine(g))&&!lookup(f,s)){r->op=(u8)by;r->n=2;}else g=-1;}
@@ -436,12 +462,12 @@ typedef struct Hp{V c,o;}Hp;
 static void hmput(V c,V o){if(2*(vm->hmn+1)>vm->hmc){u32 oc=vm->hmc;Hp*om=vm->hmt;vm->hmc=oc?oc*2:64;vm->hmt=calloc(vm->hmc,sizeof*vm->hmt);if(!vm->hmt)abort();vm->hmn=0;for(u32 i=0;i<oc;i++)if(om[i].c)hmput(om[i].c,om[i].o);free(om);}
  u32 i=mx_h(c)&(vm->hmc-1);while(vm->hmt[i].c)i=(i+1)&(vm->hmc-1);vm->hmt[i]=(Hp){c,o};vm->hmn++;}
 static V hmget(V c){if(!vm->hmc)return 0;for(u32 i=mx_h(c)&(vm->hmc-1);vm->hmt[i].c;i=(i+1)&(vm->hmc-1))if(vm->hmt[i].c==c)return vm->hmt[i].o;return 0;}
-static V hmark(V x){DEEP();if(ISSYM(x))return x|HM;if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}V x0=x;x=flat(x);Vec*v=VEC(x),*w=mkvec(v->o.n);w->o.flag=v->o.flag;w->o.pad=v->o.pad;for(u32 i=0;i<v->o.n;i++)w->d[i]=hmark(v->d[i]);hmput(PTR(w),x0);return PTR(w);}
+static V hmark(V x){DEEP();if(ISSYM(x))return x|HM;if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}V x0=x;x=flat(x);Vec*v=VEC(x),*w=mkvec(v->o.n);w->o.flag=v->o.flag;w->o.pad=v->o.pad&0x7fff;for(u32 i=0;i<v->o.n;i++)w->d[i]=hmark(v->d[i]);hmput(PTR(w),x0);return PTR(w);}
 static V hunmark(V x,u64 k,u64 hc,const char*pre,size_t pl){DEEP();
  if(ISSYM(x)){if(x&HM)return x&~HM;if(HCOL(x)==HCALL)return HB(x)|hc;if(hyex(x))return HB(x);
   if(pl){const char*c=nm(x);size_t n=strlen(c);char t[600];if(pl+n<sizeof t){memcpy(t,pre,pl);memcpy(t+pl,c,n);u64 hb=hbytes(t,pl+n);if(vm->ntabcap)for(u32 q=mix(hb)&(vm->ntabcap-1);vm->ntab[q];q=(q+1)&(vm->ntabcap-1)){Nm*m=&vm->names[vm->ntab[q]-1];if(m->n==pl+n&&!memcmp(m->s,t,pl+n)){V y=(V)((u64)(vm->ntab[q]-1)<<3|7);u32 i=(u32)(y>>3);if(i<vm->csymglob&&vm->symglob[i])x=y;break;}}}} /* a macro of a library: a name it wrote is the library's when the library has it */
   return HB(x)|k;}
- if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}{V o=hmget(x);if(o){inc(o);return o;}}x=flat(x);Vec*v=VEC(x),*w=mkvec(v->o.n);w->o.flag=v->o.flag;w->o.pad=v->o.pad;for(u32 i=0;i<v->o.n;i++)w->d[i]=hunmark(v->d[i],k,hc,pre,pl);return PTR(w);}
+ if(!IS(x,T_VEC)&&!IS(x,T_OVEC)){inc(x);return x;}{V o=hmget(x);if(o){inc(o);return o;}}x=flat(x);Vec*v=VEC(x),*w=mkvec(v->o.n);w->o.flag=v->o.flag;w->o.pad=v->o.pad&0x7fff;for(u32 i=0;i<v->o.n;i++)w->d[i]=hunmark(v->d[i],k,hc,pre,pl);return PTR(w);}
 /* What a macro's function fn makes of the forms a[0..n): they are marked, the result is read (hunmark), and it is kept
    for good. hc: the mark of the call's head; name: the macro's, for a library's prefix. */
 NI static V hexpand(V fn,V*a,u32 n,u64 hc,const char*name){V args[256];Hp*st=vm->hmt;u32 sn=vm->hmn,sc=vm->hmc;vm->hmt=0;vm->hmn=vm->hmc=0;if(vm->hynext>=HCALL>>HSH)err("too many macro expansions in one program (2^27)");

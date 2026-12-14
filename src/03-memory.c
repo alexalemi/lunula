@@ -54,7 +54,7 @@ static u64 mslots(u64 lg,u32 cap){return lg?(1ull<<lg)+32+(1ull<<lg)/8:cap;}
 static size_t osize(Obj*o);
 #define PC(x) ((u32)__builtin_popcount(x))
 // sig: what a plain call must pass
-struct Proto{struct Ins*code;V*k;int nreg,npar,rest,ncap,ncode,nk;V self;V name;struct Set*own;int sig;u32 id;u8*need0;u8*dig;V(*nat)(V*,struct Frame*,V*,int);int*lines;const char*src,*src_e;struct Inl*inl;int ninl;struct Gsite*gs;int ngs;u64 fk[2];}; /* fk: its key among compiled functions (fkey), 0 0 until asked; inl: the functions whose bodies were copied in (an instruction's line has one's number above bit LNB), see ctxnew; */ /* lines: the source line of each instruction (0: unknown), in src */static const u8*digest(Proto*p);static const u64*fkey(Proto*p);static void pkeep(Proto*p){if(vm->npkept==vm->cpkept){vm->cpkept=vm->cpkept?2*vm->cpkept:256;vm->pkept=realloc(vm->pkept,sizeof*vm->pkept*vm->cpkept);}vm->pkept[vm->npkept++]=p;} /* protos live for good: kept here, where a leak checker sees them and ln_close frees them */
+struct Proto{struct Ins*code;V*k;int nreg,npar,rest,ncap,ncode,nk;V self;V name;struct Set*own;int sig;u32 id;u8*need0;u8*dig;V(*nat)(const Rt*,V*,struct Frame*,V*,int);int*lines;const char*src,*src_e;struct Inl*inl;int ninl;struct Gsite*gs;int ngs;u64 fk[2];}; /* fk: its key among compiled functions (fkey), 0 0 until asked; inl: the functions whose bodies were copied in (an instruction's line has one's number above bit LNB), see ctxnew; */ /* lines: the source line of each instruction (0: unknown), in src */static const u8*digest(Proto*p);static const u64*fkey(Proto*p);static void pkeep(Proto*p){if(vm->npkept==vm->cpkept){vm->cpkept=vm->cpkept?2*vm->cpkept:256;vm->pkept=realloc(vm->pkept,sizeof*vm->pkept*vm->cpkept);}vm->pkept[vm->npkept++]=p;} /* protos live for good: kept here, where a leak checker sees them and ln_close frees them */
 #define SAME(p,q) ((p)==(q)||!memcmp(digest(p),digest(q),32))
 static size_t osize(Obj*o){switch(o->type){case T_FLO:return sizeof(Flo);case T_BIG:return sizeof(Obj)+4ull*o->cap;case T_STR:return sizeof(Str)+o->cap;case T_VEC:return sizeof(Vec)+8ull*o->cap;
  case T_MAP:return sizeof(Map)+sizeof(Ent)*mslots(((Map*)o)->lg,o->cap);case T_FN:return sizeof(Fn)+8ull*o->n;case T_OP:return sizeof(Ques);case T_CACHE:case T_TAGD:return sizeof(Cache);case T_EXPR:return sizeof(Expr);case T_CONT:return sizeof(Cont)+8ull*o->n+sizeof(Frame)*o->cap;case T_OVEC:case T_OMAP:return sizeof(Ov);case T_NODE:return sizeof(Nd)+8ull*(3*PC(o->n)+PC(o->cap));default:return sizeof(Native);}}
@@ -63,14 +63,14 @@ static inline void inc(V v){if(ISPTR(v))OBJ(v)->rc++;}
    turns into wide compares, and only a block that holds a pointer is walked item by item. */
 static inline bool anyptr(const V*d,size_t n){u64 m=0;for(size_t i=0;i<n;i++)m|=(u64)((d[i]&7)==2);return m!=0;}
 static inline void incs(const V*d,size_t n){size_t i=0;for(;i+64<=n;i+=64)if(anyptr(d+i,64))for(size_t j=0;j<64;j++)inc(d[i+j]);for(;i<n;i++)inc(d[i]);} /* the last few, or a short vector: item by item */
-NI static void freeobj(Obj*o);static void sdrop(Obj*o);
+NI static void freeobj(Obj*o);static void sdrop(Obj*o);NI static void hdrop_(Obj*o);static inline void hdrop(Obj*o){if(UN(o->pad&0x8000))hdrop_(o);}
 static void trc_keep(V v);static inline void dec(V v){if(ISPTR(v)&&UN(--OBJ(v)->rc==0))freeobj(OBJ(v));}
 static void trc_keep(V v){if(ISPTR(v))OBJ(v)->rc++;if(ISPTR(vm->trc_of))dec(vm->trc_of);vm->trc_of=v;} /* kept alive, so its address means this error */
 static void freeobj(Obj*o){
  if(o->type==T_VEC){Vec*v=(Vec*)o;u32 n=o->n; /* a vector's items are dropped here; only those nothing else holds wait in dead */
   u32 i=0;while(i<n){u32 e=n;if(n-i>=64){if(!anyptr(v->d+i,64)){i+=64;continue;}e=i+64;} /* a block of 64 with no pointer in it is passed over; the last few items, or a short vector, are walked */
    for(;i<e;i++){V x=v->d[i];if(ISPTR(x)&&--OBJ(x)->rc==0){if(UN(vm->ndead==vm->cdead)){vm->cdead=vm->cdead?vm->cdead*2:256;vm->dead=realloc(vm->dead,vm->cdead*sizeof*vm->dead);}vm->dead[vm->ndead++]=OBJ(x);}}}
-  dealloc(o,sizeof(Vec)+8ull*o->cap);if(!vm->ndead||vm->draining)return;}
+  hdrop(o);dealloc(o,sizeof(Vec)+8ull*o->cap);if(!vm->ndead||vm->draining)return;}
  else{if(vm->ndead==vm->cdead){vm->cdead=vm->cdead?vm->cdead*2:256;vm->dead=realloc(vm->dead,vm->cdead*sizeof*vm->dead);}
   vm->dead[vm->ndead++]=o;if(vm->draining)return;}
  vm->draining=true;
@@ -82,7 +82,7 @@ static void freeobj(Obj*o){
    case T_OVEC:case T_OMAP:dec(((Ov*)o)->base);dec(((Ov*)o)->root);dec(((Ov*)o)->tail);break;
    case T_NODE:{Nd*d=(Nd*)o;u32 D=3*PC(o->n),C=PC(o->cap);for(u32 i=0;i<D;i+=3){dec(d->s[i+1]);dec(d->s[i+2]);}for(u32 i=0;i<C;i++)dec(d->s[D+i]);break;}
    case T_MAP:{Map*m=(Map*)o;u64 S=mslots(m->lg,m->lg?0:o->n);for(u64 i=0;i<S;i++)if(m->e[i].h){dec(m->e[i].k);dec(m->e[i].v);}}}
-  if(o->type==T_STR&&o->flag==2)sdrop(o);dealloc(o,osize(o));}
+  if(o->type==T_STR&&o->flag==2)sdrop(o);hdrop(o);dealloc(o,osize(o));}
  vm->draining=false;}
 
 // floats

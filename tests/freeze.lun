@@ -40,4 +40,11 @@
 ;; two functions written alike stay two: the one thawed is the one that was frozen, by name too (an error names it)
 (defn twin-a [x] (+ x :k)) (defn twin-b [x] (+ x :k)) (def twin-fa (freeze twin-a)) (def twin-b2 (thaw (freeze twin-b)))
 (is (str twin-b2) "#fn[twin-b]") (is (str (thaw twin-fa)) "#fn[twin-a]") (is (= twin-b2 twin-b) true)
+;; pure data uses build-independent LND1; code/continuations use build-stamped LNF1
+(is (str/starts-with? (freeze {:a [1 2 "x"] :b #{3}}) "LND1") true)
+(is (str/starts-with? (freeze twin-a) "LNF1") true)
+(is (str/starts-with? (freeze paused) "LNF1") true)
+(is (kind (fn [] (thaw (str "LND1" (char 1) "F")))) :invalid)
+(is (kind (fn [] (thaw (str "LND1" (char 1) "V" (char 2) (char 0))))) :invalid)
+(noleak (kind (fn [] (thaw (str "LND1" (char 1) "V" (char 2) (char 0))))))
 (defn main [] (*println* "freeze: ok"))

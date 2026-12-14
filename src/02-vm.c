@@ -3,7 +3,7 @@
 // on the way in and puts back what was there (lunula.h); everything else reads it. A VM is used by one thread at a time.
 #include "lunula_rt.h"
 #define NCLS 33
-typedef struct{char*s;size_t n,c;}Buf;typedef V(*NatF)(V*,Frame*,V*,int);typedef struct{Obj*s;u32 nch,ni;u32*ix;}SC;typedef struct{bool probe,collect;int n;V need[64];V uses;}ImpSt;
+typedef struct{char*s;size_t n,c;}Buf;typedef V(*NatF)(const Rt*,V*,Frame*,V*,int);typedef struct{Obj*s;u32 nch,ni;u32*ix;}SC;typedef struct{bool probe,collect;int n;V need[64];V uses;}ImpSt;
 struct Cur{const struct Ins*ip;V*r;Frame*fs;V*K;};
 struct LnVM{
  /* memory: the free list of each size class, the arena they are cut from, objects waiting to be freed, the immortals; counters the tests read */
@@ -16,7 +16,7 @@ struct LnVM{
  struct Glob*gl;u32 ngl,cgl;int*symglob;u32 csymglob;V*bootv;u32 nboot,epoch;V docs;
  /* the host: its questions, the names it gives; io_vis: code here is inside the host (a program's top level, the REPL, -e), so a name in earmuffs
     no one binds is the host's (hostget); cur_env: what %eval-with gives first; imported: path -> what it defined; ldir: where import looks */
- Ques*hostq[64];int nhostq;V hostnames,cur_env,cmd_args,imported;bool io_vis;char ldir[1024];
+ Ques*hostq[64];int nhostq;V hostnames,cur_env,cmd_args,imported;bool io_vis,serving;char ldir[1024];
  /* stacks. cur: where the VM was when it last left the fast path; cstack: where the C stack began (DEEP); fr_ip, fr_K: where a native that called
     back was called from; tcs: the last tail call made at each depth, from where and into what; rt_top, rt_topf: compiled code's end of registers
     and frame as it calls a native */

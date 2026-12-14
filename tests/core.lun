@@ -186,9 +186,33 @@
 (is (let [f (fn [i] (try (raise i) (catch e e)))] [(f 0) (f 1) (lf-app f 2)]) [0 1 2])
 ; nth with a default drops it once when the collection is no collection.
 (is (try (nth 1 [1 2] (str "a" "b")) (catch e (get e :error))) :invalid)
-; The kept hashes of big collections hold a bounded number of them.
+; The kept hashes of big collections hold no strong references and invalidate on in-place update.
 (defn hash-fresh [n] (if (< 0 n) (do (hash (map (fn [i] [i]) (range 100))) (hash-fresh (- n 1))) nil))
-(is (let [a (%live)] (hash-fresh 3000) (< (- (%live) a) 30000)) true)
+(is (let [a (%live)] (hash-fresh 3000) (- (%live) a)) 0)
+(is (let [v (vec (range 100)) h1 (hash v) v2 (assoc (owned v) 0 999) h2 (hash v2)] [(not= h1 h2) (= h2 (hash (assoc (vec (range 100)) 0 999)))]) [true true])
+(is (let [v (vec (range 100)) h1 (hash v) v2 (conj (owned v) 999) h2 (hash v2)] [(not= h1 h2) (= h2 (hash (conj (vec (range 100)) 999)))]) [true true])
+(is (let [m (into {} (map (fn [i] [i i]) (range 100))) h1 (hash m) m2 (assoc (owned m) 0 999) h2 (hash m2)] [(not= h1 h2) (= h2 (hash (assoc (into {} (map (fn [i] [i i]) (range 100))) 0 999)))]) [true true])
+(is (let [s (str/join (repeat 100 "a")) h1 (hash s) s2 (str (owned s) "b") h2 (hash s2)] [(not= h1 h2) (= h2 (hash (str (str/join (repeat 100 "a")) "b")))]) [true true])
+; ##-Inf, signed/uppercase/bigint hex literals, UTF-8 char split, bigint and wide format
+(is [(= ##-Inf (- ##Inf)) (pr-str ##-Inf) (= (read-string "##-Inf") ##-Inf) (< ##-Inf -1e300)] [true "##-Inf" true true])
+(is [-0xff +0X10 0Xff (read-string "-0xff") (read-string "+0X10")] [-255 16 255 -255 16])
+(is (= 0x10000000000000000000000000000000000000000000000000000000000000000 (pow 16 64)) true)
+(is (try (read-string "0x1g") (catch {:error k} k)) :syntax)
+(is (str/split "héllo" "") ["h" "é" "l" "l" "o"])
+(is (str/split "a😀b" "") ["a" "😀" "b"])
+(let [b (pow 10 20)]
+  (is (format "%+d" b) "+100000000000000000000")
+  (is (format "% d" b) " 100000000000000000000")
+  (is (format "%025d" b) "0000100000000000000000000")
+  (is (format "%-25d" b) "100000000000000000000    ")
+  (is (format "%+025d" (- b)) "-000100000000000000000000"))
+(is [(count (format "%600d" 42)) (str/ends-with? (format "%600d" 42) "42")] [600 true])
+(is (try (*slurp* "/tmp") (catch {:error k} k)) :io)
+(is (if (*stat* "/proc/version") (> (count (*slurp* "/proc/version")) 0) true) true)
+; for-into-reduce fusion
+(is (reduce + 0 (for [x (range 10) :when (even? x)] (* x x))) 120)
+(is (reduce + 0 (for [x (range 5) y (range 4) :let [p (* x y)] :when (> p 2)] p)) 55)
+(is (reduce + 0 (filter odd? (for [x (range 6) y (range 6)] (+ x y)))) 90)
 ; an argument that is itself a call of a built-in is evaluated once
 (is (with-out-str (zero? (sum (map (fn [x] (*print* x) x) [1 2])))) "12")
 (defn main [] (*println* "core: ok"))

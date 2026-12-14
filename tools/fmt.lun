@@ -21,7 +21,7 @@
 ;;   else).
 (def %fmt-forms
   {"fn" :inner "defn" :inner "defmacro" :inner "defmethod" :inner "defc" :inner "native" :inner "def" :inner
-   "if" :inner "if-not" :inner "if-let" :inner "let" 1 "when" 1 "when-not" 1 "when-let" 1 "when-some" 1 "doseq" 1 "for" 1
+   "if" :inner "if-not" :inner "if-let" :inner "let" 1 "loop" 1 "when" 1 "when-not" 1 "when-let" 1 "when-some" 1 "doseq" 1 "dotimes" 1 "for" 1
    "case" 1 "match" 1 "catch" 1 "hold" 1 "ensure" 1 "%handle" 1 "%loop" 1 "%defop" 1
    "do" 0 "cond" 0 "try" 0 "escape" 0 "yields" 0 "all-results" 0 "first-result" 0 "answer" 0 "run" 0 "generate" 0
    "comment" 0})

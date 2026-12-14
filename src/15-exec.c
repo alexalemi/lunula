@@ -120,8 +120,8 @@ static V*ipuniq(V*sl);static void ipret(Frame*u);
 static const char*qn(Ques*o){return o->sym==vm->s_question?"a run's question":nm(o->sym);}
 static bool findop(int id){for(u32 i=vm->mtop;i;){Frame*t=&vm->frs[i-1];if(t->ip->op==OP_PUSHH){int*tb=(int*)(uintptr_t)((V*)t->p)[t->ip->k];for(int j=1;j<=tb[0];j++){int g=tb[j]&0xffffff;if(g==id){vm->sp_h=i-1;vm->sp_j=j-1;if((u32)i<vm->qlow)vm->qlow=i;return true;}}}i=t->ip->op==OP_UNM?vm->frs[t->aux].prev:t->prev;}return false;}
 // A plain answer pushes one frame that is both a return address and a marker hiding the handlers above its own.
-static Ins unm_code[2]={{OP_CALL,0,0,0,0},{OP_UNM,0,0,0,0}};static Proto unm_proto={unm_code,0,1,0,0,0,2,0,NIL,NIL,0,0,0,0,0,0};static V unm_k[2];
-static Ins ipu_code[2]={{OP_CALL,0,0,0,0},{OP_UNM,0,0,0,0}};static Proto ipu_proto={ipu_code,0,1,0,0,0,2,0,NIL,NIL,0,0,0,0,0,0};static V ipu_k[2]; /* the return from a clause answered in place with state */
+static Ins unm_code[2]={{OP_CALL,0,0,0,0},{OP_UNM,0,0,0,0}};static Proto unm_proto={.code=unm_code,.nreg=1,.ncode=2,.self=NIL,.name=NIL};static V unm_k[2];
+static Ins ipu_code[2]={{OP_CALL,0,0,0,0},{OP_UNM,0,0,0,0}};static Proto ipu_proto={.code=ipu_code,.nreg=1,.ncode=2,.self=NIL,.name=NIL};static V ipu_k[2]; /* the return from a clause answered in place with state */
 // What lazy and memoize keep: a value whose computation asked nothing of code outside it (a handler below the frame
 // force was called in, or the host). Each force keeps the watermark it found, and a force that ended by an escape
 // is found gone by the next one, which takes its watermark back.
@@ -242,11 +242,19 @@ OPS(X)
 #define END }
 #define STOP return
 #else
+#if !defined(LN_LIB)&&!defined(LN_AOT)
+#define LN_INTR_SW
+static volatile sig_atomic_t intr_flag,intr_n;
+#endif
 #define NEXT goto dispatch
 #define O(n) case OP_##n:{
 #define END }
 #define STOP return
-static void exec(const Ins*ip,V*r,Frame*fs,V*K){dispatch:switch(ip->op){
+static void exec(const Ins*ip,V*r,Frame*fs,V*K){dispatch:
+#ifdef LN_INTR_SW
+ if(UN(intr_flag)){intr_flag=0;SV;err("interrupted");}
+#endif
+ switch(ip->op){
 #endif
 #define A r[ip->a]
 #define B r[ip->b]
@@ -331,7 +339,7 @@ O(TCALLG){V*q=r+ip->a;V f=vm->gl[ip->k].v;int n=ip->c;Proto*p;
 O(RET){V v=A;dec(r[0]);r[0]=v;fs--;ip=fs->ip;V*q=fs->r;K=(V*)fs->p;r=q;}NEXT;END
 O(CLOS){Proto*p=(Proto*)K[ip->k];Fn*f=(Fn*)mk(sizeof(Fn)+8ull*ip->c,T_FN,ip->c,0);f->p=p;for(int i=0;i<ip->c;i++)f->cap[i]=r[ip->b+i];A=PTR(f);}ip++;NEXT;END
 O(MKVEC){Vec*v=mkvec(ip->c);for(int i=0;i<ip->c;i++)v->d[i]=r[ip->b+i];A=PTR(v);}ip++;NEXT;END
-O(QSET){V v=B;u32 k=(u32)ip->k;if(LIKELY(ISPTR(v)&&OBJ(v)->rc==1)){V x=k&16384?(V)(k>>16):r[k&255];int sk=QSKIP(k);
+O(QSET){V v=B;u32 k=(u32)ip->k;if(LIKELY(ISPTR(v)&&OBJ(v)->rc==1&&!(OBJ(v)->pad&0x8000))){V x=k&16384?(V)(k>>16):r[k&255];int sk=QSKIP(k);
   if(k&512){if(LIKELY(IS(v,T_VEC)&&OBJ(v)->n<OBJ(v)->cap)){if(!(k&256))inc(x);VEC(v)->d[OBJ(v)->n++]=x;r[ip[sk-1].a]=v;ip+=sk;NEXT;}}
   else{V i=C;if(LIKELY(IS(v,T_VEC)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){if(!(k&256))inc(x);V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=x;dec(o);r[ip[sk-1].a]=v;ip+=sk;NEXT;}
    if(IS(v,T_MAP)&&OBJ(v)->flag!=1&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){if(!(k&256))inc(x);V o=e->v;e->v=x;dec(o);r[ip[sk-1].a]=v;ip+=sk;NEXT;}}}}}
@@ -343,16 +351,16 @@ O(QGET){V m=B,i=C;u32 k=(u32)ip->k;if(LIKELY(ISINT(i)&&ISPTR(m))){V x;bool dt=(k
  qslow:ip++;NEXT;END
 O(NATIVE){Native*t=(Native*)OBJ(K[ip->k]);V*q=r+ip->b;
  switch(t->fl>>8){ /* fast paths for hot natives; anything unusual takes the call below */
-  case 1:if(ip->c==3){V v=q[0],i=q[1];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=q[2];dec(o);A=v;ip++;NEXT;}
-   if(IS(v,T_MAP)&&OBJ(v)->rc==1&&OBJ(v)->flag!=1&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){V o=e->v;e->v=q[2];dec(o);A=v;ip++;NEXT;}}
+  case 1:if(ip->c==3){V v=q[0],i=q[1];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&!(OBJ(v)->pad&0x8000)&&ISINT(i)&&(u64)IVAL(i)<OBJ(v)->n)){V*sl=&VEC(v)->d[IVAL(i)];V o=*sl;*sl=q[2];dec(o);A=v;ip++;NEXT;}
+   if(IS(v,T_MAP)&&OBJ(v)->rc==1&&!(OBJ(v)->pad&0x8000)&&OBJ(v)->flag!=1&&ISINT(i)){Ent*e=mfind(MAP(v),vhash(i),i);if(LIKELY(e!=0)){V o=e->v;e->v=q[2];dec(o);A=v;ip++;NEXT;}}
 }break; /* assoc: the vector or map is ours and has the slot: set it */
-  case 2:if(ip->c==2){V v=q[0];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&OBJ(v)->n<OBJ(v)->cap)){VEC(v)->d[OBJ(v)->n++]=q[1];A=v;ip++;NEXT;}}break; /* conj: room at the end */
+  case 2:if(ip->c==2){V v=q[0];if(LIKELY(IS(v,T_VEC)&&OBJ(v)->rc==1&&!(OBJ(v)->pad&0x8000)&&OBJ(v)->n<OBJ(v)->cap)){VEC(v)->d[OBJ(v)->n++]=q[1];A=v;ip++;NEXT;}}break; /* conj: room at the end */
   case 7:{V m=q[0],k=q[1];if(LIKELY(IS(m,T_VEC)&&ISINT(k)&&(u64)IVAL(k)<OBJ(m)->n)){V x=VEC(m)->d[IVAL(k)];inc(x);dec(m);A=x;ip++;NEXT;}}break; /* %nth0 of a vector */
   case 6:if(ip->c>=2){V m=q[0],k=q[1];if(LIKELY(IS(m,T_MAP)&&ISINT(k))){Ent*e=mfind(MAP(m),vhash(k),k);V x;if(e){x=e->v;inc(x);if(ip->c==3)dec(q[2]);}else x=ip->c==3?q[2]:NIL;dec(m);A=x;ip++;NEXT;}}break; /* get from a flat map by an int */
  }
  SV;A=ncall(t,r+ip->b,ip->c);}ip++;NEXT;END
 O(TAKE){SV;V m=B,k=C,x=NIL;
- if(ISM(m)){u64 h=vhash(k);if(IS(m,T_MAP)&&OBJ(m)->rc==1){Ent*e=mfind(MAP(m),h,k);if(e){x=e->v;e->v=HOLE;}}
+ if(ISM(m)){u64 h=vhash(k);if(IS(m,T_MAP)&&OBJ(m)->rc==1){hdrop(OBJ(m));Ent*e=mfind(MAP(m),h,k);if(e){x=e->v;e->v=HOLE;}}
   else if(mget(m,h,k)!=TOMB){bool had;inc(k);V*s=mslot(&m,h,k,&had);B=m;x=*s;*s=HOLE;}}
  else if(ISV(m)){if(ISINT(k)&&IVAL(k)==OBJ(m)->n)m=vpush(flatown(m),NIL); /* at the end: appends, as assoc does */if(!ISINT(k)||IVAL(k)<0||IVAL(k)>=OBJ(m)->n)err("update: index out of range");V*s=vslot(&m,(u32)IVAL(k));B=m;x=*s;*s=HOLE;}
  else if(m!=NIL)err("update: not a collection");A=x;}ip++;NEXT;END
@@ -371,7 +379,7 @@ O(APPLY){V*q=r+ip->a;int n=ip->c;SV;n=spread(q,n);V f=q[0];
   vm->xn=0;CHECK(p,r);if(!p->ncap)OBJ(f)->rc--;dec(r[0]);r[0]=p->ncap?f:0;for(int i=1;i<=n;i++)r[i]=q[i];vm->tcs[fs-vm->frs]=(struct Tc){ip,p->k};K=p->k;ip=p->code;NEXT;} /* a tail apply: as TCALL */
  Proto*p;if(UN(!IS(f,T_FN)||FN(f)->p->sig!=n)){SV;p=enter_slow(q,n,f);if(!p){vm->xn=0;ip++;NEXT;}if(UN(p==SPECIAL)){perform(q,n,false);vm->xn=0;LD;NEXT;}}else p=FN(f)->p;
  CHECK(p,q);vm->xn=0;if(!p->ncap){OBJ(f)->rc--;q[0]=0;}fs->ip=ip+1;fs->r=r;fs->p=(Proto*)K;fs++;r=q;K=p->k;ip=p->code;}NEXT;END
-O(ENTER){V(*e)(V*,Frame*,V*,int)=((Proto*)(uintptr_t)K[-1])->nat;if(e){V v=e(r,fs,K,ip->k);if(v==GONE){LD;NEXT;}r[0]=v;fs--;ip=fs->ip;V*q=fs->r;K=(V*)fs->p;r=q;NEXT;}}ip++;NEXT;END
+O(ENTER){NatF e=((Proto*)(uintptr_t)K[-1])->nat;if(e){V v=e(&vm->rt,r,fs,K,ip->k);if(v==GONE){LD;NEXT;}r[0]=v;fs--;ip=fs->ip;V*q=fs->r;K=(V*)fs->p;r=q;NEXT;}}ip++;NEXT;END
 O(HALT)vm->g_result=r[0];(void)ip;STOP;END
 #if !THREADED
 default:;}}
@@ -388,6 +396,9 @@ static void intr_off(void){if(intr_set){for(size_t i=0;i<sizeof intr_ops;i++)opt
 __attribute__((preserve_none)) static void op_INTR(ARGS){SV;intr_off();err("interrupted");}
 static void intr_sig(int g){if(intr_set||++intr_n>2){signal(g,SIG_DFL);raise(g);return;}for(size_t i=0;i<sizeof intr_ops;i++){intr_was[i]=optab[intr_ops[i]];optab[intr_ops[i]]=op_INTR;}intr_set=1;}
 static void intr_on(bool on){if(on){intr_n=0;struct sigaction a={0};a.sa_handler=intr_sig;a.sa_flags=SA_RESTART;sigaction(SIGINT,&a,0);}else{signal(SIGINT,SIG_DFL);intr_off();}}
+#elif defined(LN_INTR_SW)
+static void intr_sig(int g){if(intr_flag||++intr_n>2){signal(g,SIG_DFL);raise(g);return;}intr_flag=1;}
+static void intr_on(bool on){if(on){intr_n=0;intr_flag=0;struct sigaction a={0};a.sa_handler=intr_sig;a.sa_flags=SA_RESTART;sigaction(SIGINT,&a,0);}else{signal(SIGINT,SIG_DFL);intr_flag=0;}}
 #else
 #define intr_on(x) ((void)0)
 #endif
